@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     APP_URL: str
     API_URL: str
     CHANGE_EMAIL_URL: str
+    CHANGE_EMAIL_REDIRECT_URL: str
 
     SENDGRID_API_KEY: str
     SENDER_EMAIL: str
