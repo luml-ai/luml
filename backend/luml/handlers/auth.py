@@ -25,6 +25,7 @@ from luml.infra.exceptions import (
     EmailDeliveryError,
     RefreshTokenReusedError,
 )
+from luml.infra.observability import traced
 from luml.repositories.base import violates
 from luml.repositories.token_blacklist import TokenBlackListRepository
 from luml.repositories.users import UserRepository
@@ -66,18 +67,20 @@ class AuthHandler:
 
     @classmethod
     def _verify_password(cls, plain_password: str, hashed_password: str) -> bool:
-        try:
-            cls._password_hasher.verify(hashed_password, plain_password)
-            return True
-        except (
-            argon2_exceptions.VerificationError,
-            argon2_exceptions.InvalidHash,
-        ):
-            return False
+        with traced("password verify"):
+            try:
+                cls._password_hasher.verify(hashed_password, plain_password)
+                return True
+            except (
+                argon2_exceptions.VerificationError,
+                argon2_exceptions.InvalidHash,
+            ):
+                return False
 
     @classmethod
     def _get_password_hash(cls, password: str) -> str:
-        return cls._password_hasher.hash(password)
+        with traced("password hash"):
+            return cls._password_hasher.hash(password)
 
     @staticmethod
     def _get_email_confirmation_link(token: str) -> str:
