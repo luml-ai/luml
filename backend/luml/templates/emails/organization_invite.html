@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block preheader %}You have been invited to join {{ organization or "an organization" }} on LUML.{% endblock %}
+{% block body %}
+<p style="margin:0 0 16px 0;">{% if invite_sender %}<strong>{{ invite_sender }}</strong> invited you{% else %}You have been invited{% endif %} to join {% if organization %}<strong>{{ organization }}</strong>{% else %}an organization{% endif %} on LUML. To review the invitation, click the button below.</p>
+{% endblock %}
+{% block button_url %}{{ open_platform_link }}{% endblock %}
+{% block button_label %}Review invitation{% endblock %}
+{% block note %}
+<p style="margin:0 0 16px 0; font-size:12px; line-height:18px;">If you do not have a LUML account yet, sign up with this email address to see the invitation. If you were not expecting it, you can ignore this email.</p>
+{% endblock %}

@@ -1,0 +1,10 @@
+{% extends "base.txt" %}
+{% block body %}
+{% if invite_sender %}{{ invite_sender }} invited you{% else %}You have been invited{% endif %} to join {{ organization or "an organization" }} on LUML. To review the invitation, open the link below.
+{% endblock %}
+{% block button_label %}Review invitation{% endblock %}
+{% block button_url %}{{ open_platform_link }}{% endblock %}
+{% block note %}
+If you do not have a LUML account yet, sign up with this email address to see the invitation. If you were not expecting it, you can ignore this email.
+
+{% endblock %}

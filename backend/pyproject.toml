@@ -13,6 +13,7 @@ dependencies = [
     "pydantic>=2.12.4,<3.0.0",
     "pydantic-settings>=2.16.2,<3.0.0",
     "httpx2==2.16.0",
+    "jinja2==3.1.6",
     "minio==7.2.18",
     "pyjwt==2.15.0",
     "sendgrid==6.11.0",

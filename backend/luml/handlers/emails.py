@@ -1,11 +1,34 @@
 import asyncio
+from pathlib import Path
 
+from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from pydantic import EmailStr
 from sendgrid import SendGridAPIClient
 from sendgrid.helpers.mail import Mail
 
 from luml.infra.observability import traced
 from luml.settings import config
+
+EMAIL_TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates" / "emails"
+
+_html_templates = Environment(
+    loader=FileSystemLoader(EMAIL_TEMPLATES_DIR),
+    autoescape=True,
+    undefined=StrictUndefined,
+    trim_blocks=True,
+)
+_text_templates = Environment(
+    loader=FileSystemLoader(EMAIL_TEMPLATES_DIR),
+    autoescape=False,
+    undefined=StrictUndefined,
+    trim_blocks=True,
+)
+
+
+def render_email(template: str, **context: str) -> tuple[str, str]:
+    html = _html_templates.get_template(f"{template}.html").render(**context)
+    text = _text_templates.get_template(f"{template}.txt").render(**context)
+    return html, text
 
 
 class EmailHandler:
@@ -14,6 +37,18 @@ class EmailHandler:
     def __init__(self, sender_email: EmailStr = config.SENDER_EMAIL) -> None:
         self.sender_email = sender_email
 
+    def _message(
+        self, email: EmailStr, subject: str, template: str, **context: str
+    ) -> Mail:
+        html, text = render_email(template, **context)
+        return Mail(
+            from_email=self.sender_email,
+            to_emails=str(email),
+            subject=subject,
+            plain_text_content=text,
+            html_content=html,
+        )
+
     async def _send(self, message: Mail) -> None:
         with traced("email send"):
             await asyncio.to_thread(self._email_client.send, message)
@@ -21,63 +56,54 @@ class EmailHandler:
     async def send_activation_email(
         self, email: EmailStr, activation_link: str, name: str | None
     ) -> None:
-        message = Mail(
-            from_email=self.sender_email,
-            to_emails=str(email),
-            subject="Welcome to LUML AI",
+        await self._send(
+            self._message(
+                email,
+                "Confirm your email address for LUML",
+                "activation",
+                name=name or "",
+                confirm_email_link=activation_link,
+            )
         )
-        message.template_id = config.TEMPLATE_ID_ACTIVATION_EMAIL
-        message.dynamic_template_data = {
-            "name": name or "",
-            "confirm_email_link": activation_link,
-        }
-
-        await self._send(message)
 
     async def send_password_reset_email(
         self, email: EmailStr, reset_password_link: str, name: str | None
     ) -> None:
-        message = Mail(
-            from_email=self.sender_email,
-            to_emails=str(email),
-            subject="Reset Your Password",
+        await self._send(
+            self._message(
+                email,
+                "Reset your LUML password",
+                "password_reset",
+                name=name or "",
+                reset_password_link=reset_password_link,
+            )
         )
-        message.template_id = config.TEMPLATE_ID_RESET_PASSWORD_EMAIL
-        message.dynamic_template_data = {
-            "reset_password_link": reset_password_link,
-            "name": name or "",
-        }
-
-        await self._send(message)
 
     async def send_organization_invite_email(
         self, email: EmailStr, sender: str, organization: str, link: str
     ) -> None:
-        message = Mail(
-            from_email=self.sender_email,
-            to_emails=str(email),
+        await self._send(
+            self._message(
+                email,
+                f"You have been invited to join {organization or 'an organization'}"
+                " on LUML",
+                "organization_invite",
+                invite_sender=sender or "",
+                organization=organization or "",
+                open_platform_link=link,
+            )
         )
-        message.template_id = config.TEMPLATE_ID_ORGANIZATION_INVITE_EMAIL
-        message.dynamic_template_data = {
-            "invite_sender": sender or "",
-            "organization": organization,
-            "open_platform_link": link,
-        }
-
-        await self._send(message)
 
     async def send_added_to_orbit_email(
         self, name: str, email: EmailStr, orbit: str, link: str
     ) -> None:
-        message = Mail(
-            from_email=self.sender_email,
-            to_emails=str(email),
+        await self._send(
+            self._message(
+                email,
+                f"You have been added to {orbit or 'an orbit'} on LUML",
+                "added_to_orbit",
+                name=name or "",
+                orbit=orbit or "",
+                open_platform_link=link,
+            )
         )
-        message.template_id = config.TEMPLATE_ID_ADDED_TO_ORBIT_EMAIL
-        message.dynamic_template_data = {
-            "name": name,
-            "orbit": orbit or "",
-            "open_platform_link": link,
-        }
-
-        await self._send(message)

@@ -1,0 +1,12 @@
+{% extends "base.txt" %}
+{% block greeting %}Hello{% if name %} {{ name }}{% endif %},{% endblock %}
+{% block body %}
+Thanks for signing up for LUML. Please confirm your email address to activate your account.
+The confirmation link expires in 24 hours.
+{% endblock %}
+{% block button_label %}Confirm email{% endblock %}
+{% block button_url %}{{ confirm_email_link }}{% endblock %}
+{% block note %}
+If you did not sign up for LUML, you can ignore this email.
+
+{% endblock %}
