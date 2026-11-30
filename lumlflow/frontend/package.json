@@ -35,7 +35,7 @@
     "dompurify": "^3.4.17",
     "github-markdown-css": "^5.9.0",
     "jszip": "^3.10.1",
-    "lucide-vue-next": "^0.460.0",
+    "lucide-vue-next": "^0.563.0",
     "marked": "^17.0.0",
     "pinia": "^3.0.4",
     "plotly.js-basic-dist-min": "^3.5.0",
