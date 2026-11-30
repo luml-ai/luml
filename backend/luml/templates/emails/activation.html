@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block preheader %}Confirm your email address to finish creating your LUML account.{% endblock %}
+{% block greeting %}Hello{% if name %} {{ name }}{% endif %},{% endblock %}
+{% block body %}
+<p style="margin:0 0 16px 0;">Thanks for signing up for LUML. Please confirm your email address to activate your account.</p>
+<p style="margin:0 0 16px 0;">The confirmation link expires in 24 hours.</p>
+{% endblock %}
+{% block button_url %}{{ confirm_email_link }}{% endblock %}
+{% block button_label %}Confirm email{% endblock %}
+{% block note %}
+<p style="margin:0 0 16px 0; font-size:12px; line-height:18px;">If you did not sign up for LUML, you can ignore this email.</p>
+{% endblock %}

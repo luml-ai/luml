@@ -1,0 +1,13 @@
+{% block greeting %}Hello,{% endblock %}
+
+
+{% block body %}{% endblock %}
+
+{% block button_label %}{% endblock %}: {% block button_url %}{% endblock %}
+
+
+{% block note %}{% endblock %}Best regards,
+LUML Team
+
+Need help? Contact us: hi@dataforce.solutions
+DataForce Solutions GmbH, Mengerstraße 8/18, 4040 Linz

@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<title>LUML</title>
+</head>
+<body style="margin:0; padding:0; background-color:#f2f6ff;">
+<div style="display:none; max-height:0; max-width:0; overflow:hidden; opacity:0; color:transparent; mso-hide:all;">{% block preheader %}{% endblock %}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f2f6ff;">
+  <tr>
+    <td align="center" style="padding:24px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px; font-family:Arial, Helvetica, sans-serif; color:#334155;">
+        <tr>
+          <td align="center" style="padding:0 0 24px 0;">
+            <img src="https://cdn.mcauto-images-production.sendgrid.net/4a16cc502f000b98/54e74cae-962b-4f44-8022-de96e19ae328/2659x891.png" width="209" alt="LUML" style="display:block; width:209px; max-width:100%; height:auto; border:0;">
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:28px; background-color:#ffffff; border-radius:12px; font-size:14px; line-height:20px;">
+            <h1 style="margin:0 0 16px 0; font-size:20px; line-height:28px; font-weight:700; color:#334155;">{% block greeting %}Hello,{% endblock %}</h1>
+            {% block body %}{% endblock %}
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px 0;">
+              <tr>
+                <td style="background-color:#2673fd; border-radius:10px;">
+                  <a href="{% block button_url %}{% endblock %}" target="_blank" style="display:inline-block; padding:12px 24px; font-size:16px; line-height:20px; color:#ffffff; text-decoration:none; border-radius:10px;">{% block button_label %}{% endblock %}</a>
+                </td>
+              </tr>
+            </table>
+            {% block note %}{% endblock %}
+            <p style="margin:0; font-size:12px; line-height:18px;">Best regards,<br>LUML Team</p>
+          </td>
+        </tr>
+        <tr>
+          <td align="center" style="padding:24px 0 4px 0; font-size:12px; line-height:18px;">
+            <strong>Need help?</strong> <a href="mailto:hi@dataforce.solutions" style="color:#334155; text-decoration:underline;"><strong>Contact us</strong></a>
+          </td>
+        </tr>
+        <tr>
+          <td align="center" style="font-size:10px; line-height:14px;">DataForce Solutions GmbH, Mengerstraße 8/18, 4040 Linz</td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>

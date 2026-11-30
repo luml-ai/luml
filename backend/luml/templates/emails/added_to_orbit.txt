@@ -1,0 +1,7 @@
+{% extends "base.txt" %}
+{% block greeting %}Hello{% if name %} {{ name }}{% endif %},{% endblock %}
+{% block body %}
+You have been added to {% if orbit %}the orbit {{ orbit }}{% else %}an orbit{% endif %}. Open LUML to start working in it.
+{% endblock %}
+{% block button_label %}Open LUML{% endblock %}
+{% block button_url %}{{ open_platform_link }}{% endblock %}
