@@ -143,4 +143,4 @@ class EmailHandler:
                 "organization": request.organization_name,
                 "open_platform_link": f"{app_url}/invitations",
             }
-        await asyncio.to_thread(self._email_client.send, message)
+        await self._send(message)
