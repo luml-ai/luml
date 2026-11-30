@@ -6,7 +6,7 @@ from uuid import uuid4
 import jwt
 import pytest
 from jwt.exceptions import InvalidTokenError
-from luml.handlers.auth import LEGACY_TOKEN_CLOCK_SKEW, AuthHandler
+from luml.handlers.auth import AuthHandler
 from luml.infra.exceptions import AuthError, RefreshTokenReusedError
 from luml.schemas.auth import Token
 from luml.schemas.user import CurrentUserOut, SignInUser, User
@@ -245,7 +245,7 @@ class TestAuthTokens:
                 - (
                     expires
                     - mocks.handler.refresh_token_expire
-                    + LEGACY_TOKEN_CLOCK_SKEW
+                    + AuthHandler.legacy_token_clock_skew
                 )
             )
             <= 2

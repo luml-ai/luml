@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from httpx2 import ASGITransport, AsyncClient
-from luml.handlers.auth import EMAIL_CONFIRMATION_TOKEN_LIFETIME, AuthHandler
+from luml.handlers.auth import AuthHandler
 from luml.handlers.emails import EmailHandler
 from luml.models import OrganizationMemberOrm, OrganizationOrm, UserOrm
 from luml.repositories.users import UserRepository
@@ -79,7 +79,7 @@ async def test_predeployment_confirmation_link_activates_only_its_account(
     monkeypatch.setattr(AuthHandler, "_AuthHandler__user_repository", repository)
     old_token = AuthHandler(secret_key=config.AUTH_SECRET_KEY)._create_token(
         {"sub": user.email, "type": "email_confirmation"},
-        expires_delta=EMAIL_CONFIRMATION_TOKEN_LIFETIME - 120,
+        expires_delta=AuthHandler.email_confirmation_token_expire - 120,
     )
     if replaced:
         await repository.delete_user(user.id)

@@ -50,17 +50,16 @@ from luml.settings import config
 
 logger = logging.getLogger(__name__)
 
-EMAIL_CONFIRMATION_TOKEN_LIFETIME = 86400
-PASSWORD_RESET_TOKEN_LIFETIME = 3600
-EMAIL_CHANGE_TOKEN_LIFETIME = 86400
-LEGACY_TOKEN_CLOCK_SKEW = 60
-
 
 class AuthHandler:
     __user_repository = UserRepository(engine)
     __token_black_list_repository = TokenBlackListRepository(engine)
     __emails_handler = EmailHandler()
     _password_hasher: PasswordHasher = PasswordHasher()
+    email_confirmation_token_expire = 86400
+    password_reset_token_expire = 3600
+    email_change_token_expire = 86400
+    legacy_token_clock_skew = 60
 
     def __init__(
         self,
@@ -108,7 +107,7 @@ class AuthHandler:
     def _generate_email_confirmation_token(self, user: User) -> str:
         return self._create_token(
             data={"sub": str(user.id), "type": "email_confirmation"},
-            expires_delta=EMAIL_CONFIRMATION_TOKEN_LIFETIME,
+            expires_delta=self.email_confirmation_token_expire,
         )
 
     def _generate_password_reset_token(self, user: User) -> str:
@@ -119,7 +118,7 @@ class AuthHandler:
                 "fp": self._credentials_fingerprint(user),
                 "jti": str(uuid4()),
             },
-            expires_delta=PASSWORD_RESET_TOKEN_LIFETIME,
+            expires_delta=self.password_reset_token_expire,
         )
 
     def _create_token(self, data: dict[str, Any], expires_delta: int) -> str:
@@ -205,7 +204,7 @@ class AuthHandler:
         if not isinstance(email, str) or not isinstance(expires, int):
             return None
         issued = datetime.fromtimestamp(
-            expires - lifetime + LEGACY_TOKEN_CLOCK_SKEW, UTC
+            expires - lifetime + self.legacy_token_clock_skew, UTC
         )
         user = await self.__user_repository.get_user_created_before(email, issued)
         if user is None:
@@ -360,7 +359,7 @@ class AuthHandler:
                 "fp": self._credentials_fingerprint(user),
                 "jti": str(uuid4()),
             },
-            EMAIL_CHANGE_TOKEN_LIFETIME,
+            self.email_change_token_expire,
         )
 
     async def handle_confirm_email_change(self, token: str) -> EmailChange | None:
@@ -582,7 +581,7 @@ class AuthHandler:
         if payload.get("type") != "email_confirmation":
             raise AuthError("Invalid token type", 400)
         service_user = await self._token_user(
-            payload, EMAIL_CONFIRMATION_TOKEN_LIFETIME, fingerprinted=False
+            payload, self.email_confirmation_token_expire, fingerprinted=False
         )
         if service_user is None:
             raise AuthError("Invalid token", 400)
@@ -599,7 +598,7 @@ class AuthHandler:
             raise AuthError("Invalid token", 400) from err
         if payload.get("type") != "password_reset":
             raise AuthError("Invalid token type", 400)
-        service_user = await self._token_user(payload, PASSWORD_RESET_TOKEN_LIFETIME)
+        service_user = await self._token_user(payload, self.password_reset_token_expire)
         if service_user is None:
             raise AuthError("Invalid token", 400)
         if not await self.__user_repository.update_password(

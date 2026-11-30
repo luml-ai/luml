@@ -3,11 +3,7 @@ from unittest.mock import ANY, Mock, patch
 import jwt
 import pytest
 from jwt.exceptions import InvalidTokenError
-from luml.handlers.auth import (
-    EMAIL_CONFIRMATION_TOKEN_LIFETIME,
-    PASSWORD_RESET_TOKEN_LIFETIME,
-    AuthHandler,
-)
+from luml.handlers.auth import AuthHandler
 from luml.infra.exceptions import AuthError
 from luml.schemas.user import User
 
@@ -38,7 +34,7 @@ class TestAuthEmailFlows:
                 "fp": mocks.handler._credentials_fingerprint(user),
                 "jti": ANY,
             },
-            expires_delta=PASSWORD_RESET_TOKEN_LIFETIME,
+            expires_delta=AuthHandler.password_reset_token_expire,
         )
 
     def test_email_confirmation_token_names_the_account_by_id(
@@ -187,7 +183,7 @@ class TestAuthEmailFlows:
         unverified = _unverified(user)
         legacy = mocks.handler._create_token(
             {"sub": unverified.email, "type": "email_confirmation"},
-            EMAIL_CONFIRMATION_TOKEN_LIFETIME,
+            AuthHandler.email_confirmation_token_expire,
         )
         mocks.user_repository.get_user_created_before.return_value = (
             unverified if created_before else None
@@ -287,7 +283,7 @@ class TestAuthEmailFlows:
         )
         legacy = mocks.handler._create_token(
             {"sub": user.email, "type": "password_reset", "jti": "legacy"},
-            PASSWORD_RESET_TOKEN_LIFETIME,
+            AuthHandler.password_reset_token_expire,
         )
         mocks.user_repository.get_user_created_before.return_value = (
             user if created_before else None

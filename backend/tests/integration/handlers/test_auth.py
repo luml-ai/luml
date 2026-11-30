@@ -6,7 +6,7 @@ from uuid import uuid7
 
 import pytest
 from httpx2 import ASGITransport, AsyncClient
-from luml.handlers.auth import PASSWORD_RESET_TOKEN_LIFETIME, AuthHandler
+from luml.handlers.auth import AuthHandler
 from luml.models import UserOrm
 from luml.repositories.token_blacklist import TokenBlackListRepository
 from luml.repositories.users import UserRepository
@@ -271,7 +271,7 @@ def legacy_token(new_user: CreateUser, purpose: str, *, issued_ago: int = 0) -> 
     lifetime = {
         "access": handler.access_token_expire,
         "refresh": handler.refresh_token_expire,
-        "password_reset": PASSWORD_RESET_TOKEN_LIFETIME,
+        "password_reset": AuthHandler.password_reset_token_expire,
     }[purpose]
     payload = {"sub": new_user.email, "type": purpose, "jti": str(uuid7())}
     if purpose in {"access", "refresh"}:
