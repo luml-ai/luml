@@ -29,20 +29,18 @@ class EmailHandler:
     def __init__(self, sender_email: EmailStr = config.SENDER_EMAIL) -> None:
         self.sender_email = sender_email
 
-    def _message(
+    async def _send(
         self, email: EmailStr, subject: str, template: str, **context: str
-    ) -> Mail:
+    ) -> None:
         text = self._text_templates.get_template(f"{template}.txt").render(**context)
         html = self._html_templates.get_template(f"{template}.html").render(**context)
-        return Mail(
+        message = Mail(
             from_email=From(self.sender_email, "LUML"),
             to_emails=str(email),
             subject=subject,
             plain_text_content=text,
             html_content=html,
         )
-
-    async def _send(self, message: Mail) -> None:
         with traced("email send"):
             await asyncio.to_thread(self._email_client.send, message)
 
@@ -50,52 +48,44 @@ class EmailHandler:
         self, email: EmailStr, activation_link: str, name: str | None
     ) -> None:
         await self._send(
-            self._message(
-                email,
-                "Confirm your email address",
-                "activation",
-                name=name or "",
-                confirm_email_link=activation_link,
-            )
+            email,
+            "Confirm your email address",
+            "activation",
+            name=name or "",
+            confirm_email_link=activation_link,
         )
 
     async def send_password_reset_email(
         self, email: EmailStr, reset_password_link: str, name: str | None
     ) -> None:
         await self._send(
-            self._message(
-                email,
-                "Reset your LUML password",
-                "password_reset",
-                name=name or "",
-                reset_password_link=reset_password_link,
-            )
+            email,
+            "Reset your LUML password",
+            "password_reset",
+            name=name or "",
+            reset_password_link=reset_password_link,
         )
 
     async def send_organization_invite_email(
         self, email: EmailStr, sender: str, organization: str, link: str
     ) -> None:
         await self._send(
-            self._message(
-                email,
-                f"You have been invited to join {organization or 'an organization'}",
-                "organization_invite",
-                invite_sender=sender,
-                organization=organization or "",
-                open_platform_link=link,
-            )
+            email,
+            f"You have been invited to join {organization or 'an organization'}",
+            "organization_invite",
+            invite_sender=sender,
+            organization=organization or "",
+            open_platform_link=link,
         )
 
     async def send_added_to_orbit_email(
         self, name: str, email: EmailStr, orbit: str, link: str
     ) -> None:
         await self._send(
-            self._message(
-                email,
-                f"You have been added to {orbit or 'an orbit'}",
-                "added_to_orbit",
-                name=name or "",
-                orbit=orbit or "",
-                open_platform_link=link,
-            )
+            email,
+            f"You have been added to {orbit or 'an orbit'}",
+            "added_to_orbit",
+            name=name or "",
+            orbit=orbit or "",
+            open_platform_link=link,
         )
