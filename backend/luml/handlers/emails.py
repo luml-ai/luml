@@ -11,28 +11,21 @@ from luml.settings import config
 
 EMAIL_TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates" / "emails"
 
-_html_templates = Environment(
-    loader=FileSystemLoader(EMAIL_TEMPLATES_DIR),
-    autoescape=True,
-    undefined=StrictUndefined,
-    trim_blocks=True,
-)
-_text_templates = Environment(
-    loader=FileSystemLoader(EMAIL_TEMPLATES_DIR),
-    autoescape=False,
-    undefined=StrictUndefined,
-    trim_blocks=True,
-)
-
-
-def render_email(template: str, **context: str) -> tuple[str, str]:
-    html = _html_templates.get_template(f"{template}.html").render(**context)
-    text = _text_templates.get_template(f"{template}.txt").render(**context)
-    return html, text
-
 
 class EmailHandler:
     _email_client = SendGridAPIClient(config.SENDGRID_API_KEY)
+    _html_templates = Environment(
+        loader=FileSystemLoader(EMAIL_TEMPLATES_DIR),
+        autoescape=True,
+        undefined=StrictUndefined,
+        trim_blocks=True,
+    )
+    _text_templates = Environment(
+        loader=FileSystemLoader(EMAIL_TEMPLATES_DIR),
+        autoescape=False,
+        undefined=StrictUndefined,
+        trim_blocks=True,
+    )
 
     def __init__(self, sender_email: EmailStr = config.SENDER_EMAIL) -> None:
         self.sender_email = sender_email
@@ -40,13 +33,14 @@ class EmailHandler:
     def _message(
         self, email: EmailStr, subject: str, template: str, **context: str
     ) -> Mail:
-        html, text = render_email(template, **context)
+        html = self._html_templates.get_template(f"{template}.html")
+        text = self._text_templates.get_template(f"{template}.txt")
         return Mail(
             from_email=self.sender_email,
             to_emails=str(email),
             subject=subject,
-            plain_text_content=text,
-            html_content=html,
+            plain_text_content=text.render(**context),
+            html_content=html.render(**context),
         )
 
     async def _send(self, message: Mail) -> None:
