@@ -165,8 +165,7 @@ def _conflict(path: Path, info: os.stat_result) -> FileConflict:
 
 def _same_version(before: os.stat_result, after: os.stat_result) -> bool:
     ctime_matches = (
-        True if sys.platform == "win32"
-        else before.st_ctime_ns == after.st_ctime_ns
+        True if sys.platform == "win32" else before.st_ctime_ns == after.st_ctime_ns
     )
     return (
         os.path.samestat(before, after)
