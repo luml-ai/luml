@@ -87,7 +87,7 @@
 import type { NotebookCellProps } from '@/components/notebooks/cell/cell.interface'
 import { computed, ref } from 'vue'
 import { Accordion, AccordionContent, AccordionHeader, AccordionPanel } from 'primevue'
-import { Clock, LoaderCircle, Lock } from 'lucide-vue-next'
+import { Clock, LoaderCircle, Lock } from '@lucide/vue'
 import { useFlowStore } from '@/store/flow'
 import { agentToolVerb } from '@/components/notebooks/cell/cell.const'
 import {

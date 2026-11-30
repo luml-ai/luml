@@ -13,7 +13,7 @@
 </template>
 
 <script setup lang="ts">
-import { MonitorCheck } from 'lucide-vue-next'
+import { MonitorCheck } from '@lucide/vue'
 </script>
 
 <style scoped>

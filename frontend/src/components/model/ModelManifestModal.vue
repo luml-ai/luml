@@ -23,7 +23,7 @@
 <script setup lang="ts">
 import type { Manifest } from '@fnnx-ai/common/dist/interfaces'
 import { Dialog, type DialogPassThroughOptions } from 'primevue'
-import { FileJson2 } from 'lucide-vue-next'
+import { FileJson2 } from '@lucide/vue'
 import { ContentTypeEnum } from '../ui/multi-type-text/interfaces'
 import UiMultiTypeText from '../ui/multi-type-text/UiMultiTypeText.vue'
 

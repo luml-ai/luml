@@ -45,7 +45,7 @@ import { getErrorMessage } from '@/helpers/helpers'
 import { simpleErrorToast } from '@/lib/primevue/data/toasts'
 import { watch, ref, computed } from 'vue'
 import { useDebounceFn } from '@vueuse/core'
-import { Plus } from 'lucide-vue-next'
+import { Plus } from '@lucide/vue'
 import { OrbitCollectionTypeEnum } from '@/lib/api/orbit-collections/interfaces'
 import CollectionCreator from '../orbits/tabs/registry/CollectionCreator.vue'
 

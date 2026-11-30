@@ -55,7 +55,7 @@ import {
   type AutoCompleteCompleteEvent,
   useToast,
 } from 'primevue'
-import { Search, Info } from 'lucide-vue-next'
+import { Search, Info } from '@lucide/vue'
 import { useExperimentsStore } from '@/store/experiments'
 import {
   AUTOCOMPLETE_PT,

@@ -49,7 +49,7 @@ import {
   type TabularMetrics,
 } from '@/lib/data-processing/interfaces'
 import { computed, onBeforeMount, ref } from 'vue'
-import { Info } from 'lucide-vue-next'
+import { Info } from '@lucide/vue'
 import { SelectButton } from 'primevue'
 import PredictManual from './PredictManual.vue'
 import PredictFile from './PredictFile.vue'

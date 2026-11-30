@@ -62,7 +62,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Download, BadgeCheck, BadgeX, Trash2 } from 'lucide-vue-next'
+import { Download, BadgeCheck, BadgeX, Trash2 } from '@lucide/vue'
 import { ProgressSpinner } from 'primevue'
 import { useToast } from 'primevue'
 import { incorrectFileTypeErrorToast } from '@/lib/primevue/data/toasts'

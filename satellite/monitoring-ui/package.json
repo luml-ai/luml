@@ -20,12 +20,12 @@
     "test:ui": "vitest --ui"
   },
   "dependencies": {
+    "@lucide/vue": "^1.84.0",
     "@luml/design-tokens": "*",
     "@primevue/themes": "^4.3.9",
     "@vueuse/core": "^14.1.0",
     "apexcharts": "^5.10.6",
     "axios": "^1.20.0",
-    "lucide-vue-next": "^0.460.0",
     "pinia": "^2.2.6",
     "primevue": "^4.4.1",
     "vue": "^3.5.12",

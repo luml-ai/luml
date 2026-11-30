@@ -15,7 +15,7 @@
 
 <script setup lang="ts">
 import { Button, useToast } from 'primevue'
-import { RotateCcw } from 'lucide-vue-next'
+import { RotateCcw } from '@lucide/vue'
 import { useRoute } from 'vue-router'
 import { computed, ref } from 'vue'
 import { errorToast } from '@/toasts'

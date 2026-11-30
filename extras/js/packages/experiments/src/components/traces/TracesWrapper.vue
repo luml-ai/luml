@@ -31,7 +31,7 @@
 import type { SortParams, TracesWrapperProps } from './traces.interface'
 import { computed, onBeforeMount, onBeforeUnmount, ref, watch } from 'vue'
 import { useToast, Skeleton } from 'primevue'
-import { ListTree } from 'lucide-vue-next'
+import { ListTree } from '@lucide/vue'
 import { showReadErrorToast } from '@/lib/primevue/data/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import { useAnnotationsStore } from '@/store/annotations'

@@ -135,7 +135,7 @@ import { Select, useToast, InputText, InputNumber, ToggleButton, ToggleSwitch } 
 import { computed, nextTick, onBeforeMount, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { FormField } from '@primevue/forms'
-import { Rocket, Info } from 'lucide-vue-next'
+import { Rocket, Info } from '@lucide/vue'
 import { useSatelliteFields } from '@/hooks/satellites/useSatelliteFields'
 import { watch } from 'vue'
 import { getMonitoringHint } from '../monitoring-hint'

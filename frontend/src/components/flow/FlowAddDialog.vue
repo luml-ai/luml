@@ -92,7 +92,7 @@ import type { DialogPassThroughOptions } from 'primevue'
 import type { LocalFlow } from '@/utils/services/LocalStorageService.interfaces'
 import { computed, ref } from 'vue'
 import { Button, Dialog, InputNumber, InputText } from 'primevue'
-import { Laptop, RadioTower } from 'lucide-vue-next'
+import { Laptop, RadioTower } from '@lucide/vue'
 import {
   isLocalFlowReachable,
   localFlowExistsMessage,

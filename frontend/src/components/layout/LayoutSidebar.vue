@@ -63,7 +63,7 @@
               target="_blank"
               class="menu-link menu-link--github"
             >
-              <Github :size="14" class="icon"></Github>
+              <GithubIcon :size="14" class="icon"></GithubIcon>
               <span class="menu-link__text">GitHub</span>
               <div v-if="getFormattedGithubStars !== null" class="menu-link__info">
                 <Star :size="10" />
@@ -93,7 +93,8 @@
 
 <script setup lang="ts">
 import type { Theme } from '@/stores/theme'
-import { ArrowLeftToLine, Github, Star } from 'lucide-vue-next'
+import { ArrowLeftToLine, Star } from '@lucide/vue'
+import { GithubIcon } from '@/components/icons/github-icon'
 import { computed, onBeforeMount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { SIDEBAR_SECTIONS, SIDEBAR_MENU_BOTTOM } from '@/constants/constants'

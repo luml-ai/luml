@@ -71,7 +71,7 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
 import { Message, Tag, Toast } from 'primevue'
-import { Info, TriangleAlert } from 'lucide-vue-next'
+import { Info, TriangleAlert } from '@lucide/vue'
 import { isSessionExpired } from './api'
 import MEmpty from './components/MEmpty.vue'
 import MErrorState from './components/MErrorState.vue'

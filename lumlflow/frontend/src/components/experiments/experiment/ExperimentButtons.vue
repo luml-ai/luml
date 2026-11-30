@@ -20,7 +20,7 @@
 
 <script setup lang="ts">
 import { Button, useConfirm, useToast } from 'primevue'
-import { Trash2, Bolt, Repeat } from 'lucide-vue-next'
+import { Trash2, Bolt, Repeat } from '@lucide/vue'
 import { computed } from 'vue'
 import { deleteExperimentConfirmOptions } from '@/confirm/confirm'
 import { useExperimentsStore } from '@/store/experiments'

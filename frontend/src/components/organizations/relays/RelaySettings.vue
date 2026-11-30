@@ -48,7 +48,7 @@ import {
 } from '@/lib/api/relays/interfaces'
 import { computed, ref } from 'vue'
 import { Button, ToggleSwitch, useConfirm, useToast } from 'primevue'
-import { Bolt } from 'lucide-vue-next'
+import { Bolt } from '@lucide/vue'
 import { useRelaysStore } from '@/stores/relays'
 import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
 import {

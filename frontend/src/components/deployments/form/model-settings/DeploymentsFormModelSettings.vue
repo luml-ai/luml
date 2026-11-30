@@ -200,7 +200,7 @@ import {
   Button,
 } from 'primevue'
 import { computed, onBeforeMount, ref, watch } from 'vue'
-import { HelpCircle, ChevronDown, ChevronUp, Plus, BellRing, Trash2 } from 'lucide-vue-next'
+import { HelpCircle, ChevronDown, ChevronUp, Plus, BellRing, Trash2 } from '@lucide/vue'
 import { useSecretsStore } from '@/stores/orbit-secrets'
 import { FnnxService } from '@/lib/fnnx/FnnxService'
 import { FormField } from '@primevue/forms'

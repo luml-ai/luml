@@ -74,7 +74,7 @@
 <script setup lang="ts">
 import type { SpanPayload, TraceSpan } from '@/interfaces/interfaces'
 import { computed, ref, shallowRef, watch } from 'vue'
-import { History } from 'lucide-vue-next'
+import { History } from '@lucide/vue'
 import { Tabs, TabList, Tab, TabPanels, TabPanel, useToast } from 'primevue'
 import { getErrorMessage, getFormattedTime, getSpanTypeData, safeParse } from '@/helpers/helpers'
 import { useAnnotationsStore } from '@/store/annotations'

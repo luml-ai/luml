@@ -27,7 +27,7 @@
 </template>
 
 <script setup lang="ts">
-import type { LucideIcon } from 'lucide-vue-next'
+import type { LucideIcon } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { OverlayBadge, Button, Popover } from 'primevue'
 import UiRadioSelect from '@/components/ui/UiRadioSelect.vue'

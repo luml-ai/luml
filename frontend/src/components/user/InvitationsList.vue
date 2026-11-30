@@ -61,7 +61,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import OwnershipTransferInvitations from './OwnershipTransferInvitations.vue'
-import { Trash2, Check } from 'lucide-vue-next'
+import { Trash2, Check } from '@lucide/vue'
 import { ProgressSpinner, useToast } from 'primevue'
 import { useInvitationsStore } from '@/stores/invitations'
 import { simpleErrorToast, simpleSuccessToast, simpleWardToast } from '@/lib/primevue/data/toasts'

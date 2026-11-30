@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { Dialog, InputText, Button } from 'primevue'
-import { Plus } from 'lucide-vue-next'
+import { Plus } from '@lucide/vue'
 import FolderPicker from './FolderPicker.vue'
 import { api } from '@/lib/api'
 import { getErrorMessage } from '@/helpers/helpers'

@@ -17,7 +17,7 @@
 <script setup lang="ts">
 import Toast from 'primevue/toast'
 import { useRouter } from 'vue-router'
-import { Check, Info, AlertTriangle, XCircle } from 'lucide-vue-next'
+import { Check, Info, AlertTriangle, XCircle } from '@lucide/vue'
 import DOMPurify from 'dompurify'
 
 const router = useRouter()

@@ -41,7 +41,7 @@
 
 <script setup lang="ts">
 import type { FilePreviewHeaderProps, FilePreviewHeaderEmits } from '../../interfaces/interfaces'
-import { Copy, Download } from 'lucide-vue-next'
+import { Copy, Download } from '@lucide/vue'
 import { formatFileSize } from '../../utils/fileTypes'
 import { Button } from 'primevue'
 

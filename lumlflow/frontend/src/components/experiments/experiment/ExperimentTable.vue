@@ -129,7 +129,7 @@
 import { DataTable, Column, type VirtualScrollerProps, type DataTableRowClickEvent } from 'primevue'
 import { useExperimentsStore } from '@/store/experiments'
 import { computed, onBeforeUnmount, watch } from 'vue'
-import { FileChartLine } from 'lucide-vue-next'
+import { FileChartLine } from '@lucide/vue'
 import { dateToText, durationToText } from '@/helpers/date'
 import { CONSTANTS_COLUMNS, getStatusIconInfo } from './experiment.const'
 import ColumnTags from '@/components/table/ColumnTags.vue'

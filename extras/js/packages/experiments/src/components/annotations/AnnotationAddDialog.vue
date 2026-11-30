@@ -18,7 +18,7 @@
 
 <script setup lang="ts">
 import type { AddAnnotationPayload, AnnotationFormInterface } from './annotations.interface'
-import { PencilIcon, PlusIcon } from 'lucide-vue-next'
+import { PencilIcon, PlusIcon } from '@lucide/vue'
 import { Button } from 'primevue'
 import UiRightDialog from '../ui/UiRightDialog.vue'
 import AnnotationForm from './form/AnnotationForm.vue'

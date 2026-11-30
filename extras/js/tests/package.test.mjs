@@ -31,6 +31,7 @@ for (const format of ['es', 'umd']) {
       ? [
           ...Object.keys(externals).filter((peer) => peer.startsWith('@codemirror/')),
           '@lezer/highlight',
+          '@lucide/vue',
           'jsonc-parser',
           'js-yaml',
           'hyparquet',
@@ -91,7 +92,7 @@ test('UMD builds use the browser globals exposed by peer packages', async () => 
     vue: 'Vue',
     primevue: 'PrimeVue',
     pinia: 'Pinia',
-    'lucide-vue-next': 'LucideVueNext',
+    '@lucide/vue': 'LucideVue',
     arquero: 'aq',
     dompurify: 'DOMPurify',
     marked: 'marked',

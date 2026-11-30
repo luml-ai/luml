@@ -28,7 +28,7 @@
 import { computed } from 'vue'
 import Message from 'primevue/message'
 import Button from 'primevue/button'
-import { CircleAlert, RotateCcw } from 'lucide-vue-next'
+import { CircleAlert, RotateCcw } from '@lucide/vue'
 import { SessionExpiredError } from '@/api'
 import { getErrorMessage } from '@/utils/errors'
 

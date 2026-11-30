@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
-import { Activity, Rocket } from 'lucide-vue-next'
+import { Activity, Rocket } from '@lucide/vue'
 import { SatelliteStatusEnum, type Satellite } from '@/lib/api/satellites/interfaces'
 import SatellitesCard from './SatellitesCard.vue'
 

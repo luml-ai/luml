@@ -34,7 +34,7 @@ import {
   FileImage,
   FileCode,
   ChevronDown,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { getFileType, type FileType } from '../utils/fileTypes'
 import type {
   FileNode as FileNodeType,

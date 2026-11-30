@@ -16,7 +16,7 @@
 <script setup lang="ts">
 import type { MenuItem } from 'primevue/menuitem'
 import { ref } from 'vue'
-import { EllipsisVertical } from 'lucide-vue-next'
+import { EllipsisVertical } from '@lucide/vue'
 import { Menu, type MenuPassThroughOptions } from 'primevue'
 
 const PT: MenuPassThroughOptions = {

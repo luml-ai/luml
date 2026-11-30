@@ -1,4 +1,4 @@
-import { X, PencilLine } from 'lucide-vue-next'
+import { X, PencilLine } from '@lucide/vue'
 import { computed, onMounted, ref, type Ref } from 'vue'
 
 export const useInputIcon = (

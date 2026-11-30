@@ -1,5 +1,5 @@
 import type { CellStaleState } from '@/api/slices/workspace/workspace.interface'
-import type { LucideIcon } from 'lucide-vue-next'
+import type { LucideIcon } from '@lucide/vue'
 import type { MenuPassThroughOptions, TabListPassThroughOptions } from 'primevue'
 import {
   AlertTriangle,
@@ -14,7 +14,7 @@ import {
   Save,
   StickyNote,
   Table2,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { NAME_REQUIRED_MESSAGE } from '@/constants/forms'
 
 export const CELL_STATE_LABELS: Record<CellStaleState, string> = {

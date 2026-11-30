@@ -1589,7 +1589,7 @@ test.describe('Flow functions on a store', () => {
       scope
         .locator('.header-right')
         .getByRole('button')
-        .filter({ has: page.locator('.lucide-pencil-icon') })
+        .filter({ has: page.locator('.lucide-pencil') })
 
     await test.step('the logged span annotation', async () => {
       await open(page, experimentPath(experiment, 'traces'))

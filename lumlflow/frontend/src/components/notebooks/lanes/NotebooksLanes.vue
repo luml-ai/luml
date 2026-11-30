@@ -19,7 +19,7 @@
 </template>
 
 <script setup lang="ts">
-import { ListTree } from 'lucide-vue-next'
+import { ListTree } from '@lucide/vue'
 import { Accordion, AccordionContent, AccordionHeader, AccordionPanel } from 'primevue'
 import { ACCORDION_CONTENT_PT, ACCORDION_HEADER_PT } from '@/prime-vue/pass-through/accordion.pt'
 import { useFlowStore } from '@/store/flow'

@@ -43,7 +43,7 @@ import type {
 import { computed, onBeforeMount, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useEvalsStore } from '../../store/evals'
 import { useDebounceFn } from '@vueuse/core'
-import { Braces } from 'lucide-vue-next'
+import { Braces } from '@lucide/vue'
 import { useAnnotationsStore } from '@/store/annotations'
 import { showReadErrorToast } from '@/lib/primevue/data/toasts'
 import { getErrorMessage } from '@/helpers/helpers'

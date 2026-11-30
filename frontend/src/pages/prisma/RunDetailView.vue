@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Button, Tag, Dialog, Message } from 'primevue'
-import { ArrowLeft, Play, X, GitMerge, RefreshCw } from 'lucide-vue-next'
+import { ArrowLeft, Play, X, GitMerge, RefreshCw } from '@lucide/vue'
 import { api } from '@/lib/api'
 import { usePrismaStore } from '@/stores/prisma'
 import { useUploadFlow } from '@/hooks/useUploadFlow'

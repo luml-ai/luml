@@ -35,7 +35,7 @@
 </template>
 
 <script setup lang="ts">
-import { ThumbsDown, ThumbsUp } from 'lucide-vue-next'
+import { ThumbsDown, ThumbsUp } from '@lucide/vue'
 import { computed } from 'vue'
 import { ProgressBar } from 'primevue'
 

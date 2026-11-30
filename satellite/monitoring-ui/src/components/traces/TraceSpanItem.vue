@@ -56,7 +56,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { ProgressBar } from 'primevue'
-import { ChevronDown, ChevronRight } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight } from '@lucide/vue'
 import type { TraceSpan, TraceSpanNode } from '@/api/monitoring/interfaces'
 import type { TraceSpanRange } from '@/types/traces'
 import { getSpanBar, getSpanTypeData, isFailedSpan } from '@/utils/traces'

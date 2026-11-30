@@ -13,7 +13,7 @@
 
 <script setup lang="ts">
 import { AnalyticsService, AnalyticsTrackKeysEnum } from '@/lib/analytics/AnalyticsService'
-import { ArrowLeft, LogOut } from 'lucide-vue-next'
+import { ArrowLeft, LogOut } from '@lucide/vue'
 import { useRoute, useRouter } from 'vue-router'
 
 type Emits = {

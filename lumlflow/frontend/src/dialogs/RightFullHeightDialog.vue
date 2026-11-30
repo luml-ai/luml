@@ -21,9 +21,9 @@
 </template>
 
 <script setup lang="ts">
-import type { LucideIcon } from 'lucide-vue-next'
+import type { LucideIcon } from '@lucide/vue'
 import { Dialog, type DialogPassThroughOptions } from 'primevue'
-import { X } from 'lucide-vue-next'
+import { X } from '@lucide/vue'
 
 interface Props {
   title: string

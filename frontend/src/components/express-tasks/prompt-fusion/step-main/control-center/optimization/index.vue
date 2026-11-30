@@ -82,7 +82,7 @@
 <script setup lang="ts">
 import { getErrorMessage } from '@/helpers/helpers'
 import { computed, onBeforeMount, onBeforeUnmount, ref, watch } from 'vue'
-import { SlidersHorizontal, X } from 'lucide-vue-next'
+import { SlidersHorizontal, X } from '@lucide/vue'
 import { promptFusionService } from '@/lib/promt-fusion/PromptFusionService'
 import { WebworkerInterruptedError } from '@/lib/data-processing/DataProcessingWorker'
 import { EvaluationModesEnum, ModelTypeEnum } from '@/lib/promt-fusion/prompt-fusion.interfaces'

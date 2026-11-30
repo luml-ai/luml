@@ -48,7 +48,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { Button, Divider } from 'primevue'
-import { CirclePlus } from 'lucide-vue-next'
+import { CirclePlus } from '@lucide/vue'
 import { useVueFlow } from '@vue-flow/core'
 import UiZoom from '../ui/UiZoom.vue'
 import UiPointerSelect from '../ui/UiPointerSelect.vue'

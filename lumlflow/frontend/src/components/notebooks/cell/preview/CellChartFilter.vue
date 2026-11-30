@@ -39,7 +39,7 @@
 import type { CellChartFilterProps } from './preview.interface'
 import { ref, useId, useTemplateRef } from 'vue'
 import { Button, Popover, ToggleSwitch } from 'primevue'
-import { Settings2 } from 'lucide-vue-next'
+import { Settings2 } from '@lucide/vue'
 import { POPOVER_WITHOUT_ARROW_PT } from '@/prime-vue/pass-through/popover.pt'
 
 defineProps<CellChartFilterProps>()

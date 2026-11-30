@@ -92,7 +92,7 @@
 </template>
 
 <script setup lang="ts">
-import { ZoomIn, ZoomOut, Pointer, MousePointer2, CirclePlus } from 'lucide-vue-next'
+import { ZoomIn, ZoomOut, Pointer, MousePointer2, CirclePlus } from '@lucide/vue'
 import { useVueFlow } from '@vue-flow/core'
 import { computed, ref, watch } from 'vue'
 import { NodeTypeEnum, PROMPT_NODES_ICONS } from '../interfaces'

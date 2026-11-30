@@ -47,7 +47,7 @@
 import type { ToolbarEmits, ToolbarProps } from './evals.interface'
 import type { FilterItem } from '../table/filter/filter.interface'
 import { Button, IconField, InputIcon, InputText } from 'primevue'
-import { Bolt, Download, Search } from 'lucide-vue-next'
+import { Bolt, Download, Search } from '@lucide/vue'
 import { computed } from 'vue'
 import { useEvalsStore } from '@/store/evals'
 import TableEditColumns from '../table/TableEditColumns.vue'

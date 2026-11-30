@@ -54,7 +54,7 @@
 import type { AxiosError } from 'axios'
 import type { ArtifactListed, ArtifactTypeEnum } from '@/lib/api/artifacts/interfaces'
 import { IconField, InputIcon, InputText, Select, useToast } from 'primevue'
-import { Search } from 'lucide-vue-next'
+import { Search } from '@lucide/vue'
 import { computed, onBeforeMount, ref, watch } from 'vue'
 import { ARTIFACT_TYPE_OPTIONS } from '../orbits/tabs/registry/collection/artifacts-table/models-table.data'
 import { useArtifactsList } from '@/hooks/useArtifactsList'

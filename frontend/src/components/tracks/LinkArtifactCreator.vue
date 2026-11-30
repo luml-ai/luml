@@ -56,7 +56,7 @@ import { Button, Dialog, IconField, InputIcon, InputText, useToast } from 'prime
 import { computed, ref, watch } from 'vue'
 import { useArtifactLinksStore } from '@/stores/artifact-links/artifact-links'
 import { useOrbitsStore } from '@/stores/orbits'
-import { Search } from 'lucide-vue-next'
+import { Search } from '@lucide/vue'
 import { useArtifactsList } from '@/hooks/useArtifactsList'
 import { useRoute } from 'vue-router'
 import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'

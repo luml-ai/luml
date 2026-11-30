@@ -73,7 +73,7 @@ import {
   Send,
   Trash2,
   Workflow,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { deleteCellConfirmOptions } from '@/confirm/confirm'
 import { errorToast, successToast } from '@/toasts'
 import { useFlowStore } from '@/store/flow'

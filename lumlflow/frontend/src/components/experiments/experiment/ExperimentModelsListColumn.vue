@@ -29,7 +29,7 @@
 </template>
 
 <script setup lang="ts">
-import { CircuitBoardIcon } from 'lucide-vue-next'
+import { CircuitBoardIcon } from '@lucide/vue'
 import { computed, useTemplateRef } from 'vue'
 import { Tag, Popover } from 'primevue'
 import { useModelCardStore } from '@/store/model-card'

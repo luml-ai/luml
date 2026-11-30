@@ -55,7 +55,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Button, Dialog, useToast } from 'primevue'
-import { Trash2 } from 'lucide-vue-next'
+import { Trash2 } from '@lucide/vue'
 import { useOrganizationStore } from '@/stores/organization'
 import { useInvitationsStore } from '@/stores/invitations'
 import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'

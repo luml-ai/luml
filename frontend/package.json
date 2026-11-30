@@ -26,6 +26,7 @@
   "dependencies": {
     "@fnnx-ai/common": "^0.0.1",
     "@fnnx-ai/web": "^0.0.2",
+    "@lucide/vue": "^1.84.0",
     "@luml/attachments": "*",
     "@luml/design-tokens": "*",
     "@luml/experiments": "*",
@@ -52,7 +53,6 @@
     "idb": "^8.0.3",
     "js-yaml": "^5.4.1",
     "jszip": "^3.10.1",
-    "lucide-vue-next": "^0.460.0",
     "marked": "^17.0.0",
     "mock-json-schema": "^1.1.2",
     "parquet-wasm": "^0.7.1",

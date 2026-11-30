@@ -1,4 +1,4 @@
-import { CircleArrowDown, CircleArrowUp, FileText, ChartBar, Smile, Target } from 'lucide-vue-next'
+import { CircleArrowDown, CircleArrowUp, FileText, ChartBar, Smile, Target } from '@lucide/vue'
 
 export const COLUMNS_ICONS = {
   inputs: CircleArrowDown,

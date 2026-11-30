@@ -42,7 +42,7 @@
 import { computed, ref, useTemplateRef, watch, type Component } from 'vue'
 import { Button, SplitButton, useToast, type SplitButtonPassThroughOptions } from 'primevue'
 import type { MenuItem } from 'primevue/menuitem'
-import { FilePlus, FolderPlus, Plus } from 'lucide-vue-next'
+import { FilePlus, FolderPlus, Plus } from '@lucide/vue'
 import CreateNewFlow from '@/components/workspace/CreateNewFlow.vue'
 import CreateEntryDialog from '@/components/workspace/folder/CreateEntryDialog.vue'
 import { operationError } from '@/components/workspace/folder/operations'

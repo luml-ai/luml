@@ -68,7 +68,7 @@ import {
   useConfirm,
   type AutoCompleteCompleteEvent,
 } from 'primevue'
-import { Bolt } from 'lucide-vue-next'
+import { Bolt } from '@lucide/vue'
 import { Form } from '@primevue/forms'
 import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
 import { deleteArtifactConfirmOptions } from '@/lib/primevue/data/confirm'

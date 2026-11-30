@@ -17,7 +17,7 @@
 
 <script setup lang="ts">
 import { ROUTE_NAMES } from '@/router/router.const'
-import { FlaskConical, Notebook } from 'lucide-vue-next'
+import { FlaskConical, Notebook } from '@lucide/vue'
 import { Tabs, TabList, Tab, type TabListPassThroughOptions } from 'primevue'
 import { useRoute } from 'vue-router'
 import { computed } from 'vue'

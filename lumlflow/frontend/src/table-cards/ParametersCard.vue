@@ -32,7 +32,7 @@
 <script setup lang="ts">
 import { Card, IconField, InputText, InputIcon, DataTable, Column } from 'primevue'
 import { computed, ref } from 'vue'
-import { Search } from 'lucide-vue-next'
+import { Search } from '@lucide/vue'
 
 interface Props {
   parameters: { name: string; value: string | number }[]

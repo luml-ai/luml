@@ -15,7 +15,7 @@
 <script setup lang="ts">
 import type { LumlFile } from '@/lib/databases/database.interfaces'
 import { SplitButton } from 'primevue'
-import { CloudDownload } from 'lucide-vue-next'
+import { CloudDownload } from '@lucide/vue'
 import { DatabaseService } from '@/lib/databases/DatabaseService'
 import { downloadFileFromBlob } from '@/helpers/helpers'
 import { useOrganizationStore } from '@/stores/organization'

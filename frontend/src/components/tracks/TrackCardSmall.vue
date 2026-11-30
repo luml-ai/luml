@@ -31,7 +31,7 @@
 
 <script setup lang="ts">
 import type { Track } from '@/lib/api/orbit-tracks/interfaces'
-import { Database, History, TrainTrack } from 'lucide-vue-next'
+import { Database, History, TrainTrack } from '@lucide/vue'
 import { getLastUpdateText } from '@/helpers/helpers'
 import { TRACK_TYPE_CONFIG } from './tracks.const'
 import UiId from '../ui/UiId.vue'

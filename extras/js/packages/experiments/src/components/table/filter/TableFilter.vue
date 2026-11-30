@@ -76,7 +76,7 @@ import {
 import type { ValidateResponseItem } from '@/interfaces/interfaces'
 import { computed, onBeforeMount, ref } from 'vue'
 import { Button, OverlayBadge, Popover, useToast } from 'primevue'
-import { Filter, ChevronDown, ChevronUp, Plus, FilterX } from 'lucide-vue-next'
+import { Filter, ChevronDown, ChevronUp, Plus, FilterX } from '@lucide/vue'
 import { v4 as uuidv4 } from 'uuid'
 import { formSchema } from './filter.const'
 import { mapZodErrors } from '@/helpers/forms'

@@ -51,7 +51,7 @@
 import type { RouteLocationRaw } from 'vue-router'
 import type { OrbitCollectionTypeEnum } from '@/lib/api/orbit-collections/interfaces'
 import { Button, Tag } from 'primevue'
-import { Bolt, Database, History } from 'lucide-vue-next'
+import { Bolt, Database, History } from '@lucide/vue'
 import { COLLECTION_TYPE_CONFIG } from '../orbits/tabs/registry/collection.const'
 import { computed } from 'vue'
 import { getLastUpdateText } from '@/helpers/helpers'

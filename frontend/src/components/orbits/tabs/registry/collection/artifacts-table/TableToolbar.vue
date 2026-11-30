@@ -97,7 +97,7 @@
 <script setup lang="ts">
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import { useOrbitsStore } from '@/stores/orbits'
-import { Bolt, Download, Repeat, Rocket, Trash2 } from 'lucide-vue-next'
+import { Bolt, Download, Repeat, Rocket, Trash2 } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import {
   ArtifactStatusEnum,

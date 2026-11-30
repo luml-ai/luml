@@ -36,7 +36,7 @@ import {
   Split,
   Trash2,
   User,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { useFlowStore } from '@/store/flow'
 
 const flowStore = useFlowStore()

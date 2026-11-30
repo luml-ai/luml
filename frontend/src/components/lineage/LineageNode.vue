@@ -51,7 +51,7 @@
 <script setup lang="ts">
 import type { LineageNodeVariant } from './lineage.interface'
 import { ArtifactTypeEnum, type ArtifactTrack } from '@/lib/api/artifacts/interfaces'
-import { Ellipsis, Folders, Rocket, TrainTrack } from 'lucide-vue-next'
+import { Ellipsis, Folders, Rocket, TrainTrack } from '@lucide/vue'
 import { Button, Menu } from 'primevue'
 import { computed, ref } from 'vue'
 import { LINEAGE_NODE_ICONS } from './lineage.data'

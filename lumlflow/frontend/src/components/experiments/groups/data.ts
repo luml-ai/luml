@@ -1,4 +1,4 @@
-import { Bell, ChartColumnBig, Link, Zap } from 'lucide-vue-next'
+import { Bell, ChartColumnBig, Link, Zap } from '@lucide/vue'
 import lumlflowQuickstart from '@/docs/lumlflow_quickstart.md?raw'
 import lumlflowLlmEvaluation from '@/docs/llm_evaluation_lumlflow.md?raw'
 import lumlflowTeamCollaboration from '@/docs/registry_module_draft.md?raw'

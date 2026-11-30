@@ -31,7 +31,7 @@
 
 <script setup lang="ts">
 import type { OrbitCollectionTypeEnum } from '@/lib/api/orbit-collections/interfaces'
-import { Database, Folders, History } from 'lucide-vue-next'
+import { Database, Folders, History } from '@lucide/vue'
 import { computed } from 'vue'
 import { getLastUpdateText } from '@/helpers/helpers'
 import { COLLECTION_TYPE_CONFIG } from './collection.const'

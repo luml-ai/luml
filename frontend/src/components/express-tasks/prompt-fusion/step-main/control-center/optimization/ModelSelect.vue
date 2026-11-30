@@ -45,7 +45,7 @@ import {
   type ProviderWithModels,
 } from '@/lib/promt-fusion/prompt-fusion.interfaces'
 import { computed, onBeforeMount, onBeforeUnmount, ref, watch } from 'vue'
-import { Bolt } from 'lucide-vue-next'
+import { Bolt } from '@lucide/vue'
 import { promptFusionService } from '@/lib/promt-fusion/PromptFusionService'
 
 type Props = {

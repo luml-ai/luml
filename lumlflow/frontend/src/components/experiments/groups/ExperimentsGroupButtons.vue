@@ -20,7 +20,7 @@
 
 <script setup lang="ts">
 import { Button, useConfirm } from 'primevue'
-import { Trash2, Bolt, Repeat } from 'lucide-vue-next'
+import { Trash2, Bolt, Repeat } from '@lucide/vue'
 import { useGroupsStore } from '@/store/groups'
 import { computed } from 'vue'
 import { deleteGroupConfirmOptions } from '@/confirm/confirm'

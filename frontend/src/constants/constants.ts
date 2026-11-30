@@ -8,7 +8,7 @@ import {
   Rocket,
   Satellite,
   ChartSpline,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import TabularClassificationIcon from '@/assets/img/cards-icons/tabular-classification.svg'
 import TabularRegressionIcon from '@/assets/img/cards-icons/tabular-regression.svg'
 import ForecastingIcon from '@/assets/img/cards-icons/forecasting.svg'

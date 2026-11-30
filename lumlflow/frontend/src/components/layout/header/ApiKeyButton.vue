@@ -17,7 +17,7 @@
 </template>
 
 <script setup lang="ts">
-import { KeyRound } from 'lucide-vue-next'
+import { KeyRound } from '@lucide/vue'
 import { Button } from 'primevue'
 import { useAuthStore } from '@/store/auth'
 import { onBeforeMount, ref } from 'vue'

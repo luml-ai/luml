@@ -65,7 +65,7 @@
 import 'github-markdown-css/github-markdown.css'
 import { computed, inject, ref } from 'vue'
 import { Select, Button } from 'primevue'
-import { Copy, CopyCheck, Download } from 'lucide-vue-next'
+import { Copy, CopyCheck, Download } from '@lucide/vue'
 import { marked } from 'marked'
 import { isYamlLike, jsonToYaml, MarkdownRendererKey, tryParseJson } from '../../helpers/texts'
 import DOMPurify from 'dompurify'

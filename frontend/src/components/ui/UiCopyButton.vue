@@ -14,7 +14,7 @@
 <script setup lang="ts">
 import { simpleErrorToast } from '@/lib/primevue/data/toasts'
 import { ref } from 'vue'
-import { Check, Copy } from 'lucide-vue-next'
+import { Check, Copy } from '@lucide/vue'
 import { Button, useToast } from 'primevue'
 
 const toast = useToast()

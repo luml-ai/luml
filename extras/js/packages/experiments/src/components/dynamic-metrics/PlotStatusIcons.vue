@@ -16,7 +16,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { CircleAlert, TriangleAlert } from 'lucide-vue-next'
+import { CircleAlert, TriangleAlert } from '@lucide/vue'
 
 type Props = {
   /** Steps per bucket of the aggregated data on screen; null when nothing is aggregated. */

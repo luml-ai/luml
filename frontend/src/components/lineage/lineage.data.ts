@@ -1,5 +1,5 @@
 import { ArtifactTypeEnum } from '@/lib/api/artifacts/interfaces'
-import { CircuitBoard, FlaskConical, FileChartColumn } from 'lucide-vue-next'
+import { CircuitBoard, FlaskConical, FileChartColumn } from '@lucide/vue'
 import type { DialogPassThroughOptions } from 'primevue'
 
 /**

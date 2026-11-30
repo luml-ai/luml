@@ -26,7 +26,7 @@
 </template>
 
 <script setup lang="ts">
-import { MousePointer2, Pointer } from 'lucide-vue-next'
+import { MousePointer2, Pointer } from '@lucide/vue'
 import { Button } from 'primevue'
 
 const modelValue = defineModel<'pointer' | 'hand'>('modelValue', { required: true })

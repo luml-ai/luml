@@ -17,7 +17,7 @@
           class="p-2! text-color! hover:text-muted-color! hover:bg-transparent! active:bg-transparent! no-underline!"
           variant="text"
         >
-          <Github :size="14" />
+          <GithubIcon :size="14" />
           GitHub
         </Button>
         <Button
@@ -39,7 +39,8 @@
 </template>
 
 <script setup lang="ts">
-import { Github, File } from 'lucide-vue-next'
+import { File } from '@lucide/vue'
+import { GithubIcon } from '@/components/icons/github-icon'
 import Button from 'primevue/button'
 import { useRoute } from 'vue-router'
 import logo from '@/assets/img/logo.svg'

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch, onMounted, computed } from 'vue'
 import { InputText, InputNumber, Textarea, Select, Checkbox } from 'primevue'
-import { ChevronDown, ChevronUp } from 'lucide-vue-next'
+import { ChevronDown, ChevronUp } from '@lucide/vue'
 import type { AgentRepository, Agent } from '@/lib/api/prisma/prisma.interfaces'
 import type { Orbit } from '@/lib/api/api.interfaces'
 import type { OrbitCollection } from '@/lib/api/orbit-collections/interfaces'

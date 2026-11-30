@@ -32,7 +32,7 @@
 
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { Bell } from 'lucide-vue-next'
+import { Bell } from '@lucide/vue'
 import { Dialog } from 'primevue'
 import { useRoute, useRouter } from 'vue-router'
 import { useInvitationsStore } from '@/stores/invitations'

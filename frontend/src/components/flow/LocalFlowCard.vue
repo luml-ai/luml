@@ -34,7 +34,7 @@
 import type { LocalFlow } from '@/utils/services/LocalStorageService.interfaces'
 import { computed } from 'vue'
 import { Button } from 'primevue'
-import { ExternalLink, Trash2 } from 'lucide-vue-next'
+import { ExternalLink, Trash2 } from '@lucide/vue'
 import { localFlowKey, localFlowUrl } from '@/stores/local-flows'
 import FlowCard from './FlowCard.vue'
 

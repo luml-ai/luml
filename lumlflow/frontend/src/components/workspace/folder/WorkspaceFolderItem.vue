@@ -94,7 +94,7 @@ import {
   Link2,
   Package,
   Sheet,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { dateToText } from '@/helpers/date'
 import { getSizeText } from '@/helpers/string'
 import { ROUTE_NAMES } from '@/router/router.const'

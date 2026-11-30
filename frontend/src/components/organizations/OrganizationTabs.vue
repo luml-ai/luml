@@ -18,7 +18,7 @@
 
 <script setup lang="ts">
 import { Tabs, TabList, Tab, type TabPassThroughOptions } from 'primevue'
-import { Users, Orbit, FolderDot, RadioTower } from 'lucide-vue-next'
+import { Users, Orbit, FolderDot, RadioTower } from '@lucide/vue'
 import { useRoute } from 'vue-router'
 
 const tabsListPT = {

@@ -1,4 +1,4 @@
-import { Bot, Circle, MessageSquareMore, Ruler, Shuffle, Wrench } from 'lucide-vue-next'
+import { Bot, Circle, MessageSquareMore, Ruler, Shuffle, Wrench } from '@lucide/vue'
 import {
   SectionState,
   SpanTypeEnum,

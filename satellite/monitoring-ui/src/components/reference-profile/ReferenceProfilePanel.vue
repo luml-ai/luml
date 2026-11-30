@@ -35,7 +35,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Maximize2 } from 'lucide-vue-next'
+import { Maximize2 } from '@lucide/vue'
 import Button from 'primevue/button'
 import type { ReferenceProfileResponse } from '@/api/monitoring/interfaces'
 import { REFERENCE_PROFILE_CONTENT_HEIGHT } from '@/constants/reference-profile'

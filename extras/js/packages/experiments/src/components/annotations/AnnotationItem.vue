@@ -41,7 +41,7 @@
 <script setup lang="ts">
 import { AnnotationKind, AnnotationValueType, type Annotation } from './annotations.interface'
 import { computed, ref } from 'vue'
-import { ChevronDown, Target, ThumbsDown, ThumbsUp } from 'lucide-vue-next'
+import { ChevronDown, Target, ThumbsDown, ThumbsUp } from '@lucide/vue'
 import AnnotationOptions from './AnnotationOptions.vue'
 import { getLastUpdateText } from '@/helpers/helpers'
 

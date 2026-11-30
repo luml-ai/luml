@@ -29,7 +29,7 @@
 
 <script setup lang="ts">
 import type { Theme } from '@/stores/theme'
-import { Sun, Moon } from 'lucide-vue-next'
+import { Sun, Moon } from '@lucide/vue'
 
 type Props = {
   modelValue: Theme

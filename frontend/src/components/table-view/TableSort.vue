@@ -76,7 +76,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { ArrowDownUp, Trash2, Plus } from 'lucide-vue-next'
+import { ArrowDownUp, Trash2, Plus } from '@lucide/vue'
 
 type Props = {
   columns: string[]

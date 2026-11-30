@@ -25,7 +25,7 @@
 
 <script setup lang="ts">
 import { ProviderStatus, type BaseProviderInfo } from '@/lib/promt-fusion/prompt-fusion.interfaces'
-import { Bolt } from 'lucide-vue-next'
+import { Bolt } from '@lucide/vue'
 import { promptFusionService } from '@/lib/promt-fusion/PromptFusionService'
 
 type Props = {

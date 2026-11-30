@@ -26,7 +26,7 @@
 import { simpleErrorToast } from '@/lib/primevue/data/toasts'
 import { deploymentErrorDialogPt } from '../deployments.const'
 import { Button, Dialog, useToast } from 'primevue'
-import { Copy, CopyCheck } from 'lucide-vue-next'
+import { Copy, CopyCheck } from '@lucide/vue'
 import { computed, ref } from 'vue'
 
 const toast = useToast()

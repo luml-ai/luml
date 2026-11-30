@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Button } from 'primevue'
-import { FolderGit, Trash2, Plus } from 'lucide-vue-next'
+import { FolderGit, Trash2, Plus } from '@lucide/vue'
 import type { AgentRepository } from '@/lib/api/prisma/prisma.interfaces'
 
 type Props = {

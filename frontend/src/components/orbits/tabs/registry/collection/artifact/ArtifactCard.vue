@@ -40,7 +40,7 @@
 import { type ArtifactListed } from '@/lib/api/artifacts/interfaces'
 import { computed } from 'vue'
 import { ARTIFACT_TYPE_TAGS_CONFIG } from '../artifacts-table/models-table.data'
-import { Check, CirclePlus, FileIcon, Folders } from 'lucide-vue-next'
+import { Check, CirclePlus, FileIcon, Folders } from '@lucide/vue'
 import { cutStringOnMiddle } from '@/helpers/helpers'
 import { Button, Tag } from 'primevue'
 

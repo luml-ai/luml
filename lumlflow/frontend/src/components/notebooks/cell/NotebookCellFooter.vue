@@ -34,7 +34,7 @@
 <script setup lang="ts">
 import type { NotebookCellFooterProps } from '@/components/notebooks/cell/cell.interface'
 import { computed, ref } from 'vue'
-import { Play } from 'lucide-vue-next'
+import { Play } from '@lucide/vue'
 import { Button } from 'primevue'
 import { useToast } from 'primevue/usetoast'
 import { errorToast, successToast } from '@/toasts'

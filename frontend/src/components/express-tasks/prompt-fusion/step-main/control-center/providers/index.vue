@@ -33,7 +33,7 @@ import {
   getProviders,
   loadProviders,
 } from '@/lib/promt-fusion/prompt-fusion.data'
-import { Brain } from 'lucide-vue-next'
+import { Brain } from '@lucide/vue'
 import { saveProviderSettings } from '@/lib/promt-fusion/provider-settings.storage'
 import { promptFusionService } from '@/lib/promt-fusion/PromptFusionService'
 import ProviderItem from './ProviderItem.vue'

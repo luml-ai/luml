@@ -67,7 +67,7 @@
 import { getErrorMessage } from '@/helpers/helpers'
 import { computed, ref } from 'vue'
 import { Button, Dialog, InputText, Select, useToast } from 'primevue'
-import { Plus } from 'lucide-vue-next'
+import { Plus } from '@lucide/vue'
 import { zodResolver } from '@primevue/forms/resolvers/zod'
 import { Form, type FormSubmitEvent } from '@primevue/forms'
 import { z } from 'zod'

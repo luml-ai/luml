@@ -24,7 +24,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ChevronRight } from 'lucide-vue-next'
+import { ChevronRight } from '@lucide/vue'
 import {
   JSON_COPY_MIN_LENGTH,
   JSON_TREE_AUTO_OPEN_DEPTH,

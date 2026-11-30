@@ -24,7 +24,7 @@
 </template>
 
 <script setup lang="ts">
-import type { LucideIcon } from 'lucide-vue-next'
+import type { LucideIcon } from '@lucide/vue'
 import { Card, Dialog } from 'primevue'
 import { computed, ref } from 'vue'
 import { marked } from 'marked'

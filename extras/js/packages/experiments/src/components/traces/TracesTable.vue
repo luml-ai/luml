@@ -278,7 +278,7 @@
 </template>
 
 <script setup lang="ts">
-import { Braces, ChevronDown, ChevronUp, Smile, Target } from 'lucide-vue-next'
+import { Braces, ChevronDown, ChevronUp, Smile, Target } from '@lucide/vue'
 import {
   DataTable,
   Column,

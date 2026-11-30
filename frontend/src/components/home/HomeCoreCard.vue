@@ -41,7 +41,7 @@
 </template>
 
 <script setup lang="ts">
-import { Activity, ArrowRight, Folders, Rocket } from 'lucide-vue-next'
+import { Activity, ArrowRight, Folders, Rocket } from '@lucide/vue'
 import type { QuickStartStep, QuickStartStepEnum } from '@/hooks/useQuickStart'
 import coreImage from '@/assets/img/home/core.svg'
 

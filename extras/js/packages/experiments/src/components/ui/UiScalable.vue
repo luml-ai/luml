@@ -15,7 +15,7 @@
 
 <script setup lang="ts">
 import { Dialog } from 'primevue'
-import { Minimize2 } from 'lucide-vue-next'
+import { Minimize2 } from '@lucide/vue'
 
 type Props = {
   title: string

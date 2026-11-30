@@ -44,7 +44,7 @@ import {
 import { computed, ref } from 'vue'
 import { Button, useConfirm, useToast } from 'primevue'
 import { BucketValidationError, useBucketsStore } from '@/stores/buckets'
-import { Bolt } from 'lucide-vue-next'
+import { Bolt } from '@lucide/vue'
 import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
 import { deleteBucketConfirmOptions } from '@/lib/primevue/data/confirm'
 import { getErrorMessage } from '@/helpers/helpers'

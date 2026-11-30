@@ -77,7 +77,7 @@ import { useSecretsStore } from '@/stores/orbit-secrets'
 import type { OrbitSecret } from '@/lib/api/orbit-secrets/interfaces'
 import SecretEditor from './SecretsEditor.vue'
 import SecretModal from './SecretModal.vue'
-import { Eye, Bolt } from 'lucide-vue-next'
+import { Eye, Bolt } from '@lucide/vue'
 import { SECRET_MASK } from './secretMask'
 
 const secretsStore = useSecretsStore()

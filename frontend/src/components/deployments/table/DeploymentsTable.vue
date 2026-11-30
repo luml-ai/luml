@@ -233,7 +233,7 @@ import { FilterMatchMode } from '@primevue/core/api'
 import { useOrbitsStore } from '@/stores/orbits'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import { computed, onBeforeMount, ref, watch } from 'vue'
-import { Search, Bolt, TriangleAlert, Braces, Activity, CircleStop, Trash2 } from 'lucide-vue-next'
+import { Search, Bolt, TriangleAlert, Braces, Activity, CircleStop, Trash2 } from '@lucide/vue'
 import {
   DeploymentStatusEnum,
   MonitoringMode,

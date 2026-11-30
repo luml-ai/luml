@@ -58,7 +58,7 @@
 import { RelayKindEnum, RelayStatusEnum } from '@/lib/api/relays/interfaces'
 import { useRelaysStore } from '@/stores/relays'
 import { useToast, Tag } from 'primevue'
-import { Cable } from 'lucide-vue-next'
+import { Cable } from '@lucide/vue'
 import { onMounted } from 'vue'
 import { simpleErrorToast } from '@/lib/primevue/data/toasts'
 import { getErrorMessage } from '@/helpers/helpers'

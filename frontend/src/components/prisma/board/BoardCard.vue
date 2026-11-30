@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Tag, Button } from 'primevue'
-import { Waypoints, ListTodo, Play, Trash2 } from 'lucide-vue-next'
+import { Waypoints, ListTodo, Play, Trash2 } from '@lucide/vue'
 import { type BoardItem, statusSeverity } from './board.types'
 
 const props = defineProps<{

@@ -36,7 +36,7 @@
 </template>
 
 <script setup lang="ts">
-import { Target } from 'lucide-vue-next'
+import { Target } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { InputText, ToggleSwitch, Checkbox, Button, Divider } from 'primevue'
 import { cutStringOnMiddle } from '@/helpers/helpers'

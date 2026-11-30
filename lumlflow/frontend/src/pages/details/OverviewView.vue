@@ -80,7 +80,7 @@
 
 <script setup lang="ts">
 import { Card, Tag } from 'primevue'
-import { Copy, FileChartLine, Check, Timer, CircleX } from 'lucide-vue-next'
+import { Copy, FileChartLine, Check, Timer, CircleX } from '@lucide/vue'
 import UploadButton from '@/components/upload/UploadButton.vue'
 import { dateToText, durationToText } from '@/helpers/date'
 import { cutStringOnMiddle } from '@/helpers/string'

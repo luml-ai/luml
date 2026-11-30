@@ -26,7 +26,7 @@
 <script setup lang="ts">
 import type { ArtifactTypeEnum } from '@/lib/api/artifacts/interfaces'
 import { IconField, InputText, InputIcon, MultiSelect } from 'primevue'
-import { Search } from 'lucide-vue-next'
+import { Search } from '@lucide/vue'
 import { TRACKS_TYPE_OPTIONS, TRACKS_TYPE_SELECT_PT } from './tracks.const'
 
 const search = defineModel<string>('search')

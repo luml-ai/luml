@@ -24,7 +24,7 @@
 </template>
 
 <script setup lang="ts">
-import { Pause, Play } from 'lucide-vue-next'
+import { Pause, Play } from '@lucide/vue'
 import { Button } from 'primevue'
 import { ref } from 'vue'
 import { useToast } from 'primevue/usetoast'

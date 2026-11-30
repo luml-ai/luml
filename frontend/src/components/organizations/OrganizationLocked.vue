@@ -12,7 +12,7 @@
 
 <script setup lang="ts">
 import { useLayout } from '@/hooks/useLayout'
-import { Lock } from 'lucide-vue-next'
+import { Lock } from '@lucide/vue'
 import { Button } from 'primevue'
 import { computed } from 'vue'
 

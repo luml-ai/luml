@@ -77,7 +77,7 @@ vi.mock('@primevue/forms/resolvers/zod', () => ({
   zodResolver: vi.fn(() => vi.fn()),
 }))
 
-vi.mock('lucide-vue-next', () => ({
+vi.mock('@lucide/vue', () => ({
   Orbit: {
     name: 'Orbit',
     props: ['size', 'color'],

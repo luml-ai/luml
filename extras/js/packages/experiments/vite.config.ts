@@ -38,7 +38,7 @@ export default defineConfig({
           vue: 'Vue',
           primevue: 'PrimeVue',
           pinia: 'Pinia',
-          'lucide-vue-next': 'LucideVueNext',
+          '@lucide/vue': 'LucideVue',
           arquero: 'aq',
           dompurify: 'DOMPurify',
           marked: 'marked',

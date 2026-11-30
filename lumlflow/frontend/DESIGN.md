@@ -65,7 +65,7 @@ The approved set — everything Experiments uses, and nothing else:
 > `Listbox` · `IconField`/`InputIcon` · `Divider` · `Message` · `ConfirmDialog` ·
 > `Skeleton` · `Avatar` · `useToast` / `useConfirm`
 
-Import from the `'primevue'` barrel. Icons are `lucide-vue-next` at `:size="14"` — the
+Import from the `'primevue'` barrel. Icons are `@lucide/vue` at `:size="14"` — the
 reference's own workhorse — with 16 where an icon leads a heading. 11, 12 and 13 were
 the flow tree's private sizes and are gone.
 

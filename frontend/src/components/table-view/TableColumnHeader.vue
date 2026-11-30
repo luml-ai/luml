@@ -72,9 +72,9 @@
 
 <script setup lang="ts">
 import type { MenuItem } from 'primevue/menuitem'
-import type { LucideIcon } from 'lucide-vue-next'
+import type { LucideIcon } from '@lucide/vue'
 import { PROMPT_NODES_ICONS } from '@/components/express-tasks/prompt-fusion/interfaces'
-import { Blocks, CalendarFold, CaseUpper, Hash, Target, EllipsisVertical } from 'lucide-vue-next'
+import { Blocks, CalendarFold, CaseUpper, Hash, Target, EllipsisVertical } from '@lucide/vue'
 import { Menu } from 'primevue'
 import { computed, ref } from 'vue'
 import type { ColumnType, PromptFusionColumn } from '@/hooks/useDataTable'

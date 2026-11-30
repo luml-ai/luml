@@ -30,7 +30,7 @@
 <script setup lang="ts">
 import type { PageState } from 'primevue'
 import { IconField, InputIcon, InputText, Paginator } from 'primevue'
-import { Search } from 'lucide-vue-next'
+import { Search } from '@lucide/vue'
 
 type Props = {
   limit: number

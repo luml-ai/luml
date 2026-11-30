@@ -19,7 +19,7 @@
 
 <script setup lang="ts">
 import { Button } from 'primevue'
-import { FoldVertical, UnfoldVertical } from 'lucide-vue-next'
+import { FoldVertical, UnfoldVertical } from '@lucide/vue'
 
 interface Props {
   count: number

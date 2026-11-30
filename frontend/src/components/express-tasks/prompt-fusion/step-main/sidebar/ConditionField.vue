@@ -31,7 +31,7 @@
 
 <script setup lang="ts">
 import type { NodeField } from '../../interfaces'
-import { Trash } from 'lucide-vue-next'
+import { Trash } from '@lucide/vue'
 import CustomTextarea from '@/components/ui/CustomTextarea.vue'
 
 type Props = {

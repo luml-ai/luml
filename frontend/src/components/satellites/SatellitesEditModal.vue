@@ -52,7 +52,7 @@
 <script setup lang="ts">
 import type { Satellite } from '@/lib/api/satellites/interfaces'
 import { InputText, Textarea, useToast } from 'primevue'
-import { Bolt } from 'lucide-vue-next'
+import { Bolt } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { Form, type FormSubmitEvent } from '@primevue/forms'
 import { satellitesResolver } from '@/utils/forms/resolvers'

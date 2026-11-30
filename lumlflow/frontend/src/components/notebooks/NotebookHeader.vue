@@ -49,7 +49,7 @@
 
 <script setup lang="ts">
 import type { ViewMode } from '@/components/notebooks/notebooks.interface'
-import { ChevronLeft, RotateCcw } from 'lucide-vue-next'
+import { ChevronLeft, RotateCcw } from '@lucide/vue'
 import { Button, SelectButton, useToast } from 'primevue'
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'

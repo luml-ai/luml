@@ -10,7 +10,7 @@
 </template>
 
 <script setup lang="ts">
-import { Folders } from 'lucide-vue-next'
+import { Folders } from '@lucide/vue'
 </script>
 
 <style scoped>

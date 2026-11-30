@@ -67,7 +67,7 @@ import SatellitesCreateModal from '@/components/satellites/SatellitesCreateModal
 import UiCardAdd from '@/components/ui/UiCardAdd.vue'
 import SatellitesApiKeyModal from '@/components/satellites/SatellitesApiKeyModal.vue'
 import SatellitesCard from '@/components/satellites/SatellitesCard.vue'
-import { Satellite, Plus } from 'lucide-vue-next'
+import { Satellite, Plus } from '@lucide/vue'
 import { getErrorMessage } from '@/helpers/helpers'
 
 const route = useRoute()

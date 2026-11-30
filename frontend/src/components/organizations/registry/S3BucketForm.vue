@@ -94,7 +94,7 @@ import { z } from 'zod'
 import { Form, type FormSubmitEvent } from '@primevue/forms'
 import { Button, InputText, ToggleSwitch } from 'primevue'
 import { zodResolver } from '@primevue/forms/resolvers/zod'
-import { CircleHelp } from 'lucide-vue-next'
+import { CircleHelp } from '@lucide/vue'
 
 type Props = {
   initialData?: S3BucketFormData

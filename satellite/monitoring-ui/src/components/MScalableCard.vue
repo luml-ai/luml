@@ -51,7 +51,7 @@
 
 <script setup lang="ts">
 import { useId } from 'vue'
-import { Maximize2, Minimize2 } from 'lucide-vue-next'
+import { Maximize2, Minimize2 } from '@lucide/vue'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import { useNestedDialog } from '@/composables/useNestedDialog'

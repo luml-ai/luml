@@ -14,7 +14,7 @@ vi.mock('primevue', async (importOriginal) => ({
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: mocks.push }) }))
 
 enableAutoUnmount(afterEach)
-const copiedIcon = '.lucide-copy-check-icon, .lucide-check-icon'
+const copiedIcon = '.lucide-copy-check, .lucide-check'
 const button = {
   template:
     '<button @click="$emit(\'click\', $event)"><slot /><slot name="icon" />{{ label }}</button>',

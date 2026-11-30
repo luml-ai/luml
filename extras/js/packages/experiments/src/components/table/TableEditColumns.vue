@@ -56,7 +56,7 @@
 </template>
 
 <script setup lang="ts">
-import { type LucideIcon } from 'lucide-vue-next'
+import { type LucideIcon } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { cutStringOnMiddle } from '../../helpers/helpers'
 import { OverlayBadge, Button, Popover, InputText, ToggleSwitch, Divider, Checkbox } from 'primevue'

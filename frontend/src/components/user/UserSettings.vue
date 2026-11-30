@@ -99,7 +99,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import type { FormSubmitEvent } from '@primevue/forms'
-import { PencilLine } from 'lucide-vue-next'
+import { PencilLine } from '@lucide/vue'
 
 import { useInputIcon } from '@/hooks/useInputIcon'
 import { useUserStore } from '@/stores/user'

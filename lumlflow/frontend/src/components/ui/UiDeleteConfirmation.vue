@@ -37,7 +37,7 @@
 
 <script setup lang="ts">
 import { ConfirmDialog, Button, InputText } from 'primevue'
-import { X } from 'lucide-vue-next'
+import { X } from '@lucide/vue'
 import { computed, ref } from 'vue'
 
 const input = ref('')

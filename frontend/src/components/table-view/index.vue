@@ -107,7 +107,7 @@ import TableFilters from './TableFilters.vue'
 import TableEdit from './TableEdit.vue'
 import TableColumnHeader from './TableColumnHeader.vue'
 import TableInputOutputs from './TableInputOutputs.vue'
-import { CloudDownload } from 'lucide-vue-next'
+import { CloudDownload } from '@lucide/vue'
 import { DataTable, Column } from 'primevue'
 import { computed, onBeforeMount, onBeforeUnmount, ref } from 'vue'
 

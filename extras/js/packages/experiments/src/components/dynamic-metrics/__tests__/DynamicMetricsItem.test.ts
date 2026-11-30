@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, ref } from 'vue'
-import { CircleAlert } from 'lucide-vue-next'
+import { CircleAlert } from '@lucide/vue'
 import DynamicMetricsItem from '../DynamicMetricsItem.vue'
 import MetricBucketPlot from '../MetricBucketPlot.vue'
 import type { PlotStatus } from '../dynamic-metrics.interface'

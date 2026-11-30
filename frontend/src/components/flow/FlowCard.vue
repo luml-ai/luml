@@ -26,7 +26,7 @@
 </template>
 
 <script setup lang="ts">
-import { Laptop, RadioTower } from 'lucide-vue-next'
+import { Laptop, RadioTower } from '@lucide/vue'
 
 type Props = {
   name: string

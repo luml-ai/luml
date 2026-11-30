@@ -15,7 +15,7 @@
 
 <script setup lang="ts">
 import { Button } from 'primevue'
-import { Plus } from 'lucide-vue-next'
+import { Plus } from '@lucide/vue'
 
 type Props = {
   createAvailable: boolean

@@ -53,7 +53,7 @@
 
 <script setup lang="ts">
 import { PROMPT_NODES_ICONS, type NodeData } from '../../interfaces'
-import { Ellipsis } from 'lucide-vue-next'
+import { Ellipsis } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { OnClickOutside } from '@vueuse/components'
 import NodeField from './NodeField.vue'

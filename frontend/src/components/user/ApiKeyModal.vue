@@ -62,7 +62,7 @@ import {
   useToast,
   useConfirm,
 } from 'primevue'
-import { Copy, Trash2 } from 'lucide-vue-next'
+import { Copy, Trash2 } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
 import { deleteAPIKeyConfirmOptions } from '@/lib/primevue/data/confirm'

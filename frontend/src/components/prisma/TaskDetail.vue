@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { Button, Tag } from 'primevue'
-import { Play, GitMerge } from 'lucide-vue-next'
+import { Play, GitMerge } from '@lucide/vue'
 import type { AgentTask } from '@/lib/api/prisma/prisma.interfaces'
 import { api } from '@/lib/api'
 import { statusSeverity } from './board/board.types'

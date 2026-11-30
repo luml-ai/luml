@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { Button, InputText } from 'primevue'
-import { Pyramid } from 'lucide-vue-next'
+import { Pyramid } from '@lucide/vue'
 import { api } from '@/lib/api'
 import { getStoredBackendUrl } from '@/lib/api/prisma'
 

@@ -45,7 +45,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { DataTable, Column, Button } from 'primevue'
-import { ExternalLink } from 'lucide-vue-next'
+import { ExternalLink } from '@lucide/vue'
 import { useNotebooksStore } from '@/stores/notebooks'
 import NotebookListActions from './NotebookListActions.vue'
 import NotebooksModelsTable from './NotebooksModelsTable.vue'

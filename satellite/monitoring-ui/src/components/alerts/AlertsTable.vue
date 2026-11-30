@@ -106,7 +106,7 @@
 <script setup lang="ts">
 import { computed, shallowRef } from 'vue'
 import { Button, Column, DataTable, Tag, type DataTableSortEvent } from 'primevue'
-import { BellRing, Check } from 'lucide-vue-next'
+import { BellRing, Check } from '@lucide/vue'
 import type { AlertBanner, AlertGroup } from '@/api/monitoring/interfaces'
 import { ALERTS_COLUMN_WIDTHS, AlertSortField } from '@/constants/alerts'
 import type { TableSortOrder } from '@/constants/traces'

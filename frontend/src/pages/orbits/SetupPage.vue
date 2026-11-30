@@ -80,7 +80,7 @@
 <script setup lang="ts">
 import { computed, ref, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ChartSpline, Folders, Rocket, Satellite } from 'lucide-vue-next'
+import { ChartSpline, Folders, Rocket, Satellite } from '@lucide/vue'
 import { useAuthStore } from '@/stores/auth'
 import { useOrganizationStore } from '@/stores/organization'
 import { useOrbitsStore } from '@/stores/orbits'

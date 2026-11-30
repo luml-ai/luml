@@ -39,7 +39,7 @@
 import { useVueFlow } from '@vue-flow/core'
 import { computed, ref, watch } from 'vue'
 import { Button } from 'primevue'
-import { MousePointer2, Pointer } from 'lucide-vue-next'
+import { MousePointer2, Pointer } from '@lucide/vue'
 import UiZoom from '@/components/ui/UiZoom.vue'
 
 const {

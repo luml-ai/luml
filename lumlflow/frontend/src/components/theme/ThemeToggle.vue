@@ -14,7 +14,7 @@
 <script setup lang="ts">
 import { useThemeStore } from '@/store/theme'
 import { THEME } from '@/store/theme/theme.const'
-import { Sun, Moon } from 'lucide-vue-next'
+import { Sun, Moon } from '@lucide/vue'
 
 const themeStore = useThemeStore()
 </script>
