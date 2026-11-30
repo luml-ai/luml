@@ -73,7 +73,7 @@ class PlatformAdminConfig:
     token_expire: int
     google_client_id: str
     google_auth_url: str
-    google_redirect_uri: str
+    google_redirect_uri: str | None = None
     google_hosted_domain: str | None = None
 
     @property
@@ -84,6 +84,16 @@ class PlatformAdminConfig:
     def from_settings(cls, settings: Settings) -> PlatformAdminConfig:
         admin_email = settings.PLATFORM_ADMIN_EMAIL
         methods = _parse_auth_methods(settings.PLATFORM_ADMIN_AUTH_METHODS)
+        redirect_uri = settings.PLATFORM_ADMIN_GOOGLE_REDIRECT_URI
+        if (
+            admin_email
+            and PlatformAdminAuthMethod.GOOGLE in methods
+            and not redirect_uri
+        ):
+            raise PlatformAdminConfigError(
+                "PLATFORM_ADMIN_GOOGLE_REDIRECT_URI is required when GOOGLE is "
+                "listed in PLATFORM_ADMIN_AUTH_METHODS"
+            )
         # A key derived from the main secret keeps admin and user tokens
         # mutually unverifiable without introducing another secret to manage.
         signing_key = hmac.new(
@@ -97,9 +107,7 @@ class PlatformAdminConfig:
             token_expire=settings.PLATFORM_ADMIN_TOKEN_EXPIRE,
             google_client_id=settings.GOOGLE_CLIENT_ID,
             google_auth_url=settings.GOOGLE_AUTH_URL,
-            google_redirect_uri=(
-                f"{settings.API_URL}/v1/platform-admin/auth/google/callback"
-            ),
+            google_redirect_uri=redirect_uri,
             google_hosted_domain=hosted_domain.lower() if hosted_domain else None,
         )
 
@@ -206,6 +214,7 @@ class PlatformAdminAuthHandler:
         )
 
     async def _verified_google_admin_email(self, code: str) -> str:
+        assert self.config.google_redirect_uri is not None
         async with httpx2.AsyncClient(timeout=10.0) as client:
             access_token = await self._google_provider.exchange_code_for_token(
                 client, code, redirect_uri=self.config.google_redirect_uri

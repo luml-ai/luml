@@ -36,7 +36,7 @@ def _config(**overrides: object) -> PlatformAdminConfig:
     settings: dict[str, object] = {
         "PLATFORM_ADMIN_EMAIL": ADMIN_EMAIL,
         "PLATFORM_ADMIN_AUTH_METHODS": "GOOGLE,EMAIL",
-        "API_URL": "https://api.example.com",
+        "PLATFORM_ADMIN_GOOGLE_REDIRECT_URI": REDIRECT_URI,
         "PLATFORM_ADMIN_GOOGLE_HOSTED_DOMAIN": "luml.ai",
     }
     settings.update(overrides)
@@ -87,7 +87,9 @@ async def _google_login_code(handler: PlatformAdminAuthHandler) -> str:
 
 class TestPlatformAdminAuthHandler:
     def test_config_is_disabled_when_admin_email_missing(self) -> None:
-        admin_config = _config(PLATFORM_ADMIN_EMAIL=None)
+        admin_config = _config(
+            PLATFORM_ADMIN_EMAIL=None, PLATFORM_ADMIN_GOOGLE_REDIRECT_URI=None
+        )
 
         assert not admin_config.enabled
 
@@ -96,7 +98,7 @@ class TestPlatformAdminAuthHandler:
             config.model_copy(
                 update={
                     "PLATFORM_ADMIN_EMAIL": ADMIN_EMAIL,
-                    "API_URL": "https://api.example.com",
+                    "PLATFORM_ADMIN_GOOGLE_REDIRECT_URI": REDIRECT_URI,
                 }
             )
         )
@@ -112,11 +114,16 @@ class TestPlatformAdminAuthHandler:
         assert admin_config.admin_email == ADMIN_EMAIL
         assert admin_config.auth_methods == set(PlatformAdminAuthMethod)
 
-    def test_config_builds_google_redirect_uri_from_api_url(self) -> None:
-        assert _config().google_redirect_uri == REDIRECT_URI
+    def test_config_raises_config_error_when_google_enabled_without_redirect_uri(
+        self,
+    ) -> None:
+        with pytest.raises(PlatformAdminConfigError, match="REDIRECT_URI"):
+            _config(PLATFORM_ADMIN_GOOGLE_REDIRECT_URI=None)
 
-    def test_config_accepts_email_only(self) -> None:
-        admin_config = _config(PLATFORM_ADMIN_AUTH_METHODS="EMAIL")
+    def test_config_accepts_email_only_without_redirect_uri(self) -> None:
+        admin_config = _config(
+            PLATFORM_ADMIN_AUTH_METHODS="EMAIL", PLATFORM_ADMIN_GOOGLE_REDIRECT_URI=None
+        )
 
         assert admin_config.auth_methods == {PlatformAdminAuthMethod.EMAIL}
 
