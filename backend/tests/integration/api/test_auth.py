@@ -98,7 +98,9 @@ async def test_pending_signup_can_replace_predeployment_confirmation_link(
             assert response.status_code == 200
             args = send_reset.await_args
             assert args is not None
-            reset_token = args.args[1].removeprefix(config.CHANGE_PASSWORD_URL)
+            reset_token = args.args[1].removeprefix(
+                f"{config.APP_URL}/change-password?token="
+            )
             new_user_in.password = "recovered-password"
             response = await client.post(
                 "/v1/auth/reset-password",
@@ -122,7 +124,9 @@ async def test_pending_signup_can_replace_predeployment_confirmation_link(
         send_activation.assert_awaited_once()
         args = send_activation.await_args
         assert args is not None
-        confirmation_token = args.args[1].removeprefix(config.CONFIRM_EMAIL_URL)
+        confirmation_token = args.args[1].removeprefix(
+            f"{config.API_URL}/v1/auth/confirm-email?confirmation_token="
+        )
         pending_user = await repository.get_user(user.email)
         assert pending_user is not None
         assert pending_user.id == user.id

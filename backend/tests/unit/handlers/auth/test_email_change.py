@@ -7,6 +7,7 @@ import pytest
 from luml.handlers.auth import AuthHandler
 from luml.infra.exceptions import AuthError, EmailDeliveryError
 from luml.schemas.user import AuthProvider, ChangeEmailIn, EmailChange, User
+from luml.settings import config
 from pydantic import ValidationError
 
 from tests.support.mocks import CollaboratorMocks
@@ -31,7 +32,9 @@ async def test_request_sends_bound_link_without_changing_email(
     mocks.user_repository.update_user.assert_not_awaited()
     sent = mocks.emails_handler.send_email_change_confirmation.await_args.args
     assert sent[0] == "new@example.com"
-    token = sent[1].split("token=")[1]
+    prefix = f"{config.API_URL}/v1/auth/confirm-email-change?token="
+    assert sent[1].startswith(prefix)
+    token = sent[1].removeprefix(prefix)
     payload = jwt.decode(token, mocks.handler.secret_key, algorithms=["HS256"])
     assert payload["uid"] == str(user.id)
     assert payload["sub"] == user.email

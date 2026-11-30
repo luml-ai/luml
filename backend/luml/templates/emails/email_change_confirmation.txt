@@ -1,0 +1,12 @@
+{% extends "base.txt" %}
+{% block greeting %}Hello{% if name %} {{ name }}{% endif %},{% endblock %}
+{% block body %}
+We received a request to change the email address of your LUML account to this address. To confirm the change, open the link below.
+The link expires in 24 hours.
+{% endblock %}
+{% block button_label %}Confirm new email{% endblock %}
+{% block button_url %}{{ confirm_email_change_link }}{% endblock %}
+{% block note %}
+If you did not request this change, you can ignore this email. Your account email stays unchanged.
+
+{% endblock %}

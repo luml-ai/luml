@@ -77,7 +77,7 @@ async def confirm(client: AsyncClient, token: str) -> str:
     )
     assert response.status_code == 307
     location = urlparse(response.headers["location"])
-    assert location._replace(query="").geturl() == config.CHANGE_EMAIL_REDIRECT_URL
+    assert location._replace(query="").geturl() == f"{config.APP_URL}/email-changed"
     return parse_qs(location.query)["status"][0]
 
 

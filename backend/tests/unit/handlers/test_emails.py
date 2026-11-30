@@ -27,25 +27,19 @@ EmailCase = tuple[str, tuple[str | None, ...], str, tuple[str, ...]]
         ),
         (
             "send_email_change_confirmation",
-            ("recipient@example.com", "https://example.com/change", "Recipient"),
-            "TEMPLATE_ID_EMAIL_CHANGE_CONFIRMATION",
-            {
-                "name": "Recipient",
-                "confirm_email_change_link": "https://example.com/change",
-            },
+            (
+                "recipient@example.com",
+                "https://example.com/change?token=a&b",
+                "Recipient",
+            ),
+            "Confirm your new email address",
+            ("Hello Recipient,", "Confirm new email", "expires in 24 hours"),
         ),
         (
             "send_email_changed_notice",
             ("recipient@example.com", "n***@example.com", None),
-            "TEMPLATE_ID_EMAIL_CHANGED_NOTICE",
-            {
-                "name": "",
-                "new_email": "n***@example.com",
-                "message": (
-                    "Your account email has changed. "
-                    "If this was not you, contact support."
-                ),
-            },
+            "Your LUML account email was changed",
+            ("Hello,", "changed to n***@example.com", "Contact support"),
         ),
         (
             "send_organization_invite_email",
@@ -118,9 +112,10 @@ async def test_send_keeps_event_loop_responsive_and_delivers_message(
     assert "template_id" not in message
     body = contents(message)
     assert set(body) == {"text/plain", "text/html"}
-    link = next(arg for arg in args if arg and arg.startswith("https://"))
-    assert link in body["text/plain"]
-    assert html.escape(link) in body["text/html"]
+    link = next((arg for arg in args if arg and arg.startswith("https://")), None)
+    if link is not None:
+        assert link in body["text/plain"]
+        assert html.escape(link) in body["text/html"]
     for fragment in fragments:
         assert fragment in body["text/plain"]
         assert fragment in body["text/html"]

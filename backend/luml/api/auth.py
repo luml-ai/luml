@@ -249,10 +249,10 @@ async def confirm_email_change(
         outcome = (
             "in-use" if error.status_code == status.HTTP_409_CONFLICT else "invalid"
         )
-        return RedirectResponse(f"{config.CHANGE_EMAIL_REDIRECT_URL}?status={outcome}")
+        return RedirectResponse(f"{config.APP_URL}/email-changed?status={outcome}")
     if change is not None:
         background_tasks.add_task(auth_handler.send_email_changed_notice, change)
-    response = RedirectResponse(f"{config.CHANGE_EMAIL_REDIRECT_URL}?status=changed")
+    response = RedirectResponse(f"{config.APP_URL}/email-changed?status=changed")
     delete_auth_cookies(response)
     return response
 

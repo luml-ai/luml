@@ -92,6 +92,10 @@ class AuthHandler:
         return f"{config.API_URL}/v1/auth/confirm-email?confirmation_token={token}"
 
     @staticmethod
+    def _get_email_change_link(token: str) -> str:
+        return f"{config.API_URL}/v1/auth/confirm-email-change?token={token}"
+
+    @staticmethod
     def _get_password_reset_link(token: str) -> str:
         return f"{config.APP_URL}/change-password?token={token}"
 
@@ -372,7 +376,9 @@ class AuthHandler:
             token = self._generate_email_change_token(user, request.new_email)
             try:
                 await self.__emails_handler.send_email_change_confirmation(
-                    request.new_email, config.CHANGE_EMAIL_URL + token, user.full_name
+                    request.new_email,
+                    self._get_email_change_link(token),
+                    user.full_name,
                 )
             except Exception as error:
                 raise EmailDeliveryError() from error
