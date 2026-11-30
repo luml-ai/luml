@@ -7,9 +7,10 @@ from luml.repositories.users import UserRepository
 from luml.schemas.organization import (
     CreateOrganizationInvite,
     OrganizationCreateIn,
+    OrganizationMemberCreate,
     OrgRole,
 )
-from luml.schemas.user import User
+from luml.schemas.user import CreateUser, User
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from tests.support.seeds import OrganizationFixtureData
@@ -150,9 +151,11 @@ class TestInviteRepository:
         self,
         repository: InviteRepository,
         seeded_organization: OrganizationFixtureData,
+        new_user: CreateUser,
     ) -> None:
         data = seeded_organization
-        other_org = await UserRepository(data.engine).create_organization(
+        users = UserRepository(data.engine)
+        other_org = await users.create_organization(
             data.user.id, OrganizationCreateIn(name="other organization")
         )
         invite_ids = []
@@ -184,9 +187,18 @@ class TestInviteRepository:
         assert existing is not None
         assert existing.id in invite_ids[:2]
 
-        await repository.delete_organization_invites_for_user(
-            data.organization.id, "john_x@example.com"
+        invitee = await users.create_user(
+            new_user.model_copy(update={"email": "john_x@example.com"})
         )
+        member = await users.accept_organization_invite(
+            OrganizationMemberCreate(
+                user_id=invitee.id,
+                organization_id=data.organization.id,
+                role=OrgRole.MEMBER,
+            ),
+            "john_x@example.com",
+        )
+        assert member.user.id == invitee.id
 
         assert await repository.get_invite(invite_ids[0]) is None
         assert await repository.get_invite(invite_ids[1]) is None

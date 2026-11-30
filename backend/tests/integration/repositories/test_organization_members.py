@@ -1,18 +1,23 @@
 import uuid
 
 import pytest
+from luml.infra.exceptions import DatabaseConstraintError, OrganizationLimitReachedError
+from luml.models import OrganizationOrm
 from luml.repositories.bucket_secrets import BucketSecretRepository
+from luml.repositories.invites import InviteRepository
 from luml.repositories.orbits import OrbitRepository
 from luml.repositories.users import UserRepository
 from luml.schemas.bucket_secrets import S3BucketSecretCreate
 from luml.schemas.orbit import OrbitMemberCreate, OrbitRole
 from luml.schemas.organization import (
+    CreateOrganizationInvite,
     OrganizationCreateIn,
     OrganizationMemberCreate,
     OrgRole,
     UpdateOrganizationMember,
 )
 from luml.schemas.user import CreateUser
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from tests.support.builders import create_sibling_orbit, create_sibling_organization
@@ -145,6 +150,68 @@ class TestOrganizationMemberRepository:
         assert created_member.organization_id == seeded_organization.organization.id
         assert created_member.user.id == created_user.id
         assert created_member.role == OrgRole.MEMBER
+
+    @pytest.mark.parametrize(
+        ("failure", "error"),
+        [
+            ("already_member", DatabaseConstraintError),
+            ("members_limit", OrganizationLimitReachedError),
+        ],
+    )
+    async def test_accept_organization_invite_keeps_invites_when_member_is_not_added(
+        self,
+        repository: UserRepository,
+        seeded_organization: OrganizationFixtureData,
+        new_user: CreateUser,
+        failure: str,
+        error: type[Exception],
+    ) -> None:
+        data = seeded_organization
+        invites = InviteRepository(data.engine)
+        invitee = await repository.create_user(
+            new_user.model_copy(
+                update={"email": f"invitee_{uuid.uuid4().hex}@example.com"}
+            )
+        )
+        invite = await invites.create_organization_invite(
+            CreateOrganizationInvite(
+                email=invitee.email,
+                role=OrgRole.MEMBER,
+                organization_id=data.organization.id,
+                invited_by=data.user.id,
+            )
+        )
+        member = OrganizationMemberCreate(
+            user_id=invitee.id,
+            organization_id=data.organization.id,
+            role=OrgRole.MEMBER,
+        )
+        if failure == "already_member":
+            await repository.create_organization_member(member)
+        else:
+            async with AsyncSession(data.engine) as session:
+                await session.execute(
+                    update(OrganizationOrm)
+                    .where(OrganizationOrm.id == data.organization.id)
+                    .values(
+                        members_limit=await repository.get_organization_members_count(
+                            data.organization.id
+                        )
+                    )
+                )
+                await session.commit()
+        members_before = await repository.get_organization_members_count(
+            data.organization.id
+        )
+
+        with pytest.raises(error):
+            await repository.accept_organization_invite(member, invitee.email)
+
+        assert await invites.get_invite(invite.id) is not None
+        assert (
+            await repository.get_organization_members_count(data.organization.id)
+            == members_before
+        )
 
     async def test_update_organization_member_changes_role(
         self,

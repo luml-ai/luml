@@ -111,17 +111,6 @@ class InviteRepository(RepositoryBase, CrudMixin):
             )
             return db_invite.to_organization_invite() if db_invite else None
 
-    async def delete_organization_invites_for_user(
-        self, organization_id: UUID, email: EmailStr
-    ) -> None:
-        async with self._get_session() as session, session.begin():
-            return await self.delete_models_where(
-                session,
-                OrganizationInviteOrm,
-                OrganizationInviteOrm.organization_id == organization_id,
-                func.lower(OrganizationInviteOrm.email) == email.lower(),
-            )
-
     async def delete_all_organization_invites(self, organization_id: UUID) -> None:
         async with self._get_session() as session, session.begin():
             return await self.delete_models_where(

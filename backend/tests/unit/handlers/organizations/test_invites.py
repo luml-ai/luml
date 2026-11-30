@@ -185,15 +185,13 @@ class TestOrganizationInvites:
         mocks.user_repository.get_organization_details.assert_awaited_once_with(
             stored_invite.organization_id
         )
-        mocks.user_repository.create_organization_member.assert_awaited_once_with(
+        mocks.user_repository.accept_organization_invite.assert_awaited_once_with(
             OrganizationMemberCreate(
                 user_id=USER_ID,
                 organization_id=stored_invite.organization_id,
                 role=OrgRole(stored_invite.role),
-            )
-        )
-        mocks.invites_repository.delete_organization_invites_for_user.assert_awaited_once_with(
-            stored_invite.organization_id, stored_invite.email
+            ),
+            stored_invite.email,
         )
 
     @pytest.mark.parametrize("limit", ["user", "organization"])
@@ -215,8 +213,7 @@ class TestOrganizationInvites:
         with pytest.raises(OrganizationLimitReachedError):
             await mocks.handler.accept_invite(invite.id, USER_ID, invite.email)
 
-        mocks.user_repository.create_organization_member.assert_not_awaited()
-        mocks.invites_repository.delete_organization_invites_for_user.assert_not_awaited()
+        mocks.user_repository.accept_organization_invite.assert_not_awaited()
 
     @pytest.mark.parametrize("email", ["test@example.com", "Test@Example.com"])
     async def test_reject_invite_deletes_invite(

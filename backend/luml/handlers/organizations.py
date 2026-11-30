@@ -256,19 +256,16 @@ class OrganizationHandler:
         await self._check_org_members_limit(invite.organization_id)
 
         try:
-            await self.__user_repository.create_organization_member(
+            await self.__user_repository.accept_organization_invite(
                 OrganizationMemberCreate(
                     user_id=user_id,
                     organization_id=invite.organization_id,
                     role=invite.role,
-                )
+                ),
+                invite.email,
             )
         except DatabaseConstraintError as error:
             raise OrganizationMemberAlreadyExistsError() from error
-
-        await self.__invites_repository.delete_organization_invites_for_user(
-            invite.organization_id, invite.email
-        )
 
     async def reject_invite(self, invite_id: UUID, user_email: EmailStr) -> None:
         invite = await self.__invites_repository.get_invite(invite_id)
