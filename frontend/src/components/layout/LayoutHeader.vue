@@ -52,6 +52,7 @@ import { useOrganizationStore } from '@/stores/organization'
 import { simpleSuccessToast } from '@/lib/primevue/data/toasts'
 import UserToolbar from '../user/UserToolbar.vue'
 import { useAuthStore } from '@/stores/auth'
+import { useUserStore } from '@/stores/user'
 import { X, Menu } from 'lucide-vue-next'
 import OrganizationManagePopover from '../organizations/OrganizationManagePopover.vue'
 import OrbitManagePopover from '../orbits/OrbitManagePopover.vue'
@@ -73,13 +74,16 @@ defineEmits<Emits>()
 
 const authStore = useAuthStore()
 const organizationStore = useOrganizationStore()
+const userStore = useUserStore()
 const toast = useToast()
 watch(
   () => organizationStore.currentOrganization?.id,
   async (id) => {
     if (!id) return
+    const userId = userStore.getUserId
     try {
       const notices = await api.readOwnershipTransferNotices(id)
+      if (!authStore.isAuth || userStore.getUserId !== userId) return
       for (const notice of notices) {
         toast.add(
           simpleSuccessToast(
@@ -92,7 +96,7 @@ watch(
       if (notices.some((notice) => notice.status === 'accepted')) {
         await organizationStore.getAvailableOrganizations()
       }
-      if (notices.length) {
+      if (notices.length && organizationStore.currentOrganization?.id === id) {
         await organizationStore.getOrganizationDetails(id)
       }
     } catch {

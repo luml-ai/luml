@@ -11,9 +11,23 @@ const mocks = vi.hoisted(() => ({
 }))
 const route = reactive({ fullPath: '/organization/example' })
 const organization = reactive({ currentOrganization: { id: 'example' } as { id: string } | null })
+const session = reactive({ isAuth: true, userId: 'previous-owner' as string | undefined })
 vi.mock('vue-router', () => ({ useRoute: () => route }))
 vi.mock('@/lib/api', () => ({ api: { readOwnershipTransferNotices: mocks.read } }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isAuth: true }) }))
+vi.mock('@/stores/auth', () => ({
+  useAuthStore: () => ({
+    get isAuth() {
+      return session.isAuth
+    },
+  }),
+}))
+vi.mock('@/stores/user', () => ({
+  useUserStore: () => ({
+    get getUserId() {
+      return session.userId
+    },
+  }),
+}))
 vi.mock('@/stores/organization', () => ({
   useOrganizationStore: () => ({
     get currentOrganization() {
@@ -32,7 +46,32 @@ beforeEach(() => {
   vi.resetAllMocks()
   route.fullPath = '/organization/example'
   organization.currentOrganization = { id: 'example' }
+  session.isAuth = true
+  session.userId = 'previous-owner'
 })
+
+const acceptedNotice = {
+  status: 'accepted',
+  organization_name: 'Example',
+  recipient_email: 'new@example.com',
+}
+
+function heldRead() {
+  let answer: (notices: (typeof acceptedNotice)[]) => void = () => {}
+  mocks.read.mockReturnValueOnce(
+    new Promise((resolve) => {
+      answer = resolve
+    }),
+  )
+  mocks.read.mockResolvedValue([])
+  return (notices: (typeof acceptedNotice)[]) => answer(notices)
+}
+
+function mountHeader() {
+  return shallowMount(LayoutHeader, {
+    global: { stubs: { RouterLink: true, 'd-button': true } },
+  })
+}
 it('shows the previous owner the result once and refreshes their role', async () => {
   mocks.read
     .mockResolvedValueOnce([
@@ -95,5 +134,43 @@ it('does not refresh organization details when there are no result notices', asy
   expect(mocks.refreshDetails).not.toHaveBeenCalled()
   expect(mocks.refresh).not.toHaveBeenCalled()
   expect(mocks.toast).not.toHaveBeenCalled()
+  wrapper.unmount()
+})
+
+it('shows nothing when the session ended while the notices were read', async () => {
+  const answer = heldRead()
+  const wrapper = mountHeader()
+  session.isAuth = false
+  session.userId = undefined
+  answer([acceptedNotice])
+  await flushPromises()
+  expect(mocks.toast).not.toHaveBeenCalled()
+  expect(mocks.refresh).not.toHaveBeenCalled()
+  expect(mocks.refreshDetails).not.toHaveBeenCalled()
+  wrapper.unmount()
+})
+
+it('shows nothing to another user who signed in while the notices were read', async () => {
+  const answer = heldRead()
+  const wrapper = mountHeader()
+  session.userId = 'next-user'
+  answer([acceptedNotice])
+  await flushPromises()
+  expect(mocks.toast).not.toHaveBeenCalled()
+  expect(mocks.refreshDetails).not.toHaveBeenCalled()
+  wrapper.unmount()
+})
+
+it('does not refresh an organization that is no longer selected when its notice arrives', async () => {
+  const answer = heldRead()
+  const wrapper = mountHeader()
+  organization.currentOrganization = { id: 'other' }
+  await flushPromises()
+  answer([{ ...acceptedNotice, status: 'declined' }])
+  await flushPromises()
+  expect(mocks.toast).toHaveBeenCalledWith(
+    expect.objectContaining({ detail: 'new@example.com declined the ownership transfer' }),
+  )
+  expect(mocks.refreshDetails).not.toHaveBeenCalled()
   wrapper.unmount()
 })
