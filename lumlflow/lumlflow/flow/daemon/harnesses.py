@@ -61,6 +61,10 @@ class HarnessConfigError(FlowError):
     pass
 
 
+class ConsentRequired(HarnessConfigError):
+    """A write this Flow has no consent for: refused, never a quiet no-op."""
+
+
 @dataclass(frozen=True)
 class ConfigPath:
     base: PathBase
@@ -1167,9 +1171,12 @@ class HarnessService:
                     f"{harness.config_hint}"
                 )
             preferences = self._read_preferences()
-            if harness.id not in preferences.consented:
-                if not consent:
-                    return self._describe(harness, preferences)
+            if harness.id not in preferences.consented and not consent:
+                config_path = self._config_path(harness)
+                raise ConsentRequired(
+                    f"{harness.display_name} was not changed: allow lumlflow "
+                    f"to update {config_path} first"
+                )
             self._errors.pop(harness.id, None)
             self._replaced.pop(harness.id, None)
             try:
@@ -1292,6 +1299,7 @@ class HarnessService:
             "state": str(state),
             "config_path": shown_path,
             "snippet": config_snippet(harness, executable=self.command),
+            "command": shlex.join(self.command),
             "other_build": _other_build_fields(other_build),
             "replaced_build": _other_build_fields(self._replaced.get(harness.id)),
             "can_setup": can_setup,

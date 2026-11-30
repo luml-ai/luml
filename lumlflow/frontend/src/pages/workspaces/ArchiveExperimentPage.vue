@@ -8,7 +8,13 @@
   <Message severity="info" class="mx-(--p-message-border-width) mb-4"
     >Read-only experiment from {{ baseName(path) }}</Message
   >
-  <p v-if="error" role="alert">{{ error }}</p>
+  <Message v-if="changed" severity="warn" class="mx-(--p-message-border-width)">
+    <div class="flex items-center gap-4">
+      <span>This archive has changed since it was opened.</span>
+      <Button label="Reload" size="small" @click="reloads++" />
+    </div>
+  </Message>
+  <p v-else-if="error" role="alert">{{ error }}</p>
   <Skeleton v-else-if="!archive" height="16rem" />
   <template v-else>
     <h1 class="text-2xl font-medium mb-3">{{ name }}</h1>
@@ -41,7 +47,14 @@
       loader-height="calc(100vh - 250px)"
       empty-message="No evals found in this experiment"
     />
-    <ArchiveAttachments v-else :key="path" :path="path" :files="archive.files" />
+    <ArchiveAttachments
+      v-else
+      :key="path"
+      :path="path"
+      :files="archive.files"
+      :version="archive.version"
+      @changed="invalidate"
+    />
     <TracesDialog
       :visible="!!evals.currentEvalData"
       :models-info="modelsInfo"
@@ -64,7 +77,7 @@
 <script setup lang="ts">
 import { computed, markRaw, onUnmounted, provide, ref, shallowRef, toRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Card, Message, Skeleton } from 'primevue'
+import { Button, Card, Message, Skeleton } from 'primevue'
 import {
   DynamicMetrics,
   MarkdownRendererKey,
@@ -80,7 +93,7 @@ import {
   useEvalsStore,
 } from '@luml/experiments'
 import { renderMarkdown } from '@luml/attachments'
-import { workspaceApi } from '@/api/slices/workspace/workspace.api'
+import { ArchiveChangedError, workspaceApi } from '@/api/slices/workspace/workspace.api'
 import type { ArchiveInspection } from '@/api/slices/workspace/workspace.interface'
 import ArchiveAttachments from '@/components/workspace/ArchiveAttachments.vue'
 import WorkspacePath from '@/components/workspace/WorkspacePath.vue'
@@ -103,6 +116,15 @@ provide(MarkdownRendererKey, renderMarkdown)
 const archive = shallowRef<ArchiveInspection>()
 const parameters = shallowRef<{ name: string; value: string }[]>([])
 const error = ref('')
+// Set when the archive at the path is no longer the one opened; Reload opens the new one.
+const changed = ref(false)
+const reloads = ref(0)
+// Drops the opened snapshot and its cached pages; set by each open.
+let dropSnapshot = () => {}
+function invalidate() {
+  changed.value = true
+  dropSnapshot()
+}
 // The catalog, not `dynamic_params`, says which metrics exist: it is read with the charts.
 const metricsEmpty = computed(
   () =>
@@ -137,8 +159,8 @@ const metadata = computed(() => {
 onUnmounted(() => evals.resetProvider())
 
 watch(
-  () => props.path,
-  async (path, _, onCleanup) => {
+  () => [props.path, reloads.value] as const,
+  async ([path], _, onCleanup) => {
     const controller = new AbortController()
     let provider: ExperimentSnapshotWorkerProxy | undefined
     onCleanup(() => {
@@ -146,10 +168,15 @@ watch(
       provider?.terminate()
       evals.reset()
     })
+    dropSnapshot = () => {
+      controller.abort()
+      provider?.terminate()
+    }
     annotations.disallowEdit()
     archive.value = undefined
     tab.value = 'Overview'
     error.value = ''
+    changed.value = false
     try {
       if (!path) throw new Error('An experiment archive path is required.')
       const result = await workspaceApi.inspectFile(path)
@@ -157,9 +184,19 @@ watch(
       if (result.kind !== 'experiment') throw new Error('This file is not an experiment archive.')
       const member = findSnapshotMember(result.files)
       if (!member) throw new Error('The experiment database is missing from this archive.')
-      const source = await loadSnapshotSource(path, member, controller.signal)
+      const { version } = result
+      const source = await loadSnapshotSource(path, member, version, controller.signal)
       if (controller.signal.aborted) return
-      const renewUrl = () => workspaceApi.fileUrl(path, member.name)
+      // Every URL the reader is given, renewed ones too, is bound to the version opened: a
+      // range of a replaced archive is refused, and its pages are never mixed with these.
+      const renewUrl = async () => {
+        try {
+          return await workspaceApi.fileUrl(path, member.name, version)
+        } catch (failure) {
+          if (failure instanceof ArchiveChangedError && !controller.signal.aborted) invalidate()
+          throw failure
+        }
+      }
       provider = markRaw(
         new ExperimentSnapshotWorkerProxy(
           new Worker(
@@ -179,6 +216,7 @@ watch(
       archive.value = result
     } catch (failure) {
       provider?.terminate()
+      if (failure instanceof ArchiveChangedError && !controller.signal.aborted) invalidate()
       if (!controller.signal.aborted) error.value = getErrorMessage(failure)
     }
   },

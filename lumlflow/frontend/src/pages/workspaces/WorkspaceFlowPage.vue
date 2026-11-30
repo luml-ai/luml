@@ -11,7 +11,14 @@
       <NotebooksSidebar />
       <div>
         <NotebookToolbar class="mb-2" />
-        <NotebookBaseView v-if="flowStore.viewMode === 'notebook'" />
+        <NotebookOpenFailure
+          v-if="flowStore.openFailure"
+          :failure="flowStore.openFailure"
+          :busy="flowStore.isRepairing"
+          @repair="flowStore.repairFlow"
+          @retry="flowStore.retryOpen"
+        />
+        <NotebookBaseView v-else-if="flowStore.viewMode === 'notebook'" />
         <NotebookCanvasView v-else-if="flowStore.viewMode === 'canvas'" />
       </div>
     </div>
@@ -51,6 +58,7 @@ import NotebooksSidebar from '@/components/notebooks/NotebooksSidebar.vue'
 import NotebookToolbar from '@/components/notebooks/NotebookToolbar.vue'
 import NotebookBaseView from '@/components/notebooks/NotebookBaseView.vue'
 import NotebookCanvasView from '@/components/notebooks/NotebookCanvasView.vue'
+import NotebookOpenFailure from '@/components/notebooks/NotebookOpenFailure.vue'
 import ExpandedCell from '@/components/notebooks/cell/ExpandedCell.vue'
 import UploadModal from '@/components/upload/UploadModal.vue'
 import CreateLaneDialog from '@/components/notebooks/lanes/CreateLaneDialog.vue'

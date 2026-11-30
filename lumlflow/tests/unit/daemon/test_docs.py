@@ -4,6 +4,7 @@ from lumlflow.flow.daemon import docs
 from lumlflow.flow.daemon.workspace import NON_LOOPBACK_WARNING
 from lumlflow.flow.store.flowstore import store_dir
 
+from lumlflow_kernel import models
 from tests.helpers.daemon import (
     REPORT_CELL,
     SCORE_CELL,
@@ -39,6 +40,21 @@ def test_the_served_guide_names_the_current_agent_surface() -> None:
     assert "worth finding again" in guide
     assert "--workspace" not in guide
     assert "lane" in guide
+
+
+def test_both_guides_say_what_a_model_output_must_be() -> None:
+    for guide in (docs.CHEATSHEET, USER_GUIDE.read_text("utf-8")):
+        flat = " ".join(guide.split())
+        start = flat.index("A `model` output is what")
+        definition = flat[start : flat.index("returns something else fails", start)]
+        for library in models.MODULE_PREFIX_TO_FLAVOR:
+            assert library in definition
+        assert "fitted model object" in definition
+        assert "`ModelReference` that `ctx.tracker.log_model` returns" in definition
+        assert "every library but langgraph" in definition
+        assert "consume the training frame as an input" in definition
+        assert "a dict of weights" in definition and "is an `asset`" in definition
+        assert "links it to the run's experiment" in flat
 
 
 def test_the_user_guide_does_not_describe_the_removed_file_lock() -> None:

@@ -8,7 +8,7 @@ import httpx2
 import keyring
 import keyring.errors
 
-from lumlflow.infra.exceptions import ApplicationError
+from lumlflow.infra.exceptions import ApplicationError, luml_api_key_invalid
 from lumlflow.schemas.auth import ApiKeyCredentials, SetApiKey
 from lumlflow.settings import get_config
 
@@ -92,6 +92,6 @@ class AuthHandler:
         if response.status_code == 204:
             self.save_credentials(data.api_key)
             return
-        if response.status_code == 401:
-            raise ApplicationError("Invalid API key", 401)
+        if response.status_code in (401, 403):
+            raise luml_api_key_invalid()
         raise ApplicationError(response.text, response.status_code)

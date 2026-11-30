@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from lumlflow_kernel import models
 from lumlflow_kernel.capture import Capture
 from lumlflow_kernel.cas import Cas, canonical_json, hash_bytes
 from lumlflow_kernel.ctxobj import EXTERNAL, IDENTITY, Ctx
@@ -412,6 +413,8 @@ class Executor:
                 f"`{name}` is declared as an `experiment`; "
                 "return `ctx.tracker.record` for it"
             )
+        if spec.type == "model":
+            value = _model_value(name, value)
         resolution = self._registry.resolve(value, spec.kind)
         asset_type = resolution.asset_type
         self._emit(
@@ -642,6 +645,20 @@ def _log_event(run_id: str, stream: str, seq: int, data: bytes) -> dict[str, Any
         "seq": seq,
         "bytes": b64encode(data).decode("ascii"),
     }
+
+
+def _model_value(name: str, value: Any) -> Any:
+    """`value` as a `model` output stores it: a model luml already packaged
+    becomes its `.luml` file, a fitted model stays as it is."""
+    subject = f"`{name}` is declared as a `model`, but the cell returned"
+    bundle = models.bundle_path(value)
+    if bundle is not None:
+        if not models.is_bundle(bundle):
+            raise CellError(models.broken_bundle(f"{subject} `{bundle.name}`"))
+        return bundle
+    if models.flavor_of(value) is None:
+        raise CellError(models.unpackageable(subject, value))
+    return value
 
 
 def _under(path: Path, root: Path) -> bool:

@@ -10,6 +10,8 @@ export interface NotebookAssetInterface {
   produces: NotebookAssetType[]
   name: string
   unmaterialized: boolean
+  /** The last run failed, so nothing it declares is stored. */
+  failed: boolean
 }
 
 export interface CellNodeData {

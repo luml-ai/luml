@@ -64,6 +64,7 @@
 
         <AgentsPanel
           :harnesses="agents.harnesses.value"
+          :connected-ids="connectedHarnesses"
           :loading="agents.loading.value"
           :load-error="agents.loadError.value"
           :busy-ids="agents.busyIds.value"
@@ -72,7 +73,10 @@
           @remove="agents.remove"
         />
 
-        <section v-if="flowStore.agentSessions.length" class="sessions">
+        <section
+          v-if="flowStore.agentSessions.length || flowStore.presentOnlyAgents.length"
+          class="sessions"
+        >
           <h3 class="sessions-title">Registered sessions</h3>
           <ul class="sessions-list">
             <li
@@ -81,7 +85,7 @@
               class="session-row"
               :data-actor="session.actor"
             >
-              <span class="session-label">{{ session.label }}</span>
+              <span class="session-label">{{ sessionName(session) }}</span>
               <span class="session-state" :class="{ 'session-state--live': session.leased }">
                 {{ session.leased ? 'connected' : 'registered, no connection' }}
               </span>
@@ -94,6 +98,17 @@
                 :loading="ending === session.actor"
                 @click="onEnd(session.actor)"
               />
+            </li>
+            <li
+              v-for="agent in flowStore.presentOnlyAgents"
+              :key="agent.actor"
+              class="session-row"
+              :data-actor="agent.actor"
+            >
+              <span class="session-label">{{ agent.label }}</span>
+              <span class="session-state session-state--live">
+                connected, not working on this notebook yet
+              </span>
             </li>
           </ul>
         </section>
@@ -109,6 +124,7 @@ import { computed, ref, useTemplateRef } from 'vue'
 import { useToast } from 'primevue/usetoast'
 import { errorToast } from '@/toasts'
 import { useFlowStore } from '@/store/flow'
+import { sessionName } from '@/store/flow'
 import type { PairedAgent } from '@/store/flow'
 import { workspaceApi } from '@/api/slices/workspace/workspace.api'
 import AgentsPanel from './AgentsPanel.vue'
@@ -156,6 +172,9 @@ function chipText(agent: PairedAgent): string {
   if (agent.slug) return `${agent.label} · ${verb} ${agent.slug}`
   return `${agent.label} · working`
 }
+const connectedHarnesses = computed(() => [
+  ...new Set(flowStore.presentAgents.flatMap((agent) => (agent.harness ? [agent.harness] : []))),
+])
 const buttonLabel = computed(() => (flowStore.pairedAgentLabel ? 'Agents' : 'Pair an agent'))
 
 const agents = useAgentHarnesses(

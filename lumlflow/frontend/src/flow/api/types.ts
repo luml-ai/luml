@@ -290,8 +290,29 @@ export interface StateFrame {
 export interface AgentSessionRecord {
   actor: string
   label: string
+  // The harness's display name for `label`, with its number kept ("Claude Code 2").
+  harness_name?: string | null
   begun_step: number
   leased: boolean
+}
+
+// An MCP client connected where this notebook is, before or without a session
+// on it. `cwd` is relative to the notebook's folder.
+export interface PresentAgent {
+  actor: string
+  label: string
+  harness: string | null
+  harness_name: string | null
+  started_at: number
+  cwd: string
+}
+
+export interface PresenceFrame {
+  channel: 'journal'
+  type: 'presence'
+  flow: string
+  step: number
+  agents: PresentAgent[]
 }
 
 export interface AgentsFrame {
@@ -345,6 +366,7 @@ export interface CaughtUpFrame {
   activity?: AgentActivity[]
   claims?: AgentClaim[]
   claim_idle_s?: number
+  present_agents?: PresentAgent[]
 }
 
 export interface LaggedFrame {
@@ -371,6 +393,7 @@ export type StreamFrame =
   | KernelFrame
   | StateFrame
   | AgentsFrame
+  | PresenceFrame
   | ActivityFrame
   | ClaimsFrame
   | CaughtUpFrame
@@ -650,6 +673,7 @@ export interface FlowBrief {
   checked_out: boolean
   agent: string | null
   agent_sessions: AgentSessionRecord[]
+  present_agents?: PresentAgent[]
   kernel: KernelReport
   settings: FlowSettingsReport
 }
@@ -728,6 +752,12 @@ export type AgentHarnessState =
   | 'out of date'
   | 'broken'
   | 'removed by you'
+  | 'set up for another lumlflow'
+
+export interface AgentHarnessBuild {
+  path: string
+  version: string | null
+}
 
 export interface AgentHarness {
   id: string
@@ -735,6 +765,10 @@ export interface AgentHarness {
   state: AgentHarnessState
   config_path: string
   snippet: string
+  /** The command this Flow writes into the entry. */
+  command?: string
+  /** The install the entry runs now, when it is not this Flow's. */
+  other_build?: AgentHarnessBuild | null
   can_setup: boolean
   action: 'setup' | 'update' | null
   consent_required: boolean

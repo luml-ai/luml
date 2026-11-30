@@ -1,5 +1,6 @@
 import json
 import os
+import select
 import signal
 import socket
 import subprocess
@@ -85,6 +86,18 @@ class DaemonClient:
         if error is not None:
             raise _raised(error)
         return message.get("result")
+
+    def closed_within(self, timeout: float) -> bool:
+        """Wait up to `timeout` for the daemon to drop this connection.
+
+        Only between calls: the daemon says nothing unasked, so anything
+        arriving now means the connection is not one to keep either.
+        """
+        try:
+            ready, _, _ = select.select([self._sock], [], [], timeout)
+        except (OSError, ValueError):
+            return True
+        return bool(ready)
 
     def close(self) -> None:
         for stream in (self._reader, self._sock):

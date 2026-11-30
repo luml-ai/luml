@@ -1,4 +1,5 @@
 import { api } from '@/api/client'
+import { isAxiosError } from 'axios'
 import { parse } from 'yaml'
 import type {
   AgentHarness,
@@ -35,6 +36,7 @@ import type {
   RanLane,
   RenamedCell,
   RenamedFlow,
+  RepairedFlow,
   RestartedKernel,
   RewoundBranch,
   SavedSettings,
@@ -85,11 +87,30 @@ export class WorkspaceRefusedError extends Error {
   }
 }
 
+/** The file at the path was replaced since the version a request is bound to was opened. */
+export class ArchiveChangedError extends Error {
+  constructor() {
+    super('This archive has changed since it was opened.')
+    this.name = 'ArchiveChangedError'
+  }
+}
+
 export class WorkspaceUnreachableError extends Error {
   constructor() {
     super('lumlflow daemon is not reachable')
     this.name = 'WorkspaceUnreachableError'
   }
+}
+
+/** The daemon's answer to a file request bound to a version the path no longer holds. */
+export const ARCHIVE_CHANGED_STATUS = 409
+
+function isArchiveChangedResponse(error: unknown): boolean {
+  return (
+    isAxiosError(error) &&
+    error.response?.status === ARCHIVE_CHANGED_STATUS &&
+    error.response.data?.error?.kind === 'ArchiveChanged'
+  )
 }
 
 function getDaemonToken(): string | null {
@@ -152,19 +173,31 @@ export const workspaceApi = {
       offset,
     }),
 
-  async fileUrl(path: string, entry?: string) {
+  /**
+   * A signed URL of a file or archive member. With `version` (an inspection's), the URL and the
+   * ticket are bound to that version of the file: once another file replaces it at the path,
+   * both are refused with `ArchiveChangedError` instead of serving the new bytes.
+   */
+  async fileUrl(path: string, entry?: string, version?: string) {
     const token = getDaemonToken()
     if (!token) throw new WorkspaceUnauthorizedError()
-    const { data } = await api.post<{ expires: number; signature: string }>('flow/file', null, {
-      headers: { [TOKEN_HEADER]: token },
-      params: { path, name: entry },
-    })
+    let data: { expires: number; signature: string }
+    try {
+      ;({ data } = await api.post<{ expires: number; signature: string }>('flow/file', null, {
+        headers: { [TOKEN_HEADER]: token },
+        params: { path, name: entry, v: version },
+      }))
+    } catch (error) {
+      if (isArchiveChangedResponse(error)) throw new ArchiveChangedError()
+      throw error
+    }
     const params = new URLSearchParams({
       path,
       expires: String(data.expires),
       signature: data.signature,
     })
     if (entry !== undefined) params.set('name', entry)
+    if (version !== undefined) params.set('v', version)
     const url = entry === undefined ? 'flow/file' : 'flow/file/entry'
     return `${api.getUri({ url })}?${params}`
   },
@@ -490,6 +523,8 @@ export const workspaceApi = {
     call<{ flow?: string }, OpenedFlow>('flow.open', {
       ...(flow ? { flow } : {}),
     }),
+
+  repairFlow: (flow: string) => call<{ flow: string }, RepairedFlow>('flow.repair', { flow }),
 
   restartKernel: (flow?: string) =>
     call<{ flow?: string }, RestartedKernel>('kernel.restart', {

@@ -5,6 +5,9 @@
     <span v-if="item.unmaterialized" class="text-xs text-(--p-badge-warn-background) shrink-0">
       unmaterialized
     </span>
+    <span v-else-if="item.failed" class="text-xs text-(--p-badge-danger-background) shrink-0">
+      failed
+    </span>
   </div>
 </template>
 

@@ -15,7 +15,7 @@ from luml_api import LumlClient
 from luml_api._exceptions import NotFoundError
 from luml_api.utils.progress import BaseProgressHandler
 
-from lumlflow.handlers.luml.base_luml import BaseLumlHandler
+from lumlflow.handlers.luml.base_luml import BaseLumlHandler, upload_failure
 from lumlflow.infra.exceptions import ApplicationError, NotFound
 from lumlflow.infra.progress_store import ProgressStore
 from lumlflow.schemas.luml import (
@@ -266,6 +266,11 @@ class ArtifactHandler(BaseLumlHandler):
         uploaded = models if plan.models else []
         offset = int(plan.experiment)
         total = len(uploaded) + offset
+        if total == 0:
+            raise ApplicationError(
+                "This experiment has no models to upload. "
+                "Upload the experiment instead."
+            )
         results: list[Artifact] = []
         uploaded_experiment_id: str | None = None
 
@@ -335,7 +340,7 @@ class ArtifactHandler(BaseLumlHandler):
                 chosen = models()
             results = self._upload_all(data, job_id, chosen)
         except Exception as e:
-            self.progress_store.set_error(job_id, str(e))
+            self.progress_store.set_error(job_id, *upload_failure(e))
             return
 
         self.progress_store.set_complete(job_id, [r.model_dump() for r in results])
@@ -364,7 +369,7 @@ class ArtifactHandler(BaseLumlHandler):
                 uploaded_experiment_id=None,
             )
         except Exception as e:
-            self.progress_store.set_error(job_id, str(e))
+            self.progress_store.set_error(job_id, *upload_failure(e))
             return
 
         self.progress_store.set_complete(job_id, [artifact.model_dump()])
@@ -393,7 +398,7 @@ class ArtifactHandler(BaseLumlHandler):
                 on_progress=on_progress,
             )
         except Exception as e:
-            self.progress_store.set_error(job_id, str(e))
+            self.progress_store.set_error(job_id, *upload_failure(e))
             return
 
         self.progress_store.set_complete(job_id, [artifact.model_dump()])

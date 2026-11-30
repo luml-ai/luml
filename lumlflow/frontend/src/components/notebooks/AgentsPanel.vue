@@ -30,6 +30,13 @@
         >
           {{ harness.display_name }}
         </label>
+        <Tag
+          v-if="connectedIds.includes(harness.id)"
+          value="Connected"
+          severity="success"
+          class="shrink-0"
+          data-test="harness-connected"
+        />
         <span class="shrink-0 text-sm" :class="stateClass(harness.state)">
           {{ harness.state }}
         </span>
@@ -37,6 +44,19 @@
 
       <p v-if="harness.shell_hint" class="text-sm text-muted-color">
         {{ harness.shell_hint }}
+      </p>
+      <p
+        v-if="harness.state === 'set up for another lumlflow' && harness.other_build"
+        class="break-words text-sm text-muted-color"
+        data-test="other-build"
+      >
+        Runs <code class="font-mono text-sm">{{ harness.other_build.path }}</code>
+        <template v-if="harness.other_build.version"> ({{ harness.other_build.version }})</template
+        >.
+        <template v-if="harness.command">
+          Update points it to <code class="font-mono text-sm">{{ harness.command }}</code
+          >.
+        </template>
       </p>
       <p v-if="harness.error" class="text-sm text-(--p-message-error-color)">
         {{ harness.error }}
@@ -64,7 +84,7 @@
           text
           label="Update"
           :loading="busy(harness.id)"
-          @click="emit('update', harness.id)"
+          @click="beginUpdate(harness)"
         />
         <Button
           v-if="harness.state === 'set up'"
@@ -87,16 +107,20 @@
     <Dialog
       v-model:visible="consentVisible"
       modal
-      header="Set up agents"
+      :header="updating ? 'Update agent' : 'Set up agents'"
       :style="{ width: '30rem' }"
+      @hide="updating = null"
     >
       <div class="flex flex-col gap-3">
         <p v-for="line in consentLines" :key="line" class="text-base">
           {{ line }}
         </p>
         <div class="flex justify-end gap-2">
-          <Button text severity="secondary" label="Not now" @click="consentVisible = false" />
-          <Button label="Allow and set up" @click="approveSetup" />
+          <Button text severity="secondary" label="Not now" @click="declineConsent" />
+          <Button
+            :label="updating ? 'Allow and update' : 'Allow and set up'"
+            @click="approveSetup"
+          />
         </div>
       </div>
     </Dialog>
@@ -105,7 +129,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Button, Checkbox, Dialog } from 'primevue'
+import { Button, Checkbox, Dialog, Tag } from 'primevue'
 import type { AgentHarness, AgentHarnessState } from '@/flow/api/types'
 import CopyBlock from '@/components/ui/CopyBlock.vue'
 
@@ -115,18 +139,21 @@ const props = withDefaults(
     loading?: boolean
     loadError?: string | null
     busyIds?: string[]
+    connectedIds?: string[]
   }>(),
-  { loading: false, loadError: null, busyIds: () => [] },
+  { loading: false, loadError: null, busyIds: () => [], connectedIds: () => [] },
 )
 
 const emit = defineEmits<{
   setup: [ids: string[], consent: boolean]
-  update: [id: string]
+  update: [id: string, consent: boolean]
   remove: [id: string]
 }>()
 
 const selected = ref<string[]>([])
 const consentVisible = ref(false)
+// The harness whose Update waits on consent; null while the dialog is for Set up.
+const updating = ref<AgentHarness | null>(null)
 const setupHarnesses = computed(() =>
   props.harnesses.filter((harness) => harness.action === 'setup'),
 )
@@ -134,7 +161,7 @@ const selectedHarnesses = computed(() =>
   setupHarnesses.value.filter((harness) => selected.value.includes(harness.id)),
 )
 const consentLines = computed(() =>
-  selectedHarnesses.value.flatMap((harness) =>
+  (updating.value ? [updating.value] : selectedHarnesses.value).flatMap((harness) =>
     harness.consent_required && harness.consent_prompt ? [harness.consent_prompt] : [],
   ),
 )
@@ -168,6 +195,7 @@ function stateClass(state: AgentHarnessState): string {
 
 function beginSetup(): void {
   if (!selectedHarnesses.value.length) return
+  updating.value = null
   if (consentLines.value.length) {
     consentVisible.value = true
     return
@@ -179,8 +207,27 @@ function beginSetup(): void {
   )
 }
 
+function beginUpdate(harness: AgentHarness): void {
+  if (harness.consent_required) {
+    updating.value = harness
+    consentVisible.value = true
+    return
+  }
+  emit('update', harness.id, false)
+}
+
+// The pending Update is let go on hide, so the closing dialog keeps its text.
+function declineConsent(): void {
+  consentVisible.value = false
+}
+
 function approveSetup(): void {
   consentVisible.value = false
+  const update = updating.value
+  if (update) {
+    emit('update', update.id, true)
+    return
+  }
   emit(
     'setup',
     selectedHarnesses.value.map((harness) => harness.id),

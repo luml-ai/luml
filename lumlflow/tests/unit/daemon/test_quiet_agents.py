@@ -187,3 +187,225 @@ async def test_a_ping_is_not_presence(
             codex.writer.close()
 
     assert present == {}
+
+
+def _hello(
+    directory: Path, actor: str = "claude-code-7", **given: Any
+) -> dict[str, Any]:
+    return {
+        "actor": actor,
+        "label": "claude-code",
+        "harness": "claude-code",
+        "client": "claude-code",
+        "pid": 11,
+        "ppid": 7,
+        "cwd": str(directory),
+        "started_at": 1_700_000_000_000,
+    } | given
+
+
+def _announcements(daemon: Daemon, monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    made: list[int] = []
+    announce = daemon.api.announce_presence
+
+    def counted() -> None:
+        made.append(1)
+        announce()
+
+    monkeypatch.setattr(daemon.api, "announce_presence", counted)
+    return made
+
+
+async def _listed(daemon: Daemon, directory: Path) -> list[dict[str, Any]]:
+    return (await daemon.api.agents_present({"directory": str(directory)}))["agents"]
+
+
+async def test_a_connected_agent_is_present_where_it_works_until_it_hangs_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = make_workspace(tmp_path / "project")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    async with _daemon(root, monkeypatch) as (daemon, _clock):
+        made = _announcements(daemon, monkeypatch)
+        agent = await _connect(daemon)
+        answered = await agent.call("agent.hello", _hello(root / "src"))
+        here = await _listed(daemon, root)
+        there = await _listed(daemon, elsewhere)
+        on_flow = (await daemon.api.tree({"flow": "churn"}))["present_agents"]
+        sessions = await _present(daemon)
+        greeted = len(made)
+
+        agent.writer.close()
+        await agent.writer.wait_closed()
+        for _ in range(100):
+            if not await _listed(daemon, root):
+                break
+            await asyncio.sleep(0.01)
+        gone = await _listed(daemon, root)
+
+    row = {
+        "actor": "claude-code-7",
+        "label": "claude-code",
+        "harness": "claude-code",
+        "harness_name": "Claude Code",
+        "started_at": 1_700_000_000_000,
+        "cwd": "src",
+    }
+    assert answered == {"ok": True}
+    assert here == [row]
+    assert there == []
+    assert on_flow == [row]
+    assert sessions == {}
+    assert greeted == 1
+    assert gone == []
+    assert len(made) == 2
+
+
+async def test_an_agent_whose_directory_is_not_its_project_is_not_present(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = make_workspace(tmp_path / "project")
+    async with _daemon(root, monkeypatch) as (daemon, _clock):
+        agent = await _connect(daemon)
+        try:
+            await agent.call(
+                "agent.hello",
+                _hello(root, harness="claude-desktop", label="claude-desktop"),
+            )
+            listed = await _listed(daemon, root)
+        finally:
+            agent.writer.close()
+
+    assert listed == []
+
+
+async def test_a_quiet_presence_is_dropped_and_a_refresh_brings_it_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = make_workspace(tmp_path / "project")
+    async with _daemon(root, monkeypatch) as (daemon, clock):
+        made = _announcements(daemon, monkeypatch)
+        agent = await _connect(daemon)
+        try:
+            await agent.call("agent.hello", _hello(root))
+            clock.now += QUIET_AFTER_S - 1
+            daemon.sweep_presence()
+            still = await _listed(daemon, root)
+            clock.now += 1
+            daemon.sweep_presence()
+            daemon.sweep_presence()
+            quiet = await _listed(daemon, root)
+            went_quiet = len(made)
+            await agent.call("agent.hello", _hello(root))
+            back = await _listed(daemon, root)
+        finally:
+            agent.writer.close()
+
+    assert [row["actor"] for row in still] == ["claude-code-7"]
+    assert quiet == []
+    assert went_quiet == 2
+    assert [row["actor"] for row in back] == ["claude-code-7"]
+    assert len(made) == 3
+
+
+async def test_a_hello_neither_revives_a_quiet_session_nor_writes_a_journal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = make_workspace(tmp_path / "project")
+    async with _daemon(root, monkeypatch) as (daemon, clock):
+        agent = await _connect(daemon)
+        try:
+            await agent.call("flow.open", {"flow": "churn"})
+            await agent.call(
+                "agent.begin",
+                {"flow": "churn", "actor": "codex-1", "label": "codex", "lease": True},
+            )
+            clock.now += QUIET_AFTER_S
+            await daemon.end_quiet()
+            live = daemon.hub.session("churn")
+            before = live.store.next_step
+            await agent.call(
+                "agent.hello", _hello(root, actor="codex-1", harness="codex")
+            )
+            after = live.store.next_step
+            present = await _present(daemon)
+        finally:
+            agent.writer.close()
+
+    assert after == before
+    assert present == {}
+
+
+async def test_a_hello_is_refused_over_http_and_leaves_no_presence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httpx
+    from lumlflow.flow.daemon import web
+
+    root = make_workspace(tmp_path / "project")
+    async with _daemon(root, monkeypatch) as (daemon, _clock):
+        app = web.build_app(
+            daemon.hub,
+            daemon.api,
+            daemon.streams,
+            token=daemon.token,
+            session_token="session",
+            static=tmp_path,
+        )
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://flow"
+        ) as http:
+            answer = await http.post(
+                web.RPC_PATH,
+                headers={web.TOKEN_HEADER: daemon.token},
+                json={"method": "agent.hello", "params": _hello(root)},
+            )
+        listed = await _listed(daemon, root)
+
+    assert answer.status_code == 400
+    assert "only over the socket" in answer.json()["error"]["message"]
+    assert listed == []
+
+
+async def test_a_malformed_hello_is_refused_and_kept_nowhere(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = make_workspace(tmp_path / "project")
+    async with _daemon(root, monkeypatch) as (daemon, _clock):
+        agent = await _connect(daemon)
+        try:
+            for wrong in (
+                {"pid": "11"},
+                {"cwd": "relative/dir"},
+                {"actor": "x" * 201},
+                {"started_at": True},
+            ):
+                with pytest.raises(AssertionError):
+                    await agent.call("agent.hello", _hello(root, **wrong))
+            listed = await _listed(daemon, root)
+        finally:
+            agent.writer.close()
+
+    assert listed == []
+
+
+async def test_a_session_row_carries_its_harness_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = make_workspace(tmp_path / "project")
+    async with _daemon(root, monkeypatch) as (daemon, _clock):
+        agent = await _connect(daemon)
+        try:
+            await agent.call("flow.open", {"flow": "churn"})
+            await agent.call(
+                "agent.begin",
+                {"flow": "churn", "actor": "codex-1", "label": "codex", "lease": True},
+            )
+            sessions = (await daemon.api.tree({"flow": "churn"}))["agent_sessions"]
+        finally:
+            agent.writer.close()
+
+    assert [(row["label"], row["harness_name"]) for row in sessions] == [
+        ("codex", "Codex CLI")
+    ]

@@ -1,10 +1,19 @@
 import httpx2
 from luml.experiments.tracker import ExperimentTracker
 from luml_api._client import LumlClient
-from luml_api._exceptions import LumlAPIError, ResourceNotFoundError
+from luml_api._exceptions import (
+    AuthenticationError,
+    LumlAPIError,
+    ResourceNotFoundError,
+)
 
 from lumlflow.handlers.auth import AuthHandler
-from lumlflow.infra.exceptions import ApplicationError
+from lumlflow.infra.exceptions import (
+    ApplicationError,
+    CodedError,
+    luml_api_key_invalid,
+    luml_api_key_missing,
+)
 from lumlflow.settings import config, get_tracker
 
 
@@ -22,7 +31,7 @@ class BaseLumlHandler:
     ) -> LumlClient:
         creds = self.__auth.get_stored_credentials()
         if not creds.api_key:
-            raise ApplicationError(status_code=401, message="API key not configured")
+            raise luml_api_key_missing()
         try:
             # The client validates its defaults against the API as it is
             return LumlClient(
@@ -41,6 +50,8 @@ class BaseLumlHandler:
 
 
 def luml_refused(failure: LumlAPIError) -> ApplicationError:
+    if isinstance(failure, AuthenticationError):
+        return luml_api_key_invalid()
     return ApplicationError(
         f"LUML at {config.LUML_BASE_URL} did not answer as expected: "
         f"{failure.message if hasattr(failure, 'message') else failure}",
@@ -55,3 +66,16 @@ def unreachable_luml(failure: httpx2.TransportError) -> ApplicationError:
         "Check LUML_BASE_URL or start the LUML backend.",
         status_code=503,
     )
+
+
+def upload_failure(failure: Exception) -> tuple[str, str | None]:
+    """The message and error code an upload job reports for `failure`.
+
+    A key LUML rejected mid-upload carries the same code as one rejected on
+    save, so the UI can ask for a new key instead of showing the raw error."""
+
+    if isinstance(failure, AuthenticationError):
+        failure = luml_api_key_invalid()
+    if isinstance(failure, CodedError):
+        return failure.message, failure.code
+    return str(failure), None

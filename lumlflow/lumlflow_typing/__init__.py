@@ -20,6 +20,10 @@ from typing import Any, Literal, Protocol, runtime_checkable
 __all__ = ["AssetType", "CellProtocol", "Ctx", "ExperimentRef", "Tracker"]
 
 AssetType = Literal["model", "dataset", "experiment", "asset"]
+"""An output's role. A `model` is a fitted sklearn, xgboost, lightgbm,
+catboost or langgraph model returned as is (or the `ModelReference` from
+`ctx.tracker.log_model`), the value "Upload to LUML" packages; a run that
+returns anything else for it fails. An `experiment` is `ctx.tracker.record`."""
 
 
 class ExperimentRef(Protocol):

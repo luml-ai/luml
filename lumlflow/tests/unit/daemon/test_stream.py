@@ -403,3 +403,82 @@ async def test_claims_are_announced_whole_and_kept_for_a_catch_up() -> None:
     assert streams.claimed("churn") == held
     assert streams.claimed("other") == []
     await quiet(subscription)
+
+
+async def test_presence_is_announced_only_to_the_notebooks_watchers() -> None:
+    streams = Streams()
+    churn = streams.subscribe()
+    churn.journals.add("churn")
+    sales = streams.subscribe()
+    sales.journals.add("sales")
+    agents = [{"actor": "claude-code-7", "label": "claude-code", "cwd": "."}]
+
+    streams.presence("churn", agents, step=3)
+
+    (frame,) = await frames(churn, 1)
+    assert frame == {
+        "channel": "journal",
+        "type": "presence",
+        "flow": "churn",
+        "step": 3,
+        "agents": agents,
+    }
+    await quiet(sales)
+
+
+def _presence_record(cwd: Path, actor: str) -> dict[str, Any]:
+    return {
+        "actor": actor,
+        "label": "claude-code",
+        "harness": "claude-code",
+        "client": "claude-code",
+        "client_version": None,
+        "pid": 11,
+        "ppid": 7,
+        "cwd": str(cwd),
+        "started_at": 5,
+    }
+
+
+async def test_a_catch_up_and_a_change_carry_only_the_agents_working_there(
+    tmp_path: Path,
+) -> None:
+    from lumlflow.flow.daemon import web
+    from lumlflow.flow.daemon.api import Api
+
+    from tests.helpers.daemon import make_workspace
+
+    root = make_workspace(tmp_path / "project", flows=("churn",))
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    (tmp_path / ".git").mkdir()  # `above-1` works at the root of the repository
+    present = [
+        _presence_record(root, "here-1"),
+        _presence_record(outside, "there-1"),
+        _presence_record(tmp_path, "above-1"),
+    ]
+    streams = Streams()
+    hub = Hub(streams=streams)
+    api = Api(hub, directory=root, present=lambda: present)
+    try:
+        watching = streams.subscribe()
+        caught_up = (
+            await web._subscribed(
+                hub, api, streams, watching, {"subscribe": "journal", "flow": "churn"}
+            )
+        )[-1]
+        present.pop(0)
+        api.announce_presence()
+        (changed,) = await frames(watching, 1)
+    finally:
+        await hub.close()
+
+    assert caught_up["type"] == "caught_up"
+    assert [
+        (row["actor"], row["cwd"], row["harness_name"])
+        for row in caught_up["present_agents"]
+    ] == [("above-1", "..", "Claude Code"), ("here-1", ".", "Claude Code")]
+    assert "elsewhere" not in str(caught_up)
+    assert "elsewhere" not in str(changed)
+    assert changed["type"] == "presence"
+    assert [row["actor"] for row in changed["agents"]] == ["above-1"]

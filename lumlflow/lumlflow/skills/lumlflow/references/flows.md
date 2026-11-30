@@ -18,6 +18,14 @@ checked-out lane.
 - `produces = {"name": "asset"}` declares outputs. The four words are `model`,
   `dataset`, `experiment` and `asset`. They classify the output; lumlflow infers
   the rendered kind from the value itself.
+- A `model` output is what "Upload to LUML" packages. Return the fitted model
+  object as is, from sklearn, xgboost, lightgbm, catboost or langgraph. The
+  `ModelReference` that `ctx.tracker.log_model` returns works too. Packaging
+  needs a sample of the model's inputs (every library but langgraph), taken
+  from the first rows of a dataframe the cell consumes, so consume the
+  training frame as an input instead of loading it inside the cell. Anything
+  else, such as a dict of weights, numpy arrays, a custom class or metrics, is
+  an `asset`. A cell that declares `model` and returns something else fails.
 - A class with only a docstring is a note cell. It renders as markdown.
 - Always name a cell. The filename is the name everything addresses it by.
 - Params live in `params = {...}`. `ctx.seed()` applies `params["seed"]`.
@@ -36,7 +44,9 @@ checked-out lane.
   `experiment` output; it returns a reference to the tracker experiment, not
   the logged numbers.
 - Track everything a run can tell you: params, metrics, evals, traces and
-  files. Log every trained model with `ctx.tracker.log_model`.
+  files. Log every trained model with `ctx.tracker.log_model`. That links it
+  to the run's experiment; a `model` output is a separate thing, the value
+  the flow stores and uploads to LUML.
 - Cells are non-interactive. `input()` fails immediately. Take values through
   `params`.
 - Each run gets a scratch working directory. Return every file you want kept as

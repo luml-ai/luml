@@ -1,6 +1,8 @@
 import logging
+import shutil
 import threading
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -9,27 +11,39 @@ import yaml
 from pydantic import ValidationError
 
 from lumlflow.flow.atomic import atomic_write_bytes
-from lumlflow.flow.errors import FlowAlreadyExists, FlowError, FlowNotFound
+from lumlflow.flow.errors import (
+    FlowAlreadyExists,
+    FlowError,
+    FlowNotFound,
+    FlowOpenElsewhere,
+)
 from lumlflow.flow.ids import new_ulid
 from lumlflow.flow.store.branches import MAIN_BRANCH, Branches, is_settled
 from lumlflow.flow.store.cas import Cas
 from lumlflow.flow.store.index import INDEX_SCHEMA_VERSION, Index, is_annotation
-from lumlflow.flow.store.journal import Journal
+from lumlflow.flow.store.journal import Journal, JournalMoved
 from lumlflow.flow.store.models import (
     AUTO_ACTOR,
     JOURNAL_SCHEMA_VERSION,
     Adopted,
+    AgentBegin,
+    AgentEnd,
     BranchCreated,
     CellAccepted,
     CellRemoved,
     CellsOrdered,
+    EnvChanged,
+    FlagSet,
     FlowInit,
     FlowManifest,
     Op,
     Rewound,
+    RunRecorded,
     SelectionSet,
     Transaction,
+    WorkspaceCodeChanged,
 )
+from lumlflow.flow.store.owner import OwnerLock, held_here, read_owner
 
 logger = logging.getLogger(__name__)
 
@@ -61,8 +75,11 @@ class FlowStore:
         manifest: FlowManifest,
         journal: Journal,
         index: Index,
+        owner: OwnerLock | None = None,
     ) -> None:
         self.flow_dir = flow_dir
+        # This process's hold on the store: no other lumlflow writes it.
+        self.owner = owner
         self.store_dir = store_dir(flow_dir)
         self.manifest = manifest
         self.journal = journal
@@ -81,6 +98,9 @@ class FlowStore:
         self._manifest_base = manifest.model_dump(mode="json")
         self._importing_order = False
         self._pending_order: tuple[str, dict[str, str]] | None = None
+        # Set once the journal moved on behind this store's back: nothing more
+        # is written through it, or its steps would go backwards.
+        self._fenced: FlowOpenElsewhere | None = None
 
     @classmethod
     def init(
@@ -90,17 +110,30 @@ class FlowStore:
         if store_dir(flow_dir).exists():
             raise FlowAlreadyExists(f"{flow_dir} already holds a flow store")
         _scaffold(flow_dir)
-        manifest = (
-            _read_manifest(flow_dir)
-            if manifest_path(flow_dir).exists()
-            else FlowManifest(flow_id=new_ulid(), name=name or flow_name(flow_dir))
-        )
-        _write_manifest(flow_dir, manifest)
-        journal = Journal(store_dir(flow_dir) / JOURNAL_NAME)
-        journal.ensure()
-        store = cls(
-            flow_dir, manifest, journal, Index(store_dir(flow_dir) / INDEX_NAME)
-        )
+        owner = OwnerLock.acquire(store_dir(flow_dir))
+        try:
+            # Two lumlflows initialising one notebook at once: the loser of
+            # the lock finds the winner's journal.
+            if (store_dir(flow_dir) / JOURNAL_NAME).exists():
+                raise FlowAlreadyExists(f"{flow_dir} already holds a flow store")
+            manifest = (
+                _read_manifest(flow_dir)
+                if manifest_path(flow_dir).exists()
+                else FlowManifest(flow_id=new_ulid(), name=name or flow_name(flow_dir))
+            )
+            _write_manifest(flow_dir, manifest)
+            journal = Journal(store_dir(flow_dir) / JOURNAL_NAME)
+            journal.ensure()
+            store = cls(
+                flow_dir,
+                manifest,
+                journal,
+                Index(store_dir(flow_dir) / INDEX_NAME),
+                owner,
+            )
+        except BaseException:
+            owner.release()
+            raise
         provider = detect_cloud_sync(flow_dir)
         if provider is not None:
             store.warnings.append(
@@ -123,13 +156,19 @@ class FlowStore:
         flow_dir = flow_dir.resolve()
         if not store_dir(flow_dir).is_dir():
             raise FlowNotFound(f"no flow at {flow_dir}")
-        manifest = _read_manifest(flow_dir)
-        _scaffold(flow_dir)
-        journal = Journal(store_dir(flow_dir) / JOURNAL_NAME)
-        journal.repair()
-        _validate_journal_version(flow_dir, journal)
-        index = _open_index(store_dir(flow_dir) / INDEX_NAME, journal)
-        return cls(flow_dir, manifest, journal, index)
+        # Before anything is read or repaired: only the owner touches the store.
+        owner = OwnerLock.acquire(store_dir(flow_dir))
+        try:
+            manifest = _read_manifest(flow_dir)
+            _scaffold(flow_dir)
+            journal = Journal(store_dir(flow_dir) / JOURNAL_NAME)
+            journal.repair()
+            _validate_journal_version(flow_dir, journal)
+            index = _open_index(store_dir(flow_dir) / INDEX_NAME, journal)
+            return cls(flow_dir, manifest, journal, index, owner)
+        except BaseException:
+            owner.release()
+            raise
 
     @property
     def next_step(self) -> int:
@@ -147,6 +186,8 @@ class FlowStore:
         if not intent.strip():
             raise ValueError("every transaction carries an intent")
         with self._lock:
+            if self._fenced is not None:
+                raise self._fenced
             if self._index_stale:
                 self._resync_index()
             transaction = self._settle(
@@ -160,6 +201,11 @@ class FlowStore:
                     ops=list(ops),
                 )
             )
+            try:
+                self.journal.check_tail(transaction.step)
+            except JournalMoved as moved:
+                self._fenced = _moved_elsewhere(self.store_dir, moved)
+                raise self._fenced from moved
             try:
                 self.journal.append(transaction)
             except BaseException:
@@ -470,7 +516,334 @@ class FlowStore:
         } or None
 
     def close(self) -> None:
-        self.index.close()
+        try:
+            self.index.close()
+        finally:
+            if self.owner is not None:
+                self.owner.release()
+
+
+def _moved_elsewhere(directory: Path, moved: JournalMoved) -> FlowOpenElsewhere:
+    owner = read_owner(directory) if not held_here(directory) else {}
+    return FlowOpenElsewhere(
+        "This notebook was changed by another lumlflow while it was open here "
+        f"(its journal already reaches step {moved.tail}). Nothing more is "
+        "written from here: close the notebook and open it again.",
+        owner=owner,
+    )
+
+
+@dataclass(frozen=True)
+class JournalRepair:
+    # Where the journal as it was is kept; None when it needed no repair.
+    backup: Path | None
+    # Every entry the repaired journal no longer holds, in the order they were.
+    dropped: list[Transaction]
+    # True when the repair had to cut the journal short: everything after
+    # `kept_through` is gone from it, not only the entries that stepped back.
+    truncated: bool = False
+    # The last step the repaired journal holds.
+    kept_through: int = 0
+    # The lane the repaired journal has checked out: the next open reads its
+    # cells and flow.yaml back from disk.
+    checked_out: str = ""
+    # The other lanes the dropped entries created or changed. Those changes
+    # live only in the store, so they are now only in the backup.
+    lost_lanes: list[str] = field(default_factory=list)
+    # Some dropped entries name no lane, so they may have changed other lanes.
+    lost_unknown: bool = False
+
+    @property
+    def message(self) -> str:
+        if self.backup is None:
+            return "the journal needs no repair"
+        count = len(self.dropped)
+        entries = f"{count} journal entr{'ies' if count != 1 else 'y'}"
+        were = "were" if count != 1 else "was"
+        if self.truncated:
+            told = (
+                f"The journal now ends at step {self.kept_through}: {entries} "
+                f"after it {were} left out, because the two lumlflows' entries "
+                f"depend on each other. Lane {self.checked_out} is checked out, so "
+                "its cells and flow.yaml are read back from disk when the notebook "
+                "opens: only their history after that step is lost."
+            )
+        else:
+            told = (
+                f"{entries} that stepped backwards (written by a second "
+                f"lumlflow) {were} left out."
+            )
+        lost = self._lost_lanes_sentence()
+        if lost:
+            told = f"{told} {lost}"
+        return f"{told} The original journal is kept at {self.backup}."
+
+    def _lost_lanes_sentence(self) -> str:
+        changes = (
+            f"changes after step {self.kept_through}"
+            if self.truncated
+            else "changes in those entries"
+        )
+        if self.lost_lanes:
+            if len(self.lost_lanes) == 1:
+                lanes = f"Lane {self.lost_lanes[0]} is"
+                their = "its"
+            else:
+                names = ", ".join(self.lost_lanes[:-1])
+                lanes = f"Lanes {names} and {self.lost_lanes[-1]} are"
+                their = "their"
+            told = f"{lanes} not checked out, so {their} {changes} are only in "
+            told += "the backup file."
+            if self.lost_unknown:
+                told += (
+                    " Some left-out entries name no lane and may hold changes "
+                    "to other lanes too."
+                )
+            return told
+        if self.lost_unknown:
+            return (
+                "Some left-out entries name no lane, so they may hold changes to "
+                "lanes other than the checked-out one: those are only in the "
+                "backup file."
+            )
+        return ""
+
+
+def repair_journal(flow_dir: Path) -> JournalRepair:
+    """Make a journal whose steps go backwards readable again.
+
+    Two lumlflows writing one notebook each count steps from their own
+    counter, so their lines interleave and some step backwards. The lines of
+    both writers end up on either side of the cut, so no single chain is
+    known to hold together; the repair tries, keeping the first that replays:
+
+    1. every line that steps forward, the ones that step backwards left out
+       (the most history), unless a kept line names an id only a left-out
+       one defines;
+    2. the journal up to the first line that steps backwards;
+    3. the longest start of that which replays.
+
+    The flow's creation entry always replays, so a journal `Journal.replay`
+    calls repairable always comes out whole. The original is kept beside it as
+    `journal.jsonl.corrupt-<time>` before anything is written. The index is
+    rebuilt on the next open, and that open's reconciliation takes `cells/`
+    and `flow.yaml` as they are on disk for the checked-out lane, so for that
+    lane what the dropped lines held is read back from there: what is lost is
+    history, not code. Other lanes, and edits made on them, live only in the
+    store: what the dropped lines did to them is only in the backup, and
+    `JournalRepair.lost_lanes` names them.
+
+    Never runs under an open store, here or in another lumlflow.
+    """
+    flow_dir = flow_dir.resolve()
+    directory = store_dir(flow_dir)
+    if not directory.is_dir():
+        raise FlowNotFound(f"no flow at {flow_dir}")
+    owner = OwnerLock.acquire(directory, sole=True)
+    try:
+        journal = Journal(directory / JOURNAL_NAME)
+        entries = journal.entries()
+        backwards = _first_backwards(entries)
+        if backwards is None:
+            # A torn trailing line is the next open's to drop, as always.
+            return JournalRepair(backup=None, dropped=[])
+        kept, truncated = _repaired(entries, backwards)
+        backup = _backup_path(journal.path)
+        shutil.copy2(journal.path, backup)
+        atomic_write_bytes(journal.path, b"".join(line for line, _ in kept))
+        Index.discard(directory / INDEX_NAME)
+        held = {id(entry) for _, entry in kept}
+        dropped = [entry for _, entry in entries if id(entry) not in held]
+        checked_out, lost_lanes, lost_unknown = _lanes_lost(kept, dropped)
+        return JournalRepair(
+            backup=backup,
+            dropped=dropped,
+            truncated=truncated,
+            kept_through=kept[-1][1].step,
+            checked_out=checked_out,
+            lost_lanes=lost_lanes,
+            lost_unknown=lost_unknown,
+        )
+    finally:
+        owner.release()
+
+
+# Ops that change no lane: an entry holding only these loses nothing a lane has.
+_LANELESS_OPS = (
+    FlowInit,
+    WorkspaceCodeChanged,
+    EnvChanged,
+    FlagSet,
+    AgentBegin,
+    AgentEnd,
+)
+
+
+def _lanes_lost(
+    kept: list[tuple[bytes, Transaction]], dropped: list[Transaction]
+) -> tuple[str, list[str], bool]:
+    """The checked-out lane's name, the names of the other lanes the dropped
+    entries created or changed, and whether some dropped entry names no lane."""
+    index = Index.in_memory()
+    try:
+        for _, entry in kept:
+            index.apply(entry)
+        names = {branch.branch_id: branch.name for branch in index.branches()}
+        flow_id = next(
+            (
+                op.flow_id
+                for _, entry in kept
+                for op in entry.ops
+                if isinstance(op, FlowInit)
+            ),
+            None,
+        )
+        bound = index.worktree_branch(flow_id) if flow_id is not None else None
+        root = index.root_branch()
+        checked_out = bound or (root.branch_id if root is not None else None)
+    finally:
+        index.close()
+    for entry in dropped:
+        for op in entry.ops:
+            if isinstance(op, BranchCreated):
+                names.setdefault(op.branch_id, op.name)
+    lost: list[str] = []
+    unknown = False
+    for entry in dropped:
+        lanes = {entry.branch} if entry.branch is not None else set()
+        lanes.update(
+            branch_id
+            for op in entry.ops
+            if isinstance(branch_id := getattr(op, "branch_id", None), str)
+        )
+        if not lanes:
+            if not all(isinstance(op, _LANELESS_OPS) for op in entry.ops):
+                unknown = True
+            continue
+        for lane in lanes:
+            if lane != checked_out and lane not in lost:
+                lost.append(lane)
+    checked_name = names.get(checked_out, checked_out) if checked_out else "main"
+    return checked_name, [names.get(lane, lane) for lane in lost], unknown
+
+
+def _first_backwards(entries: list[tuple[bytes, Transaction]]) -> int | None:
+    previous_step = 0
+    for position, (_, entry) in enumerate(entries):
+        if entry.step <= previous_step:
+            return position
+        previous_step = entry.step
+    return None
+
+
+def _repaired(
+    entries: list[tuple[bytes, Transaction]], backwards: int
+) -> tuple[list[tuple[bytes, Transaction]], bool]:
+    """What the repaired journal holds, and whether it was cut short."""
+    forward: list[tuple[bytes, Transaction]] = []
+    for line, entry in entries:
+        if not forward or entry.step > forward[-1][1].step:
+            forward.append((line, entry))
+    held = {id(entry) for _, entry in forward}
+    left_out = [entry for _, entry in entries if id(entry) not in held]
+    if _replays(forward) and not _needs_left_out(forward, left_out):
+        return forward, False
+    replayable = _replayable_start(entries[:backwards])
+    if replayable == 0:
+        raise FlowError(
+            "the journal could not be repaired, and was left as it is: even its "
+            "first entry, the one that creates the flow, does not replay"
+        )
+    return entries[:replayable], True
+
+
+def _needs_left_out(
+    kept: list[tuple[bytes, Transaction]], left_out: list[Transaction]
+) -> bool:
+    """Whether a kept entry names an id that only a left-out entry defines.
+
+    Replay takes some dangling ids (a version's `parent_version_id`, for one),
+    so a candidate that replays can still lean on a line it leaves out. The
+    ids a journal defines are the flow's, the lanes', the cells', the
+    versions' and the runs'; all are ULIDs, so any string anywhere in a kept
+    entry (field values and mapping keys alike, which covers parents,
+    selections, adoptions, run inputs, memo hits, lane parents and the
+    entry's own lane) that equals one only a left-out entry defines is such a
+    reference. Ids a kept entry defines too are not counted: a left-out run
+    record or version of a kept cell does not leave the cell missing.
+    """
+    only_left_out = set().union(*(_defined_ids(entry) for entry in left_out))
+    if not only_left_out:
+        return False
+    for _, entry in kept:
+        only_left_out -= _defined_ids(entry)
+    for _, entry in kept:
+        if named := _strings_in(entry.model_dump()) & only_left_out:
+            logger.info(
+                "journal repair: step %s names %s, defined only in a left-out entry",
+                entry.step,
+                sorted(named),
+            )
+            return True
+    return False
+
+
+def _defined_ids(entry: Transaction) -> set[str]:
+    ids: set[str] = set()
+    for op in entry.ops:
+        match op:
+            case FlowInit():
+                ids.add(op.flow_id)
+            case BranchCreated():
+                ids.add(op.branch_id)
+            case CellAccepted():
+                ids.update((op.uid, op.version_id))
+            case RunRecorded():
+                ids.add(op.mat_id)
+    return ids
+
+
+def _strings_in(value: object) -> set[str]:
+    if isinstance(value, str):
+        return {value}
+    if isinstance(value, dict):
+        return set().union(
+            *(_strings_in(key) | _strings_in(item) for key, item in value.items())
+        )
+    if isinstance(value, list | tuple):
+        return set().union(*(_strings_in(item) for item in value))
+    return set()
+
+
+def _replays(entries: list[tuple[bytes, Transaction]]) -> bool:
+    return _replayable_start(entries) == len(entries)
+
+
+def _replayable_start(entries: list[tuple[bytes, Transaction]]) -> int:
+    """How many of `entries`, from the first, an empty index takes."""
+    index = Index.in_memory()
+    try:
+        for position, (_, entry) in enumerate(entries):
+            try:
+                index.apply(entry)
+            except Exception:
+                logger.info(
+                    "journal repair: step %s does not replay", entry.step, exc_info=True
+                )
+                return position
+        return len(entries)
+    finally:
+        index.close()
+
+
+def _backup_path(journal: Path) -> Path:
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    candidate = journal.with_name(f"{journal.name}.corrupt-{stamp}")
+    attempt = 1
+    while candidate.exists():
+        attempt += 1
+        candidate = journal.with_name(f"{journal.name}.corrupt-{stamp}-{attempt}")
+    return candidate
 
 
 def store_dir(flow_dir: Path) -> Path:

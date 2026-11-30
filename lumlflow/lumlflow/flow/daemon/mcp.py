@@ -2,7 +2,10 @@ import contextlib
 import json
 import os
 import sys
+import threading
+import time
 import traceback
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, TextIO
@@ -313,6 +316,113 @@ TOOLS: tuple[_Tool, ...] = (
 
 _BY_NAME = {tool.name: tool for tool in TOOLS}
 
+# How often a connected client that is still in use says so again. A client
+# kept alive with nothing asked of it — Codex's app-server keeps its MCP
+# servers after the session ends — says nothing more, and goes quiet.
+PRESENCE_REFRESH_S = 60.0
+_PRESENCE_RETRY_S = 2.0
+_PRESENCE_RETRY_CAP_S = 30.0
+_PRESENCE_POLL_S = 0.25
+
+
+class Presence:
+    """Tells the daemon this client is connected, from the handshake on.
+
+    Over a connection of its own, on a thread of its own: the session's
+    connection answers one call at a time and is not shared. It never starts a
+    daemon — a client nobody asked anything of must not leave one behind — so
+    until one is running it looks again now and then, and it says nothing on
+    stdout, which is the protocol.
+    """
+
+    def __init__(
+        self,
+        directory: Path,
+        hello: dict[str, Any],
+        *,
+        connect: Callable[..., DaemonClient] | None = None,
+        refresh_s: float = PRESENCE_REFRESH_S,
+        retry_s: float = _PRESENCE_RETRY_S,
+        retry_cap_s: float = _PRESENCE_RETRY_CAP_S,
+    ) -> None:
+        self.directory = directory
+        self.hello = dict(hello)
+        self._connect = connect
+        self._refresh_s = refresh_s
+        self._retry_s = retry_s
+        self._retry_cap_s = retry_cap_s
+        self._stopped = threading.Event()
+        self._traffic = threading.Event()
+        self._held: DaemonClient | None = None
+        self._guard = threading.Lock()
+        self._thread = threading.Thread(
+            target=self._run, name="lumlflow-presence", daemon=True
+        )
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def heard(self) -> None:
+        self._traffic.set()
+
+    def close(self) -> None:
+        self._stopped.set()
+        with self._guard:
+            held, self._held = self._held, None
+        if held is not None:
+            held.close()
+        if self._thread.is_alive() and self._thread is not threading.current_thread():
+            self._thread.join(timeout=1.0)
+
+    def _run(self) -> None:
+        delay = self._retry_s
+        while not self._stopped.is_set():
+            if self._attend():
+                delay = self._retry_s
+            if self._stopped.wait(delay):
+                return
+            delay = min(delay * 2, self._retry_cap_s)
+
+    def _attend(self) -> bool:
+        """One connection, held until it drops. True when it got as far as
+        being heard."""
+        held: DaemonClient | None = None
+        try:
+            connect = self._connect or client.connect
+            held = connect(self.directory, start=False)
+            with self._guard:
+                if self._stopped.is_set():
+                    return False
+                self._held = held
+            self._traffic.clear()
+            held.call("agent.hello", self.hello)
+            said = time.monotonic()
+            while not self._stopped.is_set():
+                if held.closed_within(_PRESENCE_POLL_S):
+                    break
+                if (
+                    self._traffic.is_set()
+                    and time.monotonic() - said >= self._refresh_s
+                ):
+                    self._traffic.clear()
+                    held.call("agent.hello", self.hello)
+                    said = time.monotonic()
+            return True
+        except Exception:
+            # Not running, another build, a dropped connection: presence is
+            # a courtesy, and the session works without it.
+            return False
+        finally:
+            with self._guard:
+                if self._held is held:
+                    self._held = None
+            if held is not None:
+                with contextlib.suppress(Exception):
+                    held.close()
+
+
+PresenceFactory = Callable[[Path, dict[str, Any]], Presence | None]
+
 
 class _Refused(Exception):
     def __init__(self, code: int, message: str) -> None:
@@ -328,8 +438,20 @@ class _Flow:
 
 
 class Server:
-    def __init__(self, directory: Path, *, label: str | None = None) -> None:
+    def __init__(
+        self,
+        directory: Path,
+        *,
+        label: str | None = None,
+        presence: PresenceFactory | None = None,
+    ) -> None:
         self.directory = directory.resolve()
+        self.started_at = int(time.time() * 1000)
+        self._presence_factory = presence
+        self._presence: Presence | None = None
+        self.client_name = ""
+        self.client_version = ""
+        self.harness: str | None = None
         self.given = (label or "").strip()
         self.label = self.given or "mcp"
         # Named after the harness process that launched this server. Its
@@ -349,6 +471,8 @@ class Server:
         if not isinstance(message, dict) or "method" not in message:
             return _failed(None, INVALID_REQUEST, "unreadable message")
         request_id = message.get("id")
+        if self._presence is not None:
+            self._presence.heard()
         try:
             result = self._answer(
                 str(message["method"]), message.get("params") or {}, request_id
@@ -365,6 +489,9 @@ class Server:
         return {"jsonrpc": "2.0", "id": request_id, "result": result}
 
     def close(self) -> None:
+        if self._presence is not None:
+            self._presence.close()
+            self._presence = None
         for path in sorted(self._registered):
             with contextlib.suppress(FlowError, OSError):
                 self._call("agent.end", {"flow": path, "actor": self.actor})
@@ -401,6 +528,10 @@ class Server:
         registered = harnesses.client_harness_id(named)
         self.label = self.given or explicit or registered or named or "mcp"
         self.actor = f"{self.label}-{os.getppid()}"
+        self.client_name = named
+        self.client_version = str(info.get("version") or "").strip()
+        self.harness = registered
+        self._announce()
         asked = str(params.get("protocolVersion") or "")
         return {
             "protocolVersion": asked if asked in _SPOKEN else PROTOCOL_VERSION,
@@ -408,6 +539,30 @@ class Server:
             "serverInfo": {"name": "lumlflow", "version": __version__},
             "instructions": INSTRUCTIONS,
         }
+
+    def hello(self) -> dict[str, Any]:
+        """What `agent.hello` says of this client."""
+        return {
+            "actor": self.actor[:200],
+            "label": self.label[:200],
+            "harness": self.harness,
+            "client": self.client_name[:200] or None,
+            "client_version": self.client_version[:64] or None,
+            "pid": os.getpid(),
+            "ppid": os.getppid(),
+            "cwd": str(self.directory),
+            "started_at": self.started_at,
+        }
+
+    def _announce(self) -> None:
+        if self._presence is not None:
+            self._presence.close()
+            self._presence = None
+        factory = self._presence_factory or Presence
+        presence = factory(self.directory, self.hello())
+        if presence is not None:
+            presence.start()
+            self._presence = presence
 
     def _call_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         tool = _BY_NAME.get(name)
@@ -612,12 +767,13 @@ def serve(
     stdout: TextIO | None = None,
     directory: Path | None = None,
     label: str | None = None,
+    presence: PresenceFactory | None = None,
 ) -> int:
     reader = stdin if stdin is not None else sys.stdin
     writer = stdout if stdout is not None else sys.stdout
     _as_utf8(reader)
     _as_utf8(writer, newline="\n")
-    server = Server(directory or Path.cwd(), label=label)
+    server = Server(directory or Path.cwd(), label=label, presence=presence)
     try:
         while line := reader.readline():
             if not line.strip():

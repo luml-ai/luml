@@ -349,7 +349,7 @@ async function save(force: boolean) {
       const label = error.details.label ?? 'an agent'
       refusedLock.value = {
         label,
-        actor: flow.pairedAgents.find((agent) => agent.label === label)?.actor,
+        actor: flow.pairedAgents.find((agent) => agent.sessionLabel === label)?.actor,
       }
       conflict.value = true
     } else toast.add(errorToast(error))

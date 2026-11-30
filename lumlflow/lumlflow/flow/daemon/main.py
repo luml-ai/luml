@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 import uvicorn
 
-from lumlflow.flow.daemon import daemon_log, web, workspace
+from lumlflow.flow.daemon import daemon_log, presence, web, workspace
 from lumlflow.flow.daemon.api import Api
 from lumlflow.flow.daemon.framing import (
     STREAM_LIMIT_BYTES,
@@ -53,7 +53,9 @@ logger = logging.getLogger(__name__)
 # colour and its place in the pairing line for as long as that lasts.
 QUIET_AFTER_S = 15 * 60
 _QUIET_SWEEP_S = 30.0
-_NOT_PRESENCE = frozenset({"ping", "authenticate"})
+# Calls that say nothing of a session being here. `agent.hello` is the
+# connection's own presence: it keeps no session alive and brings none back.
+_NOT_PRESENCE = frozenset({"ping", "authenticate", "agent.hello", "agents.present"})
 
 
 class Daemon:
@@ -71,6 +73,7 @@ class Daemon:
             revoke_lease=self._revoke_lease,
             file_sessions=self._file_sessions,
             file_activity=self._file_activity,
+            present=self._present_agents,
             instance_id=self.instance_id,
         )
         self.watcher = Watcher(self.hub)
@@ -88,6 +91,10 @@ class Daemon:
         self._clients: set[asyncio.StreamWriter] = set()
         self._client_leases: dict[asyncio.StreamWriter, Leases] = {}
         self._quiet: dict[asyncio.StreamWriter, Leases] = {}
+        # Connected MCP clients, announced by `agent.hello`, for as long as the
+        # connection that announced them lasts.
+        self._present: dict[asyncio.StreamWriter, dict[str, Any]] = {}
+        self._stale_present: set[asyncio.StreamWriter] = set()
         self._last_call: dict[tuple[str | None, str], float] = {}
         self.clock: Callable[[], float] = time.monotonic
         self._sweeper: asyncio.Task[None] | None = None
@@ -284,7 +291,11 @@ class Daemon:
             self._clients.discard(writer)
             self._client_leases.pop(writer, None)
             self._quiet.pop(writer, None)
+            self._stale_present.discard(writer)
+            was_present = self._present.pop(writer, None) is not None
             writer.close()
+            if was_present and not self._stopped.is_set():
+                self._announce_presence()
             for _, actor, _ in leased:
                 self._forget_calls(actor)
             await self._release(leased)
@@ -314,6 +325,7 @@ class Daemon:
             await asyncio.sleep(_QUIET_SWEEP_S)
             try:
                 await self.end_quiet()
+                self.sweep_presence()
                 self.api.expire_claims()
             except Exception:
                 logger.exception("ending quiet agent sessions failed")
@@ -353,6 +365,47 @@ class Daemon:
                         revoke_lease=False,
                     )
                 self._announce_agents(flow)
+
+    def sweep_presence(self) -> None:
+        """Announce the agents that went quiet since the last sweep. Their
+        connections stay; a later `agent.hello` brings them back."""
+        if self._stopped.is_set():
+            return
+        now = self.clock()
+        stale = {
+            writer
+            for writer, record in self._present.items()
+            if now - record["last_seen"] >= QUIET_AFTER_S
+        }
+        if stale != self._stale_present:
+            self._stale_present = stale
+            self._announce_presence()
+
+    def _greeted(self, writer: asyncio.StreamWriter, params: dict[str, Any]) -> None:
+        record = presence.hello_record(params)
+        previous = self._present.get(writer)
+        self._present[writer] = record | {"last_seen": self.clock()}
+        revived = writer in self._stale_present
+        self._stale_present.discard(writer)
+        known = (
+            previous is not None
+            and {key: value for key, value in previous.items() if key != "last_seen"}
+            == record
+        )
+        if revived or not known:
+            self._announce_presence()
+
+    def _present_agents(self) -> list[dict[str, Any]]:
+        now = self.clock()
+        return [
+            {key: value for key, value in record.items() if key != "last_seen"}
+            for record in self._present.values()
+            if now - record["last_seen"] < QUIET_AFTER_S
+        ]
+
+    def _announce_presence(self) -> None:
+        with contextlib.suppress(FlowError, OSError):
+            self.api.announce_presence()
 
     async def _revive(
         self, writer: asyncio.StreamWriter, leased: Leases, actor: str
@@ -579,8 +632,13 @@ class Daemon:
             logger.exception("socket RPC `%s` failed", message.get("method"))
             _reply(writer, request_id, error=_error(INTERNAL_ERROR, str(failure)))
         else:
-            _reply(writer, request_id, result=result)
             name = str(message["method"])
+            if name == "agent.hello":
+                # Kept before the answer leaves: whoever reads the answer
+                # finds the agent already listed.
+                with contextlib.suppress(FlowError):
+                    self._greeted(writer, params)
+            _reply(writer, request_id, result=result)
             if activity is not None:
                 # A call that waited may have acted on a lane other than the
                 # one checked out now: acknowledge the lane it reports.
@@ -735,8 +793,11 @@ _SILENT = frozenset(
         "file.read_text",
         "flows.open",
         "flow.open",
+        "flow.repair",
         "tree",
         "agents.harnesses",
+        "agents.present",
+        "agent.hello",
     }
 )
 

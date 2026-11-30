@@ -109,6 +109,8 @@ The filename is the cell's name, its **slug**. Everything else uses that one spe
 
 `produces = {"name": "asset"}` declares outputs. The four words are `model`, `dataset`, `experiment` and `asset`. They describe the output's role. lumlflow infers how to store and render non-experiment values from the values themselves. An `experiment` output must be the reference returned by `ctx.tracker.record`.
 
+A `model` output is what *Upload to LUML* packages. It must be the fitted model object itself, returned as is, from sklearn, xgboost, lightgbm, catboost or langgraph, or the `ModelReference` that `ctx.tracker.log_model` returns. Packaging needs a sample of the model's inputs (every library but langgraph). lumlflow takes it from the first rows of a dataframe the cell consumes, so consume the training frame as an input instead of loading it inside the cell. Anything else, such as a dict of weights, numpy arrays, a custom class or metrics, is an `asset`. A cell that declares `model` and returns something else fails, and the error says what it returned. Logging a model with `ctx.tracker.log_model` links it to the run's experiment; that is separate from returning it as a `model` output.
+
 `params = {...}` holds declared configuration as part of the cell source. Changing it creates a new version of the cell.
 
 A class with a docstring and nothing else is a **note cell**. It has no `materialize` and no declarations. A note cell is versioned markdown. It travels with the flow and appears under *docs* in the left panel.

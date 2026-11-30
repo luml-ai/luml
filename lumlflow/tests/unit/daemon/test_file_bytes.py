@@ -1,10 +1,14 @@
+import io
+import os
 import tarfile
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from fastapi import Request
 from fastapi.testclient import TestClient
 from luml.artifacts.dataset import save_tabular_dataset
+from lumlflow.file_response import FileChanged, file_bytes_response, file_version
 from lumlflow.flow.daemon import web
 from lumlflow.flow.daemon.api import Api
 from lumlflow.flow.daemon.hub import Hub
@@ -216,3 +220,143 @@ def test_scoped_ticket_reads_only_the_selected_preview(http, preview, monkeypatc
     assert http.post(web.RPC_PATH, params=ticket).status_code == 401
     monkeypatch.setattr(web.time, "time", lambda: ticket["expires"] + 1)
     assert http.get(route, params=params | ticket).status_code == 401
+
+
+def _experiment_archive(path: Path, database: bytes) -> None:
+    """Write an archive the way a re-run cell does: a new file over the old path."""
+    staged = path.with_suffix(".staged")
+    with tarfile.open(staged, "w") as archive:
+        member = tarfile.TarInfo("exp.db")
+        member.size = len(database)
+        archive.addfile(member, io.BytesIO(database))
+    os.replace(staged, path)
+
+
+def _inspect(http: TestClient, path: Path) -> dict:
+    response = http.post(
+        web.RPC_PATH,
+        headers={web.TOKEN_HEADER: TOKEN},
+        json={"method": "file.inspect", "params": {"path": str(path)}},
+    )
+    return response.json()["result"]
+
+
+def test_range_reads_bound_to_an_opened_archive_refuse_its_replacement(
+    http: TestClient, tmp_path: Path
+):
+    archive = tmp_path / "run.luml"
+    old, new = bytes(range(256)) * 64, bytes(reversed(range(256))) * 64
+    _experiment_archive(archive, old)
+    version = _inspect(http, archive)["version"]
+    params = {"path": str(archive), "name": "exp.db", web.VERSION_PARAM: version}
+    ticket = http.post(
+        web.FILE_PATH, params=params, headers={web.TOKEN_HEADER: TOKEN}
+    ).json()
+    url = params | ticket
+    first = http.get(web.FILE_ENTRY_PATH, params=url, headers={"Range": "bytes=0-4095"})
+    assert first.status_code == 206
+    assert first.content == old[:4096]
+    assert first.headers["etag"] == f'"{version}"'
+
+    _experiment_archive(archive, new)
+
+    # Unbound, the same range is served from the new archive: what a reader
+    # with a page cache would otherwise splice onto the old pages.
+    unbound = {key: value for key, value in url.items() if key != web.VERSION_PARAM}
+    later = http.get(
+        web.FILE_ENTRY_PATH, params=unbound, headers={"Range": "bytes=4096-8191"}
+    )
+    assert later.content == new[4096:8192]
+    for bound in (
+        http.get(web.FILE_ENTRY_PATH, params=url, headers={"Range": "bytes=4096-8191"}),
+        http.get(web.FILE_ENTRY_PATH, params=url),
+        http.post(web.FILE_PATH, params=params, headers={web.TOKEN_HEADER: TOKEN}),
+    ):
+        assert bound.status_code == 409
+        assert bound.json()["error"]["kind"] == web.ARCHIVE_CHANGED
+    renewed = _inspect(http, archive)["version"]
+    assert renewed != version
+    reopened = http.get(
+        web.FILE_ENTRY_PATH,
+        params=url | {web.VERSION_PARAM: renewed},
+        headers={"Range": "bytes=4096-8191"},
+    )
+    assert reopened.content == new[4096:8192]
+
+
+def _without_member(path: Path) -> None:
+    staged = path.with_suffix(".staged")
+    with tarfile.open(staged, "w") as archive:
+        member = tarfile.TarInfo("other.db")
+        member.size = 4
+        archive.addfile(member, io.BytesIO(b"data"))
+    os.replace(staged, path)
+
+
+def _partly_written(path: Path) -> None:
+    staged = path.with_suffix(".staged")
+    staged.write_bytes(b"not a complete tar yet")
+    os.replace(staged, path)
+
+
+@pytest.fixture(params=[_without_member, _partly_written])
+def unreadable_replacement(request: pytest.FixtureRequest):
+    return request.param
+
+
+def test_a_replacement_that_does_not_parse_is_still_a_change(
+    tmp_path: Path, unreadable_replacement, monkeypatch: pytest.MonkeyPatch
+):
+    archive = tmp_path / "run.luml"
+    _experiment_archive(archive, b"database")
+    version = file_version(archive.stat())
+    unreadable_replacement(archive)
+    opened: list = []
+    path_open = Path.open
+
+    def recorded_open(self, *args, **kwargs):
+        handle = path_open(self, *args, **kwargs)
+        opened.append(handle)
+        return handle
+
+    monkeypatch.setattr(Path, "open", recorded_open)
+    for headers in ([], [(b"range", b"bytes=0-3")]):
+        request = Request({"type": "http", "headers": headers})
+        with pytest.raises(FileChanged):
+            file_bytes_response(request, archive, "exp.db", version=version)
+    assert opened
+    assert all(handle.closed for handle in opened)
+
+
+def test_a_bound_request_for_an_unreadable_replacement_reports_the_change(
+    http: TestClient, tmp_path: Path, unreadable_replacement
+):
+    archive = tmp_path / "run.luml"
+    _experiment_archive(archive, b"database")
+    version = _inspect(http, archive)["version"]
+    unreadable_replacement(archive)
+    params = {
+        "path": str(archive),
+        "name": "exp.db",
+        web.VERSION_PARAM: version,
+        "token": TOKEN,
+    }
+    for headers in ({}, {"Range": "bytes=0-3"}):
+        response = http.get(web.FILE_ENTRY_PATH, params=params, headers=headers)
+        assert response.status_code == 409
+        assert response.json()["error"]["kind"] == web.ARCHIVE_CHANGED
+
+
+def test_a_ticket_for_a_removed_archive_reports_the_change(
+    http: TestClient, tmp_path: Path
+):
+    archive = tmp_path / "run.luml"
+    _experiment_archive(archive, b"database")
+    version = _inspect(http, archive)["version"]
+    archive.unlink()
+    response = http.post(
+        web.FILE_PATH,
+        params={"path": str(archive), "name": "exp.db", web.VERSION_PARAM: version},
+        headers={web.TOKEN_HEADER: TOKEN},
+    )
+    assert response.status_code == 409

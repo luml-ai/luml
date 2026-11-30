@@ -24,6 +24,7 @@ from typer.testing import CliRunner
 
 from tests.helpers.daemon import SCORE_CELL, make_workspace, write_cell
 from tests.helpers.daemon_fixtures import SESSION_TOKEN
+from tests.helpers.models import STUB_MODEL
 
 TOKEN = "the-workspace-token"
 FRAME_LIMIT = 200
@@ -58,12 +59,12 @@ class Evaluate:
         return {"metrics": ctx.tracker.record}
 """
 
-MODEL_DOWNLOAD_CELL = """
+MODEL_DOWNLOAD_CELL = f"""
 class TrainModel:
-    produces = {"model": "model"}
+    produces = {{"model": "model"}}
 
     def materialize(self, ctx):
-        return {"model": ("weights", 1)}
+        return {{"model": {STUB_MODEL}}}
 """
 
 UNPERSISTED_CELL = """

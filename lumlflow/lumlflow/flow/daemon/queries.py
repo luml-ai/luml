@@ -11,6 +11,7 @@ from urllib.parse import quote
 
 from luml import __version__ as SDK_VERSION
 
+from lumlflow.flow.daemon.presence import session_name
 from lumlflow.flow.daemon.reconcile import MIXED_EDITING
 from lumlflow.flow.dsl import loader, portable
 from lumlflow.flow.dsl.tree import stray_note
@@ -361,6 +362,7 @@ def agent_sessions(
         {
             "actor": row.actor,
             "label": row.label,
+            "harness_name": session_name(row.label),
             "begun_step": row.begun_step,
             "leased": row.actor in leased,
         }

@@ -1,5 +1,5 @@
 import type { WorkspaceFileLock } from '@/api/slices/workspace/workspace.interface'
-import type { AgentSessionRecord } from '@/flow/api/types'
+import type { AgentSessionRecord, PresentAgent } from '@/flow/api/types'
 
 export type MaterializationState = 'running' | 'succeeded' | 'failed' | 'cancelled'
 
@@ -56,6 +56,14 @@ export interface AgentsFrame {
   sessions: AgentSessionRecord[]
 }
 
+export interface PresenceFrame {
+  channel: 'journal'
+  type: 'presence'
+  flow: string
+  step: number
+  agents: PresentAgent[]
+}
+
 export interface AgentActivity {
   actor: string
   label: string
@@ -99,6 +107,7 @@ export interface CaughtUpFrame {
   activity?: AgentActivity[]
   claims?: AgentClaim[]
   claim_idle_s?: number
+  present_agents?: PresentAgent[]
 }
 
 export interface LaggedFrame {
@@ -131,6 +140,7 @@ export type StreamFrame =
   | KernelFrame
   | StateFrame
   | AgentsFrame
+  | PresenceFrame
   | ActivityFrame
   | ClaimsFrame
   | CaughtUpFrame

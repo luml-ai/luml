@@ -1,4 +1,4 @@
-import type { AgentSessionRecord, KernelReport } from '@/flow/api/types'
+import type { AgentSessionRecord, KernelReport, PresentAgent } from '@/flow/api/types'
 
 export type { KernelState, OpenFlow, OpenFlowsListing, OpenFlowsTotals } from '@/flow/api/types'
 
@@ -29,6 +29,8 @@ export interface ArchiveInspection {
   kind: 'experiment' | 'model' | 'dataset' | 'unknown'
   manifest: Record<string, unknown> | null
   files: ArchiveFile[]
+  /** The version of the archive the listing describes; absent when it is not a tar. */
+  version?: string
   splits?: {
     subset: string
     name: string
@@ -77,6 +79,25 @@ export interface DeletedFlow {
   path: string
 }
 
+export interface RepairedFlow {
+  flow: string
+  path: string
+  repaired: boolean
+  backup: string | null
+  /** The journal was cut short after `kept_through`, not only its backward lines left out. */
+  truncated: boolean
+  kept_through: number
+  /** The checked-out lane: its cells and flow.yaml are read back from disk. */
+  checked_out: string
+  /** Other lanes the left-out entries changed: those changes are only in the backup. */
+  lost_lanes: string[]
+  /** Some left-out entries name no lane, so other lanes may have lost changes too. */
+  lost_unknown: boolean
+  /** How many entries were left out and where the original journal is kept. */
+  message: string
+  dropped: { step: number; actor: string; intent: string }[]
+}
+
 export interface DuplicatedFlow {
   flow: string
   path: string
@@ -106,6 +127,7 @@ export interface BranchTree {
   flow: string
   branch: string
   agent_sessions: AgentSessionRecord[]
+  present_agents?: PresentAgent[]
   branches: BranchRecord[]
 }
 

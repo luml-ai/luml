@@ -779,14 +779,14 @@ def agents_setup(
         consent = yes or not current["consent_required"]
         if current["consent_required"] and not consent:
             consent = typer.confirm(str(current["consent_prompt"]), default=False)
+        if not consent:
+            _emit(current, as_json, [f"{current['display_name']} was not set up"])
+            return
         result = daemon.call(
             "agents.setup",
             {"harness": harness, "consent": consent},
             scoped=False,
         )
-    if not consent:
-        _emit(result, as_json, [f"{result['display_name']} was not set up"])
-        return
     if result.get("error"):
         _fail(FlowError(str(result["error"])), as_json)
     replaced = result.get("replaced_build")
@@ -907,6 +907,16 @@ def flow_delete(
         )
     result = _call("flow.delete", {"close_open": True}, flow=name, as_json=as_json)
     _emit(result, as_json, [f"deleted `{result['deleted']}` ({result['path']})"])
+
+
+@flow_app.command("repair")
+def flow_repair(
+    name: str = typer.Argument(..., help="The flow whose journal to repair."),
+    as_json: bool = _JSON,
+) -> None:
+    """Recover a flow whose journal steps backwards, keeping the original."""
+    result = _call("flow.repair", {}, flow=name, as_json=as_json)
+    _emit(result, as_json, render.repaired)
 
 
 @daemon_app.command("start", hidden=True)

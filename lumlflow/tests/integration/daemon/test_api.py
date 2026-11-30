@@ -15,7 +15,12 @@ from lumlflow.flow.daemon.api import Api
 from lumlflow.flow.daemon.hub import FlowSession, Hub
 from lumlflow.flow.daemon.stream import Streams
 from lumlflow.flow.dsl import loader, portable
-from lumlflow.flow.errors import FlowAlreadyExists, FlowError, FlowNotFound
+from lumlflow.flow.errors import (
+    FlowAlreadyExists,
+    FlowError,
+    FlowNotFound,
+    ValueNotStored,
+)
 from lumlflow.flow.store.flowstore import INDEX_NAME, store_dir
 from lumlflow.flow.store.index import VersionRow
 from lumlflow.flow.store.models import RunRecorded
@@ -39,21 +44,22 @@ from tests.helpers.daemon import (
     write_cell,
     write_file,
 )
+from tests.helpers.models import STUB_MODEL
 
-MODEL_CELL = """
+MODEL_CELL = f"""
 class Train:
-    produces = {"model": "model"}
+    produces = {{"model": "model"}}
 
     def materialize(self, ctx):
-        return {"model": "WEIGHTS"}
+        return {{"model": {STUB_MODEL}}}
 """
 
-MODEL_AND_EXPERIMENT_CELL = """
+MODEL_AND_EXPERIMENT_CELL = f"""
 class Train:
-    produces = {"model": "model", "run": "experiment"}
+    produces = {{"model": "model", "run": "experiment"}}
 
     def materialize(self, ctx):
-        return {"model": "WEIGHTS", "run": ctx.tracker.record}
+        return {{"model": {STUB_MODEL}, "run": ctx.tracker.record}}
 """
 
 EXPERIMENT_ONLY_CELL = """
@@ -2040,13 +2046,13 @@ async def test_publishing_hands_the_kernel_the_frame_the_model_trained_on(
     write_cell(
         root / "churn.flow",
         "train",
-        """
+        f"""
         class Train:
-            consumes = {"rows": "rows.rows"}
-            produces = {"model": "model"}
+            consumes = {{"rows": "rows.rows"}}
+            produces = {{"model": "model"}}
 
             def materialize(self, ctx, rows):
-                return {"model": "WEIGHTS"}
+                return {{"model": {STUB_MODEL}}}
         """,
     )
     packaged: list[dict[str, Any]] = []
@@ -2103,13 +2109,13 @@ async def test_publishing_hands_the_kernel_the_frame_recorded_at_training_time(
     write_cell(
         root / "churn.flow",
         "train",
-        """
+        f"""
         class Train:
-            consumes = {"rows": "rows.rows"}
-            produces = {"model": "model"}
+            consumes = {{"rows": "rows.rows"}}
+            produces = {{"model": "model"}}
 
             def materialize(self, ctx, rows):
-                return {"model": "WEIGHTS"}
+                return {{"model": {STUB_MODEL}}}
         """,
     )
     packaged: list[dict[str, Any]] = []
@@ -2228,12 +2234,16 @@ async def test_renaming_a_dotted_cell_rewires_its_consumers(tmp_path: Path) -> N
     assert ran["executed"] == []
 
 
-TWO_MODELS_AND_EXPERIMENT_CELL = """
+TWO_MODELS_AND_EXPERIMENT_CELL = f"""
 class Train:
-    produces = {"forest": "model", "boost": "model", "run": "experiment"}
+    produces = {{"forest": "model", "boost": "model", "run": "experiment"}}
 
     def materialize(self, ctx):
-        return {"forest": "TREES", "boost": "STUMPS", "run": ctx.tracker.record}
+        return {{
+            "forest": {STUB_MODEL},
+            "boost": {STUB_MODEL},
+            "run": ctx.tracker.record,
+        }}
 """
 
 
@@ -2408,6 +2418,89 @@ async def test_publishing_only_the_experiment_packages_no_model(
     assert packaged == []
     assert uploaded[0]["models"] == []
     assert stopped == "stopped"
+
+
+FAILED_MODEL_CELL = """
+class Train:
+    produces = {"model": "model"}
+
+    def materialize(self, ctx):
+        return {"model": {"not": "a model"}}
+"""
+
+FAILED_MODEL_AND_EXPERIMENT_CELL = """
+class Train:
+    produces = {"model": "model", "run": "experiment"}
+
+    def materialize(self, ctx):
+        return {"model": {"not": "a model"}, "run": ctx.tracker.record}
+"""
+
+
+async def test_publishing_the_model_of_a_failed_cell_says_it_failed(
+    tmp_path: Path,
+) -> None:
+    root = make_workspace(tmp_path / "project")
+    write_cell(root / "churn.flow", "train", FAILED_MODEL_CELL)
+
+    async with daemon_api(root) as api:
+        await api.run({"flow": "churn", "target": "train"})
+        with pytest.raises(ValueNotStored, match="`train` failed its last run"):
+            await api.asset_publish(
+                {
+                    "flow": "churn",
+                    "target": "train.model",
+                    "organization_id": "org",
+                    "orbit_id": "orbit",
+                    "collection_id": "coll",
+                    "artifact": {"name": "train"},
+                }
+            )
+
+
+async def test_publishing_a_never_run_model_says_to_run_it(tmp_path: Path) -> None:
+    root = make_workspace(tmp_path / "project")
+    write_cell(root / "churn.flow", "train", MODEL_CELL)
+
+    async with daemon_api(root) as api:
+        with pytest.raises(ValueNotStored, match="yet. run `train` first"):
+            await api.asset_publish(
+                {
+                    "flow": "churn",
+                    "target": "train.model",
+                    "organization_id": "org",
+                    "orbit_id": "orbit",
+                    "collection_id": "coll",
+                    "artifact": {"name": "train"},
+                }
+            )
+
+
+async def test_the_experiment_of_a_failed_model_cell_goes_without_the_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = make_workspace(tmp_path / "project")
+    write_cell(root / "churn.flow", "train", FAILED_MODEL_AND_EXPERIMENT_CELL)
+    packaged, uploaded = _capture_experiment_uploads(monkeypatch)
+
+    async with daemon_api(root) as api:
+        await api.run({"flow": "churn", "target": "train"})
+        published = await api.experiment_publish(
+            {
+                "flow": "churn",
+                "target": "train.run",
+                "upload_type": "auto",
+                "organization_id": "org",
+                "orbit_id": "orbit",
+                "collection_id": "coll",
+                "artifact": {"name": "churn run"},
+            }
+        )
+        await asyncio.gather(*api._uploads)
+
+    assert published["models"] == []
+    assert packaged == []
+    assert uploaded[0]["models"] == []
 
 
 async def test_publishing_a_model_output_as_an_experiment_is_refused(

@@ -64,8 +64,9 @@ export function useAgentHarnesses(rpc: HarnessRpc, onError: (failure: unknown) =
     for (const id of ids) await setupOne(id, consent)
   }
 
-  function update(id: string): void {
-    void setupOne(id, false)
+  // Without consent the daemon refuses the write; the panel asks first.
+  function update(id: string, consent = false): void {
+    void setupOne(id, consent)
   }
 
   async function remove(id: string): Promise<void> {

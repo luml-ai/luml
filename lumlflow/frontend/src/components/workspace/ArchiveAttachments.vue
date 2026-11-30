@@ -13,11 +13,17 @@
 import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { ModelAttachments, TarAttachmentsProvider, urlPreviewBytes } from '@luml/attachments'
 import { Skeleton } from 'primevue'
-import { workspaceApi } from '@/api/slices/workspace/workspace.api'
+import {
+  ARCHIVE_CHANGED_STATUS,
+  ArchiveChangedError,
+  workspaceApi,
+} from '@/api/slices/workspace/workspace.api'
 import type { ArchiveFile } from '@/api/slices/workspace/workspace.interface'
 import { getErrorMessage } from '@/helpers/errors'
 
-const props = defineProps<{ path: string; files: ArchiveFile[] }>()
+// `version`: the archive's as inspected; every read is bound to it.
+const props = defineProps<{ path: string; files: ArchiveFile[]; version?: string }>()
+const emit = defineEmits<{ changed: [] }>()
 const provider = shallowRef<TarAttachmentsProvider>()
 const error = ref('')
 const empty = ref(false)
@@ -34,7 +40,11 @@ onMounted(async () => {
   try {
     if (!tar || !index) throw new Error('The attachment archive or its index is missing.')
     const options = { signal: controller.signal }
-    const response = await fetch(await workspaceApi.fileUrl(props.path, index.name), options)
+    const response = await fetch(
+      await workspaceApi.fileUrl(props.path, index.name, props.version),
+      options,
+    )
+    if (response.status === ARCHIVE_CHANGED_STATUS) throw new ArchiveChangedError()
     if (!response.ok) throw new Error(`Could not read the attachment index (${response.status})`)
     const attachmentsIndex = await response.json()
     if (
@@ -51,8 +61,23 @@ onMounted(async () => {
     )
       throw new Error('Invalid attachment index')
     // A signed URL expires after an hour: a later read asks for a fresh one.
-    const tarUrl = () => workspaceApi.fileUrl(props.path, tar.name)
+    const tarUrl = () => workspaceApi.fileUrl(props.path, tar.name, props.version)
     const bytes = await urlPreviewBytes(tarUrl, tar.size, options)
+    // A read of a replaced archive is refused; the ticket check tells that from other failures.
+    const readRange = async (start: number, end?: number) => {
+      try {
+        return await bytes.slice(start, end)
+      } catch (failure) {
+        if (props.version === undefined) throw failure
+        const changed = await tarUrl().then(
+          () => false,
+          (check) => check instanceof ArchiveChangedError,
+        )
+        if (!changed) throw failure
+        emit('changed')
+        throw new ArchiveChangedError()
+      }
+    }
     const attachments = new TarAttachmentsProvider({
       // The member endpoint starts at the first byte of the inner tar.
       fileIndex: { [tar.name]: [0, tar.size] },
@@ -61,17 +86,19 @@ onMounted(async () => {
       findAttachmentsTarPath: () => tar.name,
       previewWorkerUrl: `${import.meta.env.BASE_URL}attachment-preview-sw.js`,
       downloader: {
-        readRange: bytes.slice,
+        readRange,
         async getFileFromBucket<T>(entries: Record<string, [number, number]>, name: string) {
           const [start, size] = entries[name]!
-          return (await bytes.slice(start, start + size)) as T
+          return (await readRange(start, start + size)) as T
         },
       },
     })
     await attachments.init()
     provider.value = attachments
   } catch (failure) {
-    if (!controller.signal.aborted) error.value = getErrorMessage(failure)
+    if (controller.signal.aborted) return
+    if (failure instanceof ArchiveChangedError) emit('changed')
+    error.value = getErrorMessage(failure)
   }
 })
 </script>

@@ -44,6 +44,28 @@ describe('the Agents panel', () => {
     return found!
   }
 
+  it('tags a harness with an agent connected through it', () => {
+    const wrapper = mount(AgentsPanel, {
+      props: {
+        harnesses: [CLAUDE_HARNESS, agentHarness({ id: 'codex', display_name: 'Codex CLI' })],
+        connectedIds: ['claude-code'],
+      },
+    })
+
+    const tags = wrapper.findAll('[data-test="harness-connected"]')
+    expect(tags).toHaveLength(1)
+    expect(tags[0]?.text()).toBe('Connected')
+    expect(wrapper.text()).toContain('not set up')
+    wrapper.unmount()
+  })
+
+  it('tags no harness when nothing is connected', () => {
+    const wrapper = mount(AgentsPanel, { props: { harnesses: [CLAUDE_HARNESS] } })
+
+    expect(wrapper.find('[data-test="harness-connected"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('selects harnesses, names the config in consent, and waits for approval', async () => {
     const wrapper = mount(AgentsPanel, { props: { harnesses: [CLAUDE_HARNESS] } })
 
@@ -112,8 +134,60 @@ describe('the Agents panel', () => {
     await panelButton(wrapper, 'Update').trigger('click')
     await panelButton(wrapper, 'Remove').trigger('click')
 
-    expect(wrapper.emitted('update')).toEqual([['cursor']])
+    expect(wrapper.emitted('update')).toEqual([['cursor', false]])
     expect(wrapper.emitted('remove')).toEqual([['claude-code']])
+    wrapper.unmount()
+  })
+  it('asks for consent before updating an entry set up outside this Flow', async () => {
+    const elsewhere = agentHarness({
+      state: 'set up for another lumlflow',
+      action: 'update',
+      command: '/work/.venv/bin/lumlflow',
+      other_build: { path: '/opt/conda/bin/lumlflow', version: '0.2.0' },
+    })
+    const wrapper = mount(AgentsPanel, { props: { harnesses: [elsewhere] } })
+
+    expect(wrapper.get('[data-test="other-build"]').text().replace(/\s+/g, ' ')).toBe(
+      'Runs /opt/conda/bin/lumlflow (0.2.0). Update points it to /work/.venv/bin/lumlflow.',
+    )
+
+    await panelButton(wrapper, 'Update').trigger('click')
+    await nextTick()
+
+    expect(wrapper.emitted('update')).toBeUndefined()
+    expect(document.body.textContent).toContain('/home/dana/.claude.json')
+    overlayButton('Not now').click()
+    await nextTick()
+    expect(wrapper.emitted('update')).toBeUndefined()
+
+    await panelButton(wrapper, 'Update').trigger('click')
+    await nextTick()
+    overlayButton('Allow and update').click()
+    await nextTick()
+
+    expect(wrapper.emitted('update')).toEqual([['claude-code', true]])
+    wrapper.unmount()
+  })
+
+  it('updates without asking once consent is stored', async () => {
+    const wrapper = mount(AgentsPanel, {
+      props: {
+        harnesses: [
+          agentHarness({
+            state: 'set up for another lumlflow',
+            action: 'update',
+            consent_required: false,
+            consent_prompt: null,
+          }),
+        ],
+      },
+    })
+
+    await panelButton(wrapper, 'Update').trigger('click')
+    await nextTick()
+
+    expect(wrapper.emitted('update')).toEqual([['claude-code', false]])
+    expect(document.body.textContent).not.toContain('Allow and update')
     wrapper.unmount()
   })
 })
