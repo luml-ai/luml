@@ -3,6 +3,7 @@ from collections.abc import AsyncIterator
 from time import time
 from typing import Any
 from unittest.mock import AsyncMock, Mock
+from urllib.parse import parse_qs, urlparse
 
 import httpx2
 import jwt
@@ -104,6 +105,35 @@ async def test_google_requires_boolean_verified_email(verified_email: object) ->
         userinfo = await OAuthGoogleProvider.get_user_info(client, "access-token")
 
     assert userinfo.email_verified is (verified_email is True)
+
+
+@pytest.mark.parametrize("provider", [OAuthGoogleProvider, OAuthMicrosoftProvider])
+def test_login_redirects_back_to_the_app_sign_in_page(
+    provider: type[OAuthGoogleProvider] | type[OAuthMicrosoftProvider],
+) -> None:
+    query = parse_qs(urlparse(provider.login_url("state")).query)
+
+    assert query["redirect_uri"] == [f"{config.APP_URL}/sign-in"]
+
+
+@pytest.mark.parametrize("provider", [OAuthGoogleProvider, OAuthMicrosoftProvider])
+async def test_code_exchange_sends_the_app_sign_in_page(
+    provider: type[OAuthGoogleProvider] | type[OAuthMicrosoftProvider],
+) -> None:
+    requests: list[httpx2.Request] = []
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return httpx2.Response(
+            200, json={"access_token": "token", "id_token": "identity-token"}
+        )
+
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(respond)) as client:
+        await provider.exchange_code_for_token(client, "code")
+
+    (request,) = requests
+    form = parse_qs(request.content.decode())
+    assert form["redirect_uri"] == [f"{config.APP_URL}/sign-in"]
 
 
 async def test_microsoft_exchanges_code_for_id_token() -> None:

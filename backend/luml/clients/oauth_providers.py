@@ -32,7 +32,7 @@ class OAuthProvider(ABC):
 
 class OAuthGoogleProvider(OAuthProvider):
     PROVIDER_TYPE = AuthProvider.GOOGLE
-    REDIRECT_URI = f"{config.API_URL}/v1/auth/google/callback"
+    REDIRECT_URI = f"{config.APP_URL}/sign-in"
 
     @staticmethod
     def login_url(state: str) -> str:
@@ -99,7 +99,7 @@ class OAuthGoogleProvider(OAuthProvider):
 
 class OAuthMicrosoftProvider(OAuthProvider):
     PROVIDER_TYPE = AuthProvider.MICROSOFT
-    REDIRECT_URI = f"{config.API_URL}/v1/auth/microsoft/callback"
+    REDIRECT_URI = f"{config.APP_URL}/sign-in"
 
     @staticmethod
     def login_url(state: str) -> str:
