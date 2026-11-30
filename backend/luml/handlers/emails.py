@@ -9,19 +9,18 @@ from sendgrid.helpers.mail import From, Mail
 from luml.infra.observability import traced
 from luml.settings import config
 
-EMAIL_TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates" / "emails"
-
 
 class EmailHandler:
     _email_client = SendGridAPIClient(config.SENDGRID_API_KEY)
+    _templates_dir = Path(__file__).resolve().parent.parent / "templates" / "emails"
     _html_templates = Environment(
-        loader=FileSystemLoader(EMAIL_TEMPLATES_DIR),
+        loader=FileSystemLoader(_templates_dir),
         autoescape=True,
         undefined=StrictUndefined,
         trim_blocks=True,
     )
     _text_templates = Environment(
-        loader=FileSystemLoader(EMAIL_TEMPLATES_DIR),
+        loader=FileSystemLoader(_templates_dir),
         autoescape=False,
         undefined=StrictUndefined,
         trim_blocks=True,
