@@ -16,8 +16,10 @@ vi.mock('@/lib/api', () => ({
 vi.mock('@/stores/organization', () => ({
   useOrganizationStore: () => ({
     getAvailableOrganizations: mocks.refresh,
-    switchOrganization: mocks.switch,
   }),
+}))
+vi.mock('@/hooks/useOrganizationSwitch', () => ({
+  useOrganizationSwitch: () => ({ switchOrganization: mocks.switch }),
 }))
 vi.mock('primevue', async (importOriginal) => ({
   ...(await importOriginal<typeof import('primevue')>()),

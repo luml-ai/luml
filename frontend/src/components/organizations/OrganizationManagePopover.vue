@@ -92,20 +92,16 @@ import { Popover, Avatar, Dialog, useToast } from 'primevue'
 import { getErrorMessage } from '@/helpers/helpers'
 import { simpleErrorToast } from '@/lib/primevue/data/toasts'
 import { useOrganizationStore } from '@/stores/organization'
-import { useOrbitsStore } from '@/stores/orbits'
 import OrganizationCreator from './OrganizationCreator.vue'
 import OrganizationLeavePopover from './OrganizationLeavePopover.vue'
 import UiId from '../ui/UiId.vue'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
-import { useRouter, useRoute } from 'vue-router'
-import { ROUTE_TO_TAB, TAB_TO_ROUTE } from '@/constants/orbit-navigation'
+import { useOrganizationSwitch } from '@/hooks/useOrganizationSwitch'
 
 const toast = useToast()
-const router = useRouter()
-const route = useRoute()
+const { switchOrganization } = useOrganizationSwitch()
 
 const organizationStore = useOrganizationStore()
-const orbitsStore = useOrbitsStore()
 
 const popover = ref()
 const isCreateMode = ref(false)
@@ -130,32 +126,7 @@ function onCreateClick() {
 
 async function onOrganizationClick(organizationId: string) {
   try {
-    await organizationStore.switchOrganization(organizationId)
-
-    const currentName = route.name as string
-    const isOnOrgPage = route.matched.some((r) => r.name === 'organization')
-    const hasOrgInUrl = !!route.params.organizationId
-
-    if (isOnOrgPage) {
-      await router.push({
-        name: currentName,
-        params: { id: organizationId },
-      })
-    } else if (hasOrgInUrl) {
-      const firstOrbit = orbitsStore.orbitsList[0]
-      const tab = ROUTE_TO_TAB[currentName] ?? 'registry'
-      const targetRoute = TAB_TO_ROUTE[tab] ?? 'orbit-collections'
-
-      if (firstOrbit) {
-        await router.push({
-          name: targetRoute,
-          params: { organizationId, id: firstOrbit.id },
-        })
-      } else {
-        await router.push({ name: 'setup', query: { tab } })
-      }
-    }
-
+    await switchOrganization(organizationId)
     popover.value.hide()
   } catch (e) {
     toast.add(simpleErrorToast(getErrorMessage(e, 'Failed to switch organization')))

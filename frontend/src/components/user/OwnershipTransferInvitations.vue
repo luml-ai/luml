@@ -48,6 +48,7 @@ import { api } from '@/lib/api'
 import type { OwnershipTransfer } from '@/lib/api/api.interfaces'
 import { useInvitationsStore } from '@/stores/invitations'
 import { useOrganizationStore } from '@/stores/organization'
+import { useOrganizationSwitch } from '@/hooks/useOrganizationSwitch'
 import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 
@@ -58,6 +59,7 @@ const selected = ref<OwnershipTransfer | null>(null)
 const loading = ref(false)
 const toast = useToast()
 const organizationStore = useOrganizationStore()
+const { switchOrganization } = useOrganizationSwitch()
 
 async function load() {
   await invitationsStore.getOwnershipTransfers().catch(() => undefined)
@@ -78,7 +80,7 @@ async function respond(request: OwnershipTransfer, action: 'accept' | 'decline')
     )
     if (action === 'accept') {
       await organizationStore.getAvailableOrganizations()
-      await organizationStore.switchOrganization(request.organization_id)
+      await switchOrganization(request.organization_id)
     }
   } catch (e) {
     toast.add(simpleErrorToast(getErrorMessage(e, 'Could not respond to ownership request')))
