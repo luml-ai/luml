@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block preheader %}{{ recipient }} {{ status }} ownership of {{ organization }}.{% endblock %}
+{% block body %}
+{% if status == "accepted" %}
+<p style="margin:0 0 16px 0;"><strong>{{ recipient }}</strong> accepted your request and is now the owner of <strong>{{ organization }}</strong>. You stay in the organization as an admin.</p>
+{% else %}
+<p style="margin:0 0 16px 0;"><strong>{{ recipient }}</strong> declined your request to transfer ownership of <strong>{{ organization }}</strong>. You are still the owner.</p>
+{% endif %}
+{% endblock %}
+{% block button_url %}{{ open_platform_link }}{% endblock %}
+{% block button_label %}Open organization{% endblock %}

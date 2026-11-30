@@ -116,31 +116,25 @@ class EmailHandler:
     async def send_ownership_transfer_email(
         self, request: OwnershipTransfer, *, result: bool
     ) -> None:
-        template = (
-            config.TEMPLATE_ID_OWNERSHIP_TRANSFER_RESULT_EMAIL
-            if result
-            else config.TEMPLATE_ID_OWNERSHIP_TRANSFER_REQUEST_EMAIL
-        )
-        if not template:
-            raise ValueError("Ownership transfer email template is not configured")
-        message = Mail(
-            from_email=self.sender_email,
-            to_emails=request.sender_email if result else request.recipient_email,
-        )
-        message.template_id = template
-        app_url = config.APP_URL
         if result:
-            organization_url = f"{app_url}/organization/{request.organization_id}"
-            message.dynamic_template_data = {
-                "organization": request.organization_name,
-                "recipient": request.recipient_email,
-                "status": request.status,
-                "open_platform_link": organization_url,
-            }
-        else:
-            message.dynamic_template_data = {
-                "invite_sender": request.sender_email,
-                "organization": request.organization_name,
-                "open_platform_link": f"{app_url}/invitations",
-            }
-        await self._send(message)
+            await self._send(
+                request.sender_email,
+                f"{request.recipient_email} {request.status} ownership of "
+                f"{request.organization_name}",
+                "ownership_transfer_result",
+                organization=request.organization_name,
+                recipient=request.recipient_email,
+                status=request.status,
+                open_platform_link=(
+                    f"{config.APP_URL}/organization/{request.organization_id}"
+                ),
+            )
+            return
+        await self._send(
+            request.recipient_email,
+            f"You have been asked to become the owner of {request.organization_name}",
+            "ownership_transfer_request",
+            invite_sender=request.sender_email,
+            organization=request.organization_name,
+            open_platform_link=f"{config.APP_URL}/invitations",
+        )

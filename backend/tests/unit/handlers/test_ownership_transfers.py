@@ -1,5 +1,5 @@
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Any, Literal
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid7
 
@@ -26,54 +26,95 @@ def transfer() -> OwnershipTransfer:
     )
 
 
-@pytest.mark.parametrize("result", [False, True])
-async def test_transfer_email_template_recipient_and_link(
-    transfer: OwnershipTransfer, monkeypatch: pytest.MonkeyPatch, result: bool
+def contents(message: dict[str, Any]) -> dict[str, str]:
+    return {item["type"]: item["value"] for item in message["content"]}
+
+
+async def test_request_email_reaches_the_recipient_with_the_invitations_link(
+    transfer: OwnershipTransfer, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(
-        config, "TEMPLATE_ID_OWNERSHIP_TRANSFER_REQUEST_EMAIL", "request-template"
-    )
-    monkeypatch.setattr(
-        config, "TEMPLATE_ID_OWNERSHIP_TRANSFER_RESULT_EMAIL", "result-template"
-    )
-    monkeypatch.setattr(config, "APP_EMAIL_URL", "https://app.example.com/")
+    monkeypatch.setattr(config, "APP_URL", "https://app.example.com")
     handler = EmailHandler(sender_email="sender@example.com")
     client = Mock()
     monkeypatch.setattr(handler, "_email_client", client)
-    if result:
-        transfer = transfer.model_copy(update={"status": "accepted"})
-    await handler.send_ownership_transfer_email(transfer, result=result)
+
+    await handler.send_ownership_transfer_email(transfer, result=False)
+
     message = client.send.call_args.args[0].get()
-    assert message["template_id"] == (
-        "result-template" if result else "request-template"
+    assert message["from"] == {"email": "sender@example.com", "name": "LUML"}
+    assert message["personalizations"][0]["to"] == [{"email": "member@example.com"}]
+    assert message["subject"] == (
+        "You have been asked to become the owner of Test organization"
     )
-    personalization = message["personalizations"][0]
-    assert personalization["to"][0]["email"] == (
-        transfer.sender_email if result else transfer.recipient_email
-    )
-    assert personalization["dynamic_template_data"] == (
-        {
-            "organization": "Test organization",
-            "recipient": "member@example.com",
-            "status": "accepted",
-            "open_platform_link": "https://app.example.com/organization/"
-            f"{transfer.organization_id}",
-        }
-        if result
-        else {
-            "invite_sender": "owner@example.com",
-            "organization": "Test organization",
-            "open_platform_link": "https://app.example.com/invitations",
-        }
-    )
+    assert "template_id" not in message
+    body = contents(message)
+    for part in body.values():
+        assert "https://app.example.com/invitations" in part
+        assert "owner@example.com" in part
+        assert "Test organization" in part
+        assert "Review request" in part
+        assert "expires in 7 days" in part
 
 
-async def test_unconfigured_email_does_not_silently_succeed(
+@pytest.mark.parametrize(
+    ("status", "sentence"),
+    [
+        (
+            "accepted",
+            "member@example.com accepted your request and is now the owner of "
+            "Test organization.",
+        ),
+        (
+            "declined",
+            "member@example.com declined your request to transfer ownership of "
+            "Test organization.",
+        ),
+    ],
+)
+async def test_result_email_tells_the_previous_owner_the_answer(
+    transfer: OwnershipTransfer,
+    monkeypatch: pytest.MonkeyPatch,
+    status: str,
+    sentence: str,
+) -> None:
+    monkeypatch.setattr(config, "APP_URL", "https://app.example.com")
+    handler = EmailHandler(sender_email="sender@example.com")
+    client = Mock()
+    monkeypatch.setattr(handler, "_email_client", client)
+
+    await handler.send_ownership_transfer_email(
+        transfer.model_copy(update={"status": status}), result=True
+    )
+
+    message = client.send.call_args.args[0].get()
+    assert message["personalizations"][0]["to"] == [{"email": "owner@example.com"}]
+    assert message["subject"] == (
+        f"member@example.com {status} ownership of Test organization"
+    )
+    body = contents(message)
+    assert sentence in body["text/plain"]
+    link = f"https://app.example.com/organization/{transfer.organization_id}"
+    for part in body.values():
+        assert link in part
+        assert "Open organization" in part
+
+
+async def test_organization_name_is_escaped_in_html(
     transfer: OwnershipTransfer, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(config, "TEMPLATE_ID_OWNERSHIP_TRANSFER_REQUEST_EMAIL", "")
-    with pytest.raises(ValueError, match="not configured"):
-        await EmailHandler().send_ownership_transfer_email(transfer, result=False)
+    handler = EmailHandler()
+    client = Mock()
+    monkeypatch.setattr(handler, "_email_client", client)
+
+    await handler.send_ownership_transfer_email(
+        transfer.model_copy(update={"organization_name": "Tom's <b>team</b>"}),
+        result=False,
+    )
+
+    body = contents(client.send.call_args.args[0].get())
+    assert "<b>team</b>" not in body["text/html"]
+    assert "Tom&#39;s &lt;b&gt;team&lt;/b&gt;" in body["text/html"]
+    assert "Tom's <b>team</b>" in body["text/plain"]
 
 
 async def test_request_email_failure_preserves_saved_request(
