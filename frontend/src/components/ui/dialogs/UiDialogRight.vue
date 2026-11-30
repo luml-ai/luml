@@ -17,7 +17,11 @@
           <Button v-if="footerActions.leftButton" v-bind="footerActions.leftButton.props" />
           <div v-else></div>
 
-          <Button v-if="footerActions.rightButton" v-bind="footerActions.rightButton.props" />
+          <Button
+            v-if="footerActions.rightButton"
+            v-bind="footerActions.rightButton.props"
+            v-tooltip.top="footerActions.rightButton.tooltip"
+          />
         </div>
       </slot>
     </template>
@@ -31,6 +35,7 @@ import { computed } from 'vue'
 
 export interface FooterButton {
   props: ButtonProps
+  tooltip?: string | null
 }
 
 export interface FooterActions {
