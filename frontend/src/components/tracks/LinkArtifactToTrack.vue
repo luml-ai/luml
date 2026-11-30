@@ -1,5 +1,11 @@
 <template>
-  <Button variant="text" severity="secondary" v-tooltip="'Link to track'" @click="visible = true">
+  <Button
+    variant="text"
+    severity="secondary"
+    v-tooltip="organizationStore.readOnlyReason ?? 'Link to track'"
+    :disabled="!!organizationStore.readOnlyReason"
+    @click="visible = true"
+  >
     <template #icon>
       <TrainTrack :size="14" />
     </template>
@@ -47,6 +53,7 @@ import { zodResolver } from '@primevue/forms/resolvers/zod'
 import { TrainTrack } from '@lucide/vue'
 import { useRoute } from 'vue-router'
 import { useTracksStore } from '@/stores/tracks'
+import { useOrganizationStore } from '@/stores/organization'
 import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import { useArtifactLinksStore } from '@/stores/artifact-links/artifact-links'
@@ -75,6 +82,8 @@ const route = useRoute()
 const toast = useToast()
 
 const tracksStore = useTracksStore()
+
+const organizationStore = useOrganizationStore()
 
 const artifactLinksStore = useArtifactLinksStore()
 

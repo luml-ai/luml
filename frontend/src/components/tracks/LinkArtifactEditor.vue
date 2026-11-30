@@ -52,6 +52,7 @@ import {
   patchTrackEntryConfirmOptions,
 } from '@/lib/primevue/data/confirm'
 import { useTracksStore } from '@/stores/tracks'
+import { useOrganizationStore } from '@/stores/organization'
 import z from 'zod'
 import UiDialogRight, { type FooterActions } from '../ui/dialogs/UiDialogRight.vue'
 import StageSelect from './StageSelect.vue'
@@ -61,6 +62,7 @@ const artifactLinksStore = useArtifactLinksStore()
 const toast = useToast()
 const confirm = useConfirm()
 const tracksStore = useTracksStore()
+const organizationStore = useOrganizationStore()
 
 const formRef = ref<FormInstance>()
 const saveLoading = ref(false)
@@ -94,7 +96,9 @@ const footerActions = computed<FooterActions>(() => {
         type: 'submit',
         form: 'link-artifact-edit-form',
         loading: saveLoading.value,
+        disabled: saveLoading.value || !!organizationStore.readOnlyReason,
       },
+      tooltip: organizationStore.readOnlyReason,
     },
   }
 })

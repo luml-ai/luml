@@ -1,6 +1,10 @@
 <template>
   <div>
-    <Button @click="visible = true">
+    <Button
+      :disabled="!!organizationStore.readOnlyReason"
+      v-tooltip.top="organizationStore.readOnlyReason"
+      @click="visible = true"
+    >
       <Plus :size="14" />
       <span>New relay</span>
     </Button>
@@ -30,6 +34,7 @@ import { ref } from 'vue'
 import { Button, Dialog, useToast } from 'primevue'
 import { Plus } from '@lucide/vue'
 import { useRelaysStore } from '@/stores/relays'
+import { useOrganizationStore } from '@/stores/organization'
 import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import RelayForm from './RelayForm.vue'
@@ -50,6 +55,7 @@ const dialogPT: DialogPassThroughOptions = {
 
 const props = defineProps<Props>()
 const relaysStore = useRelaysStore()
+const organizationStore = useOrganizationStore()
 const toast = useToast()
 
 const visible = ref(false)

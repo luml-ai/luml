@@ -60,6 +60,7 @@ import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts
 import { updateSecretResolver } from '@/utils/forms/resolvers'
 import { useSecretsStore } from '@/stores/orbit-secrets'
 import { useOrbitsStore } from '@/stores/orbits'
+import { useOrganizationStore } from '@/stores/organization'
 import type { OrbitSecret, UpdateSecretPayload } from '@/lib/api/orbit-secrets/interfaces'
 import type { AutoCompleteCompleteEvent } from 'primevue'
 import { deleteSecretConfirmation } from '@/lib/primevue/data/confirm'
@@ -77,6 +78,7 @@ const emit = defineEmits(['update:visible'])
 
 const secretsStore = useSecretsStore()
 const orbitsStore = useOrbitsStore()
+const organizationStore = useOrganizationStore()
 const toast = useToast()
 
 const formData = ref<UpdateSecretPayload>({
@@ -110,8 +112,9 @@ const footerActions = computed<FooterActions>(() => {
         type: 'submit',
         form: 'secret-edit-form',
         loading: updateLoading.value,
-        disabled: !canSave.value,
+        disabled: !canSave.value || !!organizationStore.readOnlyReason,
       },
+      tooltip: organizationStore.readOnlyReason,
     },
   }
 })

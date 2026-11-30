@@ -22,6 +22,7 @@ const route = reactive({
   params: { organizationId: 'organization', id: 'orbit' },
 })
 
+vi.mock('@/stores/organization', () => ({ useOrganizationStore: () => ({ readOnlyReason: null }) }))
 vi.mock('@/stores/orbits', () => ({ useOrbitsStore: () => orbitStore }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => authStore }))
 vi.mock('@/stores/tracks', () => ({

@@ -497,3 +497,60 @@ describe('organization switching', () => {
     expect(LocalStorageService.get('currentOrbitId')).toBe(firstOrbit.id)
   })
 })
+
+describe('read-only organizations', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
+  })
+
+  function storeWithCurrent(id: string) {
+    const store = useOrganizationStore()
+    store.availableOrganizations = [firstOrganization, secondOrganization]
+    store.setCurrentOrganizationId(id)
+    return store
+  }
+
+  it('has no read-only reason when nothing marked the organization', () => {
+    expect(storeWithCurrent(firstOrganization.id).readOnlyReason).toBeNull()
+  })
+
+  it('exposes the reason of the current organization only', () => {
+    const store = storeWithCurrent(firstOrganization.id)
+
+    store.setReadOnly(secondOrganization.id, 'The organization is read-only')
+    expect(store.readOnlyReason).toBeNull()
+
+    store.setCurrentOrganizationId(secondOrganization.id)
+    expect(store.readOnlyReason).toBe('The organization is read-only')
+  })
+
+  it('replaces the reason and clears it', () => {
+    const store = storeWithCurrent(firstOrganization.id)
+
+    store.setReadOnly(firstOrganization.id, 'First reason')
+    store.setReadOnly(firstOrganization.id, 'Second reason')
+    expect(store.readOnlyReason).toBe('Second reason')
+
+    store.clearReadOnly(firstOrganization.id)
+    expect(store.readOnlyReason).toBeNull()
+  })
+
+  it('has no reason without a current organization', () => {
+    const store = useOrganizationStore()
+    store.setReadOnly(firstOrganization.id, 'The organization is read-only')
+
+    expect(store.readOnlyReason).toBeNull()
+  })
+
+  it('forgets every mark on reset', () => {
+    const store = storeWithCurrent(firstOrganization.id)
+    store.setReadOnly(firstOrganization.id, 'The organization is read-only')
+
+    store.reset()
+    store.availableOrganizations = [firstOrganization]
+    store.setCurrentOrganizationId(firstOrganization.id)
+
+    expect(store.readOnlyReason).toBeNull()
+  })
+})

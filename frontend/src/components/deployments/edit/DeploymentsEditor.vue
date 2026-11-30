@@ -129,7 +129,8 @@
       <Button
         type="submit"
         :loading="loading"
-        :disabled="!initialized || loading"
+        :disabled="!initialized || loading || !!organizationStore.readOnlyReason"
+        v-tooltip.top="organizationStore.readOnlyReason"
         form="editDeploymentForm"
       >
         Save changes
@@ -189,6 +190,7 @@ import { useRoute } from 'vue-router'
 import { FnnxService } from '@/lib/fnnx/FnnxService'
 import { useDeploymentsStore } from '@/stores/deployments'
 import { useSatellitesStore } from '@/stores/satellites'
+import { useOrganizationStore } from '@/stores/organization'
 import { editorDialogPt } from '../deployments.const'
 import { getErrorMessage } from '@/helpers/helpers'
 import DeploymentsFormBasicsSettings from '../form/DeploymentsFormBasicsSettings.vue'
@@ -243,6 +245,7 @@ const loading = ref(false)
 const modelArtifact = ref<ModelArtifact | null>(null)
 
 const satellitesStore = useSatellitesStore()
+const organizationStore = useOrganizationStore()
 
 const selectedSatellite = computed(() => {
   return satellitesStore.satellitesList.find(({ id }) => id === props.data.satellite_id) ?? null
