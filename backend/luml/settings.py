@@ -38,8 +38,6 @@ class Settings(BaseSettings):
     LIVE_SESSION_EXPOSE_TOKEN_LIFETIME_SECONDS: int = 600
     LIVE_SESSION_VIEW_TOKEN_LIFETIME_SECONDS: int = 300
     LIVE_SESSION_RELAY_TOKEN_OVERLAP_SECONDS: int = 600
-    # A session nobody has viewed for this long ends even while its agent
-    # heartbeats, so a forgotten process cannot hold a limit slot forever.
     LIVE_SESSION_VIEWER_IDLE_SECONDS: int = 604800
 
     CORS_ORIGINS: str = "https://app.dataforce.studio,https://dev.dataforce.studio,https://app.luml.ai,https://dev.luml.ai"
@@ -65,7 +63,6 @@ class Settings(BaseSettings):
     def strip_trailing_slash(cls, url: str) -> str:
         return url.rstrip("/")
 
-    # quickfix, to be refactored later
     model_config = SettingsConfigDict(
         env_file=".env.test" if "PYTEST_VERSION" in os.environ else ".env",
         extra="ignore",
