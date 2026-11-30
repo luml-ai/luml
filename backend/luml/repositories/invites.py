@@ -11,6 +11,7 @@ from luml.infra.exceptions import (
 )
 from luml.models import OrganizationInviteOrm
 from luml.repositories.base import CrudMixin, RepositoryBase, violates
+from luml.repositories.limits import OrganizationResource, reserve_organization_slot
 from luml.schemas.organization import (
     CreateOrganizationInvite,
     OrganizationInvite,
@@ -24,6 +25,12 @@ class InviteRepository(RepositoryBase, CrudMixin):
         self, invite: CreateOrganizationInvite
     ) -> OrganizationInviteSimple:
         async with self._get_session() as session:
+            await reserve_organization_slot(
+                session,
+                invite.organization_id,
+                OrganizationResource.MEMBERS,
+                include_pending_invites=True,
+            )
             try:
                 db_invite = await self.create_model(
                     session, OrganizationInviteOrm, invite
@@ -103,17 +110,6 @@ class InviteRepository(RepositoryBase, CrudMixin):
                 ],
             )
             return db_invite.to_organization_invite() if db_invite else None
-
-    async def delete_organization_invites_for_user(
-        self, organization_id: UUID, email: EmailStr
-    ) -> None:
-        async with self._get_session() as session, session.begin():
-            return await self.delete_models_where(
-                session,
-                OrganizationInviteOrm,
-                OrganizationInviteOrm.organization_id == organization_id,
-                func.lower(OrganizationInviteOrm.email) == email.lower(),
-            )
 
     async def delete_all_organization_invites(self, organization_id: UUID) -> None:
         async with self._get_session() as session, session.begin():

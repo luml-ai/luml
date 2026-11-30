@@ -734,6 +734,110 @@ class TestConcurrencyGuards:
             == 1
         )
 
+    async def test_concurrent_invites_reserve_only_the_remaining_member_slot(
+        self, engine: AsyncEngine, seeded_organization: OrganizationFixtureData
+    ) -> None:
+        data = seeded_organization
+        invites = InviteRepository(engine)
+        await _set_limit(engine, data.organization.id, members_limit=2)
+        async with AsyncSession(engine) as session:
+            await session.scalar(
+                select(OrganizationOrm.id)
+                .where(OrganizationOrm.id == data.organization.id)
+                .with_for_update()
+            )
+            tasks = [
+                asyncio.create_task(
+                    invites.create_organization_invite(
+                        CreateOrganizationInvite(
+                            email=f"invite-{index}@example.com",
+                            role=OrgRole.MEMBER,
+                            organization_id=data.organization.id,
+                            invited_by=data.user.id,
+                        )
+                    )
+                )
+                for index in range(2)
+            ]
+            try:
+                await _wait_for_lock_waiters(session, 2)
+            finally:
+                await session.commit()
+                results = await asyncio.gather(*tasks, return_exceptions=True)
+
+        winners, losers = _split(list(results), OrganizationLimitReachedError)
+        assert len(winners) == len(losers) == 1
+        assert (
+            len(await invites.get_invites_by_organization_id(data.organization.id)) == 1
+        )
+
+    async def test_accepted_invite_frees_its_slot_for_a_concurrent_invite(
+        self,
+        engine: AsyncEngine,
+        seeded_organization: OrganizationFixtureData,
+        new_user: CreateUser,
+    ) -> None:
+        data = seeded_organization
+        users = UserRepository(engine)
+        invites = InviteRepository(engine)
+        invitee = await users.create_user(
+            new_user.model_copy(
+                update={"email": f"invitee-{uuid.uuid4().hex}@example.com"}
+            )
+        )
+        late_email = f"late-{uuid.uuid4().hex}@example.com"
+        members = await users.get_organization_members_count(data.organization.id)
+        await _set_limit(engine, data.organization.id, members_limit=members + 2)
+        await invites.create_organization_invite(
+            CreateOrganizationInvite(
+                email=invitee.email,
+                role=OrgRole.MEMBER,
+                organization_id=data.organization.id,
+                invited_by=data.user.id,
+            )
+        )
+        async with AsyncSession(engine) as session:
+            await session.scalar(
+                select(OrganizationOrm.id)
+                .where(OrganizationOrm.id == data.organization.id)
+                .with_for_update()
+            )
+            accept = asyncio.create_task(
+                users.accept_organization_invite(
+                    OrganizationMemberCreate(
+                        user_id=invitee.id,
+                        organization_id=data.organization.id,
+                        role=OrgRole.MEMBER,
+                    ),
+                    invitee.email,
+                )
+            )
+            try:
+                await _wait_for_lock_waiters(session, 1)
+                invite = asyncio.create_task(
+                    invites.create_organization_invite(
+                        CreateOrganizationInvite(
+                            email=late_email,
+                            role=OrgRole.MEMBER,
+                            organization_id=data.organization.id,
+                            invited_by=data.user.id,
+                        )
+                    )
+                )
+                await _wait_for_lock_waiters(session, 2)
+            finally:
+                await session.commit()
+                results = await asyncio.gather(accept, invite, return_exceptions=True)
+
+        winners, _ = _split(list(results), OrganizationLimitReachedError)
+        assert len(winners) == 2
+        assert (
+            await users.get_organization_members_count(data.organization.id)
+            == members + 1
+        )
+        pending = await invites.get_invites_by_organization_id(data.organization.id)
+        assert [invite.email for invite in pending] == [late_email]
+
     async def test_delete_organization_raises_when_members_exist_or_returns_false(
         self,
         engine: AsyncEngine,

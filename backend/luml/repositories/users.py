@@ -5,6 +5,7 @@ from pydantic import EmailStr
 from sqlalchemy import case, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
 from luml.infra.exceptions import (
@@ -302,6 +303,28 @@ class UserRepository(RepositoryBase, CrudMixin):
             )
         return result.scalar() or 0
 
+    @staticmethod
+    async def _add_organization_member(
+        session: AsyncSession,
+        member: OrganizationMemberCreate,
+        membership_limit: int | None,
+    ) -> OrganizationMemberOrm:
+        await reserve_organization_slot(
+            session, member.organization_id, OrganizationResource.MEMBERS
+        )
+        await reserve_user_membership_slot(session, member.user_id, membership_limit)
+        db_member = OrganizationMemberOrm(**member.model_dump())
+        session.add(db_member)
+        try:
+            await session.flush()
+        except IntegrityError as error:
+            if violates(error, "organization_members_organization_id_fkey"):
+                raise NotFoundError("Organization not found") from error
+            if violates(error, "organization_members_user_id_fkey"):
+                raise NotFoundError("User not found") from error
+            raise DatabaseConstraintError() from error
+        return db_member
+
     async def create_organization_member(
         self,
         member: OrganizationMemberCreate,
@@ -309,22 +332,26 @@ class UserRepository(RepositoryBase, CrudMixin):
         membership_limit: int | None = None,
     ) -> OrganizationMember:
         async with self._get_session() as session:
-            await reserve_organization_slot(
-                session, member.organization_id, OrganizationResource.MEMBERS
+            db_member = await self._add_organization_member(
+                session, member, membership_limit
             )
-            await reserve_user_membership_slot(
-                session, member.user_id, membership_limit
-            )
-            try:
-                db_member = await self.create_model(
-                    session, OrganizationMemberOrm, member
+            await session.commit()
+            await session.refresh(db_member)
+            return db_member.to_organization_member()
+
+    async def accept_organization_invite(
+        self, member: OrganizationMemberCreate, invite_email: str
+    ) -> OrganizationMember:
+        async with self._get_session() as session:
+            db_member = await self._add_organization_member(session, member, None)
+            await session.execute(
+                delete(OrganizationInviteOrm).where(
+                    OrganizationInviteOrm.organization_id == member.organization_id,
+                    func.lower(OrganizationInviteOrm.email) == invite_email.lower(),
                 )
-            except IntegrityError as error:
-                if violates(error, "organization_members_organization_id_fkey"):
-                    raise NotFoundError("Organization not found") from error
-                if violates(error, "organization_members_user_id_fkey"):
-                    raise NotFoundError("User not found") from error
-                raise DatabaseConstraintError() from error
+            )
+            await session.commit()
+            await session.refresh(db_member)
             return db_member.to_organization_member()
 
     async def create_owner(
