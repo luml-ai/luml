@@ -18,7 +18,7 @@
         <p class="body-description">
           Enter the email and role to invite a new member to your organization.
         </p>
-        <p v-if="isMemberLimitExceeded" class="error-message" role="status">
+        <p v-if="isMemberLimitExceeded" class="error-message limit-message" role="status">
           {{ memberLimitMessage }}
         </p>
         <Form
@@ -197,6 +197,10 @@ async function onFormSubmit({ values, valid }: FormSubmitEvent) {
   color: var(--p-red-500);
   font-size: 12px;
   margin-top: 4px;
+}
+.limit-message {
+  margin-top: 0;
+  margin-bottom: 16px;
 }
 @media (max-width: 768px) {
   .form {
