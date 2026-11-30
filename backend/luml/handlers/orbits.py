@@ -131,7 +131,7 @@ class OrbitHandler:
                 "name": member.user.full_name or "",
                 "email": member.user.email or "",
                 "orbit": orbit.name or "",
-                "link": config.APP_EMAIL_URL,
+                "link": config.APP_URL,
             }
             for member in orbit.members
         ]
@@ -349,7 +349,7 @@ class OrbitHandler:
                 if created_member.user and created_member.user.email
                 else "",
                 orbit.name if orbit else "",
-                config.APP_EMAIL_URL,
+                config.APP_URL,
             )
         except Exception:
             logger.exception(

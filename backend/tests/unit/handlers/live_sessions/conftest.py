@@ -30,7 +30,7 @@ SESSIONS: dict[str, dict[str, Any]] = {"sessions": {"version": 1, "api_versions"
 ENABLED_SETTINGS: dict[str, Any] = {
     "LIVE_SESSION_EXPOSE_TOKEN_LIFETIME_SECONDS": 600,
     "LIVE_SESSION_VIEW_TOKEN_LIFETIME_SECONDS": 300,
-    "APP_EMAIL_URL": "https://app.luml.ai/",
+    "APP_URL": "https://app.luml.ai",
 }
 
 

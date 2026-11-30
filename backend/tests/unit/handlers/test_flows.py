@@ -60,9 +60,7 @@ def _started() -> LiveSessionStartOut:
 
 @pytest.fixture
 def mocks() -> CollaboratorMocks[FlowHandler]:
-    handler = FlowHandler(
-        config.model_copy(update={"APP_EMAIL_URL": "https://app.luml.ai/"})
-    )
+    handler = FlowHandler(config.model_copy(update={"APP_URL": "https://app.luml.ai"}))
     mocks = mock_collaborators(handler)
     mocks.live_sessions = Mock(spec=LiveSessionHandler)
     handler._live_sessions = mocks.live_sessions

@@ -77,7 +77,7 @@ class TestOrganizationInvites:
             created_invite.email,
             "",
             "",
-            f"{config.APP_EMAIL_URL.rstrip('/')}/invitations",
+            f"{config.APP_URL}/invitations",
         )
         mocks.invites_repository.create_organization_invite.assert_awaited_once_with(
             CreateOrganizationInvite(

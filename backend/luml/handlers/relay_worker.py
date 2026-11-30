@@ -57,7 +57,7 @@ class RelayWorkerHandler:
         self._app_origins = [
             origin.strip() for origin in settings.CORS_ORIGINS.split(",")
         ]
-        self._app_url = settings.APP_EMAIL_URL.rstrip("/")
+        self._app_url = settings.APP_URL
 
     async def describe(self, relay_id: UUID) -> RelayDescription:
         relay = await self.__relay_repo.get_relay(relay_id)

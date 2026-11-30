@@ -2,7 +2,7 @@ import os
 from functools import lru_cache
 from typing import Annotated, Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -29,10 +29,8 @@ class Settings(BaseSettings):
     MICROSOFT_AUTH_URL: str = "https://login.microsoftonline.com"
     MICROSOFT_GRAPH_URL: str = "https://graph.microsoft.com/v1.0/me"
 
-    CONFIRM_EMAIL_REDIRECT_URL: str
-    CONFIRM_EMAIL_URL: str
-    CHANGE_PASSWORD_URL: str
-    APP_EMAIL_URL: str
+    APP_URL: str
+    API_URL: str
 
     SENDGRID_API_KEY: str
     SENDER_EMAIL: str
@@ -66,6 +64,11 @@ class Settings(BaseSettings):
     PLATFORM_ADMIN_GOOGLE_REDIRECT_URI: str | None = None
     PLATFORM_ADMIN_GOOGLE_HOSTED_DOMAIN: str | None = None
     PLATFORM_ADMIN_TOKEN_EXPIRE: int = 3600
+
+    @field_validator("APP_URL", "API_URL")
+    @classmethod
+    def strip_trailing_slash(cls, url: str) -> str:
+        return url.rstrip("/")
 
     # quickfix, to be refactored later
     model_config = SettingsConfigDict(

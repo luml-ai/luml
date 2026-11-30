@@ -17,7 +17,7 @@ class FlowHandler:
 
     def __init__(self, settings: Settings = config) -> None:
         self._live_sessions = LiveSessionHandler(settings)
-        self._app_url = settings.APP_EMAIL_URL.rstrip("/")
+        self._app_url = settings.APP_URL
 
     async def _authorize(
         self, user_id: UUID, organization_id: UUID, orbit_id: UUID, action: Action

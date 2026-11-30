@@ -242,7 +242,7 @@ async def confirm_email(
     confirmation_token: str,
 ) -> RedirectResponse:
     await auth_handler.handle_email_confirmation(confirmation_token)
-    return RedirectResponse(config.CONFIRM_EMAIL_REDIRECT_URL)
+    return RedirectResponse(f"{config.APP_URL}/email-confirmed")
 
 
 @auth_router.post("/reset-password", response_model=DetailResponse)
