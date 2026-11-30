@@ -1,6 +1,6 @@
 {% extends "base.txt" %}
 {% block body %}
-{{ invite_sender }} asked you to take over ownership of {{ organization }}. As the owner you get full control of the organization and its members, and the current owner becomes an admin.
+{{ invite_sender }} asked you to take over ownership of {{ organization }} on LUML. As the owner you get full control of the organization and its members, and the current owner becomes an admin.
 
 Nothing changes until you accept. The request expires in 7 days.
 {% endblock %}

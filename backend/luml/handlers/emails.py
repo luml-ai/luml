@@ -132,7 +132,8 @@ class EmailHandler:
             return
         await self._send(
             request.recipient_email,
-            f"You have been asked to become the owner of {request.organization_name}",
+            f"{request.sender_email} wants to make you the owner of "
+            f"{request.organization_name}",
             "ownership_transfer_request",
             invite_sender=request.sender_email,
             organization=request.organization_name,

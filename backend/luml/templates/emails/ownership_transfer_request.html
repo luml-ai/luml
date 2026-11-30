@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block preheader %}{{ invite_sender }} asked you to become the owner of {{ organization }}.{% endblock %}
 {% block body %}
-<p style="margin:0 0 16px 0;"><strong>{{ invite_sender }}</strong> asked you to take over ownership of <strong>{{ organization }}</strong>. As the owner you get full control of the organization and its members, and the current owner becomes an admin.</p>
+<p style="margin:0 0 16px 0;"><strong>{{ invite_sender }}</strong> asked you to take over ownership of <strong>{{ organization }}</strong> on LUML. As the owner you get full control of the organization and its members, and the current owner becomes an admin.</p>
 <p style="margin:0 0 16px 0;">Nothing changes until you accept. The request expires in 7 days.</p>
 {% endblock %}
 {% block button_url %}{{ open_platform_link }}{% endblock %}

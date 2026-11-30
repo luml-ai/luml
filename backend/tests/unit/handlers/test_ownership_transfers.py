@@ -44,7 +44,7 @@ async def test_request_email_reaches_the_recipient_with_the_invitations_link(
     assert message["from"] == {"email": "sender@example.com", "name": "LUML"}
     assert message["personalizations"][0]["to"] == [{"email": "member@example.com"}]
     assert message["subject"] == (
-        "You have been asked to become the owner of Test organization"
+        "owner@example.com wants to make you the owner of Test organization"
     )
     assert "template_id" not in message
     body = contents(message)
