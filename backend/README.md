@@ -25,6 +25,10 @@ export PYTHONPATH=./
 
 5. Create .env from .env.example (copy variables from .env.example) and fill missing values 
 
+   The SendGrid template IDs (`TEMPLATE_ID_*`) default to the templates of the LUML SendGrid account and only work
+   with its API key. A deployment with its own SendGrid account has to create its own templates and set every
+   `TEMPLATE_ID_*` variable before it starts, otherwise emails fail when they are sent.
+
 6. Open .env and replace *POSTGRESQL_DSN* with 
 ```python
 POSTGRESQL_DSN=postgresql+asyncpg://user:password@localhost:5432/df_studio
