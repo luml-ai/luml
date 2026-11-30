@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 from unittest.mock import AsyncMock, PropertyMock, patch
+from uuid import uuid4
 
 import pytest
 from fastapi import FastAPI
@@ -7,6 +8,7 @@ from fastapi.testclient import TestClient
 from luml.api.auth import auth_router
 from luml.api.platform_admin import platform_admin_routers
 from luml.handlers.auth import AuthHandler
+from luml.schemas.user import AuthProvider, User
 from luml.settings import config
 
 
@@ -133,10 +135,11 @@ def test_reset_limits_use_only_verified_password_reset_identity(
     client: TestClient,
 ) -> None:
     handler = AuthHandler(secret_key=config.AUTH_SECRET_KEY)
-    valid_token = handler._generate_password_reset_token("user@example.com")
-    wrong_type = handler._create_tokens("user@example.com").access_token
+    account = User(id=uuid4(), email="user@example.com", auth_method=AuthProvider.EMAIL)
+    valid_token = handler._generate_password_reset_token(account)
+    wrong_type = handler._create_tokens(account).access_token
     forged_token = AuthHandler(secret_key="wrong-key")._generate_password_reset_token(
-        "user@example.com"
+        account
     )
     with (
         patch(

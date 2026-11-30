@@ -1,5 +1,6 @@
+from datetime import datetime
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from pydantic import EmailStr
 from sqlalchemy import case, delete, func, or_, select, update
@@ -109,31 +110,39 @@ class UserRepository(RepositoryBase, CrudMixin):
                 is not None
             )
 
-    async def get_current_user(self, email: EmailStr) -> CurrentUserOut | None:
+    async def get_user_by_id(self, user_id: UUID) -> User | None:
+        async with self._get_session() as session:
+            db_user = await self.get_model(session, UserOrm, user_id)
+            return db_user.to_user() if db_user else None
+
+    async def get_current_user_by_id(self, user_id: UUID) -> CurrentUserOut | None:
+        async with self._get_session() as session:
+            db_user = await self.get_model(session, UserOrm, user_id)
+            return db_user.to_current_user() if db_user else None
+
+    async def get_user_created_before(
+        self, email: EmailStr, moment: datetime
+    ) -> User | None:
         async with self._get_session() as session:
             db_user = await self.get_model_where(
-                session, UserOrm, UserOrm.email == email
+                session,
+                UserOrm,
+                UserOrm.email == email,
+                UserOrm.created_at <= moment,
             )
-            return db_user.to_current_user() if db_user else None
+            return db_user.to_user() if db_user else None
 
     async def get_public_user_by_id(self, user_id: UUID) -> UserOut | None:
         async with self._get_session() as session:
             db_user = await self.get_model(session, UserOrm, user_id)
             return db_user.to_public_user() if db_user else None
 
-    async def delete_user(
-        self, email: EmailStr, *, expected_identity: tuple[UUID, UUID]
-    ) -> None:
-        expected_user_id, email_version = expected_identity
+    async def delete_user(self, user_id: UUID) -> None:
         async with self._get_session() as session, session.begin():
-            user_id = await session.scalar(
-                select(UserOrm.id).where(
-                    UserOrm.email == email,
-                    UserOrm.id == expected_user_id,
-                    UserOrm.email_version == email_version,
-                )
-            )
-            if user_id is None:
+            if (
+                await session.scalar(select(UserOrm.id).where(UserOrm.id == user_id))
+                is None
+            ):
                 return
 
             organization_ids = select(OrganizationMemberOrm.organization_id).where(
@@ -147,19 +156,9 @@ class UserRepository(RepositoryBase, CrudMixin):
                     .with_for_update()
                 )
             )
-            if (
-                await session.scalar(
-                    select(UserOrm.id)
-                    .where(
-                        UserOrm.id == user_id,
-                        UserOrm.email == email,
-                        UserOrm.email_version == email_version,
-                    )
-                    .with_for_update()
-                )
-                is None
-            ):
-                return
+            await session.scalar(
+                select(UserOrm.id).where(UserOrm.id == user_id).with_for_update()
+            )
             current_ids = set(await session.scalars(organization_ids))
             if not current_ids.issubset({org.id for org in organizations}):
                 raise AccountDeleteError(
@@ -218,18 +217,12 @@ class UserRepository(RepositoryBase, CrudMixin):
     async def update_user(
         self,
         update_user: UpdateUser,
-        *,
-        expected_identity: tuple[UUID, UUID] | None = None,
     ) -> bool:
         async with self._get_session() as session:
             changed = False
-            query = select(UserOrm).filter(UserOrm.email == update_user.email)
-            if expected_identity is not None:
-                user_id, email_version = expected_identity
-                query = query.where(
-                    UserOrm.id == user_id, UserOrm.email_version == email_version
-                )
-            result = await session.execute(query.with_for_update())
+            result = await session.execute(
+                select(UserOrm).filter(UserOrm.email == update_user.email)
+            )
 
             if not (db_user := result.scalars().first()):
                 return False
@@ -244,13 +237,24 @@ class UserRepository(RepositoryBase, CrudMixin):
                 await session.commit()
         return changed
 
+    async def update_user_by_id(self, user_id: UUID, fields: dict[str, Any]) -> bool:
+        if not fields:
+            return False
+        async with self._get_session() as session, session.begin():
+            updated = await session.scalar(
+                update(UserOrm)
+                .where(UserOrm.id == user_id)
+                .values(**fields)
+                .returning(UserOrm.id)
+            )
+            return updated is not None
+
     async def update_password(
         self,
-        email: EmailStr,
+        user_id: UUID,
         hashed_password: str,
         *,
         reset_token: tuple[str, int] | None = None,
-        expected_identity: tuple[UUID, UUID] | None = None,
     ) -> bool:
         async with self._get_session() as session, session.begin():
             if reset_token is not None:
@@ -263,16 +267,13 @@ class UserRepository(RepositoryBase, CrudMixin):
                 )
                 if consumed is None:
                     return False
-            query = update(UserOrm).where(UserOrm.email == email)
-            if expected_identity is not None:
-                user_id, email_version = expected_identity
-                query = query.where(
-                    UserOrm.id == user_id, UserOrm.email_version == email_version
-                )
-            user_id = await session.scalar(
-                query.values(hashed_password=hashed_password).returning(UserOrm.id)
+            updated = await session.scalar(
+                update(UserOrm)
+                .where(UserOrm.id == user_id)
+                .values(hashed_password=hashed_password)
+                .returning(UserOrm.id)
             )
-            return user_id is not None
+            return updated is not None
 
     async def change_email(
         self,
@@ -282,7 +283,6 @@ class UserRepository(RepositoryBase, CrudMixin):
         hashed_password: str,
         token: str,
         expire_at: int,
-        email_version: UUID,
     ) -> bool:
         try:
             async with self._get_session() as session, session.begin():
@@ -292,7 +292,6 @@ class UserRepository(RepositoryBase, CrudMixin):
                 if (
                     user is None
                     or user.email != old_email
-                    or user.email_version != email_version
                     or user.hashed_password != hashed_password
                     or user.auth_method != AuthProvider.EMAIL
                     or user.disabled
@@ -314,7 +313,6 @@ class UserRepository(RepositoryBase, CrudMixin):
                     return False
                 user.email = new_email
                 user.email_verified = True
-                user.email_version = uuid4()
                 await session.flush()
                 return True
         except IntegrityError as error:

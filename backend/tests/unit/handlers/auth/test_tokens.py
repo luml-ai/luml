@@ -1,15 +1,16 @@
+from datetime import UTC
 from time import time
 from unittest.mock import ANY, Mock, patch
+from uuid import uuid4
 
 import jwt
 import pytest
 from jwt.exceptions import InvalidTokenError
-from luml.handlers.auth import AuthHandler
+from luml.handlers.auth import LEGACY_TOKEN_CLOCK_SKEW, AuthHandler
 from luml.infra.exceptions import AuthError, RefreshTokenReusedError
 from luml.schemas.auth import Token
-from luml.schemas.user import CreateUser, CurrentUserOut, SignInUser, User
+from luml.schemas.user import CurrentUserOut, SignInUser, User
 
-from tests.support.ids import USER_ID
 from tests.support.mocks import CollaboratorMocks
 from tests.unit.handlers.auth.conftest import Passwords
 
@@ -17,10 +18,12 @@ from tests.unit.handlers.auth.conftest import Passwords
 @pytest.fixture(autouse=True)
 def stored_user(mocks: CollaboratorMocks[AuthHandler], user: User) -> None:
     mocks.user_repository.get_user.return_value = user
+    mocks.user_repository.get_user_by_id.return_value = user
+    mocks.token_black_list_repository.add_token.return_value = True
 
 
-def _current_user(user: User, hashed_password: str | None) -> CurrentUserOut:
-    return CurrentUserOut(
+def _current_user(user: User, **changes: object) -> CurrentUserOut:
+    current = CurrentUserOut(
         id=user.id,
         email=user.email,
         full_name=user.full_name,
@@ -28,78 +31,86 @@ def _current_user(user: User, hashed_password: str | None) -> CurrentUserOut:
         photo=user.photo,
         has_api_key=False,
         auth_method=user.auth_method,
-        hashed_password=hashed_password,
-        email_version=user.email_version,
+        hashed_password=user.hashed_password,
+    )
+    return current.model_copy(update=changes)
+
+
+def _payload(mocks: CollaboratorMocks[AuthHandler], token: str) -> dict[str, object]:
+    return jwt.decode(
+        token, mocks.handler.secret_key, algorithms=[mocks.handler.algorithm]
     )
 
 
 class TestAuthTokens:
-    def test_create_tokens_returns_typed_access_and_refresh_tokens(
-        self, mocks: CollaboratorMocks[AuthHandler]
+    def test_create_tokens_identify_the_user_by_id(
+        self, mocks: CollaboratorMocks[AuthHandler], user: User
     ) -> None:
-        actual = mocks.handler._create_tokens(
-            "test@example.com", user_id=USER_ID, email_version=USER_ID
-        )
+        actual = mocks.handler._create_tokens(user)
 
-        assert actual
-        assert actual.access_token
-        assert actual.refresh_token
+        access = _payload(mocks, actual.access_token)
+        refresh = _payload(mocks, actual.refresh_token or "")
+        fingerprint = mocks.handler._credentials_fingerprint(user)
         assert actual.token_type == "bearer"
-
-        access_payload = jwt.decode(
-            actual.access_token,
-            mocks.handler.secret_key,
-            algorithms=[mocks.handler.algorithm],
+        assert (access["sub"], access["type"], access["fp"]) == (
+            str(user.id),
+            "access",
+            fingerprint,
         )
-        refresh_payload = jwt.decode(
-            actual.refresh_token,
-            mocks.handler.secret_key,
-            algorithms=[mocks.handler.algorithm],
+        assert (refresh["sub"], refresh["type"], refresh["fp"]) == (
+            str(user.id),
+            "refresh",
+            fingerprint,
         )
-
-        assert access_payload["type"] == "access"
-        assert refresh_payload["type"] == "refresh"
-        assert access_payload["jti"] != refresh_payload["jti"]
+        assert user.email not in str(access) + str(refresh)
+        assert access["jti"] != refresh["jti"]
         assert (
-            access_payload["jti"]
-            != jwt.decode(
-                mocks.handler._create_tokens(
-                    "test@example.com", user_id=USER_ID, email_version=USER_ID
-                ).access_token,
-                mocks.handler.secret_key,
-                algorithms=[mocks.handler.algorithm],
-            )["jti"]
+            access["jti"]
+            != _payload(mocks, mocks.handler._create_tokens(user).access_token)["jti"]
         )
 
-    def test_verify_token_returns_email(
-        self, mocks: CollaboratorMocks[AuthHandler]
+    def test_fingerprint_changes_with_password_and_with_email(
+        self, mocks: CollaboratorMocks[AuthHandler], user: User
     ) -> None:
-        email = "test@example.com"
+        fingerprint = mocks.handler._credentials_fingerprint(user)
 
-        with patch("luml.handlers.auth.jwt.decode") as mock_jwt_decode:
-            mock_jwt_decode.return_value = {
-                "sub": email,
-                "type": "access",
-                "uid": str(USER_ID),
-                "ev": str(USER_ID),
-            }
+        assert fingerprint != mocks.handler._credentials_fingerprint(
+            user.model_copy(update={"hashed_password": "other-hash"})
+        )
+        assert fingerprint != mocks.handler._credentials_fingerprint(
+            user.model_copy(update={"email": "other@example.com"})
+        )
 
-            actual = mocks.handler._verify_token("token")
-
-        assert actual == (email, None, str(USER_ID), str(USER_ID))
-        mock_jwt_decode.assert_called_once()
-
-    def test_verify_token_raises_when_email_missing(
-        self, mocks: CollaboratorMocks[AuthHandler]
+    def test_verify_token_returns_user_id_and_fingerprint(
+        self, mocks: CollaboratorMocks[AuthHandler], user: User
     ) -> None:
-        with patch("luml.handlers.auth.jwt.decode") as mock_jwt_decode:
-            mock_jwt_decode.return_value = {"sub": None, "type": "access"}
+        tokens = mocks.handler._create_tokens(user)
 
-            with pytest.raises(AuthError, match="Invalid token") as exc_info:
-                mocks.handler._verify_token("invalid_token")
+        assert mocks.handler._verify_token(tokens.access_token) == (
+            user.id,
+            mocks.handler._credentials_fingerprint(user),
+        )
 
-        assert exc_info.value.status_code == 401
-        mock_jwt_decode.assert_called_once()
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            {"type": "access", "fp": "fingerprint"},
+            {"sub": "user@example.com", "type": "access", "fp": "fingerprint"},
+            {"sub": "user@example.com", "type": "access", "pwh": "fingerprint"},
+            {"sub": "not-a-uuid", "type": "access", "fp": "fingerprint"},
+            {"sub": "00000000-0000-0000-0000-000000000001", "type": "access"},
+        ],
+        ids=["no-subject", "legacy-email", "legacy-fingerprint", "bad-id", "no-fp"],
+    )
+    def test_verify_token_rejects_tokens_without_an_id_and_fingerprint(
+        self, mocks: CollaboratorMocks[AuthHandler], payload: dict[str, object]
+    ) -> None:
+        token = mocks.handler._create_token(payload, 3600)
+
+        with pytest.raises(AuthError, match="Invalid token") as error:
+            mocks.handler._verify_token(token)
+
+        assert error.value.status_code == 401
 
     def test_verify_token_raises_when_jwt_invalid(
         self, mocks: CollaboratorMocks[AuthHandler]
@@ -111,7 +122,6 @@ class TestAuthTokens:
                 mocks.handler._verify_token("invalid_token")
 
         assert exc_info.value.status_code == 401
-        mock_jwt_decode.assert_called_once()
 
     @pytest.mark.parametrize(
         "purpose",
@@ -128,22 +138,6 @@ class TestAuthTokens:
 
         assert error.value.status_code == 401
 
-    def test_verify_token_accepts_access_token(
-        self, mocks: CollaboratorMocks[AuthHandler]
-    ) -> None:
-        email = "signed-in@example.com"
-
-        signed_in_tokens = mocks.handler._create_tokens(
-            email, user_id=USER_ID, email_version=USER_ID
-        )
-
-        assert mocks.handler._verify_token(signed_in_tokens.access_token) == (
-            email,
-            mocks.handler._password_fingerprint(None),
-            str(USER_ID),
-            str(USER_ID),
-        )
-
     async def test_handle_refresh_token_returns_new_tokens(
         self,
         mocks: CollaboratorMocks[AuthHandler],
@@ -151,163 +145,140 @@ class TestAuthTokens:
         user: User,
         tokens: Token,
     ) -> None:
-        mocks.user_repository.get_user.return_value = user
-        mocks.token_black_list_repository.add_token.return_value = True
+        refresh_token = mocks.handler._create_tokens(user).refresh_token or ""
         create_tokens = Mock(return_value=tokens)
         monkeypatch.setattr(mocks.handler, "_create_tokens", create_tokens)
 
-        assert tokens.refresh_token
-
-        with patch("luml.handlers.auth.jwt.decode") as mock_jwt_decode:
-            mock_jwt_decode.return_value = {
-                "sub": user.email,
-                "uid": str(user.id),
-                "ev": str(user.email_version),
-                "type": "refresh",
-                "exp": int(time()) + 300,
-            }
-
-            result = await mocks.handler.handle_refresh_token(tokens.refresh_token)
+        result = await mocks.handler.handle_refresh_token(refresh_token)
 
         assert result == tokens
-        mocks.user_repository.get_user.assert_awaited_once_with(user.email)
+        mocks.user_repository.get_user_by_id.assert_awaited_once_with(user.id)
+        mocks.user_repository.get_user.assert_not_awaited()
         mocks.token_black_list_repository.add_token.assert_awaited_once_with(
-            tokens.refresh_token, ANY
+            refresh_token, ANY
         )
-        create_tokens.assert_called_once_with(
-            user.email, user.hashed_password, user.id, user.email_version
-        )
+        create_tokens.assert_called_once_with(user)
 
     async def test_handle_refresh_token_raises_when_token_type_is_not_refresh(
-        self,
-        mocks: CollaboratorMocks[AuthHandler],
-        new_user: CreateUser,
-        tokens: Token,
+        self, mocks: CollaboratorMocks[AuthHandler], user: User
     ) -> None:
-        assert tokens.refresh_token
-
-        with patch("luml.handlers.auth.jwt.decode") as mock_jwt_decode:
-            mock_jwt_decode.return_value = {
-                "sub": new_user.email,
-                "uid": str(USER_ID),
-                "ev": str(USER_ID),
-                "type": "bearer",
-                "exp": int(time()) + 300,
-            }
-
-            with pytest.raises(AuthError, match="Invalid token type") as error:
-                await mocks.handler.handle_refresh_token(tokens.refresh_token)
+        with pytest.raises(AuthError, match="Invalid token type") as error:
+            await mocks.handler.handle_refresh_token(
+                mocks.handler._create_tokens(user).access_token
+            )
 
         assert error.value.status_code == 400
 
-    async def test_handle_refresh_token_raises_when_email_missing(
-        self, mocks: CollaboratorMocks[AuthHandler], tokens: Token
-    ) -> None:
-        assert tokens.refresh_token
-
-        with patch("luml.handlers.auth.jwt.decode") as mock_jwt_decode:
-            mock_jwt_decode.return_value = {
-                "sub": None,
-                "type": "refresh",
-                "exp": int(time()) + 300,
-            }
-
-            with pytest.raises(AuthError, match="Invalid token") as error:
-                await mocks.handler.handle_refresh_token(tokens.refresh_token)
-
-        assert error.value.status_code == 400
-
-    async def test_handle_refresh_token_raises_when_token_revoked(
-        self,
-        mocks: CollaboratorMocks[AuthHandler],
-        new_user: CreateUser,
-        tokens: Token,
+    async def test_handle_refresh_token_raises_when_reused(
+        self, mocks: CollaboratorMocks[AuthHandler], user: User
     ) -> None:
         mocks.token_black_list_repository.add_token.return_value = False
-        mocks.user_repository.get_user.return_value = Mock(
-            id=USER_ID,
-            email=new_user.email,
-            hashed_password=None,
-            email_version=USER_ID,
-        )
+        refresh_token = mocks.handler._create_tokens(user).refresh_token or ""
 
-        assert tokens.refresh_token
-
-        with patch("luml.handlers.auth.jwt.decode") as mock_jwt_decode:
-            mock_jwt_decode.return_value = {
-                "sub": new_user.email,
-                "uid": str(USER_ID),
-                "ev": str(USER_ID),
-                "type": "refresh",
-                "exp": int(time()) + 300,
-            }
-
-            with pytest.raises(
-                RefreshTokenReusedError, match="Token has been revoked"
-            ) as error:
-                await mocks.handler.handle_refresh_token(tokens.refresh_token)
+        with pytest.raises(
+            RefreshTokenReusedError, match="Token has been revoked"
+        ) as error:
+            await mocks.handler.handle_refresh_token(refresh_token)
 
         assert error.value.status_code == 400
         mocks.token_black_list_repository.add_token.assert_awaited_once_with(
-            tokens.refresh_token, ANY
+            refresh_token, ANY
         )
 
-    async def test_handle_refresh_token_rejects_token_issued_before_password_change(
+    @pytest.mark.parametrize(
+        "change",
+        [{"hashed_password": "replacement-hash"}, {"email": "changed@example.com"}],
+        ids=["password", "email"],
+    )
+    async def test_handle_refresh_token_rejects_token_issued_before_a_change(
         self,
         mocks: CollaboratorMocks[AuthHandler],
-        new_user: CreateUser,
-        tokens: Token,
+        user: User,
+        change: dict[str, str],
     ) -> None:
-        mocks.user_repository.get_user.return_value = Mock(
-            id=USER_ID,
-            email=new_user.email,
-            hashed_password="replacement-hash",
-            email_version=USER_ID,
+        refresh_token = mocks.handler._create_tokens(user).refresh_token or ""
+        mocks.user_repository.get_user_by_id.return_value = user.model_copy(
+            update=change
         )
 
-        assert tokens.refresh_token
-
-        with patch("luml.handlers.auth.jwt.decode") as mock_jwt_decode:
-            mock_jwt_decode.return_value = {
-                "sub": new_user.email,
-                "uid": str(USER_ID),
-                "ev": str(USER_ID),
-                "type": "refresh",
-                "pwh": mocks.handler._password_fingerprint("original-hash"),
-                "exp": int(time()) + 300,
-            }
-
-            with pytest.raises(AuthError, match="Token has been revoked") as error:
-                await mocks.handler.handle_refresh_token(tokens.refresh_token)
+        with pytest.raises(AuthError, match="Token has been revoked") as error:
+            await mocks.handler.handle_refresh_token(refresh_token)
 
         assert not isinstance(error.value, RefreshTokenReusedError)
         assert error.value.status_code == 400
         mocks.token_black_list_repository.add_token.assert_not_awaited()
 
     async def test_handle_refresh_token_raises_when_user_not_found(
-        self,
-        mocks: CollaboratorMocks[AuthHandler],
-        user: User,
-        tokens: Token,
+        self, mocks: CollaboratorMocks[AuthHandler], user: User
     ) -> None:
-        mocks.user_repository.get_user.return_value = None
+        mocks.user_repository.get_user_by_id.return_value = None
 
-        assert tokens.refresh_token
+        with pytest.raises(AuthError, match="Token has been revoked") as error:
+            await mocks.handler.handle_refresh_token(
+                mocks.handler._create_tokens(user).refresh_token or ""
+            )
 
-        with patch("luml.handlers.auth.jwt.decode") as mock_jwt_decode:
-            mock_jwt_decode.return_value = {
+        assert error.value.status_code == 400
+
+    async def test_legacy_refresh_token_is_exchanged_for_id_tokens(
+        self, mocks: CollaboratorMocks[AuthHandler], user: User
+    ) -> None:
+        expires = int(time()) + 600
+        legacy = mocks.handler._create_token(
+            {
                 "sub": user.email,
-                "uid": str(user.id),
-                "ev": str(user.email_version),
                 "type": "refresh",
-                "exp": int(time()) + 300,
-            }
+                "pwh": mocks.handler._legacy_password_fingerprint(user.hashed_password),
+                "jti": str(uuid4()),
+            },
+            600,
+        )
+        mocks.user_repository.get_user_created_before.return_value = user
 
-            with pytest.raises(AuthError, match="User not found") as error:
-                await mocks.handler.handle_refresh_token(tokens.refresh_token)
+        tokens = await mocks.handler.handle_refresh_token(legacy)
 
-        assert error.value.status_code == 401
-        mocks.user_repository.get_user.assert_awaited_once_with(user.email)
+        email, moment = mocks.user_repository.get_user_created_before.await_args.args
+        assert email == user.email
+        assert (
+            abs(
+                moment.timestamp()
+                - (
+                    expires
+                    - mocks.handler.refresh_token_expire
+                    + LEGACY_TOKEN_CLOCK_SKEW
+                )
+            )
+            <= 2
+        )
+        assert moment.tzinfo == UTC
+        assert mocks.handler._verify_token(tokens.access_token) == (
+            user.id,
+            mocks.handler._credentials_fingerprint(user),
+        )
+        mocks.token_black_list_repository.add_token.assert_awaited_once_with(
+            legacy, ANY
+        )
+
+    @pytest.mark.parametrize("case", ["stale-password", "account-created-later"])
+    async def test_legacy_refresh_token_is_rejected_when_it_cannot_be_trusted(
+        self, mocks: CollaboratorMocks[AuthHandler], user: User, case: str
+    ) -> None:
+        legacy = mocks.handler._create_token(
+            {
+                "sub": user.email,
+                "type": "refresh",
+                "pwh": mocks.handler._legacy_password_fingerprint("previous-hash"),
+            },
+            600,
+        )
+        mocks.user_repository.get_user_created_before.return_value = (
+            user if case == "stale-password" else None
+        )
+
+        with pytest.raises(AuthError, match="Token has been revoked"):
+            await mocks.handler.handle_refresh_token(legacy)
+
+        mocks.token_black_list_repository.add_token.assert_not_awaited()
 
     async def test_handle_logout_blacklists_access_and_refresh_tokens(
         self, mocks: CollaboratorMocks[AuthHandler]
@@ -343,27 +314,16 @@ class TestAuthTokens:
         user: User,
         passwords: Passwords,
     ) -> None:
-        mocks.user_repository.get_user.return_value = user
-
         signin = await mocks.handler.handle_signin(
             SignInUser(email=user.email, password=passwords.password)
         )
         assert signin.token.refresh_token
-        assert mocks.handler._verify_token(signin.token.access_token) == (
-            user.email,
-            mocks.handler._password_fingerprint(user.hashed_password),
-            str(user.id),
-            str(user.email_version),
-        )
+        identity = (user.id, mocks.handler._credentials_fingerprint(user))
+        assert mocks.handler._verify_token(signin.token.access_token) == identity
 
         refreshed = await mocks.handler.handle_refresh_token(signin.token.refresh_token)
         assert refreshed.refresh_token
-        assert mocks.handler._verify_token(refreshed.access_token) == (
-            user.email,
-            mocks.handler._password_fingerprint(user.hashed_password),
-            str(user.id),
-            str(user.email_version),
-        )
+        assert mocks.handler._verify_token(refreshed.access_token) == identity
 
         await mocks.handler.handle_logout(
             refreshed.access_token, refreshed.refresh_token
@@ -388,112 +348,54 @@ class TestAuthTokens:
             token
         )
 
-    @pytest.mark.parametrize("fingerprint", [None, "claimed-fingerprint"])
-    def test_verify_token_returns_password_fingerprint_claim(
-        self, mocks: CollaboratorMocks[AuthHandler], user: User, fingerprint: str | None
-    ) -> None:
-        payload: dict[str, object] = {
-            "sub": user.email,
-            "uid": str(user.id),
-            "ev": str(user.email_version),
-            "type": "access",
-        }
-        if fingerprint is not None:
-            payload["pwh"] = fingerprint
-        token = mocks.handler._create_token(payload, 3600)
-
-        assert mocks.handler._verify_token(token) == (
-            user.email,
-            fingerprint,
-            str(user.id),
-            str(user.email_version),
-        )
-
-    async def test_current_user_rejects_stale_password_fingerprint(
-        self, mocks: CollaboratorMocks[AuthHandler], user: User
-    ) -> None:
-        mocks.user_repository.get_current_user.return_value = _current_user(
-            user, "replacement-hash"
-        )
-        stale = mocks.handler._password_fingerprint(user.hashed_password)
-
-        with pytest.raises(AuthError, match="revoked") as error:
-            await mocks.handler.handle_get_current_user(user.email, stale)
-
-        assert error.value.status_code == 401
-
-    @pytest.mark.parametrize("legacy", [True, False])
-    async def test_current_user_accepts_matching_or_legacy_fingerprint(
-        self, mocks: CollaboratorMocks[AuthHandler], user: User, legacy: bool
-    ) -> None:
-        mocks.user_repository.get_current_user.return_value = _current_user(
-            user, user.hashed_password
-        )
-        fingerprint = (
-            None
-            if legacy
-            else mocks.handler._password_fingerprint(user.hashed_password)
-        )
-
-        current = await mocks.handler.handle_get_current_user(user.email, fingerprint)
-
-        assert current.email == user.email
-        assert "hashed_password" not in current.model_dump()
-
-    async def test_refresh_token_with_stale_password_fingerprint_is_rejected(
-        self, mocks: CollaboratorMocks[AuthHandler], user: User
-    ) -> None:
-        payload = {
-            "sub": user.email,
-            "uid": str(user.id),
-            "ev": str(user.email_version),
-            "type": "refresh",
-            "pwh": mocks.handler._password_fingerprint("previous-hash"),
-        }
-        token = mocks.handler._create_token(payload, 3600)
-
-        with pytest.raises(AuthError, match="revoked"):
-            await mocks.handler.handle_refresh_token(token)
-
-        mocks.token_black_list_repository.add_token.assert_not_awaited()
-
-    async def test_legacy_refresh_token_without_user_id_is_rejected(
-        self, mocks: CollaboratorMocks[AuthHandler], user: User
-    ) -> None:
-        token = mocks.handler._create_token(
-            {"sub": user.email, "type": "refresh"}, 3600
-        )
-        with pytest.raises(AuthError) as error:
-            await mocks.handler.handle_refresh_token(token)
-        assert error.value.status_code == 401
-        mocks.token_black_list_repository.add_token.assert_not_awaited()
-
-    def test_legacy_access_token_without_user_id_is_rejected(
-        self, mocks: CollaboratorMocks[AuthHandler], user: User
-    ) -> None:
-        token = mocks.handler._create_token({"sub": user.email, "type": "access"}, 3600)
-        with pytest.raises(AuthError) as error:
-            mocks.handler._verify_token(token)
-        assert error.value.status_code == 401
-
-    async def test_signin_tokens_stop_matching_after_password_hash_changes(
+    @pytest.mark.parametrize(
+        "change",
+        [{"hashed_password": "replacement-hash"}, {"email": "changed@example.com"}],
+        ids=["password", "email"],
+    )
+    async def test_current_user_rejects_fingerprint_issued_before_a_change(
         self,
         mocks: CollaboratorMocks[AuthHandler],
         user: User,
-        passwords: Passwords,
+        change: dict[str, str],
     ) -> None:
-        signin = await mocks.handler.handle_signin(
-            SignInUser(email=user.email, password=passwords.password)
-        )
-        email, fingerprint, user_id, email_version = mocks.handler._verify_token(
-            signin.token.access_token
-        )
-        assert fingerprint == mocks.handler._password_fingerprint(user.hashed_password)
-        mocks.user_repository.get_current_user.return_value = _current_user(
-            user, "replacement-hash"
+        fingerprint = mocks.handler._credentials_fingerprint(user)
+        mocks.user_repository.get_current_user_by_id.return_value = _current_user(
+            user, **change
         )
 
-        with pytest.raises(AuthError, match="revoked"):
-            await mocks.handler.handle_get_current_user(
-                email, fingerprint, user_id, email_version
-            )
+        with pytest.raises(AuthError, match="revoked") as error:
+            await mocks.handler.handle_get_current_user(user.id, fingerprint)
+
+        assert error.value.status_code == 401
+
+    @pytest.mark.parametrize("with_fingerprint", [True, False])
+    async def test_current_user_is_read_by_id(
+        self,
+        mocks: CollaboratorMocks[AuthHandler],
+        user: User,
+        with_fingerprint: bool,
+    ) -> None:
+        mocks.user_repository.get_current_user_by_id.return_value = _current_user(user)
+        fingerprint = (
+            mocks.handler._credentials_fingerprint(user) if with_fingerprint else None
+        )
+
+        current = await mocks.handler.handle_get_current_user(user.id, fingerprint)
+
+        assert current.email == user.email
+        assert "hashed_password" not in current.model_dump()
+        mocks.user_repository.get_current_user_by_id.assert_awaited_once_with(user.id)
+
+    async def test_current_user_rejects_disabled_and_missing_accounts(
+        self, mocks: CollaboratorMocks[AuthHandler], user: User
+    ) -> None:
+        mocks.user_repository.get_current_user_by_id.return_value = _current_user(
+            user, disabled=True
+        )
+        with pytest.raises(AuthError, match="disabled"):
+            await mocks.handler.handle_get_current_user(user.id)
+
+        mocks.user_repository.get_current_user_by_id.return_value = None
+        with pytest.raises(AuthError, match="User not found"):
+            await mocks.handler.handle_get_current_user(user.id)

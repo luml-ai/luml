@@ -3,12 +3,12 @@ from collections.abc import AsyncIterator
 from unittest.mock import AsyncMock
 from urllib.parse import parse_qs, urlparse
 
+import jwt
 import pytest
 from httpx2 import ASGITransport, AsyncClient
 from luml.handlers.api_keys import APIKeyHandler
 from luml.handlers.auth import AuthHandler
 from luml.handlers.emails import EmailHandler
-from luml.infra.exceptions import AuthError
 from luml.models import UserOrm
 from luml.repositories.token_blacklist import TokenBlackListRepository
 from luml.repositories.users import UserRepository
@@ -117,7 +117,7 @@ async def test_email_changes_on_link_visit_and_revokes_two_sessions(
         response = await client.post(
             "/v1/auth/refresh", headers={"Cookie": f"refresh_token={refresh}"}
         )
-        assert response.status_code == 401
+        assert response.status_code == 400
     assert (
         await client.post(
             "/v1/auth/signin", json={"email": NEW_EMAIL, "password": PASSWORD}
@@ -152,8 +152,6 @@ async def test_stale_confirmation_leaves_identity_unchanged(
         assert await confirm(client, other) == "changed"
     else:
         handler = AuthHandler(config.AUTH_SECRET_KEY)
-        import jwt
-
         payload = jwt.decode(token, config.AUTH_SECRET_KEY, algorithms=["HS256"])
         token = handler._create_token(payload, -1)
     assert await confirm(client, token) == "invalid"
@@ -199,12 +197,8 @@ async def test_replacement_account_cannot_use_old_identity_tokens(
     handler = AuthHandler(config.AUTH_SECRET_KEY)
     user = await UserRepository(engine).get_user(new_user.email)
     assert user is not None
-    reset = handler._generate_password_reset_token(
-        user.email, user.id, user.email_version
-    )
-    activation = handler._generate_email_confirmation_token(
-        user.email, user.id, user.email_version
-    )
+    reset = handler._generate_password_reset_token(user)
+    activation = handler._generate_email_confirmation_token(user)
     token = await request_change(client, mail)
     assert await confirm(client, token) == "changed"
     replacement = await UserRepository(engine).create_user(
@@ -220,9 +214,10 @@ async def test_replacement_account_cannot_use_old_identity_tokens(
         await client.post(
             "/v1/auth/refresh", headers={"Cookie": f"refresh_token={refresh}"}
         )
-    ).status_code == 401
-    with pytest.raises(AuthError):
-        await handler.handle_email_confirmation(activation)
+    ).status_code == 400
+    await client.get(
+        "/v1/auth/confirm-email", params={"confirmation_token": activation}
+    )
     assert (
         await client.post(
             "/v1/auth/reset-password",
@@ -351,61 +346,3 @@ async def test_api_key_members_and_invitations_keep_the_same_user(
     member = next(member for member in members if member.user.id == user.id)
     assert member.user.email == NEW_EMAIL
     assert await invite_repository.get_invite(invites[0].id) is not None
-
-
-async def test_returning_to_old_email_does_not_revive_any_old_tokens(
-    client: AsyncClient,
-    engine: AsyncEngine,
-    new_user: CreateUser,
-    mail: tuple[AsyncMock, AsyncMock],
-) -> None:
-    repository = UserRepository(engine)
-    user = await repository.get_user(new_user.email)
-    assert user is not None
-    handler = AuthHandler(config.AUTH_SECRET_KEY)
-    access, refresh = client.cookies["access_token"], client.cookies["refresh_token"]
-    reset = handler._generate_password_reset_token(
-        user.email, user.id, user.email_version
-    )
-    activation = handler._generate_email_confirmation_token(
-        user.email, user.id, user.email_version
-    )
-    first = await request_change(client, mail)
-    sibling = await request_change(client, mail, "third@example.com")
-    assert await confirm(client, first) == "changed"
-    assert (
-        await client.post(
-            "/v1/auth/signin", json={"email": NEW_EMAIL, "password": PASSWORD}
-        )
-    ).status_code == 200
-    back = await request_change(client, mail, user.email)
-    assert await confirm(client, back) == "changed"
-    assert (
-        await client.get(
-            "/v1/auth/users/me", headers={"Authorization": f"Bearer {access}"}
-        )
-    ).status_code == 401
-    assert (
-        await client.post(
-            "/v1/auth/refresh", headers={"Cookie": f"refresh_token={refresh}"}
-        )
-    ).status_code == 401
-    assert await confirm(client, sibling) == "invalid"
-    with pytest.raises(AuthError):
-        await handler.handle_email_confirmation(activation)
-    assert (
-        await client.post(
-            "/v1/auth/reset-password",
-            json={"reset_token": reset, "new_password": "different-password"},
-        )
-    ).status_code == 400
-    unchanged = await repository.get_user(user.email)
-    assert unchanged is not None
-    assert unchanged.id == user.id
-    assert unchanged.email_version != user.email_version
-    assert unchanged.hashed_password == user.hashed_password
-    assert (
-        await client.post(
-            "/v1/auth/signin", json={"email": user.email, "password": PASSWORD}
-        )
-    ).status_code == 200

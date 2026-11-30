@@ -1,5 +1,5 @@
 from enum import Enum
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
@@ -22,7 +22,6 @@ class _UserBase(BaseModel):
     auth_method: AuthProvider
     photo: str | None = Field(default=None, max_length=2048)
     hashed_password: str | None = None
-    email_version: UUID = Field(default_factory=uuid4)
 
 
 class CreateUser(_UserBase): ...
@@ -44,7 +43,6 @@ class UserOut(BaseModel, BaseOrmConfig):
 class CurrentUserOut(UserOut):
     auth_method: AuthProvider
     hashed_password: str | None = Field(default=None, exclude=True)
-    email_version: UUID = Field(default_factory=uuid4, exclude=True)
 
 
 class CreateUserIn(BaseModel):

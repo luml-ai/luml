@@ -36,7 +36,7 @@ class TestAuthPasswords:
         monkeypatch: pytest.MonkeyPatch,
         user: User,
     ) -> None:
-        mocks.user_repository.get_user.return_value = user
+        mocks.user_repository.get_user_by_id.return_value = user
         passwords = ChangePasswordIn(
             current_password="current-password", new_password="new-password"
         )
@@ -46,24 +46,20 @@ class TestAuthPasswords:
         monkeypatch.setattr(mocks.handler, "_get_password_hash", get_password_hash)
         mocks.user_repository.update_password.return_value = True
 
-        tokens = await mocks.handler.handle_change_password(
-            user.email, passwords, expected_identity=(user.id, user.email_version)
-        )
+        tokens = await mocks.handler.handle_change_password(user.id, passwords)
 
         verify_password.assert_called_once_with(
             passwords.current_password, user.hashed_password
         )
         get_password_hash.assert_called_once_with(passwords.new_password)
         mocks.user_repository.update_password.assert_awaited_once_with(
-            user.email,
-            "new-password-hash",
-            expected_identity=(user.id, user.email_version),
+            user.id, "new-password-hash"
         )
         assert mocks.handler._verify_token(tokens.access_token) == (
-            user.email,
-            mocks.handler._password_fingerprint("new-password-hash"),
-            str(user.id),
-            str(user.email_version),
+            user.id,
+            mocks.handler._credentials_fingerprint(
+                user.model_copy(update={"hashed_password": "new-password-hash"})
+            ),
         )
 
     async def test_handle_change_password_raises_when_current_password_invalid(
@@ -72,16 +68,14 @@ class TestAuthPasswords:
         monkeypatch: pytest.MonkeyPatch,
         user: User,
     ) -> None:
-        mocks.user_repository.get_user.return_value = user
+        mocks.user_repository.get_user_by_id.return_value = user
         passwords = ChangePasswordIn(
             current_password="invalid-password", new_password="new-password"
         )
         monkeypatch.setattr(mocks.handler, "_verify_password", Mock(return_value=False))
 
         with pytest.raises(AuthError, match="Invalid current password") as exc:
-            await mocks.handler.handle_change_password(
-                user.email, passwords, expected_identity=(user.id, user.email_version)
-            )
+            await mocks.handler.handle_change_password(user.id, passwords)
 
         assert exc.value.status_code == 400
         mocks.user_repository.update_password.assert_not_awaited()

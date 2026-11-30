@@ -59,18 +59,13 @@ class JWTAuthenticationBackend(AuthenticationBackend):
         if await self.auth_handler.is_token_blacklisted(token):
             return None
         try:
-            email, fingerprint, user_id, email_version = (
-                self.auth_handler._verify_token(token)
-            )
-            user = await self.auth_handler.handle_get_current_user(
-                email, fingerprint, user_id, email_version
-            )
+            user_id, fingerprint = self.auth_handler._verify_token(token)
+            user = await self.auth_handler.handle_get_current_user(user_id, fingerprint)
             auth_user = AuthUser(
                 user_id=user.id,
                 email=user.email,
                 full_name=user.full_name,
                 disabled=user.disabled,
-                email_version=user.email_version,
             )
             return AuthCredentials(["authenticated", "jwt"]), auth_user
         except AuthError:

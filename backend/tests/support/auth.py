@@ -11,7 +11,7 @@ CALLER_EMAIL = "caller@example.com"
 
 SIGNED_IN_USER: Principal = (
     AuthCredentials(["authenticated", "jwt"]),
-    AuthUser(user_id=USER_ID, email=CALLER_EMAIL, email_version=USER_ID),
+    AuthUser(user_id=USER_ID, email=CALLER_EMAIL),
 )
 
 API_KEY_USER: Principal = (

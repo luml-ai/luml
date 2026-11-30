@@ -71,11 +71,10 @@ class TestAuth:
         assert "access_token=fresh-access" in cookies
         assert "refresh_token=fresh-refresh" in cookies
         mock_change_password.assert_awaited_once_with(
-            CALLER_EMAIL,
+            USER_ID,
             ChangePasswordIn(
                 current_password="current-password", new_password="new-password"
             ),
-            expected_identity=(USER_ID, USER_ID),
         )
 
     @patch("luml.api.auth.auth_handler.handle_change_password", new_callable=AsyncMock)
@@ -108,9 +107,7 @@ class TestAuth:
 
         assert response.status_code == 200
         assert response.json()["auth_method"] == "EMAIL"
-        mock_get_current_user.assert_awaited_once_with(
-            CALLER_EMAIL, user_id=str(USER_ID), email_version=str(USER_ID)
-        )
+        mock_get_current_user.assert_awaited_once_with(USER_ID)
 
 
 @pytest.mark.parametrize("path", ["/v1/auth/refresh", "/v1/auth/logout"])
@@ -268,7 +265,7 @@ def test_profile_mutations_do_not_offer_session_refresh(
         ),
     ],
 )
-def test_account_routes_pass_authenticated_identity(
+def test_account_routes_act_on_the_authenticated_user_id(
     client: TestClient,
     method: str,
     path: str,
@@ -296,9 +293,5 @@ def test_account_routes_pass_authenticated_identity(
         client.request(method, path, json=payload)
 
     assert mocked.await_args is not None
-    kwargs = mocked.await_args.kwargs
-    if handler == "handle_get_current_user":
-        assert kwargs["user_id"] == str(USER_ID)
-        assert kwargs["email_version"] == str(USER_ID)
-    else:
-        assert kwargs["expected_identity"] == (USER_ID, USER_ID)
+    assert mocked.await_args.args[0] == USER_ID
+    assert mocked.await_args.kwargs == {}

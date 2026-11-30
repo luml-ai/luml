@@ -1,75 +1,120 @@
-from uuid import uuid4
-
 import pytest
 from luml.handlers.auth import AuthHandler
 from luml.infra.exceptions import AuthError
 from luml.schemas.user import ChangeEmailIn, ChangePasswordIn, UpdateUserIn, User
 
 from tests.support.mocks import CollaboratorMocks
+from tests.unit.handlers.auth.conftest import Passwords
 
 
-@pytest.mark.parametrize("operation", ["profile", "password", "email"])
-@pytest.mark.parametrize("changed_field", ["id", "email_version"])
-async def test_account_handlers_reject_changed_authenticated_identity(
+async def test_profile_update_writes_by_id(
+    mocks: CollaboratorMocks[AuthHandler], user: User
+) -> None:
+    mocks.user_repository.update_user_by_id.return_value = True
+
+    assert await mocks.handler.update_user(user.id, UpdateUserIn(full_name="Changed"))
+
+    mocks.user_repository.update_user_by_id.assert_awaited_once_with(
+        user.id, {"full_name": "Changed"}
+    )
+    mocks.user_repository.get_user.assert_not_awaited()
+
+
+async def test_profile_update_without_changes_writes_nothing(
+    mocks: CollaboratorMocks[AuthHandler], user: User
+) -> None:
+    assert not await mocks.handler.update_user(user.id, UpdateUserIn())
+
+    mocks.user_repository.update_user_by_id.assert_not_awaited()
+
+
+async def test_profile_update_of_a_missing_account_is_not_found(
+    mocks: CollaboratorMocks[AuthHandler], user: User
+) -> None:
+    mocks.user_repository.update_user_by_id.return_value = False
+
+    with pytest.raises(AuthError, match="User not found") as error:
+        await mocks.handler.update_user(user.id, UpdateUserIn(full_name="Changed"))
+
+    assert error.value.status_code == 404
+
+
+async def test_password_change_reads_and_writes_by_id(
+    mocks: CollaboratorMocks[AuthHandler], user: User, passwords: Passwords
+) -> None:
+    mocks.user_repository.get_user_by_id.return_value = user
+    mocks.user_repository.update_password.return_value = True
+
+    tokens = await mocks.handler.handle_change_password(
+        user.id,
+        ChangePasswordIn(
+            current_password=passwords.password, new_password="new-password"
+        ),
+    )
+
+    mocks.user_repository.get_user_by_id.assert_awaited_once_with(user.id)
+    new_hash = mocks.user_repository.update_password.await_args.args[1]
+    mocks.user_repository.update_password.assert_awaited_once_with(user.id, new_hash)
+    assert mocks.handler._verify_token(tokens.access_token) == (
+        user.id,
+        mocks.handler._credentials_fingerprint(
+            user.model_copy(update={"hashed_password": new_hash})
+        ),
+    )
+    mocks.user_repository.get_user.assert_not_awaited()
+
+
+async def test_email_change_request_reads_the_account_by_id(
+    mocks: CollaboratorMocks[AuthHandler], user: User, passwords: Passwords
+) -> None:
+    mocks.user_repository.get_user_by_id.return_value = user
+    mocks.user_repository.email_exists.return_value = True
+
+    await mocks.handler.handle_change_email(
+        user.id,
+        ChangeEmailIn(new_email="new@example.com", current_password=passwords.password),
+    )
+
+    mocks.user_repository.get_user_by_id.assert_awaited_once_with(user.id)
+    mocks.user_repository.get_user.assert_not_awaited()
+
+
+@pytest.mark.parametrize("operation", ["password", "email"])
+async def test_account_operations_on_a_missing_account_are_not_found(
     mocks: CollaboratorMocks[AuthHandler],
     user: User,
+    passwords: Passwords,
     operation: str,
-    changed_field: str,
 ) -> None:
-    identity = (user.id, user.email_version)
-    setattr(user, changed_field, uuid4())
-    mocks.user_repository.get_user.return_value = user
+    mocks.user_repository.get_user_by_id.return_value = None
 
-    if operation == "profile":
-        call = mocks.handler.update_user(
-            user.email,
-            UpdateUserIn(full_name="Changed"),
-            expected_identity=identity,
-        )
-    elif operation == "password":
-        call = mocks.handler.handle_change_password(
-            user.email,
+    call = (
+        mocks.handler.handle_change_password(
+            user.id,
             ChangePasswordIn(
-                current_password="test_password", new_password="new-password"
+                current_password=passwords.password, new_password="new-password"
             ),
-            expected_identity=identity,
         )
-    else:
-        call = mocks.handler.handle_change_email(
-            user.email,
+        if operation == "password"
+        else mocks.handler.handle_change_email(
+            user.id,
             ChangeEmailIn(
-                new_email="new@example.com", current_password="test_password"
+                new_email="new@example.com", current_password=passwords.password
             ),
-            expected_identity=identity,
         )
+    )
 
-    with pytest.raises(AuthError) as exc:
+    with pytest.raises(AuthError, match="User not found") as error:
         await call
 
-    assert exc.value.status_code == 401
-    mocks.user_repository.update_user.assert_not_awaited()
+    assert error.value.status_code == 404
     mocks.user_repository.update_password.assert_not_awaited()
     mocks.emails_handler.send_email_change_confirmation.assert_not_awaited()
 
 
-async def test_profile_update_preserves_identity_at_final_mutation(
+async def test_account_deletion_deletes_by_id(
     mocks: CollaboratorMocks[AuthHandler], user: User
 ) -> None:
-    mocks.user_repository.get_user.return_value = user
-    identity = (user.id, user.email_version)
-    await mocks.handler.update_user(
-        user.email, UpdateUserIn(full_name="Changed"), expected_identity=identity
-    )
-    assert mocks.user_repository.update_user.await_args.kwargs == {
-        "expected_identity": identity
-    }
+    await mocks.handler.handle_delete_account(user.id)
 
-
-async def test_account_deletion_preserves_authenticated_identity(
-    mocks: CollaboratorMocks[AuthHandler], user: User
-) -> None:
-    identity = (user.id, user.email_version)
-    await mocks.handler.handle_delete_account(user.email, expected_identity=identity)
-    mocks.user_repository.delete_user.assert_awaited_once_with(
-        user.email, expected_identity=identity
-    )
+    mocks.user_repository.delete_user.assert_awaited_once_with(user.id)

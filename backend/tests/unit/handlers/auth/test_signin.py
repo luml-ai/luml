@@ -12,7 +12,6 @@ from luml.schemas.user import (
     CurrentUserOut,
     SignInResponse,
     SignInUser,
-    UpdateUser,
     UpdateUserIn,
     User,
 )
@@ -161,14 +160,7 @@ class TestAuthSignIn:
         assert actual == {"detail": "Please confirm your email address"}
         get_password_hash.assert_called_once_with(new_user_in.password)
         mocks.user_repository.get_user.assert_awaited_once_with(new_user.email)
-        mocks.user_repository.create_user.assert_awaited_once()
-        assert mocks.user_repository.create_user.await_args is not None
-        actual_create = mocks.user_repository.create_user.await_args.kwargs[
-            "create_user"
-        ]
-        assert actual_create.model_dump(
-            exclude={"email_version"}
-        ) == new_user.model_dump(exclude={"email_version"})
+        mocks.user_repository.create_user.assert_awaited_once_with(create_user=new_user)
         assert [name for name, _, _ in calls.mock_calls] == [
             "create_user",
             "send_activation_email",
@@ -198,14 +190,7 @@ class TestAuthSignIn:
         with pytest.raises(EmailDeliveryError):
             await mocks.handler.handle_signup(new_user_in)
 
-        mocks.user_repository.create_user.assert_awaited_once()
-        assert mocks.user_repository.create_user.await_args is not None
-        actual_create = mocks.user_repository.create_user.await_args.kwargs[
-            "create_user"
-        ]
-        assert actual_create.model_dump(
-            exclude={"email_version"}
-        ) == new_user.model_dump(exclude={"email_version"})
+        mocks.user_repository.create_user.assert_awaited_once_with(create_user=new_user)
         mocks.user_repository.delete_signup.assert_awaited_once_with(user.id)
 
     async def test_handle_signup_does_not_send_email_when_commit_fails(
@@ -279,8 +264,7 @@ class TestAuthSignIn:
             algorithms=[mocks.handler.algorithm],
         )
         assert payload["type"] == "email_confirmation"
-        assert payload["uid"] == str(user.id)
-        assert payload["ev"] == str(user.email_version)
+        assert payload["sub"] == str(user.id)
         assert user == original_user
         mocks.user_repository.create_user.assert_not_awaited()
         mocks.user_repository.update_user.assert_not_awaited()
@@ -378,69 +362,53 @@ class TestAuthSignIn:
         authenticate_user.assert_awaited_once_with(
             sign_in_user.email, sign_in_user.password
         )
-        create_tokens.assert_called_once_with(
-            new_user_in.email, user.hashed_password, user.id, user.email_version
-        )
+        create_tokens.assert_called_once_with(user)
 
     async def test_update_user_updates_profile(
         self, mocks: CollaboratorMocks[AuthHandler], user: User
     ) -> None:
-        email = "test@example.com"
-        update_payload = UpdateUserIn(full_name="Updated Name")
-        mocks.user_repository.get_user.return_value = user
-        mocks.user_repository.update_user.return_value = True
+        mocks.user_repository.update_user_by_id.return_value = True
 
         result = await mocks.handler.update_user(
-            email, update_payload, expected_identity=(user.id, user.email_version)
+            user.id, UpdateUserIn(full_name="Updated Name")
         )
 
         assert result is True
-        mocks.user_repository.get_user.assert_awaited_once_with(email)
-        expected_update = UpdateUser(full_name="Updated Name", email=email)
-        mocks.user_repository.update_user.assert_awaited_once_with(
-            expected_update, expected_identity=(user.id, user.email_version)
+        mocks.user_repository.update_user_by_id.assert_awaited_once_with(
+            user.id, {"full_name": "Updated Name"}
         )
 
     async def test_update_user_raises_when_user_not_found(
         self, mocks: CollaboratorMocks[AuthHandler], user: User
     ) -> None:
-        email = "test@example.com"
-        update_payload = UpdateUserIn(full_name="Updated Name")
-        mocks.user_repository.get_user.return_value = None
+        mocks.user_repository.update_user_by_id.return_value = False
 
         with pytest.raises(AuthError, match="User not found") as exc:
             await mocks.handler.update_user(
-                email, update_payload, expected_identity=(user.id, user.email_version)
+                user.id, UpdateUserIn(full_name="Updated Name")
             )
 
         assert exc.value.status_code == 404
-        mocks.user_repository.get_user.assert_awaited_once_with(email)
 
     async def test_handle_delete_account_deletes_user(
         self, mocks: CollaboratorMocks[AuthHandler], user: User
     ) -> None:
-        email = "test@example.com"
+        await mocks.handler.handle_delete_account(user.id)
 
-        await mocks.handler.handle_delete_account(
-            email, expected_identity=(user.id, user.email_version)
-        )
-
-        mocks.user_repository.delete_user.assert_awaited_once_with(
-            email, expected_identity=(user.id, user.email_version)
-        )
+        mocks.user_repository.delete_user.assert_awaited_once_with(user.id)
 
     async def test_handle_get_current_user_returns_user(
         self,
         mocks: CollaboratorMocks[AuthHandler],
         current_user_out: CurrentUserOut,
     ) -> None:
-        mocks.user_repository.get_current_user.return_value = current_user_out
+        mocks.user_repository.get_current_user_by_id.return_value = current_user_out
 
-        result = await mocks.handler.handle_get_current_user(current_user_out.email)
+        result = await mocks.handler.handle_get_current_user(current_user_out.id)
 
         assert result == current_user_out
-        mocks.user_repository.get_current_user.assert_awaited_once_with(
-            current_user_out.email
+        mocks.user_repository.get_current_user_by_id.assert_awaited_once_with(
+            current_user_out.id
         )
 
     async def test_handle_get_current_user_raises_when_user_not_found(
@@ -448,32 +416,25 @@ class TestAuthSignIn:
         mocks: CollaboratorMocks[AuthHandler],
         current_user_out: CurrentUserOut,
     ) -> None:
-        mocks.user_repository.get_current_user.return_value = None
+        mocks.user_repository.get_current_user_by_id.return_value = None
 
         with pytest.raises(AuthError, match="User not found") as error:
-            await mocks.handler.handle_get_current_user(current_user_out.email)
+            await mocks.handler.handle_get_current_user(current_user_out.id)
 
         assert error.value.status_code == 404
-        mocks.user_repository.get_current_user.assert_awaited_once_with(
-            current_user_out.email
-        )
 
     async def test_handle_get_current_user_raises_when_account_disabled(
         self,
         mocks: CollaboratorMocks[AuthHandler],
         current_user_out: CurrentUserOut,
     ) -> None:
-        disabled_user = current_user_out.model_copy()
-        disabled_user.disabled = True
-        mocks.user_repository.get_current_user.return_value = disabled_user
+        disabled_user = current_user_out.model_copy(update={"disabled": True})
+        mocks.user_repository.get_current_user_by_id.return_value = disabled_user
 
         with pytest.raises(AuthError, match="Account is disabled") as error:
-            await mocks.handler.handle_get_current_user(disabled_user.email)
+            await mocks.handler.handle_get_current_user(disabled_user.id)
 
         assert error.value.status_code == 400
-        mocks.user_repository.get_current_user.assert_awaited_once_with(
-            disabled_user.email
-        )
 
     def test_create_user_in_rejects_full_name_over_100_characters(self) -> None:
         long_name = "a" * 101
