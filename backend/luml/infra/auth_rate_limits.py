@@ -9,6 +9,7 @@ from jwt.exceptions import InvalidTokenError
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
+from luml.infra.observability import traced
 from luml.infra.redis import redis_client
 from luml.settings import config
 
@@ -34,12 +35,13 @@ class AuthRateLimiter:
 
     async def consume(self, limits: dict[str, int]) -> int:
         retry_after = 0
-        for key, limit in limits.items():
-            attempts, ttl = await self._consume(
-                keys=[f"{KEY_PREFIX}{key}"], args=[self._window_seconds]
-            )
-            if attempts > limit:
-                retry_after = max(retry_after, ttl, 1)
+        with traced("auth rate limit"):
+            for key, limit in limits.items():
+                attempts, ttl = await self._consume(
+                    keys=[f"{KEY_PREFIX}{key}"], args=[self._window_seconds]
+                )
+                if attempts > limit:
+                    retry_after = max(retry_after, ttl, 1)
         return retry_after
 
 

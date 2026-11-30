@@ -1,8 +1,8 @@
 import os
 from functools import lru_cache
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -57,6 +57,9 @@ class Settings(BaseSettings):
     LOGFIRE_BASE_URL: Literal[
         "https://logfire-us.pydantic.dev", "https://logfire-eu.pydantic.dev"
     ] = "https://logfire-us.pydantic.dev"
+    LOGFIRE_SAMPLE_RATE: Annotated[float, Field(ge=0.0, le=1.0)] = 0.05
+    LOGFIRE_SLOW_TRACE_SECONDS: Annotated[float, Field(gt=0.0)] = 1.0
+    LOGFIRE_MAX_RECORDS_PER_MINUTE: Annotated[int, Field(gt=0)] = 1000
 
     PLATFORM_ADMIN_EMAIL: str | None = None
     PLATFORM_ADMIN_AUTH_METHODS: str = "GOOGLE"

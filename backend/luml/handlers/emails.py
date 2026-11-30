@@ -4,6 +4,7 @@ from pydantic import EmailStr
 from sendgrid import SendGridAPIClient
 from sendgrid.helpers.mail import Mail
 
+from luml.infra.observability import traced
 from luml.settings import config
 
 
@@ -12,6 +13,10 @@ class EmailHandler:
 
     def __init__(self, sender_email: EmailStr = config.SENDER_EMAIL) -> None:
         self.sender_email = sender_email
+
+    async def _send(self, message: Mail) -> None:
+        with traced("email send"):
+            await asyncio.to_thread(self._email_client.send, message)
 
     async def send_activation_email(
         self, email: EmailStr, activation_link: str, name: str | None
@@ -27,7 +32,7 @@ class EmailHandler:
             "confirm_email_link": activation_link,
         }
 
-        await asyncio.to_thread(self._email_client.send, message)
+        await self._send(message)
 
     async def send_password_reset_email(
         self, email: EmailStr, reset_password_link: str, name: str | None
@@ -43,7 +48,7 @@ class EmailHandler:
             "name": name or "",
         }
 
-        await asyncio.to_thread(self._email_client.send, message)
+        await self._send(message)
 
     async def send_organization_invite_email(
         self, email: EmailStr, sender: str, organization: str, link: str
@@ -59,7 +64,7 @@ class EmailHandler:
             "open_platform_link": link,
         }
 
-        await asyncio.to_thread(self._email_client.send, message)
+        await self._send(message)
 
     async def send_added_to_orbit_email(
         self, name: str, email: EmailStr, orbit: str, link: str
@@ -75,4 +80,4 @@ class EmailHandler:
             "open_platform_link": link,
         }
 
-        await asyncio.to_thread(self._email_client.send, message)
+        await self._send(message)
