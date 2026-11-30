@@ -36,9 +36,7 @@ ENABLED_CONFIG = PlatformAdminConfig.from_settings(
         update={
             "PLATFORM_ADMIN_EMAIL": ADMIN_EMAIL,
             "PLATFORM_ADMIN_AUTH_METHODS": "GOOGLE,EMAIL",
-            "PLATFORM_ADMIN_GOOGLE_REDIRECT_URI": (
-                "https://api.example.com/v1/platform-admin/auth/google/callback"
-            ),
+            "API_URL": "https://api.example.com",
         }
     )
 )

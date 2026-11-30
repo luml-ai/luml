@@ -66,18 +66,23 @@ class TestAuthEmailFlows:
 
         mocks.user_repository.get_user.assert_awaited_once_with(user.email)
 
-    def test_get_password_reset_link_appends_token_to_configured_url(
+    def test_get_password_reset_link_points_to_the_app(
         self, mocks: CollaboratorMocks[AuthHandler]
     ) -> None:
-        token = "token"
-        expected = "https://test.com/" + token
+        with patch("luml.handlers.auth.config.APP_URL", "https://app.example.com"):
+            actual = mocks.handler._get_password_reset_link("token")
 
-        with patch(
-            "luml.handlers.auth.config.CHANGE_PASSWORD_URL", "https://test.com/"
-        ):
-            actual = mocks.handler._get_password_reset_link(token)
+        assert actual == "https://app.example.com/change-password?token=token"
 
-        assert actual == expected
+    def test_get_email_confirmation_link_points_to_the_api(
+        self, mocks: CollaboratorMocks[AuthHandler]
+    ) -> None:
+        with patch("luml.handlers.auth.config.API_URL", "https://api.example.com"):
+            actual = mocks.handler._get_email_confirmation_link("token")
+
+        assert actual == (
+            "https://api.example.com/v1/auth/confirm-email?confirmation_token=token"
+        )
 
     async def test_handle_email_confirmation_marks_email_verified(
         self, mocks: CollaboratorMocks[AuthHandler], user: User

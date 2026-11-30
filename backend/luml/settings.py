@@ -2,7 +2,7 @@ import os
 from functools import lru_cache
 from typing import Annotated, Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,7 +17,6 @@ class Settings(BaseSettings):
 
     GOOGLE_CLIENT_ID: str
     GOOGLE_CLIENT_SECRET: str
-    GOOGLE_REDIRECT_URI: str
     GOOGLE_AUTH_URL: str = "https://accounts.google.com/o/oauth2/v2/auth"
     GOOGLE_TOKEN_URL: str = "https://oauth2.googleapis.com/token"
     GOOGLE_USERINFO_URL: str = "https://www.googleapis.com/oauth2/v2/userinfo"
@@ -25,14 +24,11 @@ class Settings(BaseSettings):
     MICROSOFT_CLIENT_ID: str
     MICROSOFT_CLIENT_SECRET: str
     MICROSOFT_TENANT: str
-    MICROSOFT_REDIRECT_URI: str
     MICROSOFT_AUTH_URL: str = "https://login.microsoftonline.com"
     MICROSOFT_GRAPH_URL: str = "https://graph.microsoft.com/v1.0/me"
 
-    CONFIRM_EMAIL_REDIRECT_URL: str
-    CONFIRM_EMAIL_URL: str
-    CHANGE_PASSWORD_URL: str
-    APP_EMAIL_URL: str
+    APP_URL: str
+    API_URL: str
 
     SENDGRID_API_KEY: str
     SENDER_EMAIL: str
@@ -63,11 +59,15 @@ class Settings(BaseSettings):
 
     PLATFORM_ADMIN_EMAIL: str | None = None
     PLATFORM_ADMIN_AUTH_METHODS: str = "GOOGLE"
-    PLATFORM_ADMIN_GOOGLE_REDIRECT_URI: str | None = None
     PLATFORM_ADMIN_GOOGLE_HOSTED_DOMAIN: str | None = None
     PLATFORM_ADMIN_TOKEN_EXPIRE: int = 3600
 
     # quickfix, to be refactored later
+    @field_validator("APP_URL", "API_URL")
+    @classmethod
+    def strip_trailing_slash(cls, url: str) -> str:
+        return url.rstrip("/")
+
     model_config = SettingsConfigDict(
         env_file=".env.test" if "PYTEST_VERSION" in os.environ else ".env",
         extra="ignore",

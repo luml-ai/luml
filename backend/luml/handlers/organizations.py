@@ -218,7 +218,7 @@ class OrganizationHandler:
                 invite.email if invite else "",
                 get_invited_by_name(invite),
                 get_organization_email_name(invite),
-                f"{config.APP_EMAIL_URL.rstrip('/')}/invitations",
+                f"{config.APP_URL}/invitations",
             )
         except Exception as error:
             raise EmailDeliveryError(

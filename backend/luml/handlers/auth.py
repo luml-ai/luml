@@ -84,11 +84,11 @@ class AuthHandler:
 
     @staticmethod
     def _get_email_confirmation_link(token: str) -> str:
-        return config.CONFIRM_EMAIL_URL + token
+        return f"{config.API_URL}/v1/auth/confirm-email?confirmation_token={token}"
 
     @staticmethod
     def _get_password_reset_link(token: str) -> str:
-        return config.CHANGE_PASSWORD_URL + token
+        return f"{config.APP_URL}/change-password?token={token}"
 
     def _generate_email_confirmation_token(self, email: EmailStr) -> str:
         return self._create_token(

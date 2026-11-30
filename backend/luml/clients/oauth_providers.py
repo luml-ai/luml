@@ -32,12 +32,13 @@ class OAuthProvider(ABC):
 
 class OAuthGoogleProvider(OAuthProvider):
     PROVIDER_TYPE = AuthProvider.GOOGLE
+    REDIRECT_URI = f"{config.API_URL}/v1/auth/google/callback"
 
     @staticmethod
     def login_url(state: str) -> str:
         params = {
             "client_id": config.GOOGLE_CLIENT_ID,
-            "redirect_uri": config.GOOGLE_REDIRECT_URI,
+            "redirect_uri": OAuthGoogleProvider.REDIRECT_URI,
             "response_type": "code",
             "scope": "openid email profile",
             "access_type": "offline",
@@ -50,13 +51,13 @@ class OAuthGoogleProvider(OAuthProvider):
     async def exchange_code_for_token(
         client: httpx2.AsyncClient,
         code: str,
-        redirect_uri: str = config.GOOGLE_REDIRECT_URI,
+        redirect_uri: str | None = None,
     ) -> str:
         data = {
             "code": code,
             "client_id": config.GOOGLE_CLIENT_ID,
             "client_secret": config.GOOGLE_CLIENT_SECRET,
-            "redirect_uri": redirect_uri,
+            "redirect_uri": redirect_uri or OAuthGoogleProvider.REDIRECT_URI,
             "grant_type": "authorization_code",
         }
 
@@ -98,6 +99,7 @@ class OAuthGoogleProvider(OAuthProvider):
 
 class OAuthMicrosoftProvider(OAuthProvider):
     PROVIDER_TYPE = AuthProvider.MICROSOFT
+    REDIRECT_URI = f"{config.API_URL}/v1/auth/microsoft/callback"
 
     @staticmethod
     def login_url(state: str) -> str:
@@ -107,7 +109,7 @@ class OAuthMicrosoftProvider(OAuthProvider):
         )
         params = {
             "client_id": config.MICROSOFT_CLIENT_ID,
-            "redirect_uri": config.MICROSOFT_REDIRECT_URI,
+            "redirect_uri": OAuthMicrosoftProvider.REDIRECT_URI,
             "response_type": "code",
             "scope": "openid email profile",
             "state": state,
@@ -120,7 +122,7 @@ class OAuthMicrosoftProvider(OAuthProvider):
             "code": code,
             "client_id": config.MICROSOFT_CLIENT_ID,
             "client_secret": config.MICROSOFT_CLIENT_SECRET,
-            "redirect_uri": config.MICROSOFT_REDIRECT_URI,
+            "redirect_uri": OAuthMicrosoftProvider.REDIRECT_URI,
             "grant_type": "authorization_code",
         }
 

@@ -43,7 +43,7 @@ def mocks() -> CollaboratorMocks[RelayWorkerHandler]:
             config.model_copy(
                 update={
                     "CORS_ORIGINS": "https://app.luml.ai, https://dev.luml.ai",
-                    "APP_EMAIL_URL": "https://app.luml.ai/",
+                    "APP_URL": "https://app.luml.ai",
                 }
             )
         )
