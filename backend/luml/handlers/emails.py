@@ -4,7 +4,7 @@ from pathlib import Path
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from pydantic import EmailStr
 from sendgrid import SendGridAPIClient
-from sendgrid.helpers.mail import Mail
+from sendgrid.helpers.mail import From, Mail
 
 from luml.infra.observability import traced
 from luml.settings import config
@@ -36,7 +36,7 @@ class EmailHandler:
         text = self._text_templates.get_template(f"{template}.txt").render(**context)
         html = self._html_templates.get_template(f"{template}.html").render(**context)
         return Mail(
-            from_email=self.sender_email,
+            from_email=From(self.sender_email, "LUML"),
             to_emails=str(email),
             subject=subject,
             plain_text_content=text,
@@ -81,7 +81,7 @@ class EmailHandler:
                 email,
                 f"You have been invited to join {organization or 'an organization'}",
                 "organization_invite",
-                invite_sender=sender or "",
+                invite_sender=sender,
                 organization=organization or "",
                 open_platform_link=link,
             )

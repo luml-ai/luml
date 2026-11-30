@@ -83,7 +83,7 @@ async def test_send_keeps_event_loop_responsive_and_delivers_message(
 
     client.send.assert_called_once()
     message = client.send.call_args.args[0].get()
-    assert message["from"]["email"] == handler.sender_email
+    assert message["from"] == {"email": handler.sender_email, "name": "LUML"}
     assert message["subject"] == subject
     assert message["personalizations"][0]["to"] == [{"email": "recipient@example.com"}]
     assert "template_id" not in message
@@ -158,24 +158,27 @@ async def test_user_text_is_escaped_in_html_and_kept_in_text(
 
 
 @pytest.mark.parametrize(
-    ("method_name", "args", "expected"),
+    ("method_name", "args", "subject", "sentence"),
     [
         (
             "send_organization_invite_email",
-            ("recipient@example.com", "", "", "https://example.com"),
+            ("recipient@example.com", "Sender", "", "https://example.com"),
             "You have been invited to join an organization",
+            "Sender invited you to join an organization.",
         ),
         (
             "send_added_to_orbit_email",
             ("", "recipient@example.com", "", "https://example.com"),
             "You have been added to an orbit",
+            "You have been added to an orbit.",
         ),
     ],
 )
 async def test_missing_names_read_naturally(
     method_name: str,
     args: tuple[str, ...],
-    expected: str,
+    subject: str,
+    sentence: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     handler = EmailHandler()
@@ -186,7 +189,7 @@ async def test_missing_names_read_naturally(
 
     message = client.send.call_args.args[0].get()
     body = contents(message)
-    assert message["subject"] == expected
-    assert expected in body["text/plain"]
+    assert message["subject"] == subject
+    assert sentence in body["text/plain"]
     assert "Hello," in body["text/html"]
     assert "Hello ," not in body["text/plain"]
