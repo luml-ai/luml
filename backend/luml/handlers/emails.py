@@ -33,14 +33,18 @@ class EmailHandler:
     def _message(
         self, email: EmailStr, subject: str, template: str, **context: str
     ) -> Mail:
-        html = self._html_templates.get_template(f"{template}.html")
-        text = self._text_templates.get_template(f"{template}.txt")
+        plain_text_content = self._text_templates.get_template(
+            f"{template}.txt"
+        ).render(**context)
+        html_content = self._html_templates.get_template(f"{template}.html").render(
+            **context
+        )
         return Mail(
             from_email=self.sender_email,
             to_emails=str(email),
             subject=subject,
-            plain_text_content=text.render(**context),
-            html_content=html.render(**context),
+            plain_text_content=plain_text_content,
+            html_content=html_content,
         )
 
     async def _send(self, message: Mail) -> None:
