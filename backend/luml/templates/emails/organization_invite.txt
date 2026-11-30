@@ -1,6 +1,6 @@
 {% extends "base.txt" %}
 {% block body %}
-{% if invite_sender %}{{ invite_sender }} invited you{% else %}You have been invited{% endif %} to join {{ organization or "an organization" }} on LUML. To review the invitation, open the link below.
+{% if invite_sender %}{{ invite_sender }} invited you{% else %}You have been invited{% endif %} to join {{ organization or "an organization" }}. To review the invitation, open the link below.
 {% endblock %}
 {% block button_label %}Review invitation{% endblock %}
 {% block button_url %}{{ open_platform_link }}{% endblock %}

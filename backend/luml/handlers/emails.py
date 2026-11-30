@@ -53,7 +53,7 @@ class EmailHandler:
         await self._send(
             self._message(
                 email,
-                "Confirm your email address for LUML",
+                "Confirm your email address",
                 "activation",
                 name=name or "",
                 confirm_email_link=activation_link,
@@ -79,8 +79,7 @@ class EmailHandler:
         await self._send(
             self._message(
                 email,
-                f"You have been invited to join {organization or 'an organization'}"
-                " on LUML",
+                f"You have been invited to join {organization or 'an organization'}",
                 "organization_invite",
                 invite_sender=sender or "",
                 organization=organization or "",
@@ -94,7 +93,7 @@ class EmailHandler:
         await self._send(
             self._message(
                 email,
-                f"You have been added to {orbit or 'an orbit'} on LUML",
+                f"You have been added to {orbit or 'an orbit'}",
                 "added_to_orbit",
                 name=name or "",
                 orbit=orbit or "",

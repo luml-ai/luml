@@ -1,8 +1,8 @@
 {% extends "base.html" %}
-{% block preheader %}You have been added to {{ orbit or "an orbit" }} on LUML.{% endblock %}
+{% block preheader %}You have been added to {{ orbit or "an orbit" }}.{% endblock %}
 {% block greeting %}Hello{% if name %} {{ name }}{% endif %},{% endblock %}
 {% block body %}
-<p style="margin:0 0 16px 0;">You have been added to {% if orbit %}the orbit <strong>{{ orbit }}</strong>{% else %}an orbit{% endif %} on LUML. Open LUML to start working in it.</p>
+<p style="margin:0 0 16px 0;">You have been added to {% if orbit %}the orbit <strong>{{ orbit }}</strong>{% else %}an orbit{% endif %}. Open LUML to start working in it.</p>
 {% endblock %}
 {% block button_url %}{{ open_platform_link }}{% endblock %}
 {% block button_label %}Open LUML{% endblock %}

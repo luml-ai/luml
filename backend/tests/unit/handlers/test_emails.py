@@ -16,7 +16,7 @@ EmailCase = tuple[str, tuple[str | None, ...], str, tuple[str, ...]]
         (
             "send_activation_email",
             ("recipient@example.com", "https://example.com/activate?a=1&b=2", None),
-            "Confirm your email address for LUML",
+            "Confirm your email address",
             ("Hello,", "Confirm email", "expires in 24 hours"),
         ),
         (
@@ -28,13 +28,13 @@ EmailCase = tuple[str, tuple[str | None, ...], str, tuple[str, ...]]
         (
             "send_organization_invite_email",
             ("recipient@example.com", "Sender", "Organization", "https://example.com"),
-            "You have been invited to join Organization on LUML",
+            "You have been invited to join Organization",
             ("Sender", "Organization", "Review invitation"),
         ),
         (
             "send_added_to_orbit_email",
             ("Recipient", "recipient@example.com", "Orbit", "https://example.com"),
-            "You have been added to Orbit on LUML",
+            "You have been added to Orbit",
             ("Hello Recipient,", "Orbit", "Open LUML"),
         ),
     ],
@@ -163,12 +163,12 @@ async def test_user_text_is_escaped_in_html_and_kept_in_text(
         (
             "send_organization_invite_email",
             ("recipient@example.com", "", "", "https://example.com"),
-            "You have been invited to join an organization on LUML",
+            "You have been invited to join an organization",
         ),
         (
             "send_added_to_orbit_email",
             ("", "recipient@example.com", "", "https://example.com"),
-            "You have been added to an orbit on LUML",
+            "You have been added to an orbit",
         ),
     ],
 )
