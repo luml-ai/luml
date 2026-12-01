@@ -29,8 +29,8 @@ class TestAccessLogRedaction:
         ("path", "expected"),
         [
             (
-                "/v1/auth/confirm-email-change?token=abc.def-ghi",
-                "/v1/auth/confirm-email-change?token=[redacted]",
+                "/v1/auth/change-email/confirm?token=abc.def-ghi",
+                "/v1/auth/change-email/confirm?token=[redacted]",
             ),
             (
                 "/v1/auth/confirm-email?confirmation_token=abc&next=1",
@@ -40,6 +40,20 @@ class TestAccessLogRedaction:
                 "/v1/auth/google/callback?state=keep&code=abc",
                 "/v1/auth/google/callback?state=keep&code=[redacted]",
             ),
+            (
+                "/v1/auth/change-email/confirm?%74oken=abc&c%6Fde=def",
+                "/v1/auth/change-email/confirm?%74oken=[redacted]&c%6Fde=[redacted]",
+            ),
+            (
+                "/v1/auth/change-email/confirm?token=abc#def&next=1",
+                "/v1/auth/change-email/confirm?token=[redacted]&next=1",
+            ),
+            (
+                "/v1/auth/google/callback?code=a%26b=c&code=d",
+                "/v1/auth/google/callback?code=[redacted]&code=[redacted]",
+            ),
+            ("/v1/tracks?search=sku?code=blue", None),
+            ("/v1/tracks?search=a%26code%3Dblue&token", None),
             ("/v1/orbits?page_token=keep&code_challenge=keep", None),
             ("/health", None),
         ],
