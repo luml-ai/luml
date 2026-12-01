@@ -43,6 +43,7 @@ for (const format of ['es', 'umd']) {
     const bundled = format === 'umd' ? bundledForBrowser : []
     const peers = Object.keys(externals).filter((peer) => !bundled.includes(peer))
     const requests = peers.flatMap((peer) => [peer, `${peer}/packaging-test`])
+    const bundledRequests = bundled.flatMap((name) => [name, `${name}/packaging-test`])
     const unrelated = `${peers[0]}-unrelated`
     const result = await build({
       configFile: false,
@@ -52,13 +53,18 @@ for (const format of ['es', 'umd']) {
           name: 'package-test-fixture',
           enforce: 'pre',
           resolveId(id) {
-            if (id === 'package-test-entry' || requests.includes(id) || id === unrelated) {
+            if (
+              id === 'package-test-entry' ||
+              requests.includes(id) ||
+              bundledRequests.includes(id) ||
+              id === unrelated
+            ) {
               return `\0${id}`
             }
           },
           load(id) {
             if (id === '\0package-test-entry') {
-              return [...requests, unrelated]
+              return [...requests, ...bundledRequests, unrelated]
                 .map(
                   (request, index) =>
                     `import * as dep${index} from '${request}'; console.log(dep${index});`,
