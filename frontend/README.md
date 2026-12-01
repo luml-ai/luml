@@ -229,7 +229,7 @@ frontend/
 | State management | Pinia |
 | Routing | Vue Router 4 with lazy-loaded routes |
 | UI components | PrimeVue 4 with a custom theme preset |
-| Icons | Lucide Vue Next |
+| Icons | Lucide (`@lucide/vue`) |
 | HTTP client | Axios with request/response interceptors |
 | Charts | ApexCharts + Plotly.js |
 | Flow / graph editor | Vue Flow |
