@@ -79,23 +79,29 @@
             <Tag v-if="data.status === DeploymentStatusEnum.pending" severity="warn"> Pending </Tag>
             <div v-if="data.status === DeploymentStatusEnum.failed" class="tag-with-icon">
               <Tag severity="danger">Failed</Tag>
-              <TriangleAlert
+              <button
                 v-if="data.error_message"
                 v-tooltip.top="'Show error'"
-                :size="14"
-                color="var(--p-tag-danger-color)"
+                type="button"
+                class="error-button"
+                aria-label="Show error"
                 @click="error = data.error_message"
-              />
+              >
+                <TriangleAlert :size="14" color="var(--p-tag-danger-color)" />
+              </button>
             </div>
             <div v-if="data.status === DeploymentStatusEnum.not_responding" class="tag-with-icon">
               <Tag severity="danger">Not Responding</Tag>
-              <TriangleAlert
+              <button
                 v-if="data.error_message"
                 v-tooltip.top="'Show error'"
-                :size="14"
-                color="var(--p-tag-danger-color)"
+                type="button"
+                class="error-button"
+                aria-label="Show error"
                 @click="error = data.error_message"
-              />
+              >
+                <TriangleAlert :size="14" color="var(--p-tag-danger-color)" />
+              </button>
             </div>
             <Tag v-if="data.status === DeploymentStatusEnum.deletion_pending" severity="warn">
               Shutting down
@@ -537,6 +543,15 @@ onBeforeMount(() => {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+.error-button {
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
 }
 
 .progress-note {

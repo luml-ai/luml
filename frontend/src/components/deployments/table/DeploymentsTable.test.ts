@@ -154,3 +154,24 @@ it('shows deletion failures with a danger tag', () => {
     .find((tag) => tag.text() === 'Deletion failed')
   expect(tag?.attributes('severity')).toBe('danger')
 })
+
+describe('DeploymentsTable error details', () => {
+  it.each([DeploymentStatusEnum.failed, DeploymentStatusEnum.not_responding])(
+    'opens the error of a %s deployment from a labelled button',
+    async (status) => {
+      const wrapper = mountTable([
+        { ...deployment(status), error_message: { error: 'Pod crashed', reason: 'OOMKilled' } },
+      ])
+
+      const button = wrapper.get('button[aria-label="Show error"]')
+      expect(button.attributes('type')).toBe('button')
+      await button.trigger('click')
+
+      expect(wrapper.getComponent({ name: 'DeploymentErrorModal' }).props()).toMatchObject({
+        visible: true,
+        error: 'Pod crashed',
+        reason: 'OOMKilled',
+      })
+    },
+  )
+})
