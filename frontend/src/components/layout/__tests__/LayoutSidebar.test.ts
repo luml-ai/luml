@@ -120,6 +120,12 @@ describe('LayoutSidebar GitHub entry', () => {
 
     expect(link.attributes('href')).toBe('https://github.com/luml-ai/luml')
   })
+
+  it('draws the GitHub icon', () => {
+    const paths = mountSidebar().get('a.menu-link--github svg.icon').findAll('path')
+
+    expect(paths.map((path) => path.attributes('d')?.startsWith('M'))).toEqual([true, true])
+  })
 })
 
 // use the production route tree without loading page components or authentication
