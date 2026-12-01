@@ -1,13 +1,23 @@
 import logging
-import re
+from urllib.parse import unquote_plus
 
 ACCESS_LOGGER = "uvicorn.access"
 REDACTED = "[redacted]"
-SENSITIVE_QUERY = re.compile(r"([?&](?:token|confirmation_token|code)=)[^&#\s]*")
+SENSITIVE_FIELDS = frozenset({"token", "confirmation_token", "code"})
 
 
-def redact_query(path: str) -> str:
-    return SENSITIVE_QUERY.sub(rf"\g<1>{REDACTED}", path)
+def _redact_field(field: str) -> str:
+    name, separator, _ = field.partition("=")
+    if separator and unquote_plus(name) in SENSITIVE_FIELDS:
+        return f"{name}={REDACTED}"
+    return field
+
+
+def redact_query(target: str) -> str:
+    path, separator, query = target.partition("?")
+    if not separator:
+        return target
+    return f"{path}?{'&'.join(_redact_field(field) for field in query.split('&'))}"
 
 
 class AccessLogRedactionFilter(logging.Filter):
