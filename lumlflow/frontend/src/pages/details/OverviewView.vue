@@ -20,12 +20,14 @@
               <span>Experiment ID</span>
               <div class="flex items-center gap-2">
                 <span>{{ cutStringOnMiddle(experiment.id, 8) }}</span>
-                <Copy
-                  :size="12"
-                  color="var(--p-button-text-secondary-color)"
-                  class="cursor-pointer"
+                <button
+                  type="button"
+                  class="flex cursor-pointer"
+                  aria-label="Copy experiment ID"
                   @click="copyExperimentId"
-                />
+                >
+                  <Copy :size="12" color="var(--p-button-text-secondary-color)" />
+                </button>
               </div>
             </div>
             <div class="grid grid-cols-[100px_1fr] gap-6 items-center">
