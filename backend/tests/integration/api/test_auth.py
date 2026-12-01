@@ -1,4 +1,5 @@
 import asyncio
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 
 import pytest
@@ -7,10 +8,11 @@ from luml.handlers.auth import AuthHandler
 from luml.handlers.emails import EmailHandler
 from luml.models import OrganizationMemberOrm, OrganizationOrm, UserOrm
 from luml.repositories.users import UserRepository
-from luml.schemas.user import CreateUserIn, User
+from luml.schemas.user import CreateUser, CreateUserIn, User
 from luml.service import AppService
+from luml.settings import config
 from pydantic import EmailStr
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 
@@ -57,3 +59,42 @@ async def test_concurrent_signup_with_same_email_returns_uniform_response(
     async with AsyncSession(engine) as session:
         for model in (UserOrm, OrganizationOrm, OrganizationMemberOrm):
             assert await session.scalar(select(func.count()).select_from(model)) == 1
+
+
+@pytest.mark.parametrize("replaced", [False, True], ids=["same", "replaced"])
+async def test_predeployment_confirmation_link_activates_only_its_account(
+    engine: AsyncEngine,
+    new_user: CreateUser,
+    monkeypatch: pytest.MonkeyPatch,
+    replaced: bool,
+) -> None:
+    repository = UserRepository(engine)
+    user = await repository.create_user(new_user)
+    async with AsyncSession(engine) as session, session.begin():
+        await session.execute(
+            update(UserOrm)
+            .where(UserOrm.id == user.id)
+            .values(created_at=datetime.now(UTC) - timedelta(hours=1))
+        )
+    monkeypatch.setattr(AuthHandler, "_AuthHandler__user_repository", repository)
+    old_token = AuthHandler(secret_key=config.AUTH_SECRET_KEY)._create_token(
+        {"sub": user.email, "type": "email_confirmation"},
+        expires_delta=AuthHandler.email_confirmation_token_expire - 120,
+    )
+    if replaced:
+        await repository.delete_user(user.id)
+        user = await repository.create_user(new_user)
+
+    async with AsyncClient(
+        transport=ASGITransport(app=AppService()),
+        base_url="https://testserver",
+        headers={"Origin": "https://testserver"},
+    ) as client:
+        response = await client.get(
+            "/v1/auth/confirm-email", params={"confirmation_token": old_token}
+        )
+
+    assert response.status_code == (400 if replaced else 307)
+    stored = await repository.get_user_by_id(user.id)
+    assert stored is not None
+    assert stored.email_verified is not replaced

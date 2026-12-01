@@ -72,7 +72,7 @@ class TestAccountDeletion:
                 )
             )
 
-        await repository.delete_user(data.user.email)
+        await repository.delete_user(data.user.id)
 
         async with AsyncSession(engine) as session:
             for model in (
@@ -114,7 +114,7 @@ class TestAccountDeletion:
                 )
             )
 
-        await repository.delete_user(departing.email)
+        await repository.delete_user(departing.id)
 
         assert await repository.get_user(departing.email) is None
         members = await repository.get_organization_members(organization.id)
@@ -142,7 +142,7 @@ class TestAccountDeletion:
             )
         )
 
-        await repository.delete_user(owner.email)
+        await repository.delete_user(owner.id)
 
         assert await repository.get_user(owner.email) is None
         assert await repository.get_user(member.email) is not None
@@ -175,7 +175,7 @@ class TestAccountDeletion:
             organization.id, owner.id, successor_member.id
         )
 
-        await repository.delete_user(owner.email)
+        await repository.delete_user(owner.id)
 
         members = await repository.get_organization_members(organization.id)
         assert [(member.user.id, member.role) for member in members] == [
@@ -209,7 +209,7 @@ class TestAccountDeletion:
             patch("luml.repositories.users.delete", side_effect=RuntimeError("failed")),
             pytest.raises(RuntimeError, match="failed"),
         ):
-            await repository.delete_user(user.email)
+            await repository.delete_user(user.id)
 
         assert await repository.get_user(user.email) is not None
         assert {org.id for org in await repository.get_user_organizations(user.id)} == {
@@ -231,7 +231,7 @@ class TestAccountDeletion:
             await session.scalar(
                 select(UserOrm.id).where(UserOrm.id == user.id).with_for_update()
             )
-            task = asyncio.create_task(repository.delete_user(user.email))
+            task = asyncio.create_task(repository.delete_user(user.id))
             try:
                 async with asyncio.timeout(10):
                     while not await session.scalar(
@@ -267,7 +267,7 @@ class TestAccountDeletion:
         }
 
     async def test_delete_missing_account_is_a_noop(self, engine: AsyncEngine) -> None:
-        await UserRepository(engine).delete_user("missing@example.com")
+        await UserRepository(engine).delete_user(uuid.uuid4())
 
     async def test_concurrent_owner_account_deletions_keep_an_owner(
         self, engine: AsyncEngine, new_user: CreateUser
@@ -282,8 +282,8 @@ class TestAccountDeletion:
 
         async with asyncio.timeout(10):
             results = await asyncio.gather(
-                repository.delete_user(owner.email),
-                repository.delete_user(other.email),
+                repository.delete_user(owner.id),
+                repository.delete_user(other.id),
                 return_exceptions=True,
             )
 

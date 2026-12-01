@@ -106,6 +106,24 @@ class ChangePasswordIn(BaseModel):
     new_password: str = Field(min_length=8, max_length=128)
 
 
+class ChangeEmailIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    new_email: EmailStr = Field(max_length=254)
+    current_password: str = Field(min_length=8, max_length=128)
+
+    @field_validator("new_email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        return value.lower().strip()
+
+
+class EmailChange(BaseModel):
+    old_email: EmailStr
+    new_email: EmailStr
+    full_name: str | None = None
+
+
 class UpdateUserIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

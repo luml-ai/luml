@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -10,6 +11,7 @@ from sqlalchemy.orm import joinedload, selectinload
 
 from luml.infra.exceptions import (
     AccountDeleteError,
+    AuthError,
     DatabaseConstraintError,
     NotFoundError,
     OrganizationDeleteError,
@@ -47,6 +49,7 @@ from luml.schemas.organization import (
     UpdateOrganizationMember,
 )
 from luml.schemas.user import (
+    AuthProvider,
     CreateUser,
     CurrentUserOut,
     UpdateUser,
@@ -98,24 +101,48 @@ class UserRepository(RepositoryBase, CrudMixin):
             )
             return db_user.to_user() if db_user else None
 
-    async def get_current_user(self, email: EmailStr) -> CurrentUserOut | None:
+    async def email_exists(self, email: EmailStr) -> bool:
+        async with self._get_session() as session:
+            return (
+                await session.scalar(
+                    select(UserOrm.id).where(func.lower(UserOrm.email) == email.lower())
+                )
+                is not None
+            )
+
+    async def get_user_by_id(self, user_id: UUID) -> User | None:
+        async with self._get_session() as session:
+            db_user = await self.get_model(session, UserOrm, user_id)
+            return db_user.to_user() if db_user else None
+
+    async def get_current_user_by_id(self, user_id: UUID) -> CurrentUserOut | None:
+        async with self._get_session() as session:
+            db_user = await self.get_model(session, UserOrm, user_id)
+            return db_user.to_current_user() if db_user else None
+
+    async def get_user_created_before(
+        self, email: EmailStr, moment: datetime
+    ) -> User | None:
         async with self._get_session() as session:
             db_user = await self.get_model_where(
-                session, UserOrm, UserOrm.email == email
+                session,
+                UserOrm,
+                UserOrm.email == email,
+                UserOrm.created_at <= moment,
             )
-            return db_user.to_current_user() if db_user else None
+            return db_user.to_user() if db_user else None
 
     async def get_public_user_by_id(self, user_id: UUID) -> UserOut | None:
         async with self._get_session() as session:
             db_user = await self.get_model(session, UserOrm, user_id)
             return db_user.to_public_user() if db_user else None
 
-    async def delete_user(self, email: EmailStr) -> None:
+    async def delete_user(self, user_id: UUID) -> None:
         async with self._get_session() as session, session.begin():
-            user_id = await session.scalar(
-                select(UserOrm.id).where(UserOrm.email == email)
-            )
-            if user_id is None:
+            if (
+                await session.scalar(select(UserOrm.id).where(UserOrm.id == user_id))
+                is None
+            ):
                 return
 
             organization_ids = select(OrganizationMemberOrm.organization_id).where(
@@ -167,6 +194,15 @@ class UserRepository(RepositoryBase, CrudMixin):
 
     async def delete_signup(self, user_id: UUID) -> None:
         async with self._get_session() as session, session.begin():
+            if (
+                await session.scalar(
+                    select(UserOrm.id)
+                    .where(UserOrm.id == user_id, UserOrm.email_verified.is_(False))
+                    .with_for_update()
+                )
+                is None
+            ):
+                return
             owned_organizations = select(OrganizationMemberOrm.organization_id).where(
                 OrganizationMemberOrm.user_id == user_id,
                 OrganizationMemberOrm.role == OrgRole.OWNER,
@@ -201,9 +237,21 @@ class UserRepository(RepositoryBase, CrudMixin):
                 await session.commit()
         return changed
 
+    async def update_user_by_id(self, user_id: UUID, fields: dict[str, Any]) -> bool:
+        if not fields:
+            return False
+        async with self._get_session() as session, session.begin():
+            updated = await session.scalar(
+                update(UserOrm)
+                .where(UserOrm.id == user_id)
+                .values(**fields)
+                .returning(UserOrm.id)
+            )
+            return updated is not None
+
     async def update_password(
         self,
-        email: EmailStr,
+        user_id: UUID,
         hashed_password: str,
         *,
         reset_token: tuple[str, int] | None = None,
@@ -219,13 +267,58 @@ class UserRepository(RepositoryBase, CrudMixin):
                 )
                 if consumed is None:
                     return False
-            user_id = await session.scalar(
+            updated = await session.scalar(
                 update(UserOrm)
-                .where(UserOrm.email == email)
+                .where(UserOrm.id == user_id)
                 .values(hashed_password=hashed_password)
                 .returning(UserOrm.id)
             )
-            return user_id is not None
+            return updated is not None
+
+    async def change_email(
+        self,
+        user_id: UUID,
+        old_email: EmailStr,
+        new_email: EmailStr,
+        hashed_password: str,
+        token: str,
+        expire_at: int,
+    ) -> bool:
+        try:
+            async with self._get_session() as session, session.begin():
+                user = await session.scalar(
+                    select(UserOrm).where(UserOrm.id == user_id).with_for_update()
+                )
+                if (
+                    user is None
+                    or user.email != old_email
+                    or user.hashed_password != hashed_password
+                    or user.auth_method != AuthProvider.EMAIL
+                    or user.disabled
+                ):
+                    return False
+                if await session.scalar(
+                    select(UserOrm.id).where(
+                        func.lower(UserOrm.email) == new_email.lower()
+                    )
+                ):
+                    raise AuthError("Address already in use", 409)
+                consumed = await session.scalar(
+                    insert(TokenBlackListOrm)
+                    .values(token=token, expire_at=expire_at)
+                    .on_conflict_do_nothing(constraint="uq_token_black_list_token")
+                    .returning(TokenBlackListOrm.id)
+                )
+                if consumed is None:
+                    return False
+                user.email = new_email
+                user.email_verified = True
+                await session.flush()
+                return True
+        except IntegrityError as error:
+            if not violates(error, "users_email_key"):
+                raise
+            raise AuthError("Address already in use", 409) from error
 
     async def create_organization(
         self,

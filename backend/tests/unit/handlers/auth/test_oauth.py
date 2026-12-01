@@ -62,9 +62,7 @@ class TestAuthOAuth:
         mock_exchange_code.assert_awaited_once()
         mock_get_user_info.assert_awaited_once()
         mocks.user_repository.create_user.assert_awaited_once()
-        create_tokens.assert_called_once_with(
-            created_user.email, created_user.hashed_password
-        )
+        create_tokens.assert_called_once_with(created_user)
 
     async def test_handle_oauth_updates_auth_method_for_existing_user(
         self,

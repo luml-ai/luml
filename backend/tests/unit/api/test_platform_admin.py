@@ -156,7 +156,7 @@ class TestPlatformAdmin:
             id=USER_ID, email=ADMIN_EMAIL
         )
         user_token = AuthHandler(secret_key=config.AUTH_SECRET_KEY)._create_tokens(
-            ADMIN_EMAIL
+            User(id=USER_ID, email=ADMIN_EMAIL, auth_method=AuthProvider.EMAIL)
         )
 
         with patch(

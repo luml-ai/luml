@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block preheader %}Confirm the new email address for your LUML account. The link expires in 24 hours.{% endblock %}
+{% block greeting %}Hello{% if name %} {{ name }}{% endif %},{% endblock %}
+{% block body %}
+<p style="margin:0 0 16px 0;">We received a request to change the email address of your LUML account to this address. To confirm the change, click the button below.</p>
+<p style="margin:0 0 16px 0;">The link expires in 24 hours.</p>
+{% endblock %}
+{% block button_url %}{{ confirm_email_change_link }}{% endblock %}
+{% block button_label %}Confirm new email{% endblock %}
+{% block note %}
+<p style="margin:0 0 16px 0; font-size:12px; line-height:18px;">If you did not request this change, you can ignore this email. Your account email stays unchanged.</p>
+{% endblock %}

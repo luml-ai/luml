@@ -158,7 +158,7 @@ class TestPlatformAdminAuthHandler:
         self, mocks: CollaboratorMocks[PlatformAdminAuthHandler]
     ) -> None:
         user_tokens = AuthHandler(secret_key=config.AUTH_SECRET_KEY)._create_tokens(
-            ADMIN_EMAIL
+            User(id=USER_ID, email=ADMIN_EMAIL, auth_method=AuthProvider.EMAIL)
         )
 
         with pytest.raises(AuthError):

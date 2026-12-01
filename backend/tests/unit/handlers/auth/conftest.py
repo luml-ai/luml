@@ -7,6 +7,7 @@ import pytest
 from luml.clients.oauth_providers import OAuthGoogleProvider
 from luml.handlers.auth import AuthHandler
 from luml.schemas.auth import Token
+from luml.schemas.user import User
 
 from tests.support.mocks import CollaboratorMocks, mock_collaborators
 
@@ -58,17 +59,18 @@ def tokens() -> Token:
 
 
 @pytest.fixture
-def tokens_by_purpose(mocks: CollaboratorMocks[AuthHandler]) -> dict[str, str]:
-    email = "purpose@example.com"
-    signed_in_tokens = mocks.handler._create_tokens(email)
+def tokens_by_purpose(
+    mocks: CollaboratorMocks[AuthHandler], user: User
+) -> dict[str, str]:
+    signed_in_tokens = mocks.handler._create_tokens(user)
     assert signed_in_tokens.refresh_token
 
     return {
         "access": signed_in_tokens.access_token,
         "refresh": signed_in_tokens.refresh_token,
-        "email_confirmation": mocks.handler._generate_email_confirmation_token(email),
-        "password_reset": mocks.handler._generate_password_reset_token(email),
+        "email_confirmation": mocks.handler._generate_email_confirmation_token(user),
+        "password_reset": mocks.handler._generate_password_reset_token(user),
         "legacy_typeless": mocks.handler._create_token(
-            data={"sub": email}, expires_delta=3600
+            data={"sub": str(user.id)}, expires_delta=3600
         ),
     }

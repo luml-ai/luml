@@ -26,6 +26,22 @@ EmailCase = tuple[str, tuple[str | None, ...], str, tuple[str, ...]]
             ("Hello Recipient,", "Reset password", "expires in 1 hour"),
         ),
         (
+            "send_email_change_confirmation",
+            (
+                "recipient@example.com",
+                "https://example.com/change?token=a&b",
+                "Recipient",
+            ),
+            "Confirm your new email address",
+            ("Hello Recipient,", "Confirm new email", "expires in 24 hours"),
+        ),
+        (
+            "send_email_changed_notice",
+            ("recipient@example.com", "n***@example.com", None),
+            "Your LUML account email was changed",
+            ("Hello,", "changed to n***@example.com", "Contact support"),
+        ),
+        (
             "send_organization_invite_email",
             ("recipient@example.com", "Sender", "Organization", "https://example.com"),
             "You have been invited to join Organization",
@@ -38,7 +54,14 @@ EmailCase = tuple[str, tuple[str | None, ...], str, tuple[str, ...]]
             ("Hello Recipient,", "Orbit", "Open LUML"),
         ),
     ],
-    ids=["activation", "password_reset", "organization_invite", "orbit_member"],
+    ids=[
+        "activation",
+        "password_reset",
+        "email_change",
+        "email_notice",
+        "organization_invite",
+        "orbit_member",
+    ],
 )
 def email_case(request: pytest.FixtureRequest) -> EmailCase:
     return cast(EmailCase, request.param)
@@ -89,9 +112,10 @@ async def test_send_keeps_event_loop_responsive_and_delivers_message(
     assert "template_id" not in message
     body = contents(message)
     assert set(body) == {"text/plain", "text/html"}
-    link = next(arg for arg in args if arg and arg.startswith("https://"))
-    assert link in body["text/plain"]
-    assert html.escape(link) in body["text/html"]
+    link = next((arg for arg in args if arg and arg.startswith("https://")), None)
+    if link is not None:
+        assert link in body["text/plain"]
+        assert html.escape(link) in body["text/html"]
     for fragment in fragments:
         assert fragment in body["text/plain"]
         assert fragment in body["text/html"]

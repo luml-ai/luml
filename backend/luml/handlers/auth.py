@@ -1,9 +1,11 @@
 import hashlib
 import hmac
+import logging
 import secrets
+from datetime import UTC, datetime
 from time import time
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx2
 import jwt
@@ -32,10 +34,12 @@ from luml.repositories.users import UserRepository
 from luml.schemas.auth import OAuthLogin, Token
 from luml.schemas.user import (
     AuthProvider,
+    ChangeEmailIn,
     ChangePasswordIn,
     CreateUser,
     CreateUserIn,
     CurrentUserOut,
+    EmailChange,
     SignInResponse,
     SignInUser,
     UpdateUser,
@@ -44,12 +48,18 @@ from luml.schemas.user import (
 )
 from luml.settings import config
 
+logger = logging.getLogger(__name__)
+
 
 class AuthHandler:
     __user_repository = UserRepository(engine)
     __token_black_list_repository = TokenBlackListRepository(engine)
     __emails_handler = EmailHandler()
     _password_hasher: PasswordHasher = PasswordHasher()
+    email_confirmation_token_expire = 86400
+    password_reset_token_expire = 3600
+    email_change_token_expire = 86400
+    legacy_token_clock_skew = 60
 
     def __init__(
         self,
@@ -87,19 +97,28 @@ class AuthHandler:
         return f"{config.API_URL}/v1/auth/confirm-email?confirmation_token={token}"
 
     @staticmethod
+    def _get_email_change_link(token: str) -> str:
+        return f"{config.API_URL}/v1/auth/change-email/confirm?token={token}"
+
+    @staticmethod
     def _get_password_reset_link(token: str) -> str:
         return f"{config.APP_URL}/change-password?token={token}"
 
-    def _generate_email_confirmation_token(self, email: EmailStr) -> str:
+    def _generate_email_confirmation_token(self, user: User) -> str:
         return self._create_token(
-            data={"sub": email, "type": "email_confirmation"},
-            expires_delta=86400,  # 24 hours
+            data={"sub": str(user.id), "type": "email_confirmation"},
+            expires_delta=self.email_confirmation_token_expire,
         )
 
-    def _generate_password_reset_token(self, email: EmailStr) -> str:
+    def _generate_password_reset_token(self, user: User) -> str:
         return self._create_token(
-            data={"sub": email, "type": "password_reset", "jti": str(uuid4())},
-            expires_delta=3600,  # 1 hour
+            data={
+                "sub": str(user.id),
+                "type": "password_reset",
+                "fp": self._credentials_fingerprint(user),
+                "jti": str(uuid4()),
+            },
+            expires_delta=self.password_reset_token_expire,
         )
 
     def _create_token(self, data: dict[str, Any], expires_delta: int) -> str:
@@ -108,29 +127,33 @@ class AuthHandler:
         to_encode.update({"exp": expire})
         return jwt.encode(to_encode, self.secret_key, algorithm=self.algorithm)
 
-    def _password_fingerprint(self, hashed_password: str | None) -> str:
+    def _credentials_fingerprint(self, user: User | CurrentUserOut) -> str:
+        material = f"{user.hashed_password or ''}\n{user.email}"
+        return hmac.new(
+            self.secret_key.encode(), material.encode(), hashlib.sha256
+        ).hexdigest()[:32]
+
+    def _legacy_password_fingerprint(self, hashed_password: str | None) -> str:
         return hmac.new(
             self.secret_key.encode(), (hashed_password or "").encode(), hashlib.sha256
         ).hexdigest()[:32]
 
-    def _create_tokens(
-        self, user_email: EmailStr, hashed_password: str | None = None
-    ) -> Token:
-        fingerprint = self._password_fingerprint(hashed_password)
+    def _create_tokens(self, user: User | CurrentUserOut) -> Token:
+        fingerprint = self._credentials_fingerprint(user)
         access_token = self._create_token(
             data={
-                "sub": user_email,
+                "sub": str(user.id),
                 "type": "access",
-                "pwh": fingerprint,
+                "fp": fingerprint,
                 "jti": str(uuid4()),
             },
             expires_delta=self.access_token_expire,
         )
         refresh_token = self._create_token(
             data={
-                "sub": user_email,
+                "sub": str(user.id),
                 "type": "refresh",
-                "pwh": fingerprint,
+                "fp": fingerprint,
                 "jti": str(uuid4()),
             },
             expires_delta=self.refresh_token_expire,
@@ -141,20 +164,57 @@ class AuthHandler:
             token_type="bearer",
         )
 
-    def _verify_token(self, token: str) -> tuple[EmailStr, str | None]:
+    def _verify_token(self, token: str) -> tuple[UUID, str]:
         try:
             payload = jwt.decode(token, self.secret_key, algorithms=[self.algorithm])
-            if payload.get("type") != "access":
-                raise AuthError("Invalid token type", 401)
-            email: EmailStr | None = payload.get("sub")
-            if email is None:
-                raise AuthError("Invalid token", 401)
-            fingerprint = payload.get("pwh")
-            if fingerprint is not None and not isinstance(fingerprint, str):
-                raise AuthError("Invalid token", 401)
-            return email, fingerprint
         except InvalidTokenError as err:
             raise AuthError("Invalid token", 401) from err
+        if payload.get("type") != "access":
+            raise AuthError("Invalid token type", 401)
+        fingerprint = payload.get("fp")
+        if not isinstance(fingerprint, str):
+            raise AuthError("Invalid token", 401)
+        try:
+            return UUID(str(payload.get("sub"))), fingerprint
+        except ValueError as err:
+            raise AuthError("Invalid token", 401) from err
+
+    async def _token_user(
+        self, payload: dict[str, Any], lifetime: int, *, fingerprinted: bool = True
+    ) -> User | None:
+        subject = payload.get("sub")
+        if not isinstance(subject, str):
+            return None
+        try:
+            user_id = UUID(subject)
+        except ValueError:
+            return await self._legacy_token_user(payload, lifetime)
+        user = await self.__user_repository.get_user_by_id(user_id)
+        if user is None or (
+            fingerprinted and payload.get("fp") != self._credentials_fingerprint(user)
+        ):
+            return None
+        return user
+
+    async def _legacy_token_user(
+        self, payload: dict[str, Any], lifetime: int
+    ) -> User | None:
+        email = payload.get("sub")
+        expires = payload.get("exp")
+        if not isinstance(email, str) or not isinstance(expires, int):
+            return None
+        issued = datetime.fromtimestamp(
+            expires - lifetime + self.legacy_token_clock_skew, UTC
+        )
+        user = await self.__user_repository.get_user_created_before(email, issued)
+        if user is None:
+            return None
+        fingerprint = payload.get("pwh")
+        if fingerprint is not None and fingerprint != self._legacy_password_fingerprint(
+            user.hashed_password
+        ):
+            return None
+        return user
 
     async def _authenticate_user(self, email: EmailStr, password: str) -> User:
         user = await self.__user_repository.get_user(email)
@@ -171,42 +231,51 @@ class AuthHandler:
         return user
 
     async def handle_signup(self, create_user_in: CreateUserIn) -> dict[str, str]:
-        if await self.__user_repository.get_user(create_user_in.email):
-            return {"detail": "Please confirm your email address"}
+        existing_user = await self.__user_repository.get_user(create_user_in.email)
+        if existing_user:
+            if (
+                existing_user.email_verified
+                or existing_user.auth_method != AuthProvider.EMAIL
+                or existing_user.hashed_password is None
+                or not self._verify_password(
+                    create_user_in.password, existing_user.hashed_password
+                )
+            ):
+                return {"detail": "Please confirm your email address"}
+            user = existing_user
+        else:
+            hashed_password = self._get_password_hash(create_user_in.password)
 
-        hashed_password = self._get_password_hash(create_user_in.password)
+            create_user = CreateUser(
+                email=create_user_in.email,
+                full_name=create_user_in.full_name,
+                photo=create_user_in.photo,
+                hashed_password=hashed_password,
+                auth_method=AuthProvider.EMAIL,
+            )
 
-        create_user = CreateUser(
-            email=create_user_in.email,
-            full_name=create_user_in.full_name,
-            photo=create_user_in.photo,
-            hashed_password=hashed_password,
-            auth_method=AuthProvider.EMAIL,
-        )
+            try:
+                user = await self.__user_repository.create_user(create_user=create_user)
+            except IntegrityError as error:
+                if not violates(error, "users_email_key"):
+                    raise
+                return {"detail": "Please confirm your email address"}
 
-        try:
-            user = await self.__user_repository.create_user(create_user=create_user)
-        except IntegrityError as error:
-            if not violates(error, "users_email_key"):
-                raise
-            return {"detail": "Please confirm your email address"}
-
-        confirmation_token = self._generate_email_confirmation_token(user.email)
+        confirmation_token = self._generate_email_confirmation_token(user)
         confirmation_link = self._get_email_confirmation_link(confirmation_token)
         try:
             await self.__emails_handler.send_activation_email(
                 user.email, confirmation_link, user.full_name
             )
         except Exception as error:
-            await self.__user_repository.delete_signup(user.id)
-            raise EmailDeliveryError(
-                "Error sending confirmation email. User is not created."
-            ) from error
+            if existing_user is None:
+                await self.__user_repository.delete_signup(user.id)
+            raise EmailDeliveryError("Error sending confirmation email.") from error
         return {"detail": "Please confirm your email address"}
 
     async def handle_signin(self, user: SignInUser) -> SignInResponse:
         db_user = await self._authenticate_user(user.email, user.password)
-        tokens = self._create_tokens(db_user.email, db_user.hashed_password)
+        tokens = self._create_tokens(db_user)
         return SignInResponse(token=tokens, user_id=db_user.id)
 
     async def handle_refresh_token(self, refresh_token: str) -> Token:
@@ -214,52 +283,31 @@ class AuthHandler:
             payload = jwt.decode(
                 refresh_token, self.secret_key, algorithms=[self.algorithm]
             )
-
-            if payload.get("type") != "refresh":
-                raise AuthError("Invalid token type", 400)
-
-            email: EmailStr | None = payload.get("sub")
-            if email is None:
-                raise AuthError("Invalid token", 400)
-
-            service_user = await self.__user_repository.get_user(email)
-            if service_user is None:
-                raise AuthError("User not found", 404)
-
-            fingerprint = payload.get("pwh")
-            if fingerprint is not None and fingerprint != self._password_fingerprint(
-                service_user.hashed_password
-            ):
-                raise AuthError("Token has been revoked", 400)
-
-            exp = int(payload["exp"])
-
-            if not await self.__token_black_list_repository.add_token(
-                refresh_token, exp
-            ):
-                raise RefreshTokenReusedError
-
-            return self._create_tokens(service_user.email, service_user.hashed_password)
-
         except InvalidTokenError as err:
             raise AuthError("Invalid refresh token", 400) from err
+        if payload.get("type") != "refresh":
+            raise AuthError("Invalid token type", 400)
+        service_user = await self._token_user(payload, self.refresh_token_expire)
+        if service_user is None:
+            raise AuthError("Token has been revoked", 400)
+        if not await self.__token_black_list_repository.add_token(
+            refresh_token, int(payload["exp"])
+        ):
+            raise RefreshTokenReusedError
+        return self._create_tokens(service_user)
 
-    async def update_user(
-        self,
-        email: EmailStr,
-        update_user: UpdateUserIn,
-    ) -> bool:
-        if not await self.__user_repository.get_user(email):
+    async def update_user(self, user_id: UUID, update_user: UpdateUserIn) -> bool:
+        fields = update_user.model_dump(exclude_unset=True)
+        if not fields:
+            return False
+        if not await self.__user_repository.update_user_by_id(user_id, fields):
             raise AuthError("User not found", 404)
-        update_user = UpdateUser(
-            **update_user.model_dump(exclude_unset=True), email=email
-        )
-        return await self.__user_repository.update_user(update_user)
+        return True
 
     async def handle_change_password(
-        self, email: EmailStr, passwords: ChangePasswordIn
+        self, user_id: UUID, passwords: ChangePasswordIn
     ) -> Token:
-        user = await self.__user_repository.get_user(email)
+        user = await self.__user_repository.get_user_by_id(user_id)
         if user is None:
             raise AuthError("User not found", 404)
         if user.auth_method != AuthProvider.EMAIL or user.hashed_password is None:
@@ -268,28 +316,127 @@ class AuthHandler:
             raise AuthError("Invalid current password", 400)
 
         hashed_password = self._get_password_hash(passwords.new_password)
-        if not await self.__user_repository.update_password(email, hashed_password):
+        if not await self.__user_repository.update_password(user_id, hashed_password):
             raise AuthError("User not found", 404)
-        return self._create_tokens(email, hashed_password)
+        return self._create_tokens(
+            user.model_copy(update={"hashed_password": hashed_password})
+        )
 
-    async def handle_delete_account(self, email: EmailStr) -> None:
-        await self.__user_repository.delete_user(email)
-
-    async def handle_get_current_user(
-        self, email: EmailStr, password_fingerprint: str | None = None
-    ) -> CurrentUserOut:
-        user = await self.__user_repository.get_current_user(email)
+    async def handle_change_email(
+        self, user_id: UUID, request: ChangeEmailIn
+    ) -> dict[str, str]:
+        user = await self.__user_repository.get_user_by_id(user_id)
         if user is None:
             raise AuthError("User not found", 404)
+        if user.auth_method != AuthProvider.EMAIL or user.hashed_password is None:
+            raise AuthError("Email is managed by your sign-in provider", 400)
+        if not self._verify_password(request.current_password, user.hashed_password):
+            raise AuthError("Invalid current password", 400)
+        if user.email.lower() == request.new_email:
+            raise AuthError("New email must differ from the current address", 400)
+        if not await self.__user_repository.email_exists(request.new_email):
+            token = self._generate_email_change_token(user, request.new_email)
+            try:
+                await self.__emails_handler.send_email_change_confirmation(
+                    request.new_email,
+                    self._get_email_change_link(token),
+                    user.full_name,
+                )
+            except Exception as error:
+                raise EmailDeliveryError() from error
+        return {
+            "detail": (
+                "If this address can be used, we have sent a confirmation link to it"
+            )
+        }
+
+    def _generate_email_change_token(self, user: User, new_email: EmailStr) -> str:
+        return self._create_token(
+            {
+                "sub": str(user.id),
+                "type": "email_change",
+                "new_email": new_email,
+                "fp": self._credentials_fingerprint(user),
+                "jti": str(uuid4()),
+            },
+            self.email_change_token_expire,
+        )
+
+    async def handle_confirm_email_change(self, token: str) -> EmailChange | None:
+        try:
+            payload = jwt.decode(
+                token,
+                self.secret_key,
+                algorithms=[self.algorithm],
+                options={"require": ["exp", "sub", "new_email", "fp", "jti"]},
+            )
+            if payload.get("type") != "email_change":
+                raise ValueError
+            user_id = UUID(payload["sub"])
+            new_email = payload["new_email"]
+            if not isinstance(new_email, str):
+                raise ValueError
+        except (InvalidTokenError, ValueError, TypeError, AttributeError) as error:
+            raise AuthError(
+                "Email change link is expired, already used or invalid", 400
+            ) from error
+        user = await self.__user_repository.get_user_by_id(user_id)
+        if user is not None and user.email == new_email:
+            return None
         if (
-            password_fingerprint is not None
-            and password_fingerprint != self._password_fingerprint(user.hashed_password)
+            user is None
+            or user.auth_method != AuthProvider.EMAIL
+            or user.hashed_password is None
+            or payload["fp"] != self._credentials_fingerprint(user)
+        ):
+            raise AuthError(
+                "Email change link is expired, already used or invalid", 400
+            )
+        if not await self.__user_repository.change_email(
+            user_id,
+            user.email,
+            new_email,
+            user.hashed_password,
+            token,
+            int(payload["exp"]),
+        ):
+            if await self._email_change_applied(user_id, new_email):
+                return None
+            raise AuthError(
+                "Email change link is expired, already used or invalid", 400
+            )
+        return EmailChange(
+            old_email=user.email, new_email=new_email, full_name=user.full_name
+        )
+
+    async def _email_change_applied(self, user_id: UUID, new_email: str) -> bool:
+        user = await self.__user_repository.get_user_by_id(user_id)
+        return user is not None and user.email == new_email
+
+    async def send_email_changed_notice(self, change: EmailChange) -> None:
+        local, domain = change.new_email.rsplit("@", 1)
+        try:
+            await self.__emails_handler.send_email_changed_notice(
+                change.old_email, f"{local[0]}***@{domain}", change.full_name
+            )
+        except Exception:
+            logger.exception("Email change notice could not be delivered")
+
+    async def handle_delete_account(self, user_id: UUID) -> None:
+        await self.__user_repository.delete_user(user_id)
+
+    async def handle_get_current_user(
+        self, user_id: UUID, fingerprint: str | None = None
+    ) -> CurrentUserOut:
+        user = await self.__user_repository.get_current_user_by_id(user_id)
+        if user is None:
+            raise AuthError("User not found", 404)
+        if fingerprint is not None and fingerprint != self._credentials_fingerprint(
+            user
         ):
             raise AuthError("Token has been revoked", 401)
-
         if user.disabled:
             raise AuthError("Account is disabled", 400)
-
         return user
 
     async def handle_logout(self, access_token: str | None, refresh_token: str) -> None:
@@ -410,14 +557,14 @@ class AuthHandler:
             )
 
         return OAuthLogin(
-            token=self._create_tokens(user.email, user.hashed_password),
+            token=self._create_tokens(user),
             user_id=user.id,
         )
 
     async def send_password_reset_email(self, email: EmailStr) -> None:
         if not (service_user := await self.__user_repository.get_user(email)):
             return
-        token = self._generate_password_reset_token(service_user.email)
+        token = self._generate_password_reset_token(service_user)
         link = self._get_password_reset_link(token)
         try:
             await self.__emails_handler.send_password_reset_email(
@@ -429,47 +576,37 @@ class AuthHandler:
     async def handle_email_confirmation(self, token: str) -> None:
         try:
             payload = jwt.decode(token, self.secret_key, algorithms=[self.algorithm])
-            email: EmailStr | None = payload.get("sub")
         except InvalidTokenError as err:
             raise AuthError("Invalid token", 400) from err
         if payload.get("type") != "email_confirmation":
             raise AuthError("Invalid token type", 400)
-        if email is None:
+        service_user = await self._token_user(
+            payload, self.email_confirmation_token_expire, fingerprinted=False
+        )
+        if service_user is None:
             raise AuthError("Invalid token", 400)
-
-        if (service_user := await self.__user_repository.get_user(email)) is None:
-            raise AuthError("User not found", 404)
-
         if service_user.email_verified:
             return
-
-        await self.__user_repository.update_user(
-            UpdateUser(email=email, email_verified=True)
+        await self.__user_repository.update_user_by_id(
+            service_user.id, {"email_verified": True}
         )
 
     async def handle_reset_password(self, token: str, new_password: str) -> None:
         try:
             payload = jwt.decode(token, self.secret_key, algorithms=[self.algorithm])
-            if payload.get("type") != "password_reset":
-                raise AuthError("Invalid token type", 400)
-            email: EmailStr | None = payload.get("sub")
-            exp = payload.get("exp")
-            if exp is None or exp < time():
-                raise AuthError("Token expired", 400)
-            if email is None:
-                raise AuthError("Invalid token", 400)
-
-            if (await self.__user_repository.get_user(email)) is None:
-                raise AuthError("User not found", 404)
-
-            if not await self.__user_repository.update_password(
-                email,
-                self._get_password_hash(new_password),
-                reset_token=(token, int(exp)),
-            ):
-                raise AuthError("Token has been revoked", 400)
         except InvalidTokenError as err:
             raise AuthError("Invalid token", 400) from err
+        if payload.get("type") != "password_reset":
+            raise AuthError("Invalid token type", 400)
+        service_user = await self._token_user(payload, self.password_reset_token_expire)
+        if service_user is None:
+            raise AuthError("Invalid token", 400)
+        if not await self.__user_repository.update_password(
+            service_user.id,
+            self._get_password_hash(new_password),
+            reset_token=(token, int(payload["exp"])),
+        ):
+            raise AuthError("Token has been revoked", 400)
 
     async def is_token_blacklisted(self, token: str) -> bool:
         return await self.__token_black_list_repository.is_token_blacklisted(token)

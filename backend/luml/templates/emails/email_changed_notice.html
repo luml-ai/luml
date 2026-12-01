@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block preheader %}The email address of your LUML account was changed.{% endblock %}
+{% block greeting %}Hello{% if name %} {{ name }}{% endif %},{% endblock %}
+{% block body %}
+<p style="margin:0 0 16px 0;">The email address of your LUML account was changed to {{ new_email }}. From now on, sign in with the new address.</p>
+<p style="margin:0 0 16px 0;">If you did not make this change, contact support right away.</p>
+{% endblock %}
+{% block button_url %}mailto:hi@dataforce.solutions{% endblock %}
+{% block button_label %}Contact support{% endblock %}

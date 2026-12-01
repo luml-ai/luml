@@ -1,4 +1,5 @@
 from unittest.mock import AsyncMock, patch
+from uuid import uuid7
 
 import httpx2
 import pytest
@@ -6,6 +7,7 @@ from fastapi import FastAPI, HTTPException
 from luml.api.auth import auth_router
 from luml.api.platform_admin import platform_admin_routers
 from luml.handlers.auth import AuthHandler
+from luml.schemas.user import AuthProvider, User
 from luml.settings import config
 
 
@@ -53,7 +55,9 @@ async def test_email_limit_survives_changing_ip(
     if path.endswith("reset-password") and "forgot" not in path:
         body["reset_token"] = AuthHandler(
             secret_key=config.AUTH_SECRET_KEY
-        )._generate_password_reset_token("user@example.com")
+        )._generate_password_reset_token(
+            User(id=uuid7(), email="user@example.com", auth_method=AuthProvider.EMAIL)
+        )
 
     with (
         patch(

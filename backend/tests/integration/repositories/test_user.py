@@ -1,8 +1,9 @@
 import uuid
 from dataclasses import dataclass
+from datetime import timedelta
 
 import pytest
-from luml.models import OrganizationOrm
+from luml.models import OrganizationOrm, UserOrm
 from luml.repositories.artifacts import ArtifactRepository
 from luml.repositories.tracks import TrackEntryRepository, TrackRepository
 from luml.repositories.users import UserRepository
@@ -16,7 +17,7 @@ from luml.schemas.user import (
     UpdateUser,
     User,
 )
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from tests.support.seeds import CollectionFixtureData
@@ -108,6 +109,33 @@ class TestUserRepository:
         assert remaining == {other_org.id}
         assert await repository.get_user(other.email) is not None
 
+    async def test_delete_signup_keeps_an_activated_account(
+        self, repository: UserRepository
+    ) -> None:
+        signup = CreateUser(
+            email=f"test_{uuid.uuid4()}@example.com",
+            full_name="Signup User",
+            disabled=False,
+            email_verified=False,
+            auth_method=AuthProvider.EMAIL,
+            photo=None,
+            hashed_password="hashed_password",
+        )
+        user = await repository.create_user(signup)
+        organization = (await repository.get_user_organizations(user.id))[0]
+        await repository.update_user(
+            UpdateUser(email=signup.email, email_verified=True)
+        )
+
+        await repository.delete_signup(user.id)
+
+        kept = await repository.get_user(signup.email)
+        assert kept is not None
+        assert kept.email_verified
+        assert [org.id for org in await repository.get_user_organizations(user.id)] == [
+            organization.id
+        ]
+
     async def test_get_user_returns_user(
         self, repository: UserRepository, seeded_user: UserFixtureData
     ) -> None:
@@ -119,7 +147,7 @@ class TestUserRepository:
     async def test_get_current_user_returns_user_without_password_hash(
         self, repository: UserRepository, seeded_user: UserFixtureData
     ) -> None:
-        fetched_user = await repository.get_current_user(seeded_user.user.email)
+        fetched_user = await repository.get_current_user_by_id(seeded_user.user.id)
 
         assert fetched_user
         assert isinstance(fetched_user, CurrentUserOut)
@@ -135,7 +163,7 @@ class TestUserRepository:
     async def test_delete_user_removes_user(
         self, repository: UserRepository, seeded_user: UserFixtureData
     ) -> None:
-        await repository.delete_user(seeded_user.user.email)
+        await repository.delete_user(seeded_user.user.id)
         fetch_deleted_user = await repository.get_user(seeded_user.user.email)
 
         assert fetch_deleted_user is None
@@ -183,7 +211,7 @@ class TestUserRepository:
             )
         )
 
-        await repository.delete_user(author.email)
+        await repository.delete_user(author.id)
 
         assert await repository.get_user(author.email) is None
         persisted_entry = await entry_repository.get_entry(entry.id)
@@ -212,3 +240,73 @@ class TestUserRepository:
         )
 
         assert updated_user is False
+
+
+@pytest.mark.parametrize("operation", ["profile", "password", "delete"])
+async def test_account_mutations_target_the_account_by_id(
+    repository: UserRepository,
+    engine: AsyncEngine,
+    new_user: CreateUser,
+    operation: str,
+) -> None:
+    original = await repository.create_user(new_user)
+    async with AsyncSession(engine) as session, session.begin():
+        await session.execute(
+            update(UserOrm)
+            .where(UserOrm.id == original.id)
+            .values(email="changed@example.com")
+        )
+    replacement = await repository.create_user(new_user)
+    organizations = await repository.get_user_organizations(replacement.id)
+
+    if operation == "profile":
+        assert await repository.update_user_by_id(original.id, {"full_name": "Changed"})
+    elif operation == "password":
+        assert await repository.update_password(original.id, "new-hash")
+    else:
+        await repository.delete_user(original.id)
+
+    assert await repository.get_user(new_user.email) == replacement
+    assert await repository.get_user_organizations(replacement.id) == organizations
+    changed = await repository.get_user_by_id(original.id)
+    if operation == "delete":
+        assert changed is None
+    else:
+        assert changed is not None
+        assert changed.email == "changed@example.com"
+        assert (changed.full_name, changed.hashed_password) == (
+            ("Changed", original.hashed_password)
+            if operation == "profile"
+            else (original.full_name, "new-hash")
+        )
+
+
+@pytest.mark.parametrize("operation", ["profile", "password"])
+async def test_account_mutations_of_a_missing_id_report_nothing_changed(
+    repository: UserRepository, operation: str
+) -> None:
+    missing = uuid.uuid4()
+
+    if operation == "profile":
+        assert not await repository.update_user_by_id(missing, {"full_name": "x"})
+    else:
+        assert not await repository.update_password(missing, "new-hash")
+
+
+async def test_get_user_created_before_ignores_a_newer_account(
+    repository: UserRepository, engine: AsyncEngine, new_user: CreateUser
+) -> None:
+    user = await repository.create_user(new_user)
+    async with AsyncSession(engine) as session:
+        created_at = await session.scalar(
+            select(UserOrm.created_at).where(UserOrm.id == user.id)
+        )
+    assert created_at is not None
+
+    assert await repository.get_user_created_before(user.email, created_at) == user
+    assert (
+        await repository.get_user_created_before(
+            user.email, created_at - timedelta(seconds=1)
+        )
+        is None
+    )

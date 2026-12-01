@@ -66,6 +66,28 @@ class EmailHandler:
             reset_password_link=reset_password_link,
         )
 
+    async def send_email_change_confirmation(
+        self, email: EmailStr, confirmation_link: str, name: str | None
+    ) -> None:
+        await self._send(
+            email,
+            "Confirm your new email address",
+            "email_change_confirmation",
+            name=name or "",
+            confirm_email_change_link=confirmation_link,
+        )
+
+    async def send_email_changed_notice(
+        self, email: EmailStr, masked_email: str, name: str | None
+    ) -> None:
+        await self._send(
+            email,
+            "Your LUML account email was changed",
+            "email_changed_notice",
+            name=name or "",
+            new_email=masked_email,
+        )
+
     async def send_organization_invite_email(
         self, email: EmailStr, sender: str, organization: str, link: str
     ) -> None:

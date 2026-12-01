@@ -1,0 +1,8 @@
+{% extends "base.txt" %}
+{% block greeting %}Hello{% if name %} {{ name }}{% endif %},{% endblock %}
+{% block body %}
+The email address of your LUML account was changed to {{ new_email }}. From now on, sign in with the new address.
+If you did not make this change, contact support right away.
+{% endblock %}
+{% block button_label %}Contact support{% endblock %}
+{% block button_url %}hi@dataforce.solutions{% endblock %}
