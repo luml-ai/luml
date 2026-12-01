@@ -17,7 +17,6 @@ let browser, server, origin
 const peers = {
   Vue: 'vue',
   PrimeVue: 'primevue',
-  LucideVueNext: 'lucide-vue-next',
   aq: 'arquero',
   Arrow: 'apache-arrow',
   marked: 'marked',

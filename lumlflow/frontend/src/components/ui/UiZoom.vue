@@ -19,7 +19,7 @@
 
 <script setup lang="ts">
 import { Button } from 'primevue'
-import { ZoomIn, ZoomOut } from 'lucide-vue-next'
+import { ZoomIn, ZoomOut } from '@lucide/vue'
 
 interface Emits {
   zoomOut: []

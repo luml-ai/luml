@@ -342,7 +342,7 @@ lumlflow/frontend/
 | Routing | Vue Router 4 |
 | UI components | PrimeVue 4 with `@primeuix/themes` |
 | CSS framework | TailwindCSS v4 |
-| Icons | Lucide Vue Next |
+| Icons | Lucide (`@lucide/vue`) |
 | HTTP client | Axios |
 | Schema validation | Zod 4 |
 | Composition utilities | VueUse |

@@ -53,7 +53,7 @@ import { simpleSuccessToast } from '@/lib/primevue/data/toasts'
 import UserToolbar from '../user/UserToolbar.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useUserStore } from '@/stores/user'
-import { X, Menu } from 'lucide-vue-next'
+import { X, Menu } from '@lucide/vue'
 import OrganizationManagePopover from '../organizations/OrganizationManagePopover.vue'
 import OrbitManagePopover from '../orbits/OrbitManagePopover.vue'
 

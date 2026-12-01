@@ -8,7 +8,7 @@
 
 <script setup lang="ts">
 import type { KernelState } from '@/api/slices/workspace/workspace.interface'
-import { Bot } from 'lucide-vue-next'
+import { Bot } from '@lucide/vue'
 import { computed } from 'vue'
 import { formatUpdatedAgo } from '@/helpers/date'
 

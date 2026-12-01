@@ -10,7 +10,7 @@
 
 <script setup lang="ts">
 import { Button } from 'primevue'
-import { Plus } from 'lucide-vue-next'
+import { Plus } from '@lucide/vue'
 import { ref } from 'vue'
 import CreateLaneDialog from './CreateLaneDialog.vue'
 

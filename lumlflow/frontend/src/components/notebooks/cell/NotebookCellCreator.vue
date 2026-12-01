@@ -55,7 +55,7 @@
 <script setup lang="ts">
 import type { DialogPassThroughOptions } from 'primevue'
 import { Button, Dialog, InputText, Message } from 'primevue'
-import { Plus } from 'lucide-vue-next'
+import { Plus } from '@lucide/vue'
 import { ref } from 'vue'
 import { Form, FormField, type FormSubmitEvent } from '@primevue/forms'
 import { zodResolver } from '@primevue/forms/resolvers/zod'

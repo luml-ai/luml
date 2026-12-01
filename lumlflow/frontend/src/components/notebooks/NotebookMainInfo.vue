@@ -56,7 +56,7 @@
 </template>
 
 <script setup lang="ts">
-import { ArrowRightToLine, History, ListTree } from 'lucide-vue-next'
+import { ArrowRightToLine, History, ListTree } from '@lucide/vue'
 import { Tag } from 'primevue'
 import { computed } from 'vue'
 import { useFlowStore } from '@/store/flow'

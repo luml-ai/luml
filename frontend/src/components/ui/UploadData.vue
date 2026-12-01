@@ -76,7 +76,7 @@
 import { computed } from 'vue'
 import { useToast } from 'primevue'
 import { simpleErrorToast } from '@/lib/primevue/data/toasts'
-import { ExternalLink, X, Check } from 'lucide-vue-next'
+import { ExternalLink, X, Check } from '@lucide/vue'
 import CSVIcon from '@/assets/img/icons/csv.svg'
 import FileInput from '@/components/ui/FileInput.vue'
 

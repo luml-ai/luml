@@ -27,7 +27,7 @@
 import { ref, watch } from 'vue'
 import { Dialog, InputText, InputGroup, InputGroupAddon, Button, useToast } from 'primevue'
 import type { DialogPassThroughOptions } from 'primevue'
-import { Copy } from 'lucide-vue-next'
+import { Copy } from '@lucide/vue'
 import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
 import type { OrbitSecret } from '@/lib/api/orbit-secrets/interfaces'
 import { useSecretsStore } from '@/stores/orbit-secrets'

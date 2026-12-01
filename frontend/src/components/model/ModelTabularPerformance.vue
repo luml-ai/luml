@@ -32,7 +32,7 @@
 
 <script setup lang="ts">
 import { getRadialBarOptions } from '@/lib/apex-charts/apex-charts'
-import { Info } from 'lucide-vue-next'
+import { Info } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { getMetricsCards } from '@/helpers/helpers'
 import MetricCard from '../ui/MetricCard.vue'

@@ -45,7 +45,7 @@
 
 <script setup lang="ts">
 import { useEventListener, useIntervalFn } from '@vueuse/core'
-import { TriangleAlert } from 'lucide-vue-next'
+import { TriangleAlert } from '@lucide/vue'
 import { Message, useConfirm, useToast } from 'primevue'
 import { computed, onMounted, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import {

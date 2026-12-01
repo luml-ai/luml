@@ -1,5 +1,5 @@
 import { zodResolver } from '@primevue/forms/resolvers/zod'
-import { Smile, Target, ThumbsDown, ThumbsUp } from 'lucide-vue-next'
+import { Smile, Target, ThumbsDown, ThumbsUp } from '@lucide/vue'
 import { z } from 'zod'
 import { AnnotationKind, AnnotationValueType } from '../annotations.interface'
 

@@ -9,7 +9,7 @@ import {
   Table2,
   Workflow,
   type LucideIcon,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import type {
   NotebookAssetType,
   NotebookHealthState,

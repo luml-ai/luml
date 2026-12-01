@@ -44,7 +44,7 @@
 import LayoutHeader from '@/components/layout/LayoutHeader.vue'
 import LayoutSidebar from '@/components/layout/LayoutSidebar.vue'
 import { Tabs, TabList, Tab, type TabPassThroughOptions } from 'primevue'
-import { LayoutDashboard, FolderDot, ScanEye } from 'lucide-vue-next'
+import { LayoutDashboard, FolderDot, ScanEye } from '@lucide/vue'
 import { computed } from 'vue'
 
 type Props = {

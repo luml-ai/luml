@@ -74,7 +74,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { Breadcrumb, Button } from 'primevue'
-import { PowerOff, TriangleAlert, Clock, RefreshCw } from 'lucide-vue-next'
+import { PowerOff, TriangleAlert, Clock, RefreshCw } from '@lucide/vue'
 import { useMonitoringStore, MONITORING_SESSION_EXPIRED_MESSAGE } from '@/stores/monitoring'
 import { useThemeStore } from '@/stores/theme'
 import { MonitoringIneligibilityReason } from '@/lib/api/monitoring/interfaces'

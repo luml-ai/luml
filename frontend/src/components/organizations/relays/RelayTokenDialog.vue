@@ -53,7 +53,7 @@
 <script setup lang="ts">
 import type { DialogPassThroughOptions } from 'primevue'
 import { Dialog, InputText, InputGroup, InputGroupAddon, Button, useToast } from 'primevue'
-import { Copy } from 'lucide-vue-next'
+import { Copy } from '@lucide/vue'
 import { simpleSuccessToast } from '@/lib/primevue/data/toasts'
 import { computed } from 'vue'
 

@@ -10,7 +10,7 @@
 </template>
 
 <script setup lang="ts">
-import { PenLine } from 'lucide-vue-next'
+import { PenLine } from '@lucide/vue'
 import TableEditColumns from '../table/TableEditColumns.vue'
 
 type Props = {

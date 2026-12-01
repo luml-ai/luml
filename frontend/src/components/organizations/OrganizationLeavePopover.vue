@@ -8,7 +8,7 @@
 
 <script setup lang="ts">
 import { Button, useConfirm, useToast } from 'primevue'
-import { LogOut } from 'lucide-vue-next'
+import { LogOut } from '@lucide/vue'
 import { useOrganizationStore } from '@/stores/organization'
 import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
 import { leaveOrganizationConfirmOptions } from '@/lib/primevue/data/confirm'

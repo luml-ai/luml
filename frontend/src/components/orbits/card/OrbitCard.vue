@@ -60,7 +60,7 @@
 <script setup lang="ts">
 import type { Orbit as OrbitType } from '@/lib/api/api.interfaces'
 import { ref } from 'vue'
-import { Plus, Lock, Orbit, EllipsisVertical } from 'lucide-vue-next'
+import { Plus, Lock, Orbit, EllipsisVertical } from '@lucide/vue'
 import { Button } from 'primevue'
 import OrbitEditor from '../editor/OrbitEditor.vue'
 import UiId from '@/components/ui/UiId.vue'

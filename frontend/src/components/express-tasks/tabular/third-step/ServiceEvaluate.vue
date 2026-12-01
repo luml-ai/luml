@@ -79,7 +79,7 @@
 <script setup lang="ts">
 import { Tasks, type TrainingImportance } from '@/lib/data-processing/interfaces'
 import { computed, onBeforeMount, ref } from 'vue'
-import { WandSparkles, Info, LogOut } from 'lucide-vue-next'
+import { WandSparkles, Info, LogOut } from '@lucide/vue'
 import { getBarOptions } from '@/lib/apex-charts/apex-charts'
 import { getTopFeaturesTitle } from '@/helpers/text'
 import { table } from 'arquero'

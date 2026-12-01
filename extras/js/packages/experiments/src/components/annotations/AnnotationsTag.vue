@@ -7,7 +7,7 @@
 
 <script setup lang="ts">
 import { Tag } from 'primevue'
-import { Pencil } from 'lucide-vue-next'
+import { Pencil } from '@lucide/vue'
 
 interface Props {
   count: number

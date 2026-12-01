@@ -32,7 +32,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import FileInput from '../ui/FileInput.vue'
-import { ArrowRight } from 'lucide-vue-next'
+import { ArrowRight } from '@lucide/vue'
 import { predictErrorToast } from '@/lib/primevue/data/toasts'
 import { useToast } from 'primevue'
 

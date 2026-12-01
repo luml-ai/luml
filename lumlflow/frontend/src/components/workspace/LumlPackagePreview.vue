@@ -103,7 +103,7 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
 import { Button, Dialog, Tab, TabList, Tabs } from 'primevue'
-import { File, FlaskConical, Folder } from 'lucide-vue-next'
+import { File, FlaskConical, Folder } from '@lucide/vue'
 import { stringify } from 'yaml'
 import { FilePreview } from '@luml/attachments'
 import { workspaceApi } from '@/api/slices/workspace/workspace.api'

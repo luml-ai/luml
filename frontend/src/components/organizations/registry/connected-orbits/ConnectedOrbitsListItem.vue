@@ -13,7 +13,7 @@
 <script setup lang="ts">
 import type { Orbit } from '@/lib/api/api.interfaces'
 import { cutStringOnMiddle } from '@/helpers/helpers'
-import { Orbit as OrbitIcon } from 'lucide-vue-next'
+import { Orbit as OrbitIcon } from '@lucide/vue'
 import UiCopyButton from '@/components/ui/UiCopyButton.vue'
 
 type Props = {

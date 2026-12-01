@@ -33,7 +33,7 @@
 <script setup lang="ts">
 import { simpleErrorToast } from '@/lib/primevue/data/toasts'
 import { useLineageStore } from '@/stores/lineage'
-import { Undo } from 'lucide-vue-next'
+import { Undo } from '@lucide/vue'
 import { Button, useToast } from 'primevue'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { getErrorMessage } from '@/helpers/helpers'

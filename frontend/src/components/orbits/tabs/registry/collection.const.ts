@@ -1,6 +1,6 @@
 import type { DialogPassThroughOptions, MultiSelectPassThroughOptions } from 'primevue'
 import { OrbitCollectionTypeEnum } from '@/lib/api/orbit-collections/interfaces'
-import { CircuitBoard, FileChartColumn, FlaskConical, Package } from 'lucide-vue-next'
+import { CircuitBoard, FileChartColumn, FlaskConical, Package } from '@lucide/vue'
 
 export const COLLECTION_CREATOR_DIALOG_PT: DialogPassThroughOptions = {
   root: {

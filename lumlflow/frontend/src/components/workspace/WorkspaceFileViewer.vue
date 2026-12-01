@@ -138,7 +138,7 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { FilePreview, getFileExtension, getFileType, getPreviewLanguage } from '@luml/attachments'
 import { Button, Card, Message, useToast } from 'primevue'
-import { Check, Copy, Info, Lock, Pencil, X } from 'lucide-vue-next'
+import { Check, Copy, Info, Lock, Pencil, X } from '@lucide/vue'
 import { workspaceApi, WorkspaceRefusedError } from '@/api/slices/workspace/workspace.api'
 import type { WorkspaceFile, WorkspaceFileLock } from '@/api/slices/workspace/workspace.interface'
 import LumlPackagePreview from './LumlPackagePreview.vue'

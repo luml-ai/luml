@@ -45,7 +45,7 @@ import { zodResolver } from '@primevue/forms/resolvers/zod'
 import { useToast } from 'primevue'
 import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
-import { Bolt } from 'lucide-vue-next'
+import { Bolt } from '@lucide/vue'
 import { useConfirm } from 'primevue/useconfirm'
 import {
   deleteTrackEntryConfirmOptions,

@@ -41,7 +41,7 @@
 <script setup lang="ts">
 import type { DialogPassThroughOptions } from 'primevue'
 import { Dialog, InputText, InputGroup, InputGroupAddon, Button, useToast } from 'primevue'
-import { Copy, CopyCheck } from 'lucide-vue-next'
+import { Copy, CopyCheck } from '@lucide/vue'
 import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useOrbitsStore } from '@/stores/orbits'

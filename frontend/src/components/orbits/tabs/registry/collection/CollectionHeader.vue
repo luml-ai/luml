@@ -26,7 +26,7 @@
 
 <script setup lang="ts">
 import { Button, Dialog } from 'primevue'
-import { Info, Plus } from 'lucide-vue-next'
+import { Info, Plus } from '@lucide/vue'
 import { ref } from 'vue'
 import UiId from '@/components/ui/UiId.vue'
 

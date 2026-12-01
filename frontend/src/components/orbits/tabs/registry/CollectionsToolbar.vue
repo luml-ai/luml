@@ -68,7 +68,7 @@
 <script setup lang="ts">
 import type { OrbitCollectionTypeEnum } from '@/lib/api/orbit-collections/interfaces'
 import { IconField, InputText, InputIcon, MultiSelect, Button } from 'primevue'
-import { Search, X } from 'lucide-vue-next'
+import { Search, X } from '@lucide/vue'
 import { COLLECTION_TYPE_OPTIONS, COLLECTION_TYPE_SELECT_PT } from './collection.const'
 import { useCollectionsStore } from '@/stores/collections'
 import UiRichTagsSelect from '@/components/ui/UiRichTagsSelect.vue'

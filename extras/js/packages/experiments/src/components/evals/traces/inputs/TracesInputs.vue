@@ -31,7 +31,7 @@
 
 <script setup lang="ts">
 import type { ModelsInfo } from '@/interfaces/interfaces'
-import { CircleArrowDown } from 'lucide-vue-next'
+import { CircleArrowDown } from '@lucide/vue'
 import { Select } from 'primevue'
 import { computed, ref, watch } from 'vue'
 import { useEvalsStore } from '@/store/evals'

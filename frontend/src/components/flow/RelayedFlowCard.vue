@@ -35,7 +35,7 @@
 import type { Flow } from '@/lib/api/flows/interfaces'
 import { computed, ref } from 'vue'
 import { Button, useConfirm, useToast } from 'primevue'
-import { ExternalLink, Trash2 } from 'lucide-vue-next'
+import { ExternalLink, Trash2 } from '@lucide/vue'
 import { api } from '@/lib/api'
 import { LiveSessionStatusEnum } from '@/lib/api/live-sessions/interfaces'
 import { useFlowsStore } from '@/stores/flows'

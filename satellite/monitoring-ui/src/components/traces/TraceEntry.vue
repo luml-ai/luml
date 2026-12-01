@@ -53,7 +53,7 @@
 <script setup lang="ts">
 import { computed, shallowRef, useId } from 'vue'
 import { Button, Dialog } from 'primevue'
-import { Maximize2, Minimize2 } from 'lucide-vue-next'
+import { Maximize2, Minimize2 } from '@lucide/vue'
 import { formatTraceValue, getTraceValueStats } from '@/utils/traces'
 import { TRACE_DIALOG_GAP } from '@/constants/traces'
 import { useNestedDialog } from '@/composables/useNestedDialog'

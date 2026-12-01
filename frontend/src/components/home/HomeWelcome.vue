@@ -24,7 +24,7 @@
 
 <script setup lang="ts">
 import { useAuthStore } from '@/stores/auth'
-import { Sparkles } from 'lucide-vue-next'
+import { Sparkles } from '@lucide/vue'
 
 defineProps<{ showQuickStart: boolean }>()
 

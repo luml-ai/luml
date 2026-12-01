@@ -85,7 +85,7 @@ let latestSpansRequest = 0
 </script>
 
 <script setup lang="ts">
-import { CircuitBoard, FileText, Minimize2, Maximize2, ListTree } from 'lucide-vue-next'
+import { CircuitBoard, FileText, Minimize2, Maximize2, ListTree } from '@lucide/vue'
 import { Button, useToast } from 'primevue'
 import { computed, onBeforeMount, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useEvalsStore } from '@/store/evals'

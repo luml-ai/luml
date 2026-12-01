@@ -68,7 +68,7 @@
 <script setup lang="ts">
 import { useOrganizationStore } from '@/stores/organization'
 import { Button, useToast } from 'primevue'
-import { Bolt, Plus } from 'lucide-vue-next'
+import { Bolt, Plus } from '@lucide/vue'
 import { PermissionEnum, type OrbitDetails } from '@/lib/api/api.interfaces'
 import { computed, ref } from 'vue'
 import { useOrbitsStore } from '@/stores/orbits'

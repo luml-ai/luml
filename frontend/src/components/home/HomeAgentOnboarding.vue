@@ -33,7 +33,7 @@
 </template>
 
 <script setup lang="ts">
-import { ArrowUpRight } from 'lucide-vue-next'
+import { ArrowUpRight } from '@lucide/vue'
 import UiCopyButton from '@/components/ui/UiCopyButton.vue'
 
 const ONBOARDING_PROMPT =

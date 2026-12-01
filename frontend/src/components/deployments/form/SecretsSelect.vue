@@ -33,7 +33,7 @@
 <script setup lang="ts">
 import type { OrbitSecret } from '@/lib/api/orbit-secrets/interfaces'
 import { Select, Button } from 'primevue'
-import { Plus } from 'lucide-vue-next'
+import { Plus } from '@lucide/vue'
 import { ref } from 'vue'
 import SecretCreator from '@/components/orbit-secrets/SecretCreator.vue'
 

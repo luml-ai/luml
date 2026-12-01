@@ -15,7 +15,7 @@
 </template>
 
 <script setup lang="ts">
-import { Folders, Plus } from 'lucide-vue-next'
+import { Folders, Plus } from '@lucide/vue'
 import { useAuthStore } from '@/stores/auth'
 import { useCollectionsStore } from '@/stores/collections'
 import { useTracksStore } from '@/stores/tracks'

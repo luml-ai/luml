@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { InputText, Button } from 'primevue'
-import { FolderOpen, ArrowUp, Folder, Github, Check } from 'lucide-vue-next'
+import { FolderOpen, ArrowUp, Folder, Check } from '@lucide/vue'
+import { GithubIcon } from '@/components/icons/github-icon'
 import { api } from '@/lib/api'
 import type { BrowseEntry } from '@/lib/api/prisma/prisma.interfaces'
 import { getErrorMessage } from '@/helpers/helpers'
@@ -94,7 +95,7 @@ async function navigateTo(path: string) {
             class="browse-item"
             @click="navigateTo(dir.path)"
           >
-            <component :is="dir.is_git ? Github : Folder" :size="14" />
+            <component :is="dir.is_git ? GithubIcon : Folder" :size="14" />
             <span class="dir-name">{{ dir.name }}</span>
             <Button
               v-if="dir.is_git"

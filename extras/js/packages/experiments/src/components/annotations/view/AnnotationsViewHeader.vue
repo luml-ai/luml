@@ -13,7 +13,7 @@
 </template>
 
 <script setup lang="ts">
-import { Pencil, EyeOff } from 'lucide-vue-next'
+import { Pencil, EyeOff } from '@lucide/vue'
 import { Button } from 'primevue'
 
 interface Emits {

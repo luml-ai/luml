@@ -33,7 +33,7 @@
 import { ref } from 'vue'
 import SelectButton from 'primevue/selectbutton'
 import Button from 'primevue/button'
-import { RotateCcw } from 'lucide-vue-next'
+import { RotateCcw } from '@lucide/vue'
 import { useFiltersStore } from '@/store/filters'
 import { AUTO_REFRESH_OPTIONS } from '@/constants/filters'
 

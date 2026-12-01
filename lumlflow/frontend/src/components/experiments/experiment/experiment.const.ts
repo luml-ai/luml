@@ -1,5 +1,5 @@
 import type { Experiment } from '@/store/experiments/experiments.interface'
-import { Check, CircleX, Timer } from 'lucide-vue-next'
+import { Check, CircleX, Timer } from '@lucide/vue'
 
 export const BREADCRUMBS_PT = {
   root: {

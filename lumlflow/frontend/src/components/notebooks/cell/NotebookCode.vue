@@ -70,7 +70,7 @@ import type { NotebookCodeProps } from '@/components/notebooks/cell/cell.interfa
 import { computed, onUnmounted, ref, useId, watch } from 'vue'
 import { Button, Message } from 'primevue'
 import { useToast } from 'primevue/usetoast'
-import { Pencil } from 'lucide-vue-next'
+import { Pencil } from '@lucide/vue'
 import { errorToast, successToast } from '@/toasts'
 import { useFlowStore, type CellEditContext } from '@/store/flow'
 import { useCellPanelPayload } from '@/composables/useCellPanelPayload'

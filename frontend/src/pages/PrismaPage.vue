@@ -2,7 +2,7 @@
 import { ref, computed, provide, watch, onMounted } from 'vue'
 import { useRoute, useRouter, RouterView } from 'vue-router'
 import { Tabs, TabList, Tab, Button, Dialog, Tag } from 'primevue'
-import { KanbanSquare, FolderGit, Plus, Monitor, Terminal } from 'lucide-vue-next'
+import { KanbanSquare, FolderGit, Plus, Monitor, Terminal } from '@lucide/vue'
 import type { AgentRepository } from '@/lib/api/prisma/prisma.interfaces'
 import { api } from '@/lib/api'
 import { usePrismaStore } from '@/stores/prisma'

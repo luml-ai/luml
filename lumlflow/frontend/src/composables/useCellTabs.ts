@@ -1,6 +1,6 @@
 import type { CellSummary, PreviewBlock } from '@/api/slices/workspace/workspace.interface'
 import type { CellTab } from '@/components/notebooks/cell/cell.interface'
-import { CodeXml, NotebookText, Scroll } from 'lucide-vue-next'
+import { CodeXml, NotebookText, Scroll } from '@lucide/vue'
 import { computed, ref, toValue, watch, type MaybeRefOrGetter } from 'vue'
 import { useFlowStore } from '@/store/flow'
 import { capitalize } from '@/helpers/string'

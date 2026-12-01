@@ -53,7 +53,7 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { Skeleton, useToast } from 'primevue'
-import { ChartSpline, Plus } from 'lucide-vue-next'
+import { ChartSpline, Plus } from '@lucide/vue'
 import { useFlowsStore } from '@/stores/flows'
 import { isLocalFlowReachable, localFlowKey, useLocalFlowsStore } from '@/stores/local-flows'
 import { useOrbitsStore } from '@/stores/orbits'

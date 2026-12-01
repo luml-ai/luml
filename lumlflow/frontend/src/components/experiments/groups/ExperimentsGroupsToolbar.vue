@@ -22,7 +22,7 @@
 
 <script setup lang="ts">
 import { InputText, IconField, InputIcon } from 'primevue'
-import { Search } from 'lucide-vue-next'
+import { Search } from '@lucide/vue'
 import { ref, watch } from 'vue'
 import { useGroupsStore } from '@/store/groups'
 import ExperimentsGroupButtons from './ExperimentsGroupButtons.vue'

@@ -36,7 +36,7 @@ import { trainingErrorToast } from '@/lib/primevue/data/toasts'
 
 import type { BaseProviderInfo, ProviderSetting } from '@/lib/promt-fusion/prompt-fusion.interfaces'
 import { Button } from 'primevue'
-import { Bolt } from 'lucide-vue-next'
+import { Bolt } from '@lucide/vue'
 import { ProviderStatus, ProvidersEnum } from '@/lib/promt-fusion/prompt-fusion.interfaces'
 import { computed, onBeforeMount, onUnmounted, ref } from 'vue'
 import { saveProviderSettings } from '@/lib/promt-fusion/provider-settings.storage'

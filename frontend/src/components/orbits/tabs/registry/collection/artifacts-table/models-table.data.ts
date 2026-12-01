@@ -4,7 +4,7 @@ import type {
   DialogPassThroughOptions,
 } from 'primevue'
 import { ArtifactStatusEnum, ArtifactTypeEnum } from '@/lib/api/artifacts/interfaces'
-import { CircuitBoard, FileChartColumn, FlaskConical } from 'lucide-vue-next'
+import { CircuitBoard, FileChartColumn, FlaskConical } from '@lucide/vue'
 
 export const TABLE_PT: DataTablePassThroughOptions = {
   root: {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { Dialog, Button } from 'primevue'
-import { Check } from 'lucide-vue-next'
+import { Check } from '@lucide/vue'
 import type { MergePreview } from '@/lib/api/prisma/prisma.interfaces'
 import { api } from '@/lib/api'
 import { getErrorDetail, getErrorMessage } from '@/helpers/helpers'

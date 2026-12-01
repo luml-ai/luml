@@ -97,7 +97,7 @@ import Button from 'primevue/button'
 import DatePicker from 'primevue/datepicker'
 import Message from 'primevue/message'
 import { RETENTION_DAYS } from '@/constants/filters'
-import { Calendar, ChevronDown } from 'lucide-vue-next'
+import { Calendar, ChevronDown } from '@lucide/vue'
 
 interface CalendarDate {
   day: number

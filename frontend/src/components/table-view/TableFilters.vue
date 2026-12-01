@@ -63,7 +63,7 @@
 import type { ColumnType } from '@/hooks/useDataTable'
 import { computed, ref } from 'vue'
 import { FilterType, type FilterItem } from '@/lib/data-table/interfaces'
-import { Filter, Plus, Trash2 } from 'lucide-vue-next'
+import { Filter, Plus, Trash2 } from '@lucide/vue'
 
 export type FilterDataItem = {
   name: string

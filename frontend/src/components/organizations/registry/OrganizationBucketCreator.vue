@@ -11,7 +11,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { Button } from 'primevue'
-import { Plus } from 'lucide-vue-next'
+import { Plus } from '@lucide/vue'
 import OrganizationBucketDialog from './OrganizationBucketDialog.vue'
 
 const visible = ref(false)

@@ -37,7 +37,7 @@
 <script setup lang="ts">
 import type { Model } from '@/store/experiments/experiments.interface'
 import { Card, DataTable, Column } from 'primevue'
-import { CircuitBoardIcon } from 'lucide-vue-next'
+import { CircuitBoardIcon } from '@lucide/vue'
 import { computed } from 'vue'
 import { getSizeText } from '@/helpers/string'
 import { dateToText } from '@/helpers/date'

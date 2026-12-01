@@ -57,7 +57,7 @@ import type {
 import { computed, ref, watch } from 'vue'
 import { useVueFlow } from '@vue-flow/core'
 import { Button } from 'primevue'
-import { LayoutGrid, Pointer, MousePointer2 } from 'lucide-vue-next'
+import { LayoutGrid, Pointer, MousePointer2 } from '@lucide/vue'
 import UiZoom from '@/components/ui/UiZoom.vue'
 
 defineProps<NotebooksCanvasToolbarProps>()

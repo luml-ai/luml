@@ -14,7 +14,7 @@
 
 <script setup lang="ts">
 import type { SidebarTooltipPlugProps } from '@/components/notebooks/notebooks.interface'
-import { CircleQuestionMark } from 'lucide-vue-next'
+import { CircleQuestionMark } from '@lucide/vue'
 import { Button } from 'primevue'
 
 defineProps<SidebarTooltipPlugProps>()

@@ -55,7 +55,7 @@ import {
   useConfirm,
   type AutoCompleteCompleteEvent,
 } from 'primevue'
-import { Bolt } from 'lucide-vue-next'
+import { Bolt } from '@lucide/vue'
 import { Form, type FormSubmitEvent } from '@primevue/forms'
 import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
 import { deleteCollectionConfirmOptions } from '@/lib/primevue/data/confirm'

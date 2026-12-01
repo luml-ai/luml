@@ -4,7 +4,7 @@ import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import ToastService from 'primevue/toastservice'
 import ConfirmationService from 'primevue/confirmationservice'
-import { Workflow } from 'lucide-vue-next'
+import { Workflow } from '@lucide/vue'
 
 import type { CellSummary } from '@/api/slices/workspace/workspace.interface'
 import type { BranchRecord } from '@/api/slices/workspace/workspace.interface'

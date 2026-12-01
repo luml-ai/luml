@@ -51,7 +51,7 @@
 
 <script setup lang="ts">
 import type { TraceSpan as TraceSpanType } from '@/interfaces/interfaces'
-import { ChevronDown, ChevronRight, History } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight, History } from '@lucide/vue'
 import { computed } from 'vue'
 import { getFormattedTime, getSpanTypeData } from '@/helpers/helpers'
 import AnnotationsTag from '../../../annotations/AnnotationsTag.vue'

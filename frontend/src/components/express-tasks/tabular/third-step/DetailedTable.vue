@@ -103,7 +103,7 @@ import { computed, ref } from 'vue'
 
 import { DataTable, Column, Dialog } from 'primevue'
 
-import { Maximize2, Minimize2, TriangleAlert } from 'lucide-vue-next'
+import { Maximize2, Minimize2, TriangleAlert } from '@lucide/vue'
 
 import { cutStringOnMiddle } from '@/helpers/helpers'
 

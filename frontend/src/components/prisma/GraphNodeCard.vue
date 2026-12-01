@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Terminal } from 'lucide-vue-next'
+import { Terminal } from '@lucide/vue'
 import type { RunNode } from '@/lib/api/prisma/prisma.interfaces'
 import { usePrismaStore } from '@/stores/prisma'
 import { displayStatus } from './board/board.types'

@@ -17,7 +17,7 @@
 </template>
 
 <script setup lang="ts">
-import { Maximize2, Minimize2, RotateCcw } from 'lucide-vue-next'
+import { Maximize2, Minimize2, RotateCcw } from '@lucide/vue'
 import { Button } from 'primevue'
 import { computed } from 'vue'
 import { useLineageStore } from '@/stores/lineage'

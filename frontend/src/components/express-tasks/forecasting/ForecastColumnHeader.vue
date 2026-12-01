@@ -60,7 +60,7 @@ import {
   Hash,
   Layers,
   Target,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { Menu } from 'primevue'
 import { computed, ref } from 'vue'
 import type { ColumnType } from '@/hooks/useDataTable'

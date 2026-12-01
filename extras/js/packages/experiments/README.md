@@ -32,7 +32,7 @@ Vue 3 component library for visualizing and analysing ML experiment snapshots. P
 | `plotly.js-basic-dist-min` | `^3.5.0` |
 | `@sqlite.org/sqlite-wasm` | `^3.53.4-build2` |
 | `arquero` | `^7.2.1` |
-| `lucide-vue-next` | `^0.460.0` |
+| `@lucide/vue` | `^1.84.0` |
 | `marked` | `^16.2.0` |
 | `dompurify` | `^3.2.7` |
 | `github-markdown-css` | `^5.8.1` |
@@ -114,6 +114,8 @@ dist/
 ```
 
 Import styles separately: `import '@luml/experiments/style.css'`
+
+The browser-global UMD script includes its icons, so a page that loads it with a script tag does not supply a Lucide global.
 
 Enable sourcemaps by setting `LUML_BUILD_SOURCEMAP=1` before building.
 

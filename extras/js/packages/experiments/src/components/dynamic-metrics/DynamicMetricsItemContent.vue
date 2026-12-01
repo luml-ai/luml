@@ -27,7 +27,7 @@
 
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { Maximize2 } from 'lucide-vue-next'
+import { Maximize2 } from '@lucide/vue'
 import { Button, ProgressSpinner } from 'primevue'
 import UiCard from '../ui/UiCard.vue'
 import UiScalable from '../ui/UiScalable.vue'

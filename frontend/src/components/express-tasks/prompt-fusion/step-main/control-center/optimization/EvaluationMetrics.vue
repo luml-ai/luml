@@ -44,7 +44,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { EvaluationModesEnum } from '@/lib/promt-fusion/prompt-fusion.interfaces'
-import { Trash2, Plus } from 'lucide-vue-next'
+import { Trash2, Plus } from '@lucide/vue'
 import { v4 as uuid4 } from 'uuid'
 import { promptFusionService } from '@/lib/promt-fusion/PromptFusionService'
 import UiCustomRadio from '@/components/ui/UiCustomRadio.vue'

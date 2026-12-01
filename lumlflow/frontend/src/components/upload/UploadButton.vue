@@ -16,7 +16,7 @@
 <script setup lang="ts">
 import type { UploadModalProps } from './upload.interface'
 import { Button, useToast } from 'primevue'
-import { CloudUploadIcon } from 'lucide-vue-next'
+import { CloudUploadIcon } from '@lucide/vue'
 import { ref } from 'vue'
 import { useAuthStore } from '@/store/auth'
 import { errorToast } from '@/toasts'

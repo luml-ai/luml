@@ -13,6 +13,7 @@ const peers = Object.keys({ ...peerDependencies, ...dependencies })
 const bundledForBrowser = new Set([
   ...peers.filter((peer) => peer.startsWith('@codemirror/')),
   '@lezer/highlight',
+  '@lucide/vue',
   'jsonc-parser',
   'js-yaml',
   'hyparquet',
@@ -56,7 +57,6 @@ export default defineConfig(({ mode }) => {
             vue: 'Vue',
             primevue: 'PrimeVue',
             pinia: 'Pinia',
-            'lucide-vue-next': 'LucideVueNext',
             arquero: 'aq',
             'apache-arrow': 'Arrow',
             'js-yaml': 'jsyaml',

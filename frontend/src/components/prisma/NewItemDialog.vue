@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { Dialog, SelectButton, Button } from 'primevue'
-import { Plus, ListTodo, Waypoints } from 'lucide-vue-next'
+import { Plus, ListTodo, Waypoints } from '@lucide/vue'
 import type { AgentRepository, RunCreate, TaskCreate } from '@/lib/api/prisma/prisma.interfaces'
 import { api } from '@/lib/api'
 import TaskForm from './TaskForm.vue'

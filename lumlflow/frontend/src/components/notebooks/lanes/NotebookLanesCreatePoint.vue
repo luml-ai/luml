@@ -47,7 +47,7 @@
 
 <script setup lang="ts">
 import { Button, InputText, Message, Popover } from 'primevue'
-import { Flag } from 'lucide-vue-next'
+import { Flag } from '@lucide/vue'
 import { ref } from 'vue'
 import { Form, FormField, type FormSubmitEvent } from '@primevue/forms'
 import { zodResolver } from '@primevue/forms/resolvers/zod'

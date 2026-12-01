@@ -40,7 +40,7 @@
 
 <script setup lang="ts">
 import type { TaskData } from './interfaces'
-import { CircleHelp } from 'lucide-vue-next'
+import { CircleHelp } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import SplitButton from 'primevue/splitbutton'

@@ -33,7 +33,7 @@
 
 <script setup lang="ts">
 import { onBeforeMount, onBeforeUnmount, ref } from 'vue'
-import { Play, CloudDownload } from 'lucide-vue-next'
+import { Play, CloudDownload } from '@lucide/vue'
 import ProvidersComponent from '@/components/express-tasks/prompt-fusion/step-main/control-center/providers/index.vue'
 import OptimizationComponent from '@/components/express-tasks/prompt-fusion/step-main/control-center/optimization/index.vue'
 import { promptFusionService } from '@/lib/promt-fusion/PromptFusionService'

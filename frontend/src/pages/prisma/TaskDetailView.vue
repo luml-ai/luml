@@ -2,7 +2,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Button } from 'primevue'
-import { ArrowLeft } from 'lucide-vue-next'
+import { ArrowLeft } from '@lucide/vue'
 import { api } from '@/lib/api'
 import type { AgentTask } from '@/lib/api/prisma/prisma.interfaces'
 import TaskDetail from '@/components/prisma/TaskDetail.vue'

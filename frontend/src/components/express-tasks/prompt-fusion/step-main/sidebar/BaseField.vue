@@ -57,7 +57,7 @@
 </template>
 
 <script setup lang="ts">
-import { Brackets, Trash } from 'lucide-vue-next'
+import { Brackets, Trash } from '@lucide/vue'
 import { PromptFieldTypeEnum, type NodeField } from '../../interfaces'
 
 type Props = {

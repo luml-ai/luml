@@ -122,7 +122,7 @@ import {
   type DataTableSortEvent,
 } from 'primevue'
 import { useSessionStorage } from '@vueuse/core'
-import { ArrowUp } from 'lucide-vue-next'
+import { ArrowUp } from '@lucide/vue'
 import { api } from '@/api'
 import type { Dimensions, TraceRow, TracesResponse } from '@/api/monitoring/interfaces'
 import { useMonitoringData } from '@/composables/useMonitoringData'

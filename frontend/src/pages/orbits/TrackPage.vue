@@ -28,7 +28,7 @@
 <script setup lang="ts">
 import { useOrbitsStore } from '@/stores/orbits'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
-import { Plus } from 'lucide-vue-next'
+import { Plus } from '@lucide/vue'
 import { Button, useToast } from 'primevue'
 import { useArtifactLinksStore } from '@/stores/artifact-links/artifact-links'
 import { useTracksStore } from '@/stores/tracks'

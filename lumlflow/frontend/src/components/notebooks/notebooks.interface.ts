@@ -1,5 +1,5 @@
 import type { CellStaleState, CellSummary } from '@/api/slices/workspace/workspace.interface'
-import type { LucideIcon } from 'lucide-vue-next'
+import type { LucideIcon } from '@lucide/vue'
 
 export type NotebookAssetType = 'graph' | 'model' | 'dataset' | 'experiment' | 'unknown'
 

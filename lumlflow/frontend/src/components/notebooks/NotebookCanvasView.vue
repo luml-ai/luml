@@ -62,7 +62,7 @@ import {
   type NodeMouseEvent,
 } from '@vue-flow/core'
 import { Button } from 'primevue'
-import { Maximize2 } from 'lucide-vue-next'
+import { Maximize2 } from '@lucide/vue'
 import type { CellSummary } from '@/api/slices/workspace/workspace.interface'
 import type {
   CanvasPosition,

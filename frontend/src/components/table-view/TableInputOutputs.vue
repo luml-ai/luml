@@ -35,7 +35,7 @@
 <script setup lang="ts">
 import type { ColumnType, PromptFusionColumn } from '@/hooks/useDataTable'
 import { computed, ref, watch, type FunctionalComponent } from 'vue'
-import { Bolt, CalendarFold, Hash, CaseUpper } from 'lucide-vue-next'
+import { Bolt, CalendarFold, Hash, CaseUpper } from '@lucide/vue'
 import { cutStringOnMiddle } from '@/helpers/helpers'
 import UiCustomRadio from '@/components/ui/UiCustomRadio.vue'
 

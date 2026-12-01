@@ -87,7 +87,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Users, ChevronDown, Plus, Bolt } from 'lucide-vue-next'
+import { Users, ChevronDown, Plus, Bolt } from '@lucide/vue'
 import { Popover, Avatar, Dialog, useToast } from 'primevue'
 import { getErrorMessage } from '@/helpers/helpers'
 import { simpleErrorToast } from '@/lib/primevue/data/toasts'

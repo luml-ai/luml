@@ -23,7 +23,7 @@
 <script setup lang="ts">
 import { AutoComplete, type AutoCompleteCompleteEvent } from 'primevue'
 import { ref, useTemplateRef } from 'vue'
-import { ChevronDown } from 'lucide-vue-next'
+import { ChevronDown } from '@lucide/vue'
 
 interface Props {
   id: string

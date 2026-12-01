@@ -21,7 +21,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Button } from 'primevue'
-import { Maximize2 } from 'lucide-vue-next'
+import { Maximize2 } from '@lucide/vue'
 import UiCard from '../ui/UiCard.vue'
 import UiScalable from '../ui/UiScalable.vue'
 import StaticParametersContent from './StaticParametersContent.vue'

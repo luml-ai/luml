@@ -40,7 +40,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import Message from 'primevue/message'
-import { CircleAlert, Clock, TriangleAlert } from 'lucide-vue-next'
+import { CircleAlert, Clock, TriangleAlert } from '@lucide/vue'
 import type { WorkerHealthResponse } from '@/api/monitoring/interfaces'
 import {
   getRecordingDetail,

@@ -63,7 +63,7 @@ describe('SatellitesApiKeyModal', () => {
     await wrapper.get('button').trigger('click')
     await flushPromises()
 
-    expect(wrapper.find('.lucide-copy-check-icon').exists()).toBe(false)
+    expect(wrapper.find('.lucide-copy-check').exists()).toBe(false)
     expect(addToast).toHaveBeenCalledWith(
       expect.objectContaining({ severity: 'error', detail: 'Failed to copy to clipboard' }),
     )
@@ -100,7 +100,7 @@ describe('SatellitesApiKeyModal', () => {
     expect(wrapper.get('input').element.value).not.toContain('test-satellite-key')
     expect(wrapper.text()).toContain('For security reasons, this key is no longer visible.')
     expect(wrapper.get('button').text()).toBe('Regenerate key')
-    expect(wrapper.find('.lucide-copy-check-icon').exists()).toBe(false)
+    expect(wrapper.find('.lucide-copy-check').exists()).toBe(false)
     expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(1)
   })
 

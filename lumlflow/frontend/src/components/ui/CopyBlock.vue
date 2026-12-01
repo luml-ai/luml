@@ -26,7 +26,7 @@
 
 <script setup lang="ts">
 import { Button } from 'primevue'
-import { Check, Copy } from 'lucide-vue-next'
+import { Check, Copy } from '@lucide/vue'
 import { useCopy } from '@/composables/useCopy'
 
 const props = withDefaults(defineProps<{ value: string; label?: string }>(), { label: 'Copy' })

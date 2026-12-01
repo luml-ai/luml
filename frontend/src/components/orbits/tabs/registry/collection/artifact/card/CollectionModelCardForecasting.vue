@@ -83,7 +83,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Info } from 'lucide-vue-next'
+import { Info } from '@lucide/vue'
 import MetricCard from '@/components/ui/MetricCard.vue'
 import ForecastChart from '@/components/express-tasks/forecasting/evaluate/ForecastChart.vue'
 import { FnnxService } from '@/lib/fnnx/FnnxService'

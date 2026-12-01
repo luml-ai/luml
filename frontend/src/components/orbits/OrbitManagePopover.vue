@@ -86,7 +86,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Orbit, ChevronDown, Plus, Bolt } from 'lucide-vue-next'
+import { Orbit, ChevronDown, Plus, Bolt } from '@lucide/vue'
 import { Popover } from 'primevue'
 import { useOrbitsStore } from '@/stores/orbits'
 import { useOrganizationStore } from '@/stores/organization'

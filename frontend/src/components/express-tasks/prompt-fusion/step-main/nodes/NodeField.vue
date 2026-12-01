@@ -33,7 +33,7 @@ import type { NodeField } from '../../interfaces'
 import { computed, onMounted, ref } from 'vue'
 import { PROMPT_FIELDS_ICONS } from '../../interfaces'
 import { Handle, Position } from '@vue-flow/core'
-import { Brackets } from 'lucide-vue-next'
+import { Brackets } from '@lucide/vue'
 import { useVueFlow } from '@vue-flow/core'
 
 const { edges } = useVueFlow()

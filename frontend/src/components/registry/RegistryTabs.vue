@@ -12,7 +12,7 @@
 </template>
 
 <script setup lang="ts">
-import { Folders, TrainTrack } from 'lucide-vue-next'
+import { Folders, TrainTrack } from '@lucide/vue'
 import { Tabs, TabList, Tab } from 'primevue'
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'

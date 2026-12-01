@@ -42,7 +42,7 @@
 
 <script setup lang="ts">
 import { Button, InputNumber, Popover, SelectButton } from 'primevue'
-import { Bolt } from 'lucide-vue-next'
+import { Bolt } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { useFlowStore } from '@/store/flow'
 import { NOTEBOOK_REACTIVITY_HINTS, NOTEBOOK_REACTIVITY_OPTIONS } from './notebooks.const'

@@ -16,7 +16,7 @@
 
 <script setup lang="ts">
 import Message from 'primevue/message'
-import { Clock } from 'lucide-vue-next'
+import { Clock } from '@lucide/vue'
 import { formatTimestamp } from '@/utils/format'
 
 interface Props {

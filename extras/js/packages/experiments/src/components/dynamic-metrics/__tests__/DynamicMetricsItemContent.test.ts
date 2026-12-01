@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { mount } from '@vue/test-utils'
-import { CircleAlert } from 'lucide-vue-next'
+import { CircleAlert } from '@lucide/vue'
 import DynamicMetricsItemContent from '../DynamicMetricsItemContent.vue'
 
 function mountContent(aggregationSteps: number | null, loading = false) {

@@ -82,7 +82,7 @@
 <script setup lang="ts">
 import type { FilterItem, FilterItemEmits, FilterItemProps } from './filter.interface'
 import { InputText, Select, Button } from 'primevue'
-import { InfoIcon, X } from 'lucide-vue-next'
+import { InfoIcon, X } from '@lucide/vue'
 import { FILTER_OPERATORS } from './filter.const'
 import { computed, watch } from 'vue'
 

@@ -19,7 +19,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { History } from 'lucide-vue-next'
+import { History } from '@lucide/vue'
 import type { TraceSpan } from '@/api/monitoring/interfaces'
 import { formatSpanDuration, getSpanTypeData } from '@/utils/traces'
 import MEllipsis from '@/components/MEllipsis.vue'

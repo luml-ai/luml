@@ -73,7 +73,7 @@ import {
 } from '@/lib/api/api.interfaces'
 import { computed, ref, watch } from 'vue'
 import { InputText, Select, useToast, useConfirm } from 'primevue'
-import { Orbit, Plus } from 'lucide-vue-next'
+import { Orbit, Plus } from '@lucide/vue'
 import { Form, type FormSubmitEvent } from '@primevue/forms'
 import { z } from 'zod'
 import { zodResolver } from '@primevue/forms/resolvers/zod'

@@ -9,7 +9,7 @@
 </template>
 
 <script setup lang="ts">
-import { TrainTrack } from 'lucide-vue-next'
+import { TrainTrack } from '@lucide/vue'
 </script>
 
 <style scoped>

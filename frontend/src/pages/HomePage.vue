@@ -46,7 +46,7 @@ import {
   Notebook,
   SquareCheckBig,
   SquareKanban,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 
 import HomeWelcome from '@/components/home/HomeWelcome.vue'
 import HomeAgentOnboarding from '@/components/home/HomeAgentOnboarding.vue'

@@ -66,7 +66,7 @@
 <script setup lang="ts">
 import { SatelliteStatusEnum, type Satellite } from '@/lib/api/satellites/interfaces'
 import { getLastUpdateText } from '@/helpers/helpers'
-import { Activity, EllipsisVertical, Rocket } from 'lucide-vue-next'
+import { Activity, EllipsisVertical, Rocket } from '@lucide/vue'
 import { Button, Menu } from 'primevue'
 import { useOrbitsStore } from '@/stores/orbits'
 import { PermissionEnum } from '@/lib/api/api.interfaces'

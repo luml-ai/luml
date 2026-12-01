@@ -64,7 +64,7 @@
 <script setup lang="ts">
 import type { JournalTransaction } from '@/api/slices/workspace/workspace.interface'
 import { Accordion, AccordionContent, AccordionHeader, AccordionPanel, useConfirm } from 'primevue'
-import { Flag, History } from 'lucide-vue-next'
+import { Flag, History } from '@lucide/vue'
 import { ref } from 'vue'
 import { useToast } from 'primevue/usetoast'
 import { errorToast, successToast } from '@/toasts'

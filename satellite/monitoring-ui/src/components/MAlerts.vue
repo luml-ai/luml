@@ -24,7 +24,7 @@
 import { computed } from 'vue'
 import type { AlertBanner } from '@/api/monitoring/interfaces'
 import { getAlertKey, getAlertTitle, getOpenAlerts, sortAlertsBySeverity } from '@/utils/alerts'
-import { TriangleAlert } from 'lucide-vue-next'
+import { TriangleAlert } from '@lucide/vue'
 import Card from 'primevue/card'
 import Divider from 'primevue/divider'
 import Tag from 'primevue/tag'

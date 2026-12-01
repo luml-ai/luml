@@ -13,7 +13,7 @@
 <script setup lang="ts">
 import type { TrackEntry } from '@/lib/api/orbit-tracks/interfaces'
 import { computed } from 'vue'
-import { TriangleAlert } from 'lucide-vue-next'
+import { TriangleAlert } from '@lucide/vue'
 
 interface Props {
   artifact: TrackEntry

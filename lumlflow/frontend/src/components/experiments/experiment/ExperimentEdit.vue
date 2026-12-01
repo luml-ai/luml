@@ -36,7 +36,7 @@
 </template>
 
 <script setup lang="ts">
-import { Bolt } from 'lucide-vue-next'
+import { Bolt } from '@lucide/vue'
 import { Button, InputText, useConfirm, useToast } from 'primevue'
 import { Form, FormField, type FormSubmitEvent } from '@primevue/forms'
 import { ref, useId } from 'vue'

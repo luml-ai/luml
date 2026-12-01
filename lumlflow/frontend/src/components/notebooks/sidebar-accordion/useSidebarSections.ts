@@ -1,5 +1,5 @@
 import { computed } from 'vue'
-import { FlaskConical, SquareCode, Timer, CircuitBoard } from 'lucide-vue-next'
+import { FlaskConical, SquareCode, Timer, CircuitBoard } from '@lucide/vue'
 import { useFlowStore } from '@/store/flow'
 import NotebookAccordionCells from './NotebookAccordionCells.vue'
 import NotebookAccordionExperiments from './NotebookAccordionExperiments.vue'

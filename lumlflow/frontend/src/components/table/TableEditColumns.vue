@@ -48,7 +48,7 @@
 </template>
 
 <script setup lang="ts">
-import { PenLine } from 'lucide-vue-next'
+import { PenLine } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { OverlayBadge, Button, Popover, InputText, ToggleSwitch, Divider, Checkbox } from 'primevue'
 import { cutStringOnMiddle } from '@/helpers/string'

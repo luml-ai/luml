@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { Tag } from 'primevue'
-import { Plus } from 'lucide-vue-next'
+import { Plus } from '@lucide/vue'
 import draggable from 'vuedraggable'
 import type { AgentRepository } from '@/lib/api/prisma/prisma.interfaces'
 import type { BoardItem } from './board.types'

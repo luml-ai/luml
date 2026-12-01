@@ -23,7 +23,7 @@
 
 <script setup lang="ts">
 import type { Annotation, UpdateAnnotationPayload } from './annotations.interface'
-import { PencilIcon } from 'lucide-vue-next'
+import { PencilIcon } from '@lucide/vue'
 import { Button, useToast } from 'primevue'
 import { useAnnotationsStore } from '@/store/annotations'
 import { computed, ref } from 'vue'

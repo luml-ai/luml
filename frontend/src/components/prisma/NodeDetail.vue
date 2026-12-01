@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { Tag, Button } from 'primevue'
-import { Terminal, X, TrendingUp, ExternalLink } from 'lucide-vue-next'
+import { Terminal, X, TrendingUp, ExternalLink } from '@lucide/vue'
 import { usePrismaStore } from '@/stores/prisma'
 import { displayStatus } from './board/board.types'
 import { api } from '@/lib/api'

@@ -97,7 +97,7 @@ vi.mock('@/lib/primevue/data/toasts', () => ({
   simpleSuccessToast: vi.fn(),
 }))
 
-vi.mock('lucide-vue-next', () => ({
+vi.mock('@lucide/vue', () => ({
   Plus: { template: '<span>+</span>' },
 }))
 describe('OrbitCreator', () => {

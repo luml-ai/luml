@@ -17,7 +17,7 @@
 
 <script setup lang="ts">
 import { Tag } from 'primevue'
-import { Tag as TagIcon } from 'lucide-vue-next'
+import { Tag as TagIcon } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 
 type Props = {

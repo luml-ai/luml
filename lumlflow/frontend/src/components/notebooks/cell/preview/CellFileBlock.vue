@@ -9,7 +9,7 @@
 <script setup lang="ts">
 import type { CellFileBlockProps } from './preview.interface'
 import { computed } from 'vue'
-import { Paperclip } from 'lucide-vue-next'
+import { Paperclip } from '@lucide/vue'
 import { getSizeText } from '@/helpers/string'
 
 const props = defineProps<CellFileBlockProps>()

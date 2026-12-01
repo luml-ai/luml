@@ -17,7 +17,7 @@
 
 <script setup lang="ts">
 import { ROUTE_NAMES } from '@/router/router.const'
-import { LayoutDashboard, Table2, Braces, Paperclip, ListTree } from 'lucide-vue-next'
+import { LayoutDashboard, Table2, Braces, Paperclip, ListTree } from '@lucide/vue'
 import { Tabs, TabList, Tab } from 'primevue'
 import { useRoute, useRouter } from 'vue-router'
 import { computed } from 'vue'
