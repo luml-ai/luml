@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select
 
 from luml.infra.exceptions import (
     ApplicationError,
@@ -15,6 +15,9 @@ from luml.schemas.organization import OrgRole, OwnershipTransfer
 
 
 class OwnershipTransferRepository(RepositoryBase):
+    request_lifetime = timedelta(days=7)
+    notice_lifetime = timedelta(days=7)
+
     async def create(
         self, organization_id: UUID, sender_id: UUID, member_id: UUID
     ) -> OwnershipTransfer:
@@ -46,13 +49,19 @@ class OwnershipTransferRepository(RepositoryBase):
                 raise ApplicationError("Choose another member as the new owner.")
             now = datetime.now(UTC)
             await session.execute(
-                update(OwnershipTransferOrm)
-                .where(
+                delete(OwnershipTransferOrm).where(
                     OwnershipTransferOrm.organization_id == organization_id,
-                    OwnershipTransferOrm.status == "pending",
                     OwnershipTransferOrm.expires_at <= now,
                 )
-                .values(status="expired")
+            )
+            await session.execute(
+                delete(OwnershipTransferOrm).where(
+                    OwnershipTransferOrm.id.in_(
+                        select(OwnershipTransferOrm.id)
+                        .where(OwnershipTransferOrm.expires_at <= now)
+                        .with_for_update(skip_locked=True)
+                    )
+                )
             )
             pending = await session.scalar(
                 select(OwnershipTransferOrm.id).where(
@@ -73,7 +82,7 @@ class OwnershipTransferRepository(RepositoryBase):
                 sender_email=sender.user.email,
                 recipient_email=recipient.user.email,
                 created_at=now,
-                expires_at=now + timedelta(days=7),
+                expires_at=now + self.request_lifetime,
             )
             session.add(request)
             await session.flush()
@@ -154,20 +163,26 @@ class OwnershipTransferRepository(RepositoryBase):
                     .where(OrganizationMemberOrm.id == request.recipient_member_id)
                     .with_for_update()
                 )
-                if request.expires_at <= datetime.now(UTC):
-                    request.status = "expired"
-                elif (
-                    sender is None
+                now = datetime.now(UTC)
+                if (
+                    request.expires_at <= now
+                    or sender is None
                     or sender.role != OrgRole.OWNER
                     or recipient is None
                     or recipient.role == OrgRole.OWNER
                 ):
-                    request.status = "cancelled"
+                    await session.delete(request)
+                elif action == "cancelled":
+                    outcome = OwnershipTransfer.model_validate(request).model_copy(
+                        update={"status": action}
+                    )
+                    await session.delete(request)
                 else:
                     if action == "accepted":
                         sender.role = OrgRole.ADMIN
                         recipient.role = OrgRole.OWNER
                     request.status = action
+                    request.expires_at = now + self.notice_lifetime
                     outcome = OwnershipTransfer.model_validate(request)
         if outcome is None:
             raise ApplicationError(
@@ -179,15 +194,18 @@ class OwnershipTransferRepository(RepositoryBase):
         self, organization_id: UUID, user_id: UUID
     ) -> list[OwnershipTransfer]:
         async with self._get_session() as session, session.begin():
+            now = datetime.now(UTC)
             requests = await session.scalars(
-                update(OwnershipTransferOrm)
+                delete(OwnershipTransferOrm)
                 .where(
                     OwnershipTransferOrm.organization_id == organization_id,
                     OwnershipTransferOrm.sender_id == user_id,
                     OwnershipTransferOrm.status.in_(["accepted", "declined"]),
-                    OwnershipTransferOrm.notice_read.is_(False),
                 )
-                .values(notice_read=True)
                 .returning(OwnershipTransferOrm)
             )
-            return [OwnershipTransfer.model_validate(request) for request in requests]
+            return [
+                OwnershipTransfer.model_validate(request)
+                for request in requests
+                if request.expires_at > now
+            ]

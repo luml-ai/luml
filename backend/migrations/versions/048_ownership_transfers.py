@@ -45,7 +45,6 @@ def upgrade() -> None:
         sa.Column("status", sa.String(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("notice_read", sa.Boolean(), nullable=False),
     )
     op.create_index(
         "ix_ownership_transfers_recipient_id", "ownership_transfers", ["recipient_id"]
@@ -61,7 +60,7 @@ def upgrade() -> None:
     op.execute("""
         CREATE FUNCTION close_member_ownership_transfers() RETURNS trigger AS $$
         BEGIN
-            UPDATE ownership_transfers SET status = 'cancelled'
+            DELETE FROM ownership_transfers
             WHERE recipient_member_id = OLD.id AND status = 'pending';
             RETURN OLD;
         END;
