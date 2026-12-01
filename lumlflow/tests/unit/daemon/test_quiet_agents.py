@@ -340,7 +340,7 @@ async def test_a_hello_neither_revives_a_quiet_session_nor_writes_a_journal(
 async def test_a_hello_is_refused_over_http_and_leaves_no_presence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import httpx
+    import httpx2 as httpx
     from lumlflow.flow.daemon import web
 
     root = make_workspace(tmp_path / "project")

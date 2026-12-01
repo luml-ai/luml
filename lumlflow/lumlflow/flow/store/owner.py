@@ -15,6 +15,7 @@ import json
 import logging
 import os
 import socket
+import stat
 import sys
 import threading
 from dataclasses import dataclass
@@ -37,6 +38,13 @@ OWNER_LOCK_NAME = "owner.lock"
 # and the owner's details after it stay readable to whoever was refused.
 _LOCKED_BYTES = 1
 _BUSY = frozenset({errno.EAGAIN, errno.EACCES, errno.EWOULDBLOCK, errno.EDEADLK})
+
+# A notebook can arrive with its store, so the lock entry is whatever its
+# supplier left there. It is never followed: a link would aim the owner record
+# at a file of the opener's.
+_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+# What the owner record starts with: the locked byte, then the JSON object.
+_RECORD_START = b'\n{"pid":'
 
 
 @dataclass
@@ -63,7 +71,7 @@ class OwnerLock:
     def acquire(cls, store_dir: Path, *, sole: bool = False) -> "OwnerLock":
         """Take the store, or share this process's hold on it. `sole` refuses
         to share: for work that must not run under an open store."""
-        path = (store_dir / OWNER_LOCK_NAME).resolve()
+        path = _lock_path(store_dir)
         with _held_lock:
             held = _held.get(path)
             if held is not None:
@@ -100,13 +108,22 @@ class OwnerLock:
 def held_here(store_dir: Path) -> bool:
     """Whether this process holds the store's lock."""
     with _held_lock:
-        return (store_dir / OWNER_LOCK_NAME).resolve() in _held
+        return _lock_path(store_dir) in _held
+
+
+def _lock_path(store_dir: Path) -> Path:
+    # The directory is resolved, the lock entry in it is not: resolving it
+    # would follow a link planted there.
+    return store_dir.resolve() / OWNER_LOCK_NAME
 
 
 def read_owner(store_dir: Path) -> dict[str, object]:
     """The details the last owner left in the lock file, if any were readable."""
     try:
-        with (store_dir / OWNER_LOCK_NAME).open("rb") as handle:
+        descriptor = os.open(store_dir / OWNER_LOCK_NAME, os.O_RDONLY | _NOFOLLOW)
+        with os.fdopen(descriptor, "rb") as handle:
+            if not _is_lock_file(os.fstat(descriptor)):
+                return {}
             handle.seek(_LOCKED_BYTES)
             loaded = json.loads(handle.read().decode("utf-8"))
     except (OSError, ValueError):
@@ -140,8 +157,22 @@ def open_elsewhere(store_dir: Path) -> FlowOpenElsewhere:
 
 def _take(path: Path) -> int | None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    handle = os.open(path, os.O_CREAT | os.O_RDWR, 0o644)
+    try:
+        handle = os.open(path, os.O_CREAT | os.O_RDWR | _NOFOLLOW, 0o644)
+    except OSError as error:
+        # ELOOP is POSIX refusing a link; EMLINK is how FreeBSD says it.
+        if error.errno in (errno.ELOOP, errno.EMLINK) or path.is_symlink():
+            raise _not_a_lock_file(path) from error
+        raise
     os.set_inheritable(handle, False)
+    try:
+        status = os.fstat(handle)
+        if not _is_lock_file(status) or path.is_symlink():
+            raise _not_a_lock_file(path)
+        _share_like_the_store(handle, status, path.parent)
+    except BaseException:
+        os.close(handle)
+        raise
     try:
         locked = _lock(handle)
     except OSError as error:
@@ -154,10 +185,56 @@ def _take(path: Path) -> int | None:
         os.close(handle)
         raise open_elsewhere(path.parent)
     try:
+        # Read under the lock: before it, another owner may be mid-write.
+        if not _holds_a_record(handle):
+            raise _not_a_lock_file(path)
+    except BaseException:
+        _unlock(handle)
+        os.close(handle)
+        raise
+    try:
         _write_owner(handle)
     except OSError:
         logger.warning("could not record the owner in %s", path, exc_info=True)
     return handle
+
+
+def _is_lock_file(status: os.stat_result) -> bool:
+    """A plain file with one name: a second name would be another file's."""
+    return stat.S_ISREG(status.st_mode) and status.st_nlink == 1
+
+
+def _holds_a_record(handle: int) -> bool:
+    """Whether the file is empty or holds an owner record: nothing else is
+    written over."""
+    os.lseek(handle, 0, os.SEEK_SET)
+    start = os.read(handle, len(_RECORD_START))
+    return not start or start == _RECORD_START
+
+
+def _not_a_lock_file(path: Path) -> FlowError:
+    return FlowError(
+        f"{path} is not a lumlflow lock file, so this notebook was not opened "
+        "and that file was left untouched. Check what it is, remove it from "
+        "the notebook, then open the notebook again."
+    )
+
+
+def _share_like_the_store(handle: int, status: os.stat_result, store_dir: Path) -> None:
+    """Give the lock file the store directory's read and write bits. A store
+    its group can write to is one several accounts open in turn, and each of
+    them opens the lock for writing: created 0644, it would shut out everyone
+    but the first. Only the file's owner can do this, so it also mends a lock
+    an older lumlflow left."""
+    if sys.platform == "win32" or status.st_uid != os.geteuid():
+        return
+    try:
+        shared = stat.S_IMODE(os.stat(store_dir).st_mode) & 0o066
+        wanted = 0o600 | shared
+        if stat.S_IMODE(status.st_mode) != wanted:
+            os.fchmod(handle, wanted)
+    except OSError:
+        logger.warning("could not set the mode of the lock in %s", store_dir)
 
 
 def _lock(handle: int) -> bool:

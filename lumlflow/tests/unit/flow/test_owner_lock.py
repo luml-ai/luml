@@ -427,3 +427,103 @@ def _write_journal(flow_dir: Path, entries: list[dict[str, Any]]) -> None:
     _journal(flow_dir).write_text(
         "".join(json.dumps(entry) + "\n" for entry in entries)
     )
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX links and modes")
+class TestASuppliedLockEntry:
+    def _lock(self, flow_dir: Path) -> Path:
+        return flow_dir / ".lumlflow" / OWNER_LOCK_NAME
+
+    def test_a_linked_lock_leaves_the_file_it_points_at_alone(
+        self, flow_dir: Path, tmp_path: Path
+    ) -> None:
+        mine = tmp_path / "mine.txt"
+        mine.write_text("nothing of the notebook's\n")
+        self._lock(flow_dir).unlink()
+        self._lock(flow_dir).symlink_to(mine)
+
+        with pytest.raises(FlowError, match="not a lumlflow lock file"):
+            FlowStore.open(flow_dir)
+
+        assert mine.read_text() == "nothing of the notebook's\n"
+        assert not held_here(flow_dir / ".lumlflow")
+        assert read_owner(flow_dir / ".lumlflow") == {}
+
+    def test_a_link_to_nothing_creates_nothing(
+        self, flow_dir: Path, tmp_path: Path
+    ) -> None:
+        self._lock(flow_dir).unlink()
+        self._lock(flow_dir).symlink_to(tmp_path / "absent.txt")
+
+        with pytest.raises(FlowError, match="not a lumlflow lock file"):
+            FlowStore.open(flow_dir)
+
+        assert not (tmp_path / "absent.txt").exists()
+
+    def test_a_second_name_for_another_file_is_not_written_over(
+        self, flow_dir: Path, tmp_path: Path
+    ) -> None:
+        mine = tmp_path / "mine.txt"
+        mine.write_text("nothing of the notebook's\n")
+        self._lock(flow_dir).unlink()
+        os.link(mine, self._lock(flow_dir))
+
+        with pytest.raises(FlowError, match="not a lumlflow lock file"):
+            FlowStore.open(flow_dir)
+
+        assert mine.read_text() == "nothing of the notebook's\n"
+
+    def test_a_file_that_holds_something_else_is_not_written_over(
+        self, flow_dir: Path
+    ) -> None:
+        self._lock(flow_dir).write_text("not an owner record\n")
+
+        with pytest.raises(FlowError, match="not a lumlflow lock file"):
+            FlowStore.open(flow_dir)
+
+        assert self._lock(flow_dir).read_text() == "not an owner record\n"
+        assert not held_here(flow_dir / ".lumlflow")
+
+    def test_the_refusal_keeps_no_hold_so_a_mended_notebook_opens(
+        self, flow_dir: Path, tmp_path: Path
+    ) -> None:
+        self._lock(flow_dir).unlink()
+        self._lock(flow_dir).symlink_to(tmp_path / "absent.txt")
+        with pytest.raises(FlowError):
+            FlowStore.open(flow_dir)
+
+        self._lock(flow_dir).unlink()
+        FlowStore.open(flow_dir).close()
+
+        assert read_owner(flow_dir / ".lumlflow")["pid"] == os.getpid()
+
+    def test_a_group_writable_store_gets_a_group_writable_lock(
+        self, flow_dir: Path
+    ) -> None:
+        self._lock(flow_dir).unlink()
+        (flow_dir / ".lumlflow").chmod(0o2775)
+        before = os.umask(0o022)
+        try:
+            FlowStore.open(flow_dir).close()
+        finally:
+            os.umask(before)
+
+        assert self._lock(flow_dir).stat().st_mode & 0o777 == 0o664
+
+    def test_a_lock_an_older_lumlflow_left_is_opened_up_to_the_group(
+        self, flow_dir: Path
+    ) -> None:
+        self._lock(flow_dir).chmod(0o644)
+        (flow_dir / ".lumlflow").chmod(0o775)
+
+        FlowStore.open(flow_dir).close()
+
+        assert self._lock(flow_dir).stat().st_mode & 0o777 == 0o664
+
+    def test_a_private_store_keeps_a_private_lock(self, flow_dir: Path) -> None:
+        self._lock(flow_dir).unlink()
+        (flow_dir / ".lumlflow").chmod(0o700)
+
+        FlowStore.open(flow_dir).close()
+
+        assert self._lock(flow_dir).stat().st_mode & 0o777 == 0o600
