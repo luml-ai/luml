@@ -115,6 +115,8 @@ dist/
 
 Import styles separately: `import '@luml/experiments/style.css'`
 
+The browser-global UMD script includes its icons, so a page that loads it with a script tag does not supply a Lucide global.
+
 Enable sourcemaps by setting `LUML_BUILD_SOURCEMAP=1` before building.
 
 ---

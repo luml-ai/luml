@@ -9,7 +9,7 @@
     "dev": "vite",
     "build": "run-p type-check \"build-only {@}\" --",
     "preview": "vite preview",
-    "build-only": "vite build",
+    "build-only": "vite build && vite build --mode browser-global",
     "type-check": "vue-tsc --build",
     "test": "vitest",
     "test:ci": "node --test ../../tests/package.test.mjs && vitest run",

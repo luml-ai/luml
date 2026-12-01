@@ -20,25 +20,27 @@ if (packageJson.name === '@luml/experiments') {
   })
 }
 
+const bundledForBrowser = {
+  '@luml/attachments': [
+    ...Object.keys(externals).filter((peer) => peer.startsWith('@codemirror/')),
+    '@lezer/highlight',
+    '@lucide/vue',
+    'jsonc-parser',
+    'js-yaml',
+    'hyparquet',
+    'hyparquet-compressors',
+    ...Object.keys(packageJson.dependencies),
+  ],
+  '@luml/experiments': ['@lucide/vue'],
+}[packageJson.name]
+
 for (const format of ['es', 'umd']) {
   test(`library builds externalize the expected dependencies and subpaths (${format})`, async () => {
-    const browserPreview = packageJson.name === '@luml/attachments' && format === 'umd'
     const { config } = await loadConfigFromFile({
       command: 'build',
-      mode: browserPreview ? 'browser-global' : 'production',
+      mode: format === 'umd' ? 'browser-global' : 'production',
     })
-    const bundled = browserPreview
-      ? [
-          ...Object.keys(externals).filter((peer) => peer.startsWith('@codemirror/')),
-          '@lezer/highlight',
-          '@lucide/vue',
-          'jsonc-parser',
-          'js-yaml',
-          'hyparquet',
-          'hyparquet-compressors',
-          ...Object.keys(packageJson.dependencies),
-        ]
-      : []
+    const bundled = format === 'umd' ? bundledForBrowser : []
     const peers = Object.keys(externals).filter((peer) => !bundled.includes(peer))
     const requests = peers.flatMap((peer) => [peer, `${peer}/packaging-test`])
     const unrelated = `${peers[0]}-unrelated`
@@ -86,13 +88,12 @@ for (const format of ['es', 'umd']) {
 test('UMD builds use the browser globals exposed by peer packages', async () => {
   const { config } = await loadConfigFromFile({
     command: 'build',
-    mode: 'production',
+    mode: 'browser-global',
   })
   const browserGlobals = {
     vue: 'Vue',
     primevue: 'PrimeVue',
     pinia: 'Pinia',
-    '@lucide/vue': 'LucideVue',
     arquero: 'aq',
     dompurify: 'DOMPurify',
     marked: 'marked',
@@ -104,7 +105,9 @@ test('UMD builds use the browser globals exposed by peer packages', async () => 
     'plotly.js-basic-dist-min': 'Plotly',
     axios: 'axios',
   }
-  const peers = Object.keys(browserGlobals).filter((peer) => peer in externals)
+  const peers = Object.keys(browserGlobals).filter(
+    (peer) => peer in externals && !bundledForBrowser.includes(peer),
+  )
   const result = await build({
     configFile: false,
     logLevel: 'silent',

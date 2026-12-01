@@ -57,7 +57,6 @@ export default defineConfig(({ mode }) => {
             vue: 'Vue',
             primevue: 'PrimeVue',
             pinia: 'Pinia',
-            '@lucide/vue': 'LucideVue',
             arquero: 'aq',
             'apache-arrow': 'Arrow',
             'js-yaml': 'jsyaml',
