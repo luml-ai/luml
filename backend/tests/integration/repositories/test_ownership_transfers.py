@@ -151,9 +151,9 @@ async def test_deletion_closes_request(
             recipient.user.id, data.organization.id
         )
     elif removal == "account":
-        await users.delete_user(recipient.user.email)
+        await users.delete_user(recipient.user.id)
     elif removal == "owner_account":
-        await users.delete_user(data.user.email)
+        await users.delete_user(data.user.id)
     else:
         async with AsyncSession(data.engine) as session, session.begin():
             await session.execute(
@@ -293,7 +293,7 @@ async def test_decline_notice_survives_recipient_departure(
     request = await repo.create(data.organization.id, data.user.id, recipient.id)
     await repo.resolve(data.organization.id, request.id, recipient.user.id, "declined")
     if account:
-        await users.delete_user(recipient.user.email)
+        await users.delete_user(recipient.user.id)
     else:
         await users.delete_organization_member(data.organization.id, recipient.id)
     notices = await repo.consume_notices(data.organization.id, data.user.id)
