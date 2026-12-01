@@ -73,7 +73,7 @@ async def request_change(
 
 async def confirm(client: AsyncClient, token: str) -> str:
     response = await client.get(
-        "/v1/auth/confirm-email-change", params={"token": token}
+        "/v1/auth/change-email/confirm", params={"token": token}
     )
     assert response.status_code == 307
     location = urlparse(response.headers["location"])

@@ -98,7 +98,7 @@ class AuthHandler:
 
     @staticmethod
     def _get_email_change_link(token: str) -> str:
-        return f"{config.API_URL}/v1/auth/confirm-email-change?token={token}"
+        return f"{config.API_URL}/v1/auth/change-email/confirm?token={token}"
 
     @staticmethod
     def _get_password_reset_link(token: str) -> str:

@@ -221,7 +221,7 @@ async def change_email(
     return await auth_handler.handle_change_email(request.user.id, data)
 
 
-@auth_router.get("/confirm-email-change")
+@auth_router.get("/change-email/confirm")
 async def confirm_email_change(
     request: Request,
     token: Annotated[str, Query(min_length=1, max_length=4096)],

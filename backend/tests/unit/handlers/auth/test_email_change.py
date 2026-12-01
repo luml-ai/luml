@@ -30,7 +30,7 @@ async def test_request_sends_bound_link_without_changing_email(
     mocks.user_repository.update_user.assert_not_awaited()
     sent = mocks.emails_handler.send_email_change_confirmation.await_args.args
     assert sent[0] == "new@example.com"
-    prefix = f"{config.API_URL}/v1/auth/confirm-email-change?token="
+    prefix = f"{config.API_URL}/v1/auth/change-email/confirm?token="
     assert sent[1].startswith(prefix)
     token = sent[1].removeprefix(prefix)
     payload = jwt.decode(token, mocks.handler.secret_key, algorithms=["HS256"])
