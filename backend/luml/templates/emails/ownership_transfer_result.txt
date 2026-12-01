@@ -1,0 +1,10 @@
+{% extends "base.txt" %}
+{% block body %}
+{% if status == "accepted" %}
+{{ recipient }} accepted your request and is now the owner of {{ organization }}. You stay in the organization as an admin.
+{% else %}
+{{ recipient }} declined your request to transfer ownership of {{ organization }}. You are still the owner.
+{% endif %}
+{% endblock %}
+{% block button_label %}Open organization{% endblock %}
+{% block button_url %}{{ open_platform_link }}{% endblock %}

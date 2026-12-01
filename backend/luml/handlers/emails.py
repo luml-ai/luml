@@ -7,6 +7,7 @@ from sendgrid import SendGridAPIClient
 from sendgrid.helpers.mail import From, Mail
 
 from luml.infra.observability import traced
+from luml.schemas.organization import OwnershipTransfer
 from luml.settings import config
 
 
@@ -110,4 +111,31 @@ class EmailHandler:
             name=name or "",
             orbit=orbit or "",
             open_platform_link=link,
+        )
+
+    async def send_ownership_transfer_email(
+        self, request: OwnershipTransfer, *, result: bool
+    ) -> None:
+        if result:
+            await self._send(
+                request.sender_email,
+                f"{request.recipient_email} {request.status} ownership of "
+                f"{request.organization_name}",
+                "ownership_transfer_result",
+                organization=request.organization_name,
+                recipient=request.recipient_email,
+                status=request.status,
+                open_platform_link=(
+                    f"{config.APP_URL}/organization/{request.organization_id}"
+                ),
+            )
+            return
+        await self._send(
+            request.recipient_email,
+            f"{request.sender_email} wants to make you the owner of "
+            f"{request.organization_name}",
+            "ownership_transfer_request",
+            invite_sender=request.sender_email,
+            organization=request.organization_name,
+            open_platform_link=f"{config.APP_URL}/invitations",
         )
