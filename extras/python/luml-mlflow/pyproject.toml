@@ -13,6 +13,12 @@ dependencies = [
     "pydantic-settings>=2.12.0",
 ]
 
+[project.urls]
+Homepage = "https://luml.ai"
+Documentation = "https://docs.luml.ai/guides/Integrations/mlflow_tutorial"
+Repository = "https://github.com/luml-ai/luml"
+Changelog = "https://docs.luml.ai/release-notes/mlflow"
+
 [dependency-groups]
 dev = [
     "ty==0.0.104",
