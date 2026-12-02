@@ -42,3 +42,4 @@ The engine keeps its database, sessions and custom agents in `~/.luml/prisma`. `
 - [Tasks](https://docs.luml.ai/apps/prisma/tasks)
 - [Sessions](https://docs.luml.ai/apps/prisma/sessions)
 - [Board](https://docs.luml.ai/apps/prisma/board)
+- [Release notes](https://docs.luml.ai/release-notes/prisma)
