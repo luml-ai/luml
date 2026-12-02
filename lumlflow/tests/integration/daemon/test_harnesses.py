@@ -352,6 +352,63 @@ def test_the_registered_command_is_never_bare(tmp_path: Path) -> None:
     assert harnesses.resolve_executable(missing) == str(missing.resolve())
 
 
+def test_windows_registers_the_exe_behind_a_bare_console_script_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(harnesses.sys, "platform", "win32")
+    installed = Path(_executable(tmp_path / "bin" / "lumlflow.exe"))
+    bare = installed.with_name("lumlflow")
+
+    assert harnesses.resolve_executable(bare) == str(installed.resolve())
+    assert harnesses.resolve_command(bare) == (str(installed.resolve()),)
+
+
+def test_windows_keeps_a_bare_path_with_no_exe_beside_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(harnesses.sys, "platform", "win32")
+    bare = tmp_path / "bin" / "lumlflow"
+
+    assert harnesses.resolve_executable(bare) == str(bare.resolve())
+
+
+def test_windows_keeps_a_path_that_already_has_an_extension(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(harnesses.sys, "platform", "win32")
+    _executable(tmp_path / "bin" / "lumlflow.cmd.exe")
+    script = Path(_executable(tmp_path / "bin" / "lumlflow.cmd"))
+
+    assert harnesses.resolve_executable(script) == str(script.resolve())
+
+
+def test_other_platforms_never_add_exe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(harnesses.sys, "platform", "linux")
+    _executable(tmp_path / "bin" / "lumlflow.exe")
+    bare = Path(_executable(tmp_path / "bin" / "lumlflow"))
+
+    assert harnesses.resolve_executable(bare) == str(bare.resolve())
+
+
+def test_windows_setup_from_a_bare_console_script_path_is_not_broken(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(harnesses.sys, "platform", "win32")
+    harness = harnesses.harness_by_id("claude-code")
+    path = tmp_path / ".claude.json"
+    installed = Path(_executable(tmp_path / "bin" / "lumlflow.exe"))
+    command = harnesses.resolve_command(installed.with_name("lumlflow"))
+    entry = harnesses.desired_entry(harness, executable=command)
+    path.write_text(json.dumps({"mcpServers": {"lumlflow": entry}}), "utf-8")
+
+    status = harnesses.entry_status(harness, executable=command, path=path)
+
+    assert entry["command"] == str(installed.resolve())
+    assert status.state == harnesses.EntryState.SET_UP
+
+
 def test_a_service_on_a_path_led_by_its_own_venv_still_registers_a_path(
     tmp_path: Path,
 ) -> None:
