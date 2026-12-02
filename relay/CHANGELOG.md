@@ -10,8 +10,6 @@
 
 ## 0.1.0
 
-Released 2026-11-10.
-
 First release.
 
 ### Added

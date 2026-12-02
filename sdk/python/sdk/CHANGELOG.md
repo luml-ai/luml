@@ -40,8 +40,6 @@
 
 ## 0.5.0
 
-Released 2026-11-10.
-
 ### Before you upgrade
 
 - Experiment IDs must be 1 to 128 ASCII letters, digits, underscores or
@@ -110,8 +108,6 @@ Released 2026-11-10.
 
 ## 0.4.0
 
-Released 2026-10-08.
-
 ### Added
 
 - `ExperimentTracker.set_remote_artifact`, `get_remote_artifact` and
@@ -119,8 +115,6 @@ Released 2026-10-08.
   experiment or model was uploaded as in an orbit.
 
 ## 0.3.0
-
-Released 2026-09-08.
 
 ### Added
 
@@ -154,8 +148,6 @@ Released 2026-09-08.
   of them was listed.
 
 ## 0.2.0
-
-Released 2026-07-11.
 
 ### Added
 
@@ -214,8 +206,6 @@ Released 2026-07-11.
 
 ## 0.1.1
 
-Released 2026-05-08.
-
 ### Before you upgrade
 
 - `get_experiment` returns `None` for an experiment that does not exist.
@@ -228,8 +218,6 @@ Released 2026-05-08.
 - `log_model` and `update_model` accept `description`, stored on `Model`.
 
 ## 0.1.0
-
-Released 2026-04-17.
 
 First release.
 

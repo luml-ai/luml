@@ -29,8 +29,6 @@
 
 ## 0.5.0
 
-Released 2026-11-10.
-
 ### Added
 
 - `flows` resource for the flows on an orbit's Flow page: `expose()`,
@@ -74,8 +72,6 @@ Released 2026-11-10.
 
 ## 0.4.0
 
-Released 2026-10-08.
-
 ### Before you upgrade
 
 - `artifacts.delete()` deletes the artifact's file from the bucket through a
@@ -109,8 +105,6 @@ Released 2026-10-08.
 
 ## 0.3.0
 
-Released 2026-09-08.
-
 ### Added
 
 - `tracks` resource for tracks, their stages and the artifacts added to them:
@@ -137,8 +131,6 @@ Released 2026-09-08.
 
 ## 0.2.0
 
-Released 2026-07-11.
-
 ### Added
 
 - `artifacts.list()` and `artifacts.list_all()` accept `search`, a
@@ -159,16 +151,12 @@ Released 2026-07-11.
 
 ## 0.1.1
 
-Released 2026-05-08.
-
 ### Added
 
 - `S3BucketSecret` and `AzureBucketSecret` have an `orbits` field with the
   orbits that use the bucket secret.
 
 ## 0.1.0
-
-Released 2026-04-17.
 
 First release.
 

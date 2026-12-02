@@ -19,8 +19,6 @@ description: "What changed in each version of luml-mlflow"
 
 ## 0.1.1
 
-Released 2026-11-10.
-
 ### Added
 
 - `restore_run` brings a deleted run back.
@@ -60,8 +58,6 @@ Released 2026-11-10.
   the `luml://` artifact repository failed to import.
 
 ## 0.1.0
-
-Released 2026-09-08.
 
 First release.
 

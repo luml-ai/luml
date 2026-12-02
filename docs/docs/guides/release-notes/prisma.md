@@ -16,8 +16,6 @@ description: "What changed in each version of luml-prisma"
 
 ## 0.2.1
 
-Released 2026-11-10.
-
 ### Changed
 
 - Accepts `luml-sdk` from 0.2 up to 0.5. Version 0.2.0 accepted only
@@ -30,8 +28,6 @@ Released 2026-11-10.
   prompt.
 
 ## 0.2.0
-
-Released 2026-10-08.
 
 ### Added
 
@@ -53,8 +49,6 @@ Released 2026-10-08.
 
 ## 0.1.3
 
-Released 2026-09-08.
-
 ### Fixed
 
 - The tracking examples in the agent guide call `ExperimentTracker` methods
@@ -64,16 +58,12 @@ Released 2026-09-08.
 
 ## 0.1.2
 
-Released 2026-07-11.
-
 ### Changed
 
 - Requires `luml-sdk` 0.2 (`>=0.2.0,<0.3.0`). Earlier releases accepted any
   version.
 
 ## 0.1.1
-
-Released 2026-07-11.
 
 ### Before you upgrade
 
@@ -95,8 +85,6 @@ Released 2026-07-11.
   `luml-inspect` and the agent guide use the new path.
 
 ## 0.1.0
-
-Released 2026-05-08.
 
 First release.
 

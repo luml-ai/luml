@@ -47,8 +47,6 @@
 
 ## 0.3.0
 
-Released 2026-11-10.
-
 ### Before you upgrade
 
 - The API requires a session token. `lumlflow ui` opens a link that carries
@@ -166,8 +164,6 @@ Released 2026-11-10.
 
 ## 0.2.0
 
-Released 2026-07-11.
-
 ### Before you upgrade
 
 - Flow reads the store in `~/.luml/experiments` by default. It no longer
@@ -206,8 +202,6 @@ Released 2026-07-11.
 
 ## 0.1.1
 
-Released 2026-05-08.
-
 ### Added
 
 - The `Source` column of the experiments table and the experiment overview
@@ -222,8 +216,6 @@ Released 2026-05-08.
   documentation.
 
 ## 0.1.0
-
-Released 2026-04-17.
 
 First release.
 
