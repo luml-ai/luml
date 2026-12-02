@@ -30,6 +30,9 @@ gives does not resolve, pass that path to `context` instead.
   training frame as an input instead of loading it inside the cell. Anything
   else, such as a dict of weights, numpy arrays, a custom class or metrics, is
   an `asset`. A cell that declares `model` and returns something else fails.
+- Put imports inside `materialize`, not at the top of the cell file. The
+  scaffolded `TYPE_CHECKING` header is the only module-level import a cell
+  needs.
 - A class with only a docstring is a note cell. It renders as markdown.
 - Always name a cell. The filename is the name everything addresses it by.
 - Params live in `params = {...}`. `ctx.seed()` applies `params["seed"]`.
@@ -66,9 +69,9 @@ two lanes.
 
 ## Workspace files
 
-- Shared code such as `helpers.py` sits next to the flows. Import it normally.
-  lumlflow watches it. Editing it marks every cell stale and names the file as
-  the cause.
+- Shared code such as `helpers.py` sits next to the flows. Import it inside
+  `materialize` like any other module. lumlflow watches it. Editing it marks
+  every cell stale and names the file as the cause.
 - Reach data files through `ctx.workspace_dir` and `ctx.flow_dir`. Reading them
   marks the run `external`. lumlflow never memoizes a run after that.
 - Workspace files do not belong to a lane. Starting a lane, putting one on

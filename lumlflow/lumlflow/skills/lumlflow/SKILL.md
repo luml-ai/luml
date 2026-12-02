@@ -55,6 +55,8 @@ one as a snapshot, also inside the model it produced. Flow uploads from its UI
 3. In a flow, call `context` (or `lumlflow context`) before you change
    anything, and address flows, cells, outputs and lanes by name.
 4. Cells never ask for input. Take values through `params`.
+5. Inside a flow cell, put imports inside `materialize`, not at the top of
+   the file.
 
 ## References
 
