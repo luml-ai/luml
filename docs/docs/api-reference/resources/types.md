@@ -51,7 +51,8 @@ Options: "model", "experiment", "dataset"
 class ArtifactStatus(StrEnum)
 ```
 
-Options: "pending_upload", "uploaded", "upload_failed", "deletion_failed"
+Options: "pending_upload", "uploaded", "pending_deletion", "upload_failed",
+"deletion_failed"
 
 <a id="luml_api._types.ArtifactSortBy"></a>
 

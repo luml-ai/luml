@@ -1289,7 +1289,7 @@ method raises an error if the specified experiment cannot be found.
 
 ```python
 @contextlib.contextmanager
-def snapshot_experiment(experiment_id: str) -> Iterator[ExperimentSnapshot]
+def snapshot_experiment(experiment_id: str) -> Generator[ExperimentSnapshot]
 ```
 
 Yields a compacted, self-contained copy of the experiment database for
