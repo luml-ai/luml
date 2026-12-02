@@ -1,6 +1,6 @@
 ---
 title: manage_relays.py
-sidebar_position: 4
+sidebar_position: 2
 description: "Registering a relay, assigning it to an orbit, checking that it is online, rotating its token and taking it out of service"
 ---
 

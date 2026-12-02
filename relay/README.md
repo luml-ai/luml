@@ -2,7 +2,7 @@
 
 Relay and agent that expose local web services through [LUML](https://luml.ai). The agent runs next to a service on a machine nobody can reach, such as a job on a cluster, and keeps one outgoing connection to a relay. The relay serves the service under a hostname of its own, and LUML decides who may open it.
 
-LUML uses it for [relayed flows](https://docs.luml.ai/apps/lumlflow/relayed_flows): a Flow instance that runs next to an experiment and is opened from the LUML app. The same relay exposes any other web service of a job, such as TensorBoard or a folder of reports.
+LUML uses it for [relayed flows](https://docs.luml.ai/apps/lumlflow/relayed_flows): a Flow instance that runs next to an experiment and is opened from the LUML app.
 
 ## Installation
 
@@ -18,9 +18,22 @@ To expose a flow, install the SDK with the `flow` extra instead. It brings the r
 pip install "luml_sdk[flow]" lumlflow
 ```
 
-## Exposing a service
+## Relayed flows
 
-`luml-relay expose` exposes a service that listens on a loopback port. It reads the LUML API key from `LUML_API_KEY` and starts a session in an orbit that has a relay assigned:
+`RelayedFlow` from the SDK starts the agent, and Flow when none is running, and shows the flow on the orbit's Flow page for as long as the block runs:
+
+```python
+from luml.flow import RelayedFlow
+
+with RelayedFlow(organization="My organization", orbit="Research"):
+    train()
+```
+
+[Relayed flows](https://docs.luml.ai/apps/lumlflow/relayed_flows) in the documentation covers the requirements, who can open a flow and when it ends.
+
+## Exposing another service
+
+The agent is not tied to Flow. `luml-relay expose` exposes a service that listens on a loopback port. It reads the LUML API key from `LUML_API_KEY` and starts a session in an orbit that has a relay assigned:
 
 ```bash
 export LUML_API_KEY="luml_your_api_key"
@@ -52,7 +65,7 @@ async def main() -> None:
         await service.aclose()
 ```
 
-## Opening a session
+### Opening such a session
 
 A session started this way appears nowhere in the LUML app. The user who started it opens it with a launch link, which works once and is valid for five minutes:
 
@@ -85,12 +98,12 @@ The relay serves plain HTTP, so TLS is terminated in front of it. The base domai
 
 ## Examples
 
-The [`examples`](https://github.com/luml-ai/luml/tree/main/relay/examples) folder has one script per use case: exposing a service from a job, opening a session, exposing Flow, and managing relays. The same scripts are [in the documentation](https://docs.luml.ai/guides/relay/examples).
+The [`examples`](https://github.com/luml-ai/luml/tree/main/relay/examples) folder has one script per use case: a relayed flow next to a training job, managing relays, exposing another service from a job, and opening its session. The same scripts are [in the documentation](https://docs.luml.ai/guides/relay/examples).
 
 ## Documentation
 
-- [Exposing a service through a relay](https://docs.luml.ai/guides/relay)
-- [Running a relay](https://docs.luml.ai/guides/relay/running_a_relay)
 - [Relayed flows](https://docs.luml.ai/apps/lumlflow/relayed_flows)
+- [Relay](https://docs.luml.ai/guides/relay)
+- [Running a relay](https://docs.luml.ai/guides/relay/running_a_relay)
 - [Examples](https://docs.luml.ai/guides/relay/examples)
 - [Release notes](https://docs.luml.ai/release-notes/relay)

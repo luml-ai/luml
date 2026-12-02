@@ -1,6 +1,6 @@
 ---
 title: expose_flow.py
-sidebar_position: 3
+sidebar_position: 1
 description: "Showing Flow next to a training job on the orbit's Flow page with `RelayedFlow`: as a block, across notebook cells, and for a Flow that is already running"
 ---
 

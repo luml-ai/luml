@@ -6,7 +6,7 @@ sidebar_position: 2
 
 # Running a relay
 
-A relay is a server process that you run, plus its registration at LUML. This guide is for an admin of an [Organization](../../documentation/Core-Concepts/organizations.md) who sets up a relay for the organization's orbits. To use a relay that already exists, see the [overview](./index.md).
+A relay is a server process that you run, plus its registration at LUML. This guide is for an admin of an [Organization](../../documentation/Core-Concepts/organizations.md) who sets up a relay for the organization's orbits. To use a relay that already exists, see [Relayed Flows](../../apps/lumlflow/relayed_flows.md).
 
 The relay holds no state of its own. It learns its base domain and the address of the LUML app from LUML when it starts, and asks LUML about every token it is shown.
 

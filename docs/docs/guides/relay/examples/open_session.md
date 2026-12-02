@@ -1,6 +1,6 @@
 ---
 title: open_session.py
-sidebar_position: 2
+sidebar_position: 4
 description: "Listing your live sessions, opening one in the browser with a launch link and ending it"
 ---
 

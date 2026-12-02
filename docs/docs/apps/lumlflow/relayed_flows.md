@@ -88,4 +88,4 @@ The relay serves plain HTTP, so TLS is terminated in front of it. The base domai
 
 *Note:* Without `LUML_RELAY_COOKIE_SECRET`, a restarted relay forgets the browser sessions of viewers, who then open their flows again from the LUML app.
 
-The [Running a relay](../../guides/relay/running_a_relay.md) guide covers the limits of the relay, rotating its token and taking it out of service. The same relay also [exposes other services of a job](../../guides/relay/index.md), such as TensorBoard.
+The [Running a relay](../../guides/relay/running_a_relay.md) guide covers the limits of the relay, rotating its token and taking it out of service. The same relay can also [expose a service other than Flow](../../guides/relay/index.md#exposing-a-service-other-than-flow).

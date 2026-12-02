@@ -1,7 +1,7 @@
 ---
 title: expose_service.py
-sidebar_position: 1
-description: "Exposing a web service on a loopback port from Python for as long as a job runs, such as the reports the job writes"
+sidebar_position: 3
+description: "Exposing a web service other than Flow from Python for as long as a job runs, such as the reports the job writes"
 ---
 
 Expose a local web service through LUML for as long as a job runs.
