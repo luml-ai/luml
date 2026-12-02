@@ -3,16 +3,19 @@ import sys
 import textwrap
 from pathlib import Path
 
-# Another lumlflow: opens the notebook, says so, and holds it until told to
-# close (or until it is killed).
+# Another lumlflow: opens the notebook, says so with its own pid, and holds it
+# until told to close (or until it is killed). The pid comes from the child
+# itself: on Windows a venv's python.exe is a launcher that runs the real
+# interpreter as its own child, so Popen.pid is not the pid that holds the lock.
 _OWNER = textwrap.dedent(
     """
+    import os
     import sys
     from pathlib import Path
     from lumlflow.flow.store.flowstore import FlowStore
 
     store = FlowStore.open(Path(sys.argv[1]))
-    print("open", flush=True)
+    print("open", os.getpid(), flush=True)
     sys.stdin.readline()
     store.close()
     print("closed", flush=True)
@@ -29,7 +32,9 @@ class Owner:
             stdout=subprocess.PIPE,
             text=True,
         )
-        self._expect("open")
+        opened = self._read().split()
+        assert opened[:1] == ["open"] and len(opened) == 2, opened
+        self.pid = int(opened[1])
 
     def close_store(self) -> None:
         self._send()
@@ -51,5 +56,8 @@ class Owner:
         self.process.stdin.flush()
 
     def _expect(self, line: str) -> None:
+        assert self._read() == line
+
+    def _read(self) -> str:
         assert self.process.stdout is not None
-        assert self.process.stdout.readline().strip() == line
+        return self.process.stdout.readline().strip()

@@ -3,10 +3,13 @@ import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import PrimeVue from 'primevue/config'
 import Tooltip from 'primevue/tooltip'
-import { Box } from 'lucide-vue-next'
+import { h } from 'vue'
 
 import type { CellStaleState, CellSummary } from '@/api/slices/workspace/workspace.interface'
-import type { CellHeaderMenuItem } from '@/components/notebooks/cell/cell.interface'
+import type {
+  CellHeaderMenuItem,
+  NotebookCellHeaderProps,
+} from '@/components/notebooks/cell/cell.interface'
 
 vi.mock('@/api/slices/workspace/workspace.api', () => ({ workspaceApi: {} }))
 vi.mock('primevue', async (importOriginal) => ({
@@ -37,11 +40,14 @@ function cell(slug: string, state: CellStaleState, kinds: Record<string, string>
   }
 }
 
+// A stand-in icon typed from the prop itself, so the spec does not pin an icon package.
+const IconStub: NotebookCellHeaderProps['icon'] = () => h('svg')
+
 const MenuStub = { name: 'Menu', props: ['model'], template: '<div />' }
 
 function menuOf(summary: CellSummary): CellHeaderMenuItem[] {
   const wrapper = mount(NotebookCellHeader, {
-    props: { title: summary.slug, icon: Box, costSeconds: null, cell: summary },
+    props: { title: summary.slug, icon: IconStub, costSeconds: null, cell: summary },
     global: { plugins: [PrimeVue], directives: { tooltip: Tooltip }, stubs: { Menu: MenuStub } },
   })
   return wrapper.findComponent({ name: 'Menu' }).props('model') as CellHeaderMenuItem[]

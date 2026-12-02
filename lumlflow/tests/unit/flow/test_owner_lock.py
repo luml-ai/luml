@@ -59,8 +59,8 @@ class TestOneWriterPerNotebook:
             FlowStore.open(flow_dir)
 
         assert "already open in another lumlflow" in str(refused.value)
-        assert refused.value.owner["pid"] == owner.process.pid
-        assert f"pid {owner.process.pid}" in str(refused.value)
+        assert refused.value.owner["pid"] == owner.pid
+        assert f"pid {owner.pid}" in str(refused.value)
         assert _journal(flow_dir).read_bytes() == before
         assert not held_here(flow_dir / ".lumlflow")
 
