@@ -124,7 +124,9 @@ TOOLS: tuple[_Tool, ...] = (
     _Tool(
         "status",
         "status",
-        "The workspace, the flows in it, and what is stale in each.",
+        "The workspace, the flows in it, and what is stale in each. "
+        "`open_flows` names every open flow with its path and lane, "
+        "including flows outside the workspace.",
         (
             _Arg("flow", "string", "Narrow the answer to one flow."),
             _DIRECTORY,

@@ -280,8 +280,25 @@ class Api:
                 "source": interpreter.source,
             },
             "flows": flows,
+            "open_flows": self._open_flows(),
             "active": self._active_totals(),
         }
+
+    def _open_flows(self) -> list[dict[str, Any]]:
+        """Every flow this daemon has open, wherever it lies. The workspace
+        is a listing filter, so a flow opened from another directory would
+        otherwise be counted in `active` and named nowhere."""
+        return [
+            {
+                "flow": session.ref.name,
+                "path": session.ref.address,
+                "lane": session.branch,
+                "kernel": session.kernel.state,
+            }
+            for session in sorted(
+                self.hub.opened(), key=lambda session: str(session.ref.path)
+            )
+        ]
 
     async def flows_open(self, params: dict[str, Any]) -> dict[str, Any]:
         directory = self._directory(params)
@@ -1516,9 +1533,20 @@ class Api:
             here = self.hub.lookup(name, directory)
             if here is not None:
                 return here
-        return workspace.select_flow(
-            directory, name=name, lister=partial(self.hub.listing, show_hidden=True)
-        )
+        try:
+            return workspace.select_flow(
+                directory, name=name, lister=partial(self.hub.listing, show_hidden=True)
+            )
+        except FlowNotFound as missing:
+            # Never settled on by a bare name: a flow nested in the directory
+            # may answer to it too. Naming them hands the caller a path.
+            opened = self._open_flows()
+            if not opened:
+                raise
+            listed = ", ".join(
+                f"`{flow['path']}` (lane `{flow['lane']}`)" for flow in opened
+            )
+            raise FlowNotFound(f"{missing}. open flows: {listed}") from missing
 
     async def sweep_idle(self) -> None:
         """Stop the kernels nothing has used lately, then let go of the flows

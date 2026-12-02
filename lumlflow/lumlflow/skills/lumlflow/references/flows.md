@@ -7,6 +7,10 @@ is written to `cells/` at once; an edit on another lane stays in the flow store.
 rewind` and `lumlflow adopt` rewrite them at once when they target the
 checked-out lane.
 
+`status` lists every flow the daemon has open under `open_flows`, with its full
+path and lane, including flows outside your workspace. When a name the user
+gives does not resolve, pass that path to `context` instead.
+
 ## Writing cells
 
 - One class per file under `cells/`, with a `materialize(self, ctx, **inputs)`.
