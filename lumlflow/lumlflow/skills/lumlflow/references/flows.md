@@ -25,8 +25,9 @@ gives does not resolve, pass that path to `context` instead.
 - A `model` output is what "Upload to LUML" packages. Return the fitted model
   object as is, from sklearn, xgboost, lightgbm, catboost or langgraph. The
   `ModelReference` that `ctx.tracker.log_model` returns works too. Packaging
-  needs a sample of the model's inputs (every library but langgraph), taken
-  from the first rows of a dataframe the cell consumes, so consume the
+  uses a sample of the model's inputs: sklearn needs one, xgboost and
+  lightgbm use one when there is one, catboost and langgraph take none. It is
+  taken from the first rows of a dataframe the cell consumes, so consume the
   training frame as an input instead of loading it inside the cell. Anything
   else, such as a dict of weights, numpy arrays, a custom class or metrics, is
   an `asset`. A cell that declares `model` and returns something else fails.
