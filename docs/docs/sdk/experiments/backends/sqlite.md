@@ -613,25 +613,25 @@ and creation date.
 backend = SQLiteBackend("/backend/path")
 backend.list_groups()
 ```
-```
-  [
-  Group(
-  id="group-123",
-  name="cv_experiments",
-  description="Computer vision experiments",
-  created_at=datetime(2024, 6, 1, 10, 0, 0),
-  tags=["cv", "production"],
-  last_modified=datetime(2024, 6, 5, 15, 30, 0),
-  ),
-  Group(
-  id="group-456",
-  name="nlp_experiments",
-  description=None,
-  created_at=datetime(2024, 6, 2, 8, 0, 0),
-  tags=[],
-  last_modified=None,
-  ),
-  ]
+```python
+[
+    Group(
+        id="group-123",
+        name="cv_experiments",
+        description="Computer vision experiments",
+        created_at=datetime(2024, 6, 1, 10, 0, 0),
+        tags=["cv", "production"],
+        last_modified=datetime(2024, 6, 5, 15, 30, 0),
+    ),
+    Group(
+        id="group-456",
+        name="nlp_experiments",
+        description=None,
+        created_at=datetime(2024, 6, 2, 8, 0, 0),
+        tags=[],
+        last_modified=None,
+    ),
+]
 ```
 
 <a id="luml.experiments.backends.sqlite.SQLiteBackend.log_model"></a>
@@ -680,18 +680,22 @@ model, dest_path = backend.log_model(
 )
 model
 ```
-  Model(
-  id="model-abc",
-  name="resnet50_v1",
-  created_at=datetime(2024, 6, 1, 12, 0, 0),
-  tags=["production", "v1"],
-  path="/storage/exp-001/models/model-abc/resnet50.pt",
-  experiment_id="exp-001",
-  )
+```python
+Model(
+    id="model-abc",
+    name="resnet50_v1",
+    created_at=datetime(2024, 6, 1, 12, 0, 0),
+    tags=["production", "v1"],
+    path="/storage/exp-001/models/model-abc/resnet50.pt",
+    experiment_id="exp-001",
+)
+```
 ```python
 dest_path
 ```
-  "/storage/exp-001/models/model-abc/resnet50.pt"
+```python
+"/storage/exp-001/models/model-abc/resnet50.pt"
+```
 
 <a id="luml.experiments.backends.sqlite.SQLiteBackend.get_models"></a>
 
@@ -723,25 +727,25 @@ to a `Model` object and returned as part of a list.
 backend = SQLiteBackend("/backend/path")
 backend.get_models("exp-001")
 ```
-```
-  [
-  Model(
-  id="model-abc",
-  name="resnet50_v1",
-  created_at=datetime(2024, 6, 1, 12, 0, 0),
-  tags=["production", "v1"],
-  path="/artifacts/resnet50_v1.pt",
-  experiment_id="exp-001",
-  ),
-  Model(
-  id="model-def",
-  name="resnet50_v2",
-  created_at=datetime(2024, 6, 2, 9, 0, 0),
-  tags=[],
-  path=None,
-  experiment_id="exp-001",
-  ),
-  ]
+```python
+[
+    Model(
+        id="model-abc",
+        name="resnet50_v1",
+        created_at=datetime(2024, 6, 1, 12, 0, 0),
+        tags=["production", "v1"],
+        path="/artifacts/resnet50_v1.pt",
+        experiment_id="exp-001",
+    ),
+    Model(
+        id="model-def",
+        name="resnet50_v2",
+        created_at=datetime(2024, 6, 2, 9, 0, 0),
+        tags=[],
+        path=None,
+        experiment_id="exp-001",
+    ),
+]
 ```
 
 <a id="luml.experiments.backends.sqlite.SQLiteBackend.get_model"></a>
@@ -778,19 +782,23 @@ given model ID. If the model does not exist, a ValueError is raised.
 backend = SQLiteBackend("/backend/path")
 backend.get_model("model-abc")
 ```
-  Model(
-  id="model-abc",
-  name="resnet50_v1",
-  created_at=datetime(2024, 6, 1, 12, 0, 0),
-  tags=["production", "v1"],
-  path="/artifacts/resnet50_v1.pt",
-  experiment_id="exp-001",
-  )
+```python
+Model(
+    id="model-abc",
+    name="resnet50_v1",
+    created_at=datetime(2024, 6, 1, 12, 0, 0),
+    tags=["production", "v1"],
+    path="/artifacts/resnet50_v1.pt",
+    experiment_id="exp-001",
+)
+```
   
 ```python
 backend.get_model("nonexistent-id")
 ```
-- `ValueError` - Model nonexistent-id not found
+```python
+ValueError: Model nonexistent-id not found
+```
 
 <a id="luml.experiments.backends.sqlite.SQLiteBackend.get_model_card"></a>
 
@@ -868,19 +876,23 @@ if provided, are stored as a JSON string in the database.
 backend = SQLiteBackend("/backend/path")
 backend.update_model("model-abc", name="resnet50_v2", tags=["production", "v2"])
 ```
-  Model(
-  id="model-abc",
-  name="resnet50_v2",
-  created_at=datetime(2024, 6, 1, 12, 0, 0),
-  tags=["production", "v2"],
-  path="/artifacts/resnet50_v1.pt",
-  experiment_id="exp-001",
-  )
+```python
+Model(
+    id="model-abc",
+    name="resnet50_v2",
+    created_at=datetime(2024, 6, 1, 12, 0, 0),
+    tags=["production", "v2"],
+    path="/artifacts/resnet50_v1.pt",
+    experiment_id="exp-001",
+)
+```
   
 ```python
 backend.update_model("nonexistent-id")
 ```
-  None
+```python
+None
+```
 
 <a id="luml.experiments.backends.sqlite.SQLiteBackend.delete_model"></a>
 
@@ -937,27 +949,29 @@ and usability.
 backend = SQLiteBackend("/backend/path")
 backend.list_groups_pagination(limit=2, sort_by="created_at", order="desc")
 ```
-  PaginatedResponse(
-  items=[
-  Group(
-  id="group-123",
-  name="cv_experiments",
-  description="Computer vision experiments",
-  created_at=datetime(2024, 6, 2, 10, 0, 0),
-  tags=["cv", "production"],
-  last_modified=datetime(2024, 6, 5, 15, 30, 0),
-  ),
-  Group(
-  id="group-456",
-  name="nlp_experiments",
-  description=None,
-  created_at=datetime(2024, 6, 1, 8, 0, 0),
-  tags=[],
-  last_modified=None,
-  ),
-  ],
-  cursor="eyJjcmVhdGVkX2F0IjogIjIwMjQtMDYtMDEifQ==",
-  )
+```python
+PaginatedResponse(
+    items=[
+        Group(
+            id="group-123",
+            name="cv_experiments",
+            description="Computer vision experiments",
+            created_at=datetime(2024, 6, 2, 10, 0, 0),
+            tags=["cv", "production"],
+            last_modified=datetime(2024, 6, 5, 15, 30, 0),
+        ),
+        Group(
+            id="group-456",
+            name="nlp_experiments",
+            description=None,
+            created_at=datetime(2024, 6, 1, 8, 0, 0),
+            tags=[],
+            last_modified=None,
+        ),
+    ],
+    cursor="eyJjcmVhdGVkX2F0IjogIjIwMjQtMDYtMDEifQ==",
+)
+```
 
 <a id="luml.experiments.backends.sqlite.SQLiteBackend.get_group"></a>
 
@@ -990,19 +1004,23 @@ with the group's details. Otherwise, it returns `None`.
 backend = SQLiteBackend("/backend/path")
 backend.get_group("group-123")
 ```
-  Group(
-  id="group-123",
-  name="cv_experiments",
-  description="Computer vision experiments",
-  created_at=datetime(2024, 6, 1, 10, 0, 0),
-  tags=["cv", "production"],
-  last_modified=datetime(2024, 6, 5, 15, 30, 0),
-  )
+```python
+Group(
+    id="group-123",
+    name="cv_experiments",
+    description="Computer vision experiments",
+    created_at=datetime(2024, 6, 1, 10, 0, 0),
+    tags=["cv", "production"],
+    last_modified=datetime(2024, 6, 5, 15, 30, 0),
+)
+```
   
 ```python
 backend.get_group("nonexistent-id")
 ```
-  None
+```python
+None
+```
 
 <a id="luml.experiments.backends.sqlite.SQLiteBackend.list_batch_experiments_models"></a>
 
@@ -1035,11 +1053,30 @@ experiment. If no experiment IDs are provided, an empty dictionary is returned.
 backend = SQLiteBackend("/backend/path")
 backend.list_batch_experiments_models(["exp-001", "exp-002"])
 ```
+```python
+{
+    "exp-001": [
+        Model(
+            id="model-abc",
+            name="resnet50_v1",
+            created_at=datetime(2024, 6, 1, 12, 0, 0),
+            tags=["production"],
+            path="/artifacts/resnet50_v1.pt",
+            experiment_id="exp-001",
+        ),
+    ],
+    "exp-002": [
+        Model(
+            id="model-def",
+            name="bert_base",
+            created_at=datetime(2024, 6, 2, 9, 0, 0),
+            tags=[],
+            path=None,
+            experiment_id="exp-002",
+        ),
+    ],
+}
 ```
-  {
-```
-- `"exp-001"` - [ Model( id="model-abc", name="resnet50_v1", created_at=datetime(2024, 6, 1, 12, 0, 0), tags=["production"], path="/artifacts/resnet50_v1.pt", experiment_id="exp-001", ), ],
-- `"exp-002"` - [ Model( id="model-def", name="bert_base", created_at=datetime(2024, 6, 2, 9, 0, 0), tags=[], path=None, experiment_id="exp-002", ), ], &#125;
 
 <a id="luml.experiments.backends.sqlite.SQLiteBackend.list_experiment_models"></a>
 
@@ -1072,25 +1109,25 @@ timestamps, tags, associated paths, and experiment IDs.
 backend = SQLiteBackend("/backend/path")
 backend.list_experiment_models("exp-001")
 ```
-```
-  [
-  Model(
-  id="model-abc",
-  name="resnet50_v1",
-  created_at=datetime(2024, 6, 1, 12, 0, 0),
-  tags=["production", "v1"],
-  path="/artifacts/resnet50_v1.pt",
-  experiment_id="exp-001",
-  ),
-  Model(
-  id="model-def",
-  name="resnet50_v2",
-  created_at=datetime(2024, 6, 1, 14, 30, 0),
-  tags=[],
-  path=None,
-  experiment_id="exp-001",
-  ),
-  ]
+```python
+[
+    Model(
+        id="model-abc",
+        name="resnet50_v1",
+        created_at=datetime(2024, 6, 1, 12, 0, 0),
+        tags=["production", "v1"],
+        path="/artifacts/resnet50_v1.pt",
+        experiment_id="exp-001",
+    ),
+    Model(
+        id="model-def",
+        name="resnet50_v2",
+        created_at=datetime(2024, 6, 1, 14, 30, 0),
+        tags=[],
+        path=None,
+        experiment_id="exp-001",
+    ),
+]
 ```
 
 <a id="luml.experiments.backends.sqlite.SQLiteBackend.list_group_experiments_pagination"></a>
@@ -1149,20 +1186,26 @@ response = backend.list_group_experiments_pagination(
     order="desc",
 )
 ```
-  PaginatedResponse(
-  items=[
-  Experiment(
-  id="exp-001",
-  name="baseline_run",
-  status="completed",
-  created_at=datetime(2024, 6, 1, 12, 0, 0),
-  tags=["baseline", "v1"],
-  models=[],
-  duration=42.3,
-  description="Initial baseline experiment",
-  group_id="group-123",
-- `static_params={"lr"` - 0.01, "epochs": 10&#125;,
-- `dynamic_params={"loss"` - 0.25, "accuracy": 0.91&#125;, ) ], cursor="eyJjcmVhdGVkX2F0IjogIjIwMjQtMDYtMDIifQ==" )
+```python
+PaginatedResponse(
+    items=[
+        Experiment(
+            id="exp-001",
+            name="baseline_run",
+            status="completed",
+            created_at=datetime(2024, 6, 1, 12, 0, 0),
+            tags=["baseline", "v1"],
+            models=[],
+            duration=42.3,
+            description="Initial baseline experiment",
+            group_id="group-123",
+            static_params={"lr": 0.01, "epochs": 10},
+            dynamic_params={"loss": 0.25, "accuracy": 0.91},
+        )
+    ],
+    cursor="eyJjcmVhdGVkX2F0IjogIjIwMjQtMDYtMDIifQ=="
+)
+```
 
 <a id="luml.experiments.backends.sqlite.SQLiteBackend.list_groups_experiments_pagination"></a>
 
@@ -1220,20 +1263,26 @@ response = backend.list_groups_experiments_pagination(
     order="desc",
 )
 ```
-  PaginatedResponse(
-  items=[
-  Experiment(
-  id="exp-001",
-  name="baseline_run",
-  status="completed",
-  created_at=datetime(2024, 6, 1, 12, 0, 0),
-  tags=["baseline", "v1"],
-  models=[],
-  duration=42.3,
-  description="Initial baseline experiment",
-  group_id="group-123",
-- `static_params={"lr"` - 0.01, "epochs": 10&#125;,
-- `dynamic_params={"loss"` - 0.25, "accuracy": 0.91&#125;, ) ], cursor="eyJjcmVhdGVkX2F0IjogIjIwMjQtMDYtMDIifQ==" )
+```python
+PaginatedResponse(
+    items=[
+        Experiment(
+            id="exp-001",
+            name="baseline_run",
+            status="completed",
+            created_at=datetime(2024, 6, 1, 12, 0, 0),
+            tags=["baseline", "v1"],
+            models=[],
+            duration=42.3,
+            description="Initial baseline experiment",
+            group_id="group-123",
+            static_params={"lr": 0.01, "epochs": 10},
+            dynamic_params={"loss": 0.25, "accuracy": 0.91},
+        )
+    ],
+    cursor="eyJjcmVhdGVkX2F0IjogIjIwMjQtMDYtMDIifQ=="
+)
+```
 
 <a id="luml.experiments.backends.sqlite.SQLiteBackend.end_experiment"></a>
 
@@ -1289,7 +1338,7 @@ method raises an error if the specified experiment cannot be found.
 
 ```python
 @contextlib.contextmanager
-def snapshot_experiment(experiment_id: str) -> Iterator[ExperimentSnapshot]
+def snapshot_experiment(experiment_id: str) -> Generator[ExperimentSnapshot]
 ```
 
 Yields a compacted, self-contained copy of the experiment database for
@@ -1430,21 +1479,36 @@ backend.get_experiment_traces(
    "exp-001", limit=2, sort_by="execution_time", order="desc"
 )
 ```
-  PaginatedResponse(
-  items=[
-  TraceRecord(
-  trace_id="4bf92f3577b34da6a3ce929d0e0e4736",
-  execution_time=15442000000,
-  span_count=6,
-  created_at=datetime(2024, 6, 1, 12, 0, 1),
-  state=TraceState.OK,
-  evals=["eval-001", "eval-002"],
-  annotations=AnnotationSummary(
-  feedback=[
-  FeedbackSummaryItem(
-  name="correct",
-  total=3,
-- `counts={"true"` - 2, "false": 1&#125; ) ], expectations=[ ExpectationSummaryItem( name="expected_answer", total=1 ) ], ), ), ], cursor="eyJ0cmFjZV9pZCI6ICJhM2NlOTI5ZC4uLiJ9", )
+```python
+PaginatedResponse(
+    items=[
+        TraceRecord(
+            trace_id="4bf92f3577b34da6a3ce929d0e0e4736",
+            execution_time=15442000000,
+            span_count=6,
+            created_at=datetime(2024, 6, 1, 12, 0, 1),
+            state=TraceState.OK,
+            evals=["eval-001", "eval-002"],
+            annotations=AnnotationSummary(
+                feedback=[
+                    FeedbackSummaryItem(
+                        name="correct",
+                        total=3,
+                        counts={"true": 2, "false": 1}
+                    )
+                ],
+                expectations=[
+                    ExpectationSummaryItem(
+                        name="expected_answer",
+                        total=1
+                    )
+                ],
+            ),
+        ),
+    ],
+    cursor="eyJ0cmFjZV9pZCI6ICJhM2NlOTI5ZC4uLiJ9",
+)
+```
 
 <a id="luml.experiments.backends.sqlite.SQLiteBackend.get_experiment_traces_all"></a>
 
@@ -1496,22 +1560,33 @@ backend.get_experiment_traces(
    "exp-001", sort_by="execution_time", order="desc"
 )
 ```
+```python
+[
+    TraceRecord(
+        trace_id="4bf92f3577b34da6a3ce929d0e0e4736",
+        execution_time=15442000000,
+        span_count=6,
+        created_at=datetime(2024, 6, 1, 12, 0, 1),
+        state=TraceState.OK,
+        evals=["eval-001", "eval-002"],
+        annotations=AnnotationSummary(
+            feedback=[
+                FeedbackSummaryItem(
+                    name="correct",
+                    total=3,
+                    counts={"true": 2, "false": 1}
+                )
+            ],
+            expectations=[
+                ExpectationSummaryItem(
+                    name="expected_answer",
+                    total=1
+                )
+            ],
+        ),
+    ),
+]
 ```
-  [
-  TraceRecord(
-  trace_id="4bf92f3577b34da6a3ce929d0e0e4736",
-  execution_time=15442000000,
-  span_count=6,
-  created_at=datetime(2024, 6, 1, 12, 0, 1),
-  state=TraceState.OK,
-  evals=["eval-001", "eval-002"],
-  annotations=AnnotationSummary(
-  feedback=[
-  FeedbackSummaryItem(
-  name="correct",
-  total=3,
-```
-- `counts={"true"` - 2, "false": 1&#125; ) ], expectations=[ ExpectationSummaryItem( name="expected_answer", total=1 ) ], ), ), ]
 
 <a id="luml.experiments.backends.sqlite.SQLiteBackend.get_trace"></a>
 
@@ -1552,21 +1627,29 @@ found.
 backend = SQLiteBackend("/backend/path")
 backend.get_trace("exp-001", "4bf92f3577b34da6a3ce929d0e0e4736")
 ```
-  TraceDetails(
-  trace_id="4bf92f3577b34da6a3ce929d0e0e4736",
-  spans=[
-  SpanRecord(
-  trace_id="4bf92f3577b34da6a3ce929d0e0e4736",
-  span_id="00f067aa0ba902b7",
-  parent_span_id=None,
-  name="agent.run",
-  kind=1,
-  dfs_span_type=2,
-  start_time_unix_nano=1717200000000000000,
-  end_time_unix_nano=1717200015442000000,
-  status_code=1,
-  status_message=None,
-- `attributes={"llm.model"` - "gpt-4o", "llm.token_count": 512&#125;, events=None, links=None, trace_flags=1, ) ] )
+```python
+TraceDetails(
+    trace_id="4bf92f3577b34da6a3ce929d0e0e4736",
+    spans=[
+        SpanRecord(
+            trace_id="4bf92f3577b34da6a3ce929d0e0e4736",
+            span_id="00f067aa0ba902b7",
+            parent_span_id=None,
+            name="agent.run",
+            kind=1,
+            dfs_span_type=2,
+            start_time_unix_nano=1717200000000000000,
+            end_time_unix_nano=1717200015442000000,
+            status_code=1,
+            status_message=None,
+            attributes={"llm.model": "gpt-4o", "llm.token_count": 512},
+            events=None,
+            links=None,
+            trace_flags=1,
+        )
+    ]
+)
+```
 
 <a id="luml.experiments.backends.sqlite.SQLiteBackend.get_trace_structure"></a>
 
@@ -1654,16 +1737,39 @@ dataset_id, or a JSON column key (via json_sort_column), and cursor-based pagina
 backend = SQLiteBackend("/backend/path")
 backend.get_experiment_evals("exp-001", limit=2)
 ```
-  PaginatedResponse(
-  items=[
-  EvalRecord(
-  id="eval-001",
-  dataset_id="ds-abc",
-- `inputs={"question"` - "What is 2+2?"&#125;,
-- `outputs={"answer"` - "4"&#125;,
-- `scores={"accuracy"` - 1.0&#125;,
-- `metadata={"source"` - "test-set"&#125;, created_at=datetime(2024, 6, 1, 12, 0, 0), updated_at=datetime(2024, 6, 1, 12, 0, 0), trace_ids=["4bf92f3577b34da6a3ce929d0e0e4736"], annotations=AnnotationSummary( feedback=[ FeedbackSummaryItem( name="correct", total=3,
-- `counts={"true"` - 2, "false": 1&#125; ) ], expectations=[ ExpectationSummaryItem( name="expected_answer", total=1 ) ], ), ), ], cursor="eyJpZCI6ICJldmFsLTAwMSJ9", )
+```python
+PaginatedResponse(
+    items=[
+        EvalRecord(
+            id="eval-001",
+            dataset_id="ds-abc",
+            inputs={"question": "What is 2+2?"},
+            outputs={"answer": "4"},
+            scores={"accuracy": 1.0},
+            metadata={"source": "test-set"},
+            created_at=datetime(2024, 6, 1, 12, 0, 0),
+            updated_at=datetime(2024, 6, 1, 12, 0, 0),
+            trace_ids=["4bf92f3577b34da6a3ce929d0e0e4736"],
+            annotations=AnnotationSummary(
+                feedback=[
+                    FeedbackSummaryItem(
+                        name="correct",
+                        total=3,
+                        counts={"true": 2, "false": 1}
+                    )
+                ],
+                expectations=[
+                    ExpectationSummaryItem(
+                        name="expected_answer",
+                        total=1
+                    )
+                ],
+            ),
+        ),
+    ],
+    cursor="eyJpZCI6ICJldmFsLTAwMSJ9",
+)
+```
 
 <a id="luml.experiments.backends.sqlite.SQLiteBackend.get_batch_experiment_evals"></a>
 
@@ -1734,17 +1840,36 @@ dataset_id, or a JSON column key (via json_sort_column).
 backend = SQLiteBackend("/backend/path")
 backend.get_experiment_evals_all("exp-001")
 ```
+```python
+[
+    EvalRecord(
+        id="eval-001",
+        dataset_id="ds-abc",
+        inputs={"question": "What is 2+2?"},
+        outputs={"answer": "4"},
+        scores={"accuracy": 1.0},
+        metadata={"source": "test-set"},
+        created_at=datetime(2024, 6, 1, 12, 0, 0),
+        updated_at=datetime(2024, 6, 1, 12, 0, 0),
+        trace_ids=["4bf92f3577b34da6a3ce929d0e0e4736"],
+        annotations=AnnotationSummary(
+            feedback=[
+                FeedbackSummaryItem(
+                    name="correct",
+                    total=3,
+                    counts={"true": 2, "false": 1}
+                )
+            ],
+            expectations=[
+                ExpectationSummaryItem(
+                    name="expected_answer",
+                    total=1
+                )
+            ],
+        ),
+    ),
+]
 ```
-  [
-  EvalRecord(
-  id="eval-001",
-  dataset_id="ds-abc",
-```
-- `inputs={"question"` - "What is 2+2?"&#125;,
-- `outputs={"answer"` - "4"&#125;,
-- `scores={"accuracy"` - 1.0&#125;,
-- `metadata={"source"` - "test-set"&#125;, created_at=datetime(2024, 6, 1, 12, 0, 0), updated_at=datetime(2024, 6, 1, 12, 0, 0), trace_ids=["4bf92f3577b34da6a3ce929d0e0e4736"], annotations=AnnotationSummary( feedback=[ FeedbackSummaryItem( name="correct", total=3,
-- `counts={"true"` - 2, "false": 1&#125; ) ], expectations=[ ExpectationSummaryItem( name="expected_answer", total=1 ) ], ), ), ]
 
 <a id="luml.experiments.backends.sqlite.SQLiteBackend.get_eval"></a>
 
@@ -1773,13 +1898,20 @@ Retrieves an evaluation record associated with a given experiment and evaluation
 backend = SQLiteBackend("/backend/path")
 backend.get_eval("experiment_id", "eval_id")
 ```
-  EvalRecord(
-  id="eval-001",
-  dataset_id="ds-abc",
-- `inputs={"question"` - "What is 2+2?"&#125;,
-- `outputs={"answer"` - "4"&#125;,
-- `scores={"accuracy"` - 1.0&#125;,
-- `metadata={"source"` - "test-set"&#125;, created_at=datetime(2024, 6, 1, 12, 0, 0), updated_at=datetime(2024, 6, 1, 12, 0, 0), trace_ids=["4bf92f3577b34da6a3ce929d0e0e4736"], annotations=None )
+```python
+EvalRecord(
+    id="eval-001",
+    dataset_id="ds-abc",
+    inputs={"question": "What is 2+2?"},
+    outputs={"answer": "4"},
+    scores={"accuracy": 1.0},
+    metadata={"source": "test-set"},
+    created_at=datetime(2024, 6, 1, 12, 0, 0),
+    updated_at=datetime(2024, 6, 1, 12, 0, 0),
+    trace_ids=["4bf92f3577b34da6a3ce929d0e0e4736"],
+    annotations=None
+)
+```
 
 <a id="luml.experiments.backends.sqlite.SQLiteBackend.get_experiment_eval_columns"></a>
 
@@ -1941,16 +2073,18 @@ record = backend.log_eval_annotation(
     rationale="Looks correct",
 )
 ```
-  AnnotationRecord(
-  id="annot-001",
-  name="quality",
-  annotation_kind=AnnotationKind.FEEDBACK,
-  value=True,
-  user="alice",
-  value_type=AnnotationValueType.BOOL,
-  created_at=datetime(2024, 6, 1, 10, 0, 0),
-  rationale="Looks correct"
-  )
+```python
+AnnotationRecord(
+    id="annot-001",
+    name="quality",
+    annotation_kind=AnnotationKind.FEEDBACK,
+    value=True,
+    user="alice",
+    value_type=AnnotationValueType.BOOL,
+    created_at=datetime(2024, 6, 1, 10, 0, 0),
+    rationale="Looks correct"
+)
+```
 
 <a id="luml.experiments.backends.sqlite.SQLiteBackend.get_eval_annotations"></a>
 
@@ -1988,19 +2122,19 @@ returned as a list of AnnotationRecord objects.
 backend = SQLiteBackend("/backend/path")
 backend.get_eval_annotations("exp-001", "dataset-abc", "eval-xyz")
 ```
-```
-  [
-  AnnotationRecord(
-  id="annot-001",
-  name="quality",
-  annotation_kind=AnnotationKind.FEEDBACK,
-  value=True,
-  user="alice",
-  value_type=AnnotationValueType.BOOL,
-  created_at=datetime(2024, 6, 1, 10, 0, 0),
-  rationale="Looks correct"
-  )
-  ]
+```python
+[
+    AnnotationRecord(
+        id="annot-001",
+        name="quality",
+        annotation_kind=AnnotationKind.FEEDBACK,
+        value=True,
+        user="alice",
+        value_type=AnnotationValueType.BOOL,
+        created_at=datetime(2024, 6, 1, 10, 0, 0),
+        rationale="Looks correct"
+    )
+]
 ```
 
 <a id="luml.experiments.backends.sqlite.SQLiteBackend.log_span_annotation"></a>
@@ -2058,16 +2192,18 @@ record = backend.log_span_annotation(
     user="alice",
 )
 ```
-  AnnotationRecord(
-  id="annot-002",
-  name="latency_ok",
-  annotation_kind=AnnotationKind.FEEDBACK,
-  value=True,
-  user="alice",
-  value_type=AnnotationValueType.BOOL,
-  created_at=datetime(2024, 6, 1, 10, 0, 0),
-  rationale=None,
-  )
+```python
+AnnotationRecord(
+    id="annot-002",
+    name="latency_ok",
+    annotation_kind=AnnotationKind.FEEDBACK,
+    value=True,
+    user="alice",
+    value_type=AnnotationValueType.BOOL,
+    created_at=datetime(2024, 6, 1, 10, 0, 0),
+    rationale=None,
+)
+```
 
 <a id="luml.experiments.backends.sqlite.SQLiteBackend.get_span_annotations"></a>
 
@@ -2110,19 +2246,19 @@ backend.get_span_annotations(
     "span-abc",
 )
 ```
-```
-  [
-  AnnotationRecord(
-  id="annot-002",
-  name="latency_ok",
-  annotation_kind=AnnotationKind.FEEDBACK,
-  value=True,
-  user="alice",
-  value_type=AnnotationValueType.BOOL,
-  created_at=datetime(2024, 6, 1, 10, 0, 0),
-  rationale=None
-  )
-  ]
+```python
+[
+    AnnotationRecord(
+        id="annot-002",
+        name="latency_ok",
+        annotation_kind=AnnotationKind.FEEDBACK,
+        value=True,
+        user="alice",
+        value_type=AnnotationValueType.BOOL,
+        created_at=datetime(2024, 6, 1, 10, 0, 0),
+        rationale=None
+    )
+]
 ```
 
 <a id="luml.experiments.backends.sqlite.SQLiteBackend.update_annotation"></a>
@@ -2177,16 +2313,18 @@ backend.update_annotation(
     rationale="Reconsidered after review",
 )
 ```
-  AnnotationRecord(
-  id="annot-001",
-  name="quality",
-  annotation_kind=AnnotationKind.FEEDBACK,
-  value=False,
-  user="alice",
-  value_type=AnnotationValueType.BOOL,
-  created_at=datetime(2024, 6, 1, 10, 0, 0),
-  rationale="Reconsidered after review",
-  )
+```python
+AnnotationRecord(
+    id="annot-001",
+    name="quality",
+    annotation_kind=AnnotationKind.FEEDBACK,
+    value=False,
+    user="alice",
+    value_type=AnnotationValueType.BOOL,
+    created_at=datetime(2024, 6, 1, 10, 0, 0),
+    rationale="Reconsidered after review",
+)
+```
 
 <a id="luml.experiments.backends.sqlite.SQLiteBackend.delete_annotation"></a>
 
@@ -2252,10 +2390,14 @@ Retrieves annotation summaries for a batch of evaluations within an experiment.
 backend = SQLiteBackend("/backend/path")
 backend.get_evals_annotation_summaries("exp-001", ["eval-xyz", "eval-abc"])
 ```
+```python
+{
+    "eval-xyz": AnnotationSummary(
+        feedback=[FeedbackSummaryItem(name="quality", total=2, counts={"true": 1, "false": 1})],
+        expectations=[],
+    ),
+}
 ```
-  {
-```
-- `"eval-xyz"` - AnnotationSummary( feedback=[FeedbackSummaryItem(name="quality", total=2, counts=&#123;"true": 1, "false": 1&#125;)], expectations=[], ), &#125;
 
 <a id="luml.experiments.backends.sqlite.SQLiteBackend.get_eval_annotation_summary"></a>
 
@@ -2294,10 +2436,12 @@ for non-boolean annotations.
 backend = SQLiteBackend("/backend/path")
 backend.get_eval_annotation_summary("exp-001", "dataset-abc")
 ```
-  AnnotationSummary(
-  feedback=[FeedbackSummaryItem(name="quality", total=3, counts=&#123;"true": 2, "false": 1&#125;)],
-  expectations=[],
-  )
+```python
+AnnotationSummary(
+    feedback=[FeedbackSummaryItem(name="quality", total=3, counts={"true": 2, "false": 1})],
+    expectations=[],
+)
+```
 
 <a id="luml.experiments.backends.sqlite.SQLiteBackend.get_traces_annotation_summaries"></a>
 
@@ -2336,10 +2480,14 @@ backend.get_traces_annotation_summaries(
     ["4bf92f3577b34da6a3ce929d0e0e4736", "5bf92f3577b34da6a3ce929d0e0e4737"],
 )
 ```
+```python
+{
+    "4bf92f3577b34da6a3ce929d0e0e4736": AnnotationSummary(
+        feedback=[FeedbackSummaryItem(name="latency_ok", total=1, counts={"true": 1})],
+        expectations=[],
+    ),
+}
 ```
-  {
-```
-- `"4bf92f3577b34da6a3ce929d0e0e4736"` - AnnotationSummary( feedback=[FeedbackSummaryItem(name="latency_ok", total=1, counts=&#123;"true": 1&#125;)], expectations=[], ), &#125;
 
 <a id="luml.experiments.backends.sqlite.SQLiteBackend.get_trace_annotation_summary"></a>
 
@@ -2372,10 +2520,12 @@ feedback and expectation annotations grouped by name and processed according to 
 backend = SQLiteBackend("/backend/path")
 backend.get_trace_annotation_summary("exp-001", "4bf92f3577b34da6a3ce929d0e0e4736")
 ```
-  AnnotationSummary(
-  feedback=[FeedbackSummaryItem(name="latency_ok", total=1, counts=&#123;"true": 1&#125;)],
-  expectations=[],
-  )
+```python
+AnnotationSummary(
+    feedback=[FeedbackSummaryItem(name="latency_ok", total=1, counts={"true": 1})],
+    expectations=[],
+)
+```
 
 <a id="luml.experiments.backends.sqlite.SQLiteBackend.get_all_traces_annotation_summary"></a>
 
@@ -2408,12 +2558,18 @@ annotation tables are not present, it will return an empty summary object.
 backend = SQLiteBackend("/backend/path")
 backend.get_all_traces_annotation_summary("exp-001")
 ```
-  AnnotationSummary(
-  feedback=[
-  FeedbackSummaryItem(
-  name="latency_ok",
-  total=5,
-- `counts={"true"` - 4, "false": 1&#125; ) ], expectations=[] )
+```python
+AnnotationSummary(
+    feedback=[
+        FeedbackSummaryItem(
+            name="latency_ok",
+            total=5,
+            counts={"true": 4, "false": 1}
+        )
+    ],
+    expectations=[]
+)
+```
 
 <a id="luml.experiments.backends.sqlite.SQLiteBackend.get_metric_catalog"></a>
 

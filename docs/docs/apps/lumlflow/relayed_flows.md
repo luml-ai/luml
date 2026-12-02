@@ -87,3 +87,5 @@ docker run -d -p 8080:8080 \
 The relay serves plain HTTP, so TLS is terminated in front of it. The base domain needs a wildcard DNS record and a wildcard certificate, for example for `*.flows.example.net`. The base domain must not share a registered domain with the LUML app, because pages served through the relay would otherwise count as the same site as the app.
 
 *Note:* Without `LUML_RELAY_COOKIE_SECRET`, a restarted relay forgets the browser sessions of viewers, who then open their flows again from the LUML app.
+
+The [Running a relay](../../guides/relay/running_a_relay.md) guide covers the limits of the relay, rotating its token and taking it out of service. The same relay can also [expose a service other than Flow](../../guides/relay/index.md#exposing-a-service-other-than-flow).

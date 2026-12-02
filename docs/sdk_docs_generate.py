@@ -28,6 +28,82 @@ except ImportError:
     sys.exit(1)
 
 
+def scan_brackets(text):
+    depth = 0
+    quote = None
+    escaped = False
+    for index, char in enumerate(text):
+        if quote:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == quote:
+                quote = None
+            yield index, char, depth, True
+            continue
+        if char in "\"'":
+            quote = char
+            yield index, char, depth, True
+            continue
+        if char in ")]}":
+            depth -= 1
+        yield index, char, depth, False
+        if char in "([{":
+            depth += 1
+
+
+def split_top_level(text, separator):
+    parts = []
+    start = 0
+    for index, char, depth, quoted in scan_brackets(text):
+        if char == separator and depth == 0 and not quoted:
+            parts.append(text[start:index].strip())
+            start = index + 1
+    tail = text[start:].strip()
+    if tail:
+        parts.append(tail)
+    return parts
+
+
+def parse_signature(code):
+    import re
+
+    single_line = " ".join(code.split())
+    match = re.match(r"((?:@\S+(?:\([^)]*\))? )*)(async )?def (\w+)\s*\(", single_line)
+    if not match:
+        return None
+    open_index = match.end() - 1
+    close_index = None
+    for index, char, depth, quoted in scan_brackets(single_line[open_index:]):
+        if char == ")" and depth == 0 and not quoted:
+            close_index = open_index + index
+            break
+    if close_index is None:
+        return None
+    rest = single_line[close_index + 1 :].strip()
+    if rest and not re.fullmatch(r"->\s*[^:]+", rest):
+        return None
+    decorators = match.group(1).split()
+    return_type = f" -> {rest[2:].strip()}" if rest else ""
+    params = single_line[open_index + 1 : close_index].strip()
+    return decorators, match.group(2) or "", match.group(3), params, return_type
+
+
+def clean_parameter(param):
+    import re
+
+    param = " ".join(param.split())
+    param = re.sub(r"([\[(]) ", r"\1", param)
+    param = re.sub(r" ([\])])", r"\1", param)
+    annotated, *default = split_top_level(param, "=")
+    name, colon, annotation = annotated.partition(":")
+    param = f"{name.strip()}: {annotation.strip()}" if colon else name.strip()
+    if default:
+        param += f" = {'='.join(default)}"
+    return param
+
+
 def format_function_signatures(text):
     """
     Reformat function signatures to a consistent, readable style.
@@ -50,8 +126,6 @@ def format_function_signatures(text):
     Returns:
         str: Text with reformatted signatures
     """
-    import re
-
     lines = text.split("\n")
     result = []
     i = 0
@@ -76,111 +150,22 @@ def format_function_signatures(text):
             # Check if this is a PURE function signature (not a code example)
             # Signatures: only decorators + function def, no body code
             # Examples: have function bodies, variable assignments, etc.
-            is_signature_block = False
-            if re.search(r"(^@|\bdef\s|\basync\s+def\s)", code_content, re.MULTILINE):
-                # Check it's NOT an example (no function body, no assignments, etc.)
-                # Signature blocks end with ) or ) -> Type, not with : followed by code
-                code_content.strip()
-                # If it has = outside of default params, or ends with : followed by body, it's example
-                has_body = bool(
-                    re.search(r":\s*\n\s+\S", code_content)
-                )  # : followed by indented body
-                has_assignments = bool(
-                    re.search(r"^\s*\w+\s*=\s*[^=]", code_content, re.MULTILINE)
-                )  # var = value
-                has_function_calls = bool(
-                    re.search(r"\w+\.\w+\(", code_content)
-                )  # method calls like luml.foo()
+            signature = parse_signature(code_content)
 
-                # It's a signature if it has no body/assignments/calls
-                is_signature_block = (
-                    not has_body and not has_assignments and not has_function_calls
-                )
-
-            if is_signature_block:
-                # Normalize the signature - join lines and clean up whitespace
-                # First, join all lines
-                single_line = " ".join(code_content.split())
-
-                # Extract decorators and function definition
-                parts = []
-
-                # Find all decorators
-                decorator_pattern = r"@\w+(?:\.\w+)*(?:\([^)]*\))?"
-                for match in re.finditer(decorator_pattern, single_line):
-                    parts.append(match.group())
-
-                # Find function definition
-                func_match = re.search(
-                    r"(async\s+)?def\s+(\w+)\s*\(([^)]*)\)\s*(->\s*[^:]+)?", single_line
-                )
-
-                if func_match:
-                    is_async = func_match.group(1) or ""
-                    func_name = func_match.group(2)
-                    params_str = func_match.group(3).strip()
-                    return_type = func_match.group(4) or ""
-
-                    # Clean up return type spacing
-                    if return_type:
-                        return_type = re.sub(r"\s*->\s*", " -> ", return_type).strip()
-                        return_type = " " + return_type
-
-                    # Parse parameters into a list
-                    param_list = []
-                    if params_str:
-                        # Split by comma, but handle nested brackets
-                        depth = 0
-                        current_param = []
-                        for char in params_str:
-                            if char in "([{":
-                                depth += 1
-                                current_param.append(char)
-                            elif char in ")]}":
-                                depth -= 1
-                                current_param.append(char)
-                            elif char == "," and depth == 0:
-                                param_list.append("".join(current_param).strip())
-                                current_param = []
-                            else:
-                                current_param.append(char)
-                        if current_param:
-                            param_list.append("".join(current_param).strip())
-
-                    # Clean up each parameter
-                    clean_params = []
-                    for param in param_list:
-                        param = re.sub(r"\s+", " ", param)
-                        param = re.sub(r"\s*:\s*", ": ", param)
-                        param = re.sub(r"\s*=\s*", " = ", param)
-                        clean_params.append(param)
-
-                    # Build the formatted signature
-                    for decorator in parts:
-                        result.append(decorator)
-
-                    # Calculate signature length for single line
-                    params_joined = ", ".join(clean_params)
-                    signature = (
-                        f"{is_async}def {func_name}({params_joined}){return_type}"
-                    )
-
-                    # Use multi-line if > 3 params OR line too long
-                    if len(clean_params) <= 3 and len(signature) <= 80:
-                        # Fits on one line
-                        result.append(signature)
-                    else:
-                        # Multi-line format - each param on its own line
-                        result.append(f"{is_async}def {func_name}(")
-                        for j, param in enumerate(clean_params):
-                            comma = "," if j < len(clean_params) - 1 else ""
-                            result.append(f"        {param}{comma}")
-                        result.append(f"){return_type}")
+            if signature is not None:
+                decorators, is_async, func_name, params_str, return_type = signature
+                clean_params = [clean_parameter(param) for param in split_top_level(params_str, ",")]
+                result.extend(decorators)
+                single = f"{is_async}def {func_name}({', '.join(clean_params)}){return_type}"
+                if len(clean_params) <= 3 and len(single) <= 80:
+                    result.append(single)
                 else:
-                    # Couldn't parse, keep original
-                    result.extend(code_lines)
+                    result.append(f"{is_async}def {func_name}(")
+                    for j, param in enumerate(clean_params):
+                        comma = "," if j < len(clean_params) - 1 else ""
+                        result.append(f"        {param}{comma}")
+                    result.append(f"){return_type}")
             else:
-                # Not a function signature, keep original
                 result.extend(code_lines)
 
             # Add closing code block marker
@@ -627,6 +612,65 @@ def should_include_item(item):
     return True
 
 
+def drop_pragma_docstrings(modules):
+    import re
+
+    import docspec
+
+    pragma = re.compile(r"^(ty|type|mypy|pyright):\s*ignore\b|^noqa\b")
+
+    def clear(item):
+        docstring = getattr(item, "docstring", None)
+        if docstring is not None and pragma.match(docstring.content.strip()):
+            item.docstring = None
+
+    docspec.visit(modules, clear)
+
+
+def fence_doctests(modules):
+    import docspec
+
+    def strip_prompt(line):
+        content = line.lstrip()[3:]
+        return content[1:] if content.startswith(" ") else content
+
+    def rewrite(item):
+        docstring = getattr(item, "docstring", None)
+        if docstring is None or ">>>" not in docstring.content:
+            return
+        lines = docstring.content.split("\n")
+        result = []
+        i = 0
+        while i < len(lines):
+            stripped = lines[i].lstrip()
+            if not stripped.startswith(">>>"):
+                result.append(lines[i])
+                i += 1
+                continue
+            indent = lines[i][: len(lines[i]) - len(stripped)]
+            code = []
+            while i < len(lines) and lines[i].lstrip().startswith((">>>", "...")):
+                code.append(strip_prompt(lines[i]))
+                i += 1
+            output = []
+            while (
+                i < len(lines)
+                and lines[i].strip()
+                and lines[i].startswith(indent)
+                and not lines[i].lstrip().startswith(">>>")
+            ):
+                output.append(lines[i][len(indent) :])
+                i += 1
+            for block in (code, output):
+                if block:
+                    result.append(f"{indent}```python")
+                    result.extend(f"{indent}{line}" if line else "" for line in block)
+                    result.append(f"{indent}```")
+        docstring.content = "\n".join(result)
+
+    docspec.visit(modules, rewrite)
+
+
 def postprocess_markdown(output):
     """Run every Markdown post-processing pass in the canonical order."""
     # Format function signatures
@@ -691,6 +735,8 @@ def render_module_markdown(import_root, module_name):
     for module in modules_data:
         module.members = [m for m in module.members if should_include_item(m)]
 
+    drop_pragma_docstrings(modules_data)
+    fence_doctests(modules_data)
     session.process(modules_data)
     output = session.renderer.render_to_string(modules_data)
 

@@ -21,6 +21,12 @@ dependencies = [
     "pyarrow>=25.0.1,<27.0.0",
 ]
 
+[project.urls]
+Homepage = "https://luml.ai"
+Documentation = "https://docs.luml.ai/apps/lumlflow"
+Repository = "https://github.com/luml-ai/luml"
+Changelog = "https://docs.luml.ai/release-notes/lumlflow"
+
 [project.optional-dependencies]
 tui = [
     "textual>=8.2.7,<9.0.0",

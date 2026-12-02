@@ -172,7 +172,7 @@ for key, value in eval_results.aggregated_scores.items():
 tracker.end_experiment()
 ```
 
-All logged data is stored locally and visible in the web UI launched by `lumlflow ui`.
+The tracker writes to the `experiments` folder next to the script. `lumlflow ui --path ./experiments` opens that store; without `--path`, Flow reads `~/.luml/experiments` or the store named by `LUML_BACKEND_STORE_URI`.
 
 ## Overview
 
@@ -267,3 +267,17 @@ A model a flow cell produced goes the same way: expand the cell, and **upload to
 
 - Python 3.12+
 - `uv`
+
+## Upgrading to 0.4
+
+- Flow no longer reads `.env` from the working directory. Set `LUML_BACKEND_STORE_URI`, `LUML_API_KEY`, `LUML_BASE_URL` and `LUMLFLOW_SESSION_TOKEN` as environment variables. To keep the file, load it in the shell first: `set -a; source .env; set +a; lumlflow ui`.
+- Flow requires `luml-sdk` 0.6, which migrates a store when a metric is first logged to it.
+
+The [release notes](https://docs.luml.ai/release-notes/lumlflow) list every change.
+
+## Documentation
+
+- [Flow](https://docs.luml.ai/apps/lumlflow)
+- [Uploading to LUML](https://docs.luml.ai/apps/lumlflow/uploading)
+- [Relayed flows](https://docs.luml.ai/apps/lumlflow/relayed_flows)
+- [Release notes](https://docs.luml.ai/release-notes/lumlflow)

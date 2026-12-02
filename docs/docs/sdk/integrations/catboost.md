@@ -8,13 +8,11 @@
 
 ```python
 def save_catboost(
-        estimator:
-    "Union[CatBoost, ctb.CatBoostClassifier, ctb.CatBoostRegressor]",
+        estimator: "Union[CatBoost, ctb.CatBoostClassifier, ctb.CatBoostRegressor]",
         inputs: Any,
         path: str | None = None,
         input_format: Literal["unified", "native"] = "unified",
-        dependencies: Literal["default"] | Literal["all"]
-    | list[str] = "default",
+        dependencies: Literal["default"] | Literal["all"] | list[str] = "default",
         extra_dependencies: list[str] | None = None,
         extra_code_modules: list[str] | Literal["auto"] | None = None,
         manifest_model_name: str | None = None,

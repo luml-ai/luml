@@ -9,6 +9,12 @@ dependencies = [
     "websockets>=15.0.1,<18.0.0",
 ]
 
+[project.urls]
+Homepage = "https://luml.ai"
+Documentation = "https://docs.luml.ai/guides/relay"
+Repository = "https://github.com/luml-ai/luml"
+Changelog = "https://docs.luml.ai/release-notes/relay"
+
 [project.optional-dependencies]
 server = [
     "starlette>=0.47.0,<2.0.0",

@@ -14,6 +14,12 @@ dependencies = [
     "uvicorn[standard]>=0.34.0",
 ]
 
+[project.urls]
+Homepage = "https://luml.ai"
+Documentation = "https://docs.luml.ai/apps/prisma/overview"
+Repository = "https://github.com/luml-ai/luml"
+Changelog = "https://docs.luml.ai/release-notes/prisma"
+
 [project.scripts]
 luml-prisma = "luml_prisma.server:main"
 mock-agent = "luml_prisma.mock_agent:main"

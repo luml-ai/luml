@@ -25,6 +25,29 @@ pip install "luml-sdk[llm]"              # OpenAI-compatible LLM client
 pip install "luml-sdk[flow]"             # expose a running Flow through a LUML relay
 ```
 
+## Usage
+
+```python
+from luml.experiments.tracker import ExperimentTracker
+
+tracker = ExperimentTracker("sqlite://./experiments")
+
+tracker.start_experiment(name="gbm_baseline", group="iris", tags=["baseline"])
+tracker.log_static("learning_rate", 0.1)
+for step in range(100):
+    tracker.log_dynamic("loss", 1.0 / (step + 1), step=step)
+tracker.end_experiment()
+```
+
+The experiment is written to the `experiments` folder next to the script. [Flow](https://pypi.org/project/lumlflow/) shows it in the browser:
+
+```bash
+pip install lumlflow
+lumlflow ui --path ./experiments
+```
+
+The [SDK tutorial](https://docs.luml.ai/guides/Integrations/sdk_tutorial) continues from here: packaging a model, linking it to the experiment, attachments, a model card, and uploading to LUML.
+
 ## Getting your API key
 
 To upload experiments to the LUML platform you need an API key.
@@ -41,6 +64,16 @@ Set it as an environment variable:
 export LUML_API_KEY=your_api_key_here
 ```
 
+## Upgrading to 0.6
+
+- A store created by an earlier version is migrated on its first metric write with 0.6. After that, 0.5 can still read the store but can no longer log metrics to it, so upgrade every process that logs to the same store.
+- `log_dynamic` steps must be integers. A fractional step raises `TypeError`.
+
+The [release notes](https://docs.luml.ai/release-notes/sdk) list every change.
+
 ## Documentation
 
-[https://docs.luml.ai/sdk/experiments/backends/sqlite](https://docs.luml.ai/sdk/experiments/backends/sqlite)
+- [SDK tutorial](https://docs.luml.ai/guides/Integrations/sdk_tutorial)
+- [Experiment tracker](https://docs.luml.ai/sdk/experiments/tracker)
+- [Relayed flows](https://docs.luml.ai/apps/lumlflow/relayed_flows), for the `flow` extra
+- [Release notes](https://docs.luml.ai/release-notes/sdk)

@@ -59,6 +59,27 @@ luml-mlflow status --run <run_id>
 
 Already uploaded runs are skipped unless `--force` is passed.
 
+## From Python
+
+The same uploads are available in code. Each call returns a `SyncResult` and does not raise when LUML refuses the upload; the reason is in `error` or `skipped_reason`:
+
+```python
+import luml_mlflow
+
+result = luml_mlflow.sync(run_id)
+print(result.status, result.artifact_urls, result.error)
+
+luml_mlflow.sync_experiment("churn_prediction")
+luml_mlflow.status(run_id)
+```
+
+## Examples
+
+The [`examples`](https://github.com/luml-ai/luml/tree/main/extras/python/luml-mlflow/examples) folder has one script per use case: a first run, local-only runs, deferred upload, tracing, a check before moving existing MLflow code, and a model with a monitoring profile. The same scripts are [in the documentation](https://docs.luml.ai/guides/Integrations/mlflow/examples).
+
 ## Documentation
 
-[Logging MLflow runs to LUML](https://docs.luml.ai/guides/Integrations/mlflow_tutorial)
+- [Logging MLflow runs to LUML](https://docs.luml.ai/guides/Integrations/mlflow_tutorial)
+- [Examples](https://docs.luml.ai/guides/Integrations/mlflow/examples)
+- [Python API](https://docs.luml.ai/guides/Integrations/mlflow/python-api)
+- [Release notes](https://docs.luml.ai/release-notes/mlflow)

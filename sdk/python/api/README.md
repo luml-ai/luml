@@ -65,6 +65,18 @@ for collection in luml.collections.list_all():
 
 The `organization` and `orbit` IDs can be found in the LUML platform under **Settings** → **Organization**.
 
+## Examples
+
+The [`examples`](https://github.com/luml-ai/luml/tree/main/sdk/python/api/examples) folder has one script per resource, from organizations, orbits and collections to artifacts, deployments, monitoring and lineage, and one for the async client. The same scripts are [in the documentation](https://docs.luml.ai/api-reference/examples).
+
+## Upgrading to 0.6
+
+The client uses `httpx2` instead of `httpx`. Catch `luml_api.APIStatusError` for API error responses and `luml_api.APIConnectionError` for network errors and timeouts. Handlers that catch `httpx` exceptions keep working while `httpx` is installed.
+
+The [release notes](https://docs.luml.ai/release-notes/api) list every change.
+
 ## Documentation
 
-[https://docs.luml.ai/api-reference/client/](https://docs.luml.ai/api-reference/client/)
+- [Client reference](https://docs.luml.ai/api-reference/client)
+- [Examples](https://docs.luml.ai/api-reference/examples)
+- [Release notes](https://docs.luml.ai/release-notes/api)

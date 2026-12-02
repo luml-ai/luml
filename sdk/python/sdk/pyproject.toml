@@ -13,6 +13,12 @@ dependencies = [
     "sqlparse>=0.4.4,<1.0.0",
 ]
 
+[project.urls]
+Homepage = "https://luml.ai"
+Documentation = "https://docs.luml.ai/sdk/experiments/tracker"
+Repository = "https://github.com/luml-ai/luml"
+Changelog = "https://docs.luml.ai/release-notes/sdk"
+
 [project.optional-dependencies]
 tracing = [
     "opentelemetry-api>=1.36.0",
