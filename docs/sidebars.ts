@@ -96,6 +96,7 @@ const sidebars: SidebarsConfig = {
             id: 'apps/lumlflow/lumlflow',
           },
           items: [
+            'apps/lumlflow/notebooks',
             'apps/lumlflow/uploading',
             'apps/lumlflow/experiment_view',
             'apps/lumlflow/relayed_flows',

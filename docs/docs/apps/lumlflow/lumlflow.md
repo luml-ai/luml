@@ -22,7 +22,7 @@ For experiments to surface correctly in Flow, the producing code must use the LU
 
 The **Workspace** tab lists `.flow` directories beneath the directory passed to `lumlflow ui`, or beneath the current directory by default. One per-user daemon can serve flows from different projects. Each flow uses its containing directory as its workspace and resolves its Python environment from the nearest `.venv` or `pyproject.toml` above it.
 
-See the [flow user guide](https://github.com/luml-ai/luml/blob/main/lumlflow/docs/user-guide.md) for the cell format, lanes, reactivity, tracker-backed experiment outputs, agent setup, and Git behavior.
+See [Notebooks](./notebooks.md) for what a flow is, how it differs from a regular notebook, and how to work on it with an agent. The [flow user guide](https://github.com/luml-ai/luml/blob/main/lumlflow/docs/user-guide.md) has all the details.
 
 ## Home Screen
 
