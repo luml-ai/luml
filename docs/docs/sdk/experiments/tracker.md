@@ -376,10 +376,14 @@ Retrieves annotation summaries for a batch of evaluations within an experiment.
 tracker = ExperimentTracker()
 tracker.get_evals_annotation_summaries("exp-001", ["eval-xyz", "eval-abc"])
 ```
+```python
+{
+    "eval-xyz": AnnotationSummary(
+        feedback=[FeedbackSummaryItem(name="quality", total=2, counts={"true": 1, "false": 1})],
+        expectations=[],
+    ),
+}
 ```
-  {
-```
-- `"eval-xyz"` - AnnotationSummary( feedback=[FeedbackSummaryItem(name="quality", total=2, counts=&#123;"true": 1, "false": 1&#125;)], expectations=[], ), &#125;
 
 <a id="luml.experiments.tracker.ExperimentTracker.log_attachment"></a>
 
