@@ -22,7 +22,12 @@ from unittest.mock import patch
 
 import pytest
 from luml.experiments.tracker import ExperimentTracker
-from lumlflow.infra.exceptions import ApplicationError, NotFound
+from lumlflow.infra.exceptions import (
+    ApplicationError,
+    NotFound,
+    luml_api_key_invalid,
+    luml_api_key_missing,
+)
 from lumlflow.schemas.annotations import (
     AnnotationKind,
     AnnotationValueType,
@@ -667,6 +672,21 @@ class TestAuthCloudErrorMapping:
         ):
             res = facade.set_api_key("bad")
         assert not res.ok
+        assert res.error is not None
+        assert res.error.code == 401
+
+    def test_rejected_luml_key_keeps_the_401_gate(self, facade: DataFacade) -> None:
+        # The web API answers it as 422; the TUI still gates on 401.
+        with patch.object(
+            facade.auth, "set_api_key", side_effect=luml_api_key_invalid()
+        ):
+            res = facade.set_api_key("bad")
+        assert res.error is not None
+        assert res.error.code == 401
+        with patch.object(
+            facade.luml, "get_luml_organizations", side_effect=luml_api_key_missing()
+        ):
+            res = facade.list_organizations()
         assert res.error is not None
         assert res.error.code == 401
 

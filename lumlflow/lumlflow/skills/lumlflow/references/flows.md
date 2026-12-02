@@ -7,6 +7,10 @@ is written to `cells/` at once; an edit on another lane stays in the flow store.
 rewind` and `lumlflow adopt` rewrite them at once when they target the
 checked-out lane.
 
+`status` lists every flow the daemon has open under `open_flows`, with its full
+path and lane, including flows outside your workspace. When a name the user
+gives does not resolve, pass that path to `context` instead.
+
 ## Writing cells
 
 - One class per file under `cells/`, with a `materialize(self, ctx, **inputs)`.
@@ -18,6 +22,18 @@ checked-out lane.
 - `produces = {"name": "asset"}` declares outputs. The four words are `model`,
   `dataset`, `experiment` and `asset`. They classify the output; lumlflow infers
   the rendered kind from the value itself.
+- A `model` output is what "Upload to LUML" packages. Return the fitted model
+  object as is, from sklearn, xgboost, lightgbm, catboost or langgraph. The
+  `ModelReference` that `ctx.tracker.log_model` returns works too. Packaging
+  uses a sample of the model's inputs: sklearn needs one, xgboost and
+  lightgbm use one when there is one, catboost and langgraph take none. It is
+  taken from the first rows of a dataframe the cell consumes, so consume the
+  training frame as an input instead of loading it inside the cell. Anything
+  else, such as a dict of weights, numpy arrays, a custom class or metrics, is
+  an `asset`. A cell that declares `model` and returns something else fails.
+- Put imports inside `materialize`, not at the top of the cell file. The
+  scaffolded `TYPE_CHECKING` header is the only module-level import a cell
+  needs.
 - A class with only a docstring is a note cell. It renders as markdown.
 - Always name a cell. The filename is the name everything addresses it by.
 - Params live in `params = {...}`. `ctx.seed()` applies `params["seed"]`.
@@ -36,7 +52,9 @@ checked-out lane.
   `experiment` output; it returns a reference to the tracker experiment, not
   the logged numbers.
 - Track everything a run can tell you: params, metrics, evals, traces and
-  files. Log every trained model with `ctx.tracker.log_model`.
+  files. Log every trained model with `ctx.tracker.log_model`. That links it
+  to the run's experiment; a `model` output is a separate thing, the value
+  the flow stores and uploads to LUML.
 - Cells are non-interactive. `input()` fails immediately. Take values through
   `params`.
 - Each run gets a scratch working directory. Return every file you want kept as
@@ -52,9 +70,9 @@ two lanes.
 
 ## Workspace files
 
-- Shared code such as `helpers.py` sits next to the flows. Import it normally.
-  lumlflow watches it. Editing it marks every cell stale and names the file as
-  the cause.
+- Shared code such as `helpers.py` sits next to the flows. Import it inside
+  `materialize` like any other module. lumlflow watches it. Editing it marks
+  every cell stale and names the file as the cause.
 - Reach data files through `ctx.workspace_dir` and `ctx.flow_dir`. Reading them
   marks the run `external`. lumlflow never memoizes a run after that.
 - Workspace files do not belong to a lane. Starting a lane, putting one on

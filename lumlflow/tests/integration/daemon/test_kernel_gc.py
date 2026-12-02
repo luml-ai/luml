@@ -5,6 +5,7 @@ from lumlflow.flow.store import gc
 from lumlflow.flow.store.flowstore import FlowStore
 
 from tests.helpers.kernel import make_kernel, run
+from tests.helpers.models import STUB_MODEL
 
 
 def test_gc_cannot_remove_an_output_between_staging_and_run_record(
@@ -25,7 +26,7 @@ def test_gc_cannot_remove_an_output_between_staging_and_run_record(
     try:
         record = run(
             kernel,
-            'def materialize(self, ctx):\n    return {"model": "WEIGHTS"}',
+            f'def materialize(self, ctx):\n    return {{"model": {STUB_MODEL}}}',
             produces={"model": "model"},
         )
         value_ref = record["outputs"]["model"]["value_ref"]

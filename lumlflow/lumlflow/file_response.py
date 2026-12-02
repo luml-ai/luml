@@ -62,29 +62,63 @@ def _byte_range(value: str, size: int) -> tuple[int, int]:
     return start, stop
 
 
+class FileChanged(Exception):
+    """The file at the path is no longer the version the request is bound to."""
+
+
+def file_version(status: os.stat_result) -> str:
+    """A strong validator of one version of a file.
+
+    A file regenerated at the same path is a new inode or, rewritten in place,
+    a new modification time; either changes the validator.
+    """
+    return f"{status.st_ino:x}-{status.st_mtime_ns:x}-{status.st_size:x}"
+
+
 def _open_bytes(
-    resources: contextlib.ExitStack, path: Path, member: str | None
-) -> tuple[IO[bytes], int, str]:
-    if member is None:
-        source = resources.enter_context(path.open("rb"))
-        return source, os.fstat(source.fileno()).st_size, path.name
-    if path.suffix.lower() != ".luml":
+    resources: contextlib.ExitStack,
+    path: Path,
+    member: str | None,
+    expected: str | None,
+) -> tuple[IO[bytes], int, str, str]:
+    if member is not None and path.suffix.lower() != ".luml":
         raise FlowError("archive entries require a .luml file")
-    archive = resources.enter_context(tarfile.open(path, "r:"))
+    # The validator is taken from the open file, so it describes the bytes
+    # served even when the path is replaced while the request runs.
+    source = resources.enter_context(path.open("rb"))
+    status = os.fstat(source.fileno())
+    version = file_version(status)
+    # Compared before the archive is parsed: a replacement that lacks the
+    # member or is still being written is a change, not a missing entry.
+    if expected is not None and expected != version:
+        raise FileChanged(path)
+    if member is None:
+        return source, status.st_size, path.name, version
+    archive = resources.enter_context(tarfile.open(fileobj=source, mode="r:"))
     info = archive.getmember(member)
     if not info.isfile():
         raise KeyError(member)
     entry = archive.extractfile(info)
     assert entry is not None
-    return resources.enter_context(entry), info.size, info.name
+    return resources.enter_context(entry), info.size, info.name, version
 
 
 def file_bytes_response(
-    request: Request, path: Path, member: str | None = None
+    request: Request,
+    path: Path,
+    member: str | None = None,
+    *,
+    version: str | None = None,
 ) -> Response:
+    """Serve a file or archive member, with Range support.
+
+    With `version`, a request for any other version of the file raises
+    `FileChanged` instead of serving the bytes at the path now.
+    """
     with contextlib.ExitStack() as resources:
-        source, size, name = _open_bytes(resources, path, member)
+        source, size, name, current = _open_bytes(resources, path, member, version)
         headers = {
+            "ETag": f'"{current}"',
             "Accept-Ranges": "bytes",
             "Content-Disposition": "inline",
             "X-Content-Type-Options": "nosniff",

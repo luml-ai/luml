@@ -15,13 +15,17 @@ class UploadJob:
     percent: int = 0
     result: list | None = None
     error: str | None = None
+    error_code: str | None = None
     created_at: float = field(default_factory=time.monotonic)
 
     def to_json(self) -> str:
         if self.status == "complete":
             return json.dumps({"type": "complete", "artifacts": self.result})
         if self.status == "error":
-            return json.dumps({"type": "error", "message": self.error})
+            event = {"type": "error", "message": self.error}
+            if self.error_code:
+                event["code"] = self.error_code
+            return json.dumps(event)
         return json.dumps({"type": "progress", "percent": self.percent})
 
 
@@ -57,13 +61,14 @@ class ProgressStore:
             job.result = result
             job.percent = 100
 
-    def set_error(self, job_id: str, message: str) -> None:
+    def set_error(self, job_id: str, message: str, code: str | None = None) -> None:
         with self._lock:
             job = self._jobs.get(job_id)
             if job is None:
                 return
             job.status = "error"
             job.error = message
+            job.error_code = code
 
     def get(self, job_id: str) -> UploadJob | None:
         with self._lock:

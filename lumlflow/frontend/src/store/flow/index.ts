@@ -11,6 +11,7 @@ import type {
 import type {
   AgentSessionRecord,
   ExperimentPublishOptions,
+  PresentAgent,
   PublishedAsset,
   PublishedExperiment,
   PublishTarget,
@@ -34,10 +35,10 @@ import { computed, ref, shallowReactive } from 'vue'
 import { useRouter } from 'vue-router'
 import { useLocalStorage } from '@vueuse/core'
 import { useToast } from 'primevue'
-import { errorToast } from '@/toasts'
+import { errorToast, successToast } from '@/toasts'
 import { formatUpdatedAgo } from '@/helpers/date'
 import { compareOrder } from './order'
-import { workspaceApi } from '@/api/slices/workspace/workspace.api'
+import { WorkspaceRefusedError, workspaceApi } from '@/api/slices/workspace/workspace.api'
 import { FlowStream, streamToken } from '@/api/streams/flow'
 import type { AgentActivity, AgentClaim, StreamFrame } from '@/api/streams/flow'
 
@@ -100,10 +101,24 @@ const CANVAS_POSITIONS_STORAGE_KEY = 'lumlflow:flow-canvas-positions'
 
 export interface PairedAgent {
   actor: string
+  // What the user reads; `sessionLabel` is the label the agent registered.
   label: string
+  sessionLabel: string
   color: string
   slug: string | null
   tool: string | null
+}
+
+// An agent connected where this notebook is, with no session on it yet: it is
+// paired, and idle. Named as its harness is when the harness is known.
+export interface PresentOnlyAgent {
+  actor: string
+  label: string
+  sessionLabel: string
+}
+
+export function sessionName(session: AgentSessionRecord): string {
+  return session.harness_name || session.label
 }
 
 function formatStepCount(count: number, noun: string): string {
@@ -166,6 +181,12 @@ function assetTypeFromKind(kind: string | undefined): NotebookAssetType {
   }
 }
 
+/** Whether the cell's last run stored its outputs: never-run and failed cells
+ * declare outputs, a model among them, that hold no value to upload. */
+export function hasStoredOutputs(cell: Pick<CellSummary, 'state'>): boolean {
+  return cell.state === 'synced' || cell.state === 'unsynced'
+}
+
 function toNotebookCell(cell: CellSummary): NotebookAssetInterface {
   const kind = cell.primary ? cell.kinds[cell.primary] : undefined
   return {
@@ -174,6 +195,7 @@ function toNotebookCell(cell: CellSummary): NotebookAssetInterface {
     produces: [...new Set(Object.values(cell.kinds).map(assetTypeFromKind))],
     name: cell.slug,
     unmaterialized: cell.state === 'unmaterialized',
+    failed: cell.state === 'failed',
   }
 }
 
@@ -247,6 +269,27 @@ function readCanvasLayouts(raw: unknown): CanvasLayouts {
 
 function isViewMode(value: unknown): value is ViewMode {
   return value === 'canvas' || value === 'notebook'
+}
+
+export interface OpenFailure {
+  kind: 'elsewhere' | 'journal' | 'missing'
+  message: string
+  repairable: boolean
+}
+
+function openFailureOf(error: unknown): OpenFailure | null {
+  if (!(error instanceof WorkspaceRefusedError)) return null
+  if (error.kind === 'FlowOpenElsewhere') {
+    return { kind: 'elsewhere', message: error.message, repairable: false }
+  }
+  if (error.kind === 'FlowNotFound') {
+    return { kind: 'missing', message: error.message, repairable: false }
+  }
+  if (error.kind === 'JournalCorruption') {
+    const details = error.details as { repairable?: unknown }
+    return { kind: 'journal', message: error.message, repairable: details.repairable === true }
+  }
+  return null
 }
 
 export const useFlowStore = defineStore('flow', () => {
@@ -335,6 +378,9 @@ export const useFlowStore = defineStore('flow', () => {
 
   const branches = ref<BranchRecord[]>([])
   const currentFlow = ref<string | null>(null)
+  // Why the notebook could not be opened: shown once, in place of the notebook.
+  const openFailure = ref<OpenFailure | null>(null)
+  const isRepairing = ref(false)
   const isBranchesLoading = ref(false)
   const isSwitchingBranch = ref(false)
 
@@ -378,10 +424,41 @@ export const useFlowStore = defineStore('flow', () => {
           .sort((left, right) => left.begun_step - right.begun_step)
       : [],
   )
+  const presentAgents = ref<PresentAgent[]>([])
+  // Connected agents with no leased session on this notebook. One leased here
+  // is that session, so it is never listed twice; a leftover session nobody
+  // holds does not hide the agent that is connected now.
+  const presentOnlyAgents = computed<PresentOnlyAgent[]>(() => {
+    if (!currentBranch.value?.checked_out) return []
+    const registered = new Set(
+      agentSessions.value.filter((session) => session.leased).map((session) => session.actor),
+    )
+    const seen = new Set<string>()
+    const listed: PresentOnlyAgent[] = []
+    for (const agent of presentAgents.value) {
+      if (registered.has(agent.actor) || seen.has(agent.actor)) continue
+      seen.add(agent.actor)
+      listed.push({
+        actor: agent.actor,
+        label: agent.harness_name || agent.label,
+        sessionLabel: agent.label,
+      })
+    }
+    return listed
+  })
+  const pairedActors = computed(() => [
+    ...leasedSessions.value.map((session) => session.actor),
+    ...presentOnlyAgents.value.map((agent) => agent.actor),
+  ])
   const pairedAgent = computed(() => leasedSessions.value[0] ?? null)
-  const pairedAgentLabel = computed(() => pairedAgent.value?.label ?? null)
+  const pairedAgentLabel = computed(
+    () =>
+      (pairedAgent.value ? sessionName(pairedAgent.value) : null) ??
+      presentOnlyAgents.value[0]?.label ??
+      null,
+  )
   function agentColor(actor: string): string {
-    const at = leasedSessions.value.findIndex((session) => session.actor === actor)
+    const at = pairedActors.value.indexOf(actor)
     return AGENT_COLORS[Math.max(at, 0) % AGENT_COLORS.length] as string
   }
   const liveRuns = ref<LiveRun[]>([])
@@ -420,19 +497,28 @@ export const useFlowStore = defineStore('flow', () => {
     if (!call) return null
     return slug === null || call.slug === null || call.slug === slug ? call : null
   }
-  const pairedAgents = computed<PairedAgent[]>(() =>
-    leasedSessions.value.map((session) => {
+  const pairedAgents = computed<PairedAgent[]>(() => [
+    ...leasedSessions.value.map((session) => {
       const claim = liveClaims.value.find((held) => held.actor === session.actor)
       const slug = claim?.slug ?? null
       return {
         actor: session.actor,
-        label: session.label,
+        label: sessionName(session),
+        sessionLabel: session.label,
         color: agentColor(session.actor),
         slug,
         tool: callOn(session.actor, slug)?.tool ?? null,
       }
     }),
-  )
+    ...presentOnlyAgents.value.map((agent) => ({
+      actor: agent.actor,
+      label: agent.label,
+      sessionLabel: agent.sessionLabel,
+      color: agentColor(agent.actor),
+      slug: null,
+      tool: null,
+    })),
+  ])
   const cellLiveStates = computed<Record<string, CellLiveState>>(() => {
     const states: Record<string, CellLiveState> = {}
     for (const claim of liveClaims.value) {
@@ -631,10 +717,12 @@ export const useFlowStore = defineStore('flow', () => {
   }
 
   async function fetchSettings() {
+    const flow = currentFlow.value
     try {
-      const saved = await workspaceApi.getSettings(currentFlow.value ?? undefined)
+      const saved = await workspaceApi.getSettings(flow ?? undefined)
       applySettings(saved.settings)
     } catch (error) {
+      if (failedToOpen(error, flow)) return
       toast.add(errorToast(error, 'Failed to load reactivity settings'))
     }
   }
@@ -710,6 +798,7 @@ export const useFlowStore = defineStore('flow', () => {
       stream.connect()
       stream.watchJournal(opened.path, opened.flow_id)
     } catch (error) {
+      if (failedToOpen(error, flow)) return
       toast.add(errorToast(error, 'Failed to open a live connection for cell updates'))
     }
   }
@@ -734,6 +823,10 @@ export const useFlowStore = defineStore('flow', () => {
       agentCalls.value = Object.fromEntries(
         Object.entries(agentCalls.value).filter(([actor]) => leased.has(actor)),
       )
+      return
+    }
+    if (frame.type === 'presence') {
+      presentAgents.value = frame.agents
       return
     }
     if (frame.type === 'claims') {
@@ -763,6 +856,7 @@ export const useFlowStore = defineStore('flow', () => {
         phase: 'running',
       }))
       if (frame.claim_idle_s) claimIdleMs.value = frame.claim_idle_s * 1000
+      if (frame.present_agents) presentAgents.value = frame.present_agents
       setClaims(frame.claims ?? [])
       agentCalls.value = Object.fromEntries(
         (frame.activity ?? []).map((entry) => [entry.actor, entry]),
@@ -857,6 +951,12 @@ export const useFlowStore = defineStore('flow', () => {
     currentFlow.value = flow
     kernelState.value = null
     restartingFlow.value = null
+    loadFlow()
+  }
+
+  function loadFlow() {
+    const flow = currentFlow.value
+    openFailure.value = null
     void fetchBranches()
     void fetchSettings()
     if (flow) {
@@ -866,13 +966,52 @@ export const useFlowStore = defineStore('flow', () => {
     }
   }
 
+  /**
+   * True when `error` says the notebook cannot be opened at all: it is shown once, not toasted.
+   * `flow` is the notebook the request was for; a refusal that arrives after the user moved on
+   * to another notebook is not shown on that one.
+   */
+  function failedToOpen(error: unknown, flow: string | null) {
+    const failure = openFailureOf(error)
+    if (!failure) return false
+    if (currentFlow.value === flow) openFailure.value = failure
+    return true
+  }
+
+  async function repairFlow() {
+    const flow = currentFlow.value
+    if (!flow || isRepairing.value) return
+    isRepairing.value = true
+    try {
+      const repaired = await workspaceApi.repairFlow(flow)
+      if (repaired.repaired && (repaired.lost_lanes?.length || repaired.lost_unknown)) {
+        toast.add({
+          severity: 'warn',
+          summary: 'Notebook repaired, some lane changes are only in the backup',
+          detail: repaired.message,
+          life: 30000,
+        })
+      } else if (repaired.repaired) {
+        toast.add(successToast(repaired.message, 'Notebook repaired', 15000))
+      }
+      if (currentFlow.value === flow) loadFlow()
+    } catch (error) {
+      toast.add(errorToast(error, 'Failed to repair the notebook'))
+    } finally {
+      isRepairing.value = false
+    }
+  }
+
   async function fetchBranches() {
+    const flow = currentFlow.value
     isBranchesLoading.value = true
     try {
-      const tree = await workspaceApi.tree(currentFlow.value ?? undefined)
+      const tree = await workspaceApi.tree(flow ?? undefined)
       branches.value = tree.branches
       agentSessions.value = tree.agent_sessions ?? []
+      presentAgents.value = tree.present_agents ?? []
     } catch (error) {
+      if (failedToOpen(error, flow)) return
       toast.add(errorToast(error, 'Failed to load branches'))
     } finally {
       isBranchesLoading.value = false
@@ -893,20 +1032,24 @@ export const useFlowStore = defineStore('flow', () => {
       cellsLane.value = lane
       pruneCanvasPositions(flow, lane, new Set(page.cells.map((cell) => cell.slug)))
     } catch (error) {
-      if (request === cellsRequest) toast.add(errorToast(error, 'Failed to load cells'))
+      if (request === cellsRequest && !failedToOpen(error, flow)) {
+        toast.add(errorToast(error, 'Failed to load cells'))
+      }
     } finally {
       if (request === cellsRequest) isCellsLoading.value = false
     }
   }
 
   async function fetchJournal() {
+    const flow = currentFlow.value
     isJournalLoading.value = true
     try {
-      const page = await workspaceApi.journalSince(currentFlow.value ?? undefined)
+      const page = await workspaceApi.journalSince(flow ?? undefined)
       journal.value = page.transactions
       isJournalLoaded.value = true
     } catch (error) {
       isJournalLoaded.value = false
+      if (failedToOpen(error, flow)) return
       toast.add(errorToast(error, 'Failed to load activities'))
     } finally {
       isJournalLoading.value = false
@@ -1155,10 +1298,13 @@ export const useFlowStore = defineStore('flow', () => {
     autoThresholdSeconds.value = 5
     branches.value = []
     agentSessions.value = []
+    presentAgents.value = []
     liveRuns.value = []
     setClaims([])
     agentCalls.value = {}
     currentFlow.value = null
+    openFailure.value = null
+    isRepairing.value = false
     isBranchesLoading.value = false
     isSwitchingBranch.value = false
     isLaneForkPromptVisible.value = false
@@ -1197,6 +1343,10 @@ export const useFlowStore = defineStore('flow', () => {
     branches,
     currentFlow,
     setFlow,
+    openFailure,
+    isRepairing,
+    repairFlow,
+    retryOpen: loadFlow,
     laneTree,
     currentBranch,
     currentBranchFamilyLine,
@@ -1260,6 +1410,8 @@ export const useFlowStore = defineStore('flow', () => {
     setUploadModelTarget,
     publishModel,
     agentSessions,
+    presentAgents,
+    presentOnlyAgents,
     pairedAgent,
     pairedAgentLabel,
     endAgentSession,

@@ -1,7 +1,7 @@
 <template>
   <Dialog
     :visible="visible"
-    header="Api key"
+    header="LUML API key"
     modal
     dismissable-mask
     :draggable="false"
@@ -41,13 +41,21 @@ const apiKey = ref<string | null>(null)
 const loading = ref<boolean>(false)
 const error = ref<string | null>(null)
 
+const settingsLink = `<a href="${LUML_API_KEY_URL}" target="_blank" class="text-primary underline">LUML account settings</a>`
+
 const textContent = computed(() => {
+  if (authStore.apiKeyReason === 'missing') {
+    return `A LUML API key is needed to upload. You can create one in your ${settingsLink}.`
+  }
+  if (authStore.apiKeyReason === 'invalid') {
+    return `The saved LUML API key is not valid. Enter a new one from your ${settingsLink}.`
+  }
   if (authStore.isAuthenticated) {
     return `You can change your API key to connect to another LUML account`
   } else {
     return `
       It looks like you haven't provided your API key yet. You can generate one in your
-      <a href="${LUML_API_KEY_URL}" target="_blank" class="text-primary underline">LUML account settings</a>
+      ${settingsLink}
     `
   }
 })

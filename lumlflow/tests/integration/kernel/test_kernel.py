@@ -19,6 +19,7 @@ import pytest
 from lumlflow_kernel import PROTOCOL_VERSION
 from lumlflow_kernel.executor import CellError
 from tests.helpers.kernel import make_kernel, run, stored_value
+from tests.helpers.models import STUB_MODEL, STUB_MODEL_MODULE
 
 _TIMEOUT_S = 10.0
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -410,9 +411,9 @@ def test_exporting_a_model_packages_it_with_luml_at_the_named_path(
     kernel, _ = make_kernel(tmp_path)
     record = run(
         kernel,
-        """
+        f"""
         def materialize(self, ctx):
-            return {"model": {"weights": [1, 2, 3]}}
+            return {{"model": {STUB_MODEL}}}
         """,
         produces={"model": {"type": "model"}},
     )
@@ -429,7 +430,7 @@ def test_exporting_a_model_packages_it_with_luml_at_the_named_path(
 
     assert exported == {"path": str(destination), "flavor": "fake", "size": 6}
     assert destination.read_bytes() == b"bundle"
-    assert fake_flavor[0]["model"] == {"weights": [1, 2, 3]}
+    assert type(fake_flavor[0]["model"]).__module__ == STUB_MODEL_MODULE
     assert fake_flavor[0]["inputs"] is None
 
 
@@ -455,12 +456,13 @@ def test_exporting_a_model_hands_the_flavor_the_columns_it_trained_on(
     )
     model = run(
         kernel,
-        """
+        f"""
         def materialize(self, ctx):
             class Fitted:
+                __module__ = "{STUB_MODEL_MODULE}"
                 feature_names_in_ = ["age", "tenure"]
 
-            return {"model": Fitted()}
+            return {{"model": Fitted()}}
         """,
         slug="train",
         run_id="run2",
@@ -518,12 +520,13 @@ def test_exporting_a_model_picks_the_frame_that_carries_its_features(
     )
     model = run(
         kernel,
-        """
+        f"""
         def materialize(self, ctx):
             class Fitted:
+                __module__ = "{STUB_MODEL_MODULE}"
                 feature_names_in_ = ["age", "tenure"]
 
-            return {"model": Fitted()}
+            return {{"model": Fitted()}}
         """,
         slug="train",
         run_id="run3",
@@ -569,9 +572,9 @@ def test_exporting_without_a_sample_to_a_flavor_that_needs_one_says_why(
     kernel, _ = make_kernel(tmp_path)
     record = run(
         kernel,
-        """
+        f"""
         def materialize(self, ctx):
-            return {"model": "WEIGHTS"}
+            return {{"model": {STUB_MODEL}}}
         """,
         produces={"model": {"type": "model"}},
     )
@@ -592,16 +595,20 @@ def test_exporting_a_model_of_no_known_flavor_names_the_supported_ones(
 ) -> None:
     pytest.importorskip("luml")
     kernel, _ = make_kernel(tmp_path)
+    # Stored before runs checked `model` outputs; the kernel exports by value,
+    # so an `asset` run stands in for it.
     record = run(
         kernel,
         """
         def materialize(self, ctx):
             return {"model": "WEIGHTS"}
         """,
-        produces={"model": {"type": "model"}},
+        produces={"model": {"type": "asset"}},
     )
 
-    with pytest.raises(CellError, match="Cannot auto-detect flavor.*sklearn"):
+    with pytest.raises(
+        CellError, match=r"cannot package.*sklearn.*re-run the cell after fixing it"
+    ):
         kernel.export_model(
             {
                 "value_ref": record["outputs"]["model"]["value_ref"],

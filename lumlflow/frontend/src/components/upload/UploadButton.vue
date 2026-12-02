@@ -32,12 +32,16 @@ const loading = ref<boolean>(false)
 
 async function uploadClick() {
   loading.value = true
+  let hasKey: boolean
   try {
-    visible.value = await authStore.ensureAuth()
+    hasKey = await authStore.checkAuth()
   } catch (error) {
     toast.add(errorToast(error))
+    return
   } finally {
     loading.value = false
   }
+  // Without a key, ask for one and open the upload dialog once it is saved.
+  visible.value = hasKey || (await authStore.requestApiKey('missing'))
 }
 </script>

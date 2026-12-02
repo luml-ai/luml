@@ -16,6 +16,7 @@ from tests.helpers.kernel import (
     stored_preview,
     stored_value,
 )
+from tests.helpers.models import STUB_MODEL
 
 DEADLINE_S = 20.0
 
@@ -217,16 +218,16 @@ def test_a_native_output_is_staged_exactly_like_an_inline_one(tmp_path):
 
     record = run(
         kernel,
-        """
+        f"""
         def materialize(self, ctx):
-            ctx.tracker.log_params({"lr": 3e-4})
+            ctx.tracker.log_params({{"lr": 3e-4}})
             ctx.tracker.log_metric("auc", 0.91)
-            return {
-                "model": "WEIGHTS",
+            return {{
+                "model": {STUB_MODEL},
                 "data": "ROWS",
                 "run": ctx.tracker.record,
                 "notes": "read me",
-            }
+            }}
         """,
         produces={
             "model": "model",

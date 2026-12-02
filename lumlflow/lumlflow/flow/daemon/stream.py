@@ -171,6 +171,21 @@ class Streams:
             },
         )
 
+    def presence(self, flow: str, agents: list[dict[str, Any]], *, step: int) -> None:
+        """The agents connected where this notebook is, session or not. Each
+        subscriber hears only of the notebooks it watches, so a directory is
+        never sent to a page about another workspace."""
+        self._deliver(
+            lambda subscription: flow in subscription.journals,
+            {
+                "channel": "journal",
+                "type": "presence",
+                "flow": flow,
+                "step": step,
+                "agents": agents,
+            },
+        )
+
     def activity(
         self,
         flow: str,

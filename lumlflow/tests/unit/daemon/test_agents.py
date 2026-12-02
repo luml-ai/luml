@@ -73,13 +73,13 @@ async def test_agents_api_records_consent_and_remove_clears_it(
 
     try:
         initial = _one(await api.methods["agents.harnesses"]({}))
-        declined = await api.methods["agents.setup"](
-            {"harness": "claude-code", "consent": False}
-        )
+        with pytest.raises(harnesses.ConsentRequired):
+            await api.methods["agents.setup"](
+                {"harness": "claude-code", "consent": False}
+            )
 
         assert initial["state"] == "not set up"
         assert initial["consent_required"]
-        assert declined["state"] == "not set up"
         assert config.read_bytes() == before_decline
         assert not service.consent_path.exists()
 
@@ -322,6 +322,76 @@ def test_sync_leaves_another_install_s_entry_and_setup_replaces_it(
         f"  was set up for lumlflow 0.2.0 at {Path(theirs).resolve()}"
     )
     assert service.list_harnesses()[0]["replaced_build"] is None
+
+
+def test_update_of_an_entry_set_up_outside_this_flow_needs_consent(
+    tmp_path: Path,
+) -> None:
+    ours = _executable(tmp_path / "venv" / "bin" / "lumlflow")
+    service = _service(tmp_path, binaries=("claude",), running_executable=ours)
+    theirs = fake_lumlflow_build(tmp_path / "conda", "0.2.0")
+    config = tmp_path / "home" / ".claude.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(
+        json.dumps(
+            {
+                "mcpServers": {
+                    "lumlflow": {
+                        "command": theirs,
+                        "args": ["mcp"],
+                        "env": {harnesses.MANAGED_ENV: "0.2.0"},
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    foreign = config.read_bytes()
+
+    (listed,) = service.list_harnesses()
+
+    assert listed["state"] == "set up for another lumlflow"
+    assert listed["action"] == "update"
+    assert listed["consent_required"]
+    assert listed["command"] == str(Path(ours).resolve())
+
+    with pytest.raises(harnesses.ConsentRequired) as refused:
+        service.setup("claude-code", consent=False)
+
+    assert "Claude Code" in str(refused.value)
+    assert config.read_bytes() == foreign
+    assert not service.consent_path.exists()
+
+    updated = service.setup("claude-code", consent=True)
+    entry = json.loads(config.read_text("utf-8"))["mcpServers"]["lumlflow"]
+
+    assert updated["state"] == "set up"
+    assert updated["consent_required"] is False
+    assert entry["command"] == str(Path(ours).resolve())
+    assert service.has_consent("claude-code")
+
+
+@pytest.mark.asyncio
+async def test_agents_setup_without_consent_is_refused_with_its_own_kind(
+    tmp_path: Path,
+) -> None:
+    root = make_workspace(tmp_path / "workspace", flows=())
+    service = _service(tmp_path)
+    hub = Hub()
+    api = Api(hub, directory=root, harness_service=service)
+    try:
+        with pytest.raises(harnesses.ConsentRequired) as refused:
+            await api.methods["agents.setup"](
+                {"harness": "claude-code", "consent": False}
+            )
+    finally:
+        await hub.close()
+
+    # Both transports name a refusal by its class: the UI tells it apart.
+    assert type(refused.value).__name__ == "ConsentRequired"
+    assert isinstance(refused.value, harnesses.HarnessConfigError)
+    assert not (tmp_path / "home" / ".claude.json").exists()
+    assert not service.consent_path.exists()
 
 
 def _bare_entry(tmp_path: Path, marker: str) -> tuple[harnesses.HarnessService, Path]:

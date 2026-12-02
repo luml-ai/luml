@@ -1,6 +1,7 @@
 """Describe workspace LUML packages without unpacking their payloads."""
 
 import json
+import os
 import tarfile
 from collections import defaultdict
 from pathlib import Path
@@ -10,6 +11,7 @@ from luml.artifacts.dataset import HFDatasetPayload, TabularDatasetPayload
 from luml.artifacts.model import ModelReference
 from pydantic import ValidationError
 
+from lumlflow.file_response import file_version
 from lumlflow.flow.daemon.files import os_errors, regular_file
 from lumlflow.flow.errors import FlowError
 
@@ -91,8 +93,11 @@ def _hf_splits(
 def inspect_archive(path: Path) -> dict[str, Any]:
     result: dict[str, Any] = {"kind": "unknown", "manifest": None, "files": []}
     try:
-        with tarfile.open(path, "r:") as tar:
+        with path.open("rb") as handle, tarfile.open(fileobj=handle, mode="r:") as tar:
             members = {entry.name: entry for entry in tar if entry.isfile()}
+            # The version the listing describes: member reads bound to it are
+            # refused once another file replaces this one at the path.
+            result["version"] = file_version(os.fstat(handle.fileno()))
             result["files"] = [
                 {"name": name, "size": entry.size} for name, entry in members.items()
             ]

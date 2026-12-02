@@ -101,6 +101,26 @@ def gc(payload: dict[str, Any]) -> list[str]:
     ]
 
 
+_REPAIR_LISTED = 20
+
+
+def repaired(payload: dict[str, Any]) -> list[str]:
+    if not payload.get("repaired"):
+        return [f"`{payload.get('flow')}`'s journal needs no repair"]
+    dropped = payload.get("dropped") or []
+    listed = [
+        f"  {entry['step']} {entry['actor']}: {entry['intent']}"
+        for entry in dropped[:_REPAIR_LISTED]
+    ]
+    if len(dropped) > _REPAIR_LISTED:
+        listed.append(f"  ... and {len(dropped) - _REPAIR_LISTED} more")
+    return [
+        f"repaired `{payload.get('flow')}`. {payload.get('message')}",
+        "left out:",
+        *listed,
+    ]
+
+
 def cells(payload: dict[str, Any]) -> list[str]:
     listed = payload.get("cells") or []
     if not listed:

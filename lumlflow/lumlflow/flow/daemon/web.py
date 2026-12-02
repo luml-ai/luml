@@ -11,7 +11,7 @@ from typing import Any
 from fastapi import APIRouter, FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
 
-from lumlflow.file_response import file_bytes_response
+from lumlflow.file_response import FileChanged, file_bytes_response, file_version
 from lumlflow.flow.daemon.api import Api
 from lumlflow.flow.daemon.files import regular_file
 from lumlflow.flow.daemon.hub import Hub
@@ -31,8 +31,15 @@ FILE_ENTRY_PATH = "/api/flow/file/entry"
 UNAUTHORIZED = 401
 WS_UNAUTHORIZED = 4401
 _REFUSED = 400
+_CHANGED = 409
+# The query parameter that binds a file request to one version of the file.
+VERSION_PARAM = "v"
+ARCHIVE_CHANGED = "ArchiveChanged"
 _NO_METHOD = 404
 _INTERNAL = 500
+# A presence is kept for as long as the connection that announced it lasts,
+# and a request has no connection to outlast.
+_SOCKET_ONLY = frozenset({"asset.download", "agent.hello"})
 
 
 class _JSON(JSONResponse):
@@ -96,8 +103,8 @@ def _flow_router(hub: Hub, api: Api, streams: Streams, *, token: str) -> APIRout
         if message is None:
             return _failed("unreadable message", status=_REFUSED)
         method_name = str(message.get("method"))
-        if method_name == "asset.download":
-            failure = FlowError("`asset.download` is available only over the socket")
+        if method_name in _SOCKET_ONLY:
+            failure = FlowError(f"`{method_name}` is available only over the socket")
             return _failed(str(failure), status=_REFUSED, kind=type(failure).__name__)
         method = api.methods.get(method_name)
         if method is None:
@@ -158,10 +165,19 @@ def _flow_router(hub: Hub, api: Api, streams: Streams, *, token: str) -> APIRout
 
     @router.post(FILE_PATH)
     def preview_ticket(
-        request: Request, path: str, name: str | None = None
+        request: Request, path: str, name: str | None = None, v: str | None = None
     ) -> Response:
         if request.headers.get(TOKEN_HEADER) != token:
             return _unauthorized()
+        # A ticket for a version the path no longer holds is refused up front,
+        # so a viewer learns of the change when it renews its URL.
+        if v is not None:
+            try:
+                current = file_version(regular_file(path).stat())
+            except (FlowError, OSError):
+                current = None
+            if current != v:
+                return _changed()
         expires = int(time.time()) + 3600
         return _JSON(
             {
@@ -230,7 +246,11 @@ def _file_bytes(request: Request, token: str, *, member: str | None) -> Response
             return _unauthorized()
     try:
         path = regular_file(selected)
-        return file_bytes_response(request, path, member)
+        return file_bytes_response(
+            request, path, member, version=request.query_params.get(VERSION_PARAM)
+        )
+    except FileChanged:
+        return _changed()
     except KeyError:
         return _failed(
             f"no file named {member!r} in archive", status=404, kind="FlowError"
@@ -336,6 +356,7 @@ async def _subscribed(
         "activity": streams.activities(flow),
         "claims": streams.claimed(flow),
         "claim_idle_s": streams.claim_idle_s,
+        "present_agents": api.present_for(session),
     }
     return [
         *(
@@ -382,6 +403,14 @@ def _failed(
     if kind is not None:
         error["kind"] = kind
     return _JSON({"error": error}, status_code=status)
+
+
+def _changed() -> JSONResponse:
+    return _failed(
+        "The file has changed since it was opened",
+        status=_CHANGED,
+        kind=ARCHIVE_CHANGED,
+    )
 
 
 def _download_name(slug: str, output: str, record: OutputRecord, path: Path) -> str:

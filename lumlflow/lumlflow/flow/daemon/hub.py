@@ -40,9 +40,12 @@ from lumlflow.flow.store.flowstore import (
     FLOW_SUFFIX,
     INDEX_NAME,
     FlowStore,
+    JournalRepair,
+    repair_journal,
     store_dir,
 )
 from lumlflow.flow.store.models import AgentEnd, TrackerRef
+from lumlflow.flow.store.owner import OWNER_LOCK_NAME
 from lumlflow.tracker import TrackerProvider
 
 logger = logging.getLogger(__name__)
@@ -327,7 +330,11 @@ class Hub:
         )
         # Before the session serves anything: each lane gets its own copy of
         # its order, and flow.yaml starts mirroring the root lane's.
-        store.ensure_lane_orders_fixed()
+        try:
+            store.ensure_lane_orders_fixed()
+        except BaseException:
+            store.close()
+            raise
         session = self._session(ref, store, key)
         async with self._first_scan(session) as tree:
             reconciliation.sync_workspace_code(tree, [session])
@@ -568,6 +575,23 @@ class Hub:
         session.store.close()
         return True
 
+    async def repair_flow(self, ref: FlowRef) -> JournalRepair:
+        """Repair a notebook's journal; see `repair_journal`. An open of the
+        notebook meanwhile waits for the repair to finish."""
+        if not _is_flow(ref.path):
+            raise FlowNotFound(f"`{ref.relpath}` is not a flow")
+        self.check_available(ref.path)
+        if self.attached(ref.path) is not None:
+            # Its journal replayed whole when it was opened.
+            return JournalRepair(backup=None, dropped=[])
+        done = asyncio.Event()
+        self._reserved[ref.path] = done
+        try:
+            return await asyncio.to_thread(repair_journal, ref.path)
+        finally:
+            self._reserved.pop(ref.path, None)
+            done.set()
+
     def check_available(self, *paths: Path) -> None:
         for path in paths:
             if self._operation(path) is not None:
@@ -773,7 +797,7 @@ def _duplicate_skips(flow_dir: Path) -> Callable[[str, list[str]], set[str]]:
         if Path(directory) == kernel_dir:
             return set(names)
         if Path(directory) == store_dir(flow_dir):
-            return index_files & set(names)
+            return (index_files | {OWNER_LOCK_NAME}) & set(names)
         return set()
 
     return skips

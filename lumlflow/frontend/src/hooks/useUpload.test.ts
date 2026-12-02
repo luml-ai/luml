@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from '@/api/client'
-import { useUpload } from './useUpload'
+import { describeUploaded, useUpload } from './useUpload'
 
 vi.mock('@/api/api.service', () => ({
   apiService: { uploadArtifact: vi.fn().mockResolvedValue({ job_id: 'job' }) },
@@ -36,6 +36,23 @@ describe('authenticated upload progress', () => {
     expect(upload.complete.value).toBe(true)
     expect(upload.loading.value).toBe(false)
     expect(upload.error.value).toBeNull()
+  })
+
+  it('keeps the error code a failed upload streams', async () => {
+    const encoder = new TextEncoder()
+    const event =
+      '{"type":"error","message":"LUML API key is not valid","code":"luml-api-key-invalid"}'
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(encoder.encode(`data: ${event}\n\n`))
+        controller.close()
+      },
+    })
+    vi.mocked(api.get).mockResolvedValue({ data: stream })
+    const upload = useUpload()
+    await upload.upload({} as Parameters<typeof upload.upload>[0])
+    expect(upload.error.value).toBe('LUML API key is not valid')
+    expect(upload.errorCode.value).toBe('luml-api-key-invalid')
   })
 
   it('reports an interrupted stream', async () => {
@@ -99,4 +116,17 @@ it('does not open a progress request when unmounted while starting an upload', a
   await request
   expect(api.get).not.toHaveBeenCalled()
   expect(upload.loading.value).toBe(false)
+})
+
+describe('describeUploaded', () => {
+  it('names what the upload created', () => {
+    expect(describeUploaded([{ type: 'experiment' }])).toBe('Uploaded 1 experiment to LUML')
+    expect(describeUploaded([{ type: 'model' }, { type: 'model' }, { type: 'experiment' }])).toBe(
+      'Uploaded 2 models and 1 experiment to LUML',
+    )
+  })
+
+  it('stays general when the backend named nothing', () => {
+    expect(describeUploaded([])).toBe('Uploaded to LUML')
+  })
 })

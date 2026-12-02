@@ -76,7 +76,7 @@ import {
 } from '@lucide/vue'
 import { deleteCellConfirmOptions } from '@/confirm/confirm'
 import { errorToast, successToast } from '@/toasts'
-import { useFlowStore } from '@/store/flow'
+import { hasStoredOutputs, useFlowStore } from '@/store/flow'
 import { useAuthStore } from '@/store/auth'
 import { useDownload } from '@/hooks/useDownload'
 import {
@@ -210,11 +210,18 @@ function experimentOutputName(): string | undefined {
   return outputNameOfKind('experiment')
 }
 
+// A declared model is uploadable only once a run stored it: a never-run or
+// failed cell has no model to send, whatever its manifest says.
+function hasStoredModel(): boolean {
+  return hasStoredOutputs(props.cell)
+}
+
 function modelOutputName(): string | undefined {
-  return outputNameOfKind('model')
+  return hasStoredModel() ? outputNameOfKind('model') : undefined
 }
 
 function modelOutputNames(): string[] {
+  if (!hasStoredModel()) return []
   return Object.entries(props.cell.kinds)
     .filter(([, declared]) => declared === 'model')
     .map(([name]) => name)

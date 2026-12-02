@@ -4,7 +4,7 @@ import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import ToastService from 'primevue/toastservice'
 
-import type { AgentHarness, AgentSessionRecord } from '@/flow/api/types'
+import type { AgentHarness, AgentSessionRecord, PresentAgent } from '@/flow/api/types'
 import type { BranchRecord } from '@/api/slices/workspace/workspace.interface'
 
 vi.mock('@/api/slices/workspace/workspace.api', () => ({
@@ -72,6 +72,15 @@ const MAIN: BranchRecord = {
 }
 
 const STALE_CODEX: AgentSessionRecord = { actor: 'codex', label: 'Codex', begun_step: 2, leased: false }
+const CONNECTED_CLAUDE: PresentAgent = {
+  actor: 'claude-code-1',
+  label: 'claude-code',
+  harness: 'claude-code',
+  harness_name: 'Claude Code',
+  started_at: 1_700_000_000_000,
+  cwd: '.',
+}
+
 const LIVE_CLAUDE: AgentSessionRecord = {
   actor: 'claude-code-1',
   label: 'Claude Code',
@@ -191,6 +200,35 @@ describe('the notebooks pairing line', () => {
     wrapper.unmount()
   })
 
+  it('updates an entry set up outside this Flow only after consent', async () => {
+    const elsewhere: AgentHarness = {
+      ...CLAUDE_HARNESS,
+      state: 'set up for another lumlflow',
+      action: 'update',
+    }
+    mocked.agentHarnesses.mockResolvedValue({ harnesses: [elsewhere] })
+    mocked.setupAgentHarness.mockResolvedValue({
+      ...CLAUDE_HARNESS,
+      state: 'set up',
+      action: null,
+      consent_required: false,
+      consent_prompt: null,
+    })
+    const { wrapper } = pairingLine([])
+
+    await wrapper.get('.toolbar-pair-button').trigger('click')
+    await settle()
+    await clickInOverlay('Update')
+
+    expect(mocked.setupAgentHarness).not.toHaveBeenCalled()
+    await clickInOverlay('Allow and update')
+
+    expect(mocked.setupAgentHarness).toHaveBeenCalledWith('claude-code', true)
+    expect(overlay()).toContain('approve the server when Claude Code asks')
+    expect(overlayButton('Update')).toBeUndefined()
+    wrapper.unmount()
+  })
+
   it('removes a set-up harness through the daemon', async () => {
     const configured: AgentHarness = {
       ...CLAUDE_HARNESS,
@@ -213,7 +251,11 @@ describe('the notebooks pairing line', () => {
   })
 
   it('lists registered sessions, and ends only one nobody is connected through', async () => {
-    mocked.endAgentSession.mockResolvedValue({ flow: '/p/churn.flow', actor: 'codex', label: 'Codex' })
+    mocked.endAgentSession.mockResolvedValue({
+      flow: '/p/churn.flow',
+      actor: 'codex',
+      label: 'Codex',
+    })
     const { wrapper } = pairingLine([LIVE_CLAUDE, STALE_CODEX])
 
     await wrapper.get('.toolbar-pair-button').trigger('click')
@@ -229,6 +271,152 @@ describe('the notebooks pairing line', () => {
 
     expect(mocked.endAgentSession).toHaveBeenCalledWith('codex', undefined)
     expect(mocked.tree).toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('reads an agent connected over MCP as paired before it has a session here', async () => {
+    const { wrapper, store } = pairingLine([])
+    store.presentAgents = [CONNECTED_CLAUDE]
+    await settle()
+
+    expect(wrapper.text()).toContain('Claude Code paired')
+    expect(wrapper.text()).not.toContain('Unpaired')
+    expect(wrapper.text()).toContain('Agents')
+
+    await wrapper.get('.toolbar-pair-button').trigger('click')
+    await settle()
+
+    const rows = [...document.body.querySelectorAll<HTMLElement>('[data-actor]')]
+    expect(rows.map((row) => row.dataset.actor)).toEqual(['claude-code-1'])
+    expect(rows[0]?.textContent).toContain('connected, not working on this notebook yet')
+    expect(rows[0]?.querySelector('button')).toBeNull()
+    expect(overlay()).toContain('paired when it connects over MCP')
+    expect(document.body.querySelector('[data-test="harness-connected"]')?.textContent).toContain(
+      'Connected',
+    )
+    wrapper.unmount()
+  })
+
+  it('shows an agent with a session and a connection once, as its session', async () => {
+    const { wrapper, store } = pairingLine([LIVE_CLAUDE])
+    store.presentAgents = [CONNECTED_CLAUDE]
+    await settle()
+
+    expect(wrapper.text()).toContain('Claude Code paired')
+    expect(wrapper.text()).not.toContain('2 agents')
+
+    await wrapper.get('.toolbar-pair-button').trigger('click')
+    await settle()
+
+    const rows = [...document.body.querySelectorAll<HTMLElement>('[data-actor]')]
+    expect(rows.map((row) => row.dataset.actor)).toEqual(['claude-code-1'])
+    expect(rows[0]?.textContent).toContain('connected')
+    expect(rows[0]?.textContent).not.toContain('not working on this notebook yet')
+    wrapper.unmount()
+  })
+
+  it('counts a connected agent beside a working one, and lists it idle', async () => {
+    const { wrapper, store } = pairingLine([LIVE_CLAUDE])
+    store.presentAgents = [
+      CONNECTED_CLAUDE,
+      {
+        ...CONNECTED_CLAUDE,
+        actor: 'codex-9',
+        label: 'codex',
+        harness: 'codex',
+        harness_name: 'Codex CLI',
+      },
+    ]
+    await settle()
+
+    expect(wrapper.text()).toContain('2 agents')
+    expect(store.pairedAgents.map((agent) => [agent.actor, agent.label])).toEqual([
+      ['claude-code-1', 'Claude Code'],
+      ['codex-9', 'Codex CLI'],
+    ])
+    await wrapper.get('.agents-trigger').trigger('click')
+    await settle()
+    const codex = document.body.querySelector<HTMLElement>('[data-agent="codex-9"]')
+    expect(codex?.textContent).toContain('idle')
+    wrapper.unmount()
+  })
+
+  it('names a session by its harness, the same as the agent was named while only connected', async () => {
+    const { wrapper, store } = pairingLine([])
+    store.presentAgents = [CONNECTED_CLAUDE]
+    await settle()
+    expect(wrapper.text()).toContain('Claude Code paired')
+
+    store.agentSessions = [
+      { ...LIVE_CLAUDE, label: 'claude-code', harness_name: 'Claude Code' },
+      {
+        actor: 'claude-code-2',
+        label: 'claude-code 2',
+        harness_name: 'Claude Code 2',
+        begun_step: 4,
+        leased: true,
+      },
+    ]
+    await settle()
+
+    expect(store.pairedAgentLabel).toBe('Claude Code')
+    expect(store.pairedAgents.map((agent) => [agent.label, agent.sessionLabel])).toEqual([
+      ['Claude Code', 'claude-code'],
+      ['Claude Code 2', 'claude-code 2'],
+    ])
+    await wrapper.get('.toolbar-pair-button').trigger('click')
+    await settle()
+    const labels = [...document.body.querySelectorAll('.session-label')].map(
+      (node) => node.textContent,
+    )
+    expect(labels).toEqual(['Claude Code', 'Claude Code 2'])
+    wrapper.unmount()
+  })
+
+  it('keeps a connected agent paired beside a leftover session of its own nobody holds', async () => {
+    const leftover: AgentSessionRecord = {
+      actor: 'claude-code-1',
+      label: 'claude-code',
+      harness_name: 'Claude Code',
+      begun_step: 1,
+      leased: false,
+    }
+    const { wrapper, store } = pairingLine([leftover])
+    store.presentAgents = [CONNECTED_CLAUDE]
+    await settle()
+
+    expect(wrapper.text()).toContain('Claude Code paired')
+    expect(wrapper.text()).not.toContain('Unpaired')
+
+    await wrapper.get('.toolbar-pair-button').trigger('click')
+    await settle()
+    const rows = [...document.body.querySelectorAll<HTMLElement>('[data-actor]')]
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringContaining('registered, no connection'),
+      expect.stringContaining('connected, not working on this notebook yet'),
+    ])
+    wrapper.unmount()
+  })
+
+  it('follows presence frames and the catch-up, and goes back to unpaired', async () => {
+    const { wrapper, store } = pairingLine([])
+    const flow = '/p/churn.flow'
+    store.receiveLiveFrame({
+      channel: 'journal',
+      type: 'caught_up',
+      flow,
+      step: 3,
+      running: [],
+      present_agents: [CONNECTED_CLAUDE],
+    })
+    await settle()
+    expect(wrapper.text()).toContain('Claude Code paired')
+
+    store.receiveLiveFrame({ channel: 'journal', type: 'presence', flow, step: 3, agents: [] })
+    await settle()
+
+    expect(wrapper.text()).toContain('Unpaired')
+    expect(wrapper.text()).toContain('Pair an agent')
     wrapper.unmount()
   })
 })

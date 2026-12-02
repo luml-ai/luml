@@ -96,6 +96,27 @@ const sidebars: SidebarsConfig = {
             id: 'apps/lumlflow/lumlflow',
           },
           items: [
+            {
+              type: 'category',
+              label: 'Notebooks',
+              collapsible: true,
+              collapsed: false,
+              link: {
+                type: 'doc',
+                id: 'apps/lumlflow/notebooks/overview',
+              },
+              items: [
+                'apps/lumlflow/notebooks/getting-started',
+                'apps/lumlflow/notebooks/cells',
+                'apps/lumlflow/notebooks/workbench',
+                'apps/lumlflow/notebooks/lanes',
+                'apps/lumlflow/notebooks/agents',
+                'apps/lumlflow/notebooks/environment',
+                'apps/lumlflow/notebooks/git',
+                'apps/lumlflow/notebooks/commands',
+                'apps/lumlflow/notebooks/troubleshooting',
+              ],
+            },
             'apps/lumlflow/uploading',
             'apps/lumlflow/experiment_view',
             'apps/lumlflow/relayed_flows',

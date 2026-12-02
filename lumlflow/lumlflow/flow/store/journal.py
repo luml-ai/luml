@@ -15,6 +15,9 @@ _SCAN_CHUNK_BYTES = 64 * 1024
 class Journal:
     def __init__(self, path: Path) -> None:
         self.path = path
+        # The journal's size after this handle's last append: anything else
+        # means someone else wrote it meanwhile.
+        self._size: int | None = None
 
     def ensure(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -38,20 +41,33 @@ class Journal:
                 handle.truncate(original_size)
                 os.fsync(handle.fileno())
                 raise
+        self._size = original_size + len(line)
+
+    def check_tail(self, step: int) -> None:
+        """Refuse to write `step` when the journal already reaches it: a writer
+        this handle does not know of moved it on, and a step that goes
+        backwards would leave the notebook impossible to open."""
+        size = self.path.stat().st_size if self.path.exists() else 0
+        if size == self._size:
+            return
+        tail = self.last_step()
+        if tail >= step:
+            raise JournalMoved(step=step, tail=tail)
 
     def replay(self) -> Iterator[Transaction]:
         if not self.path.exists():
             return
         previous_step = 0
+        created = False
         with self.path.open("rb") as handle:
             for number, line in enumerate(handle, start=1):
                 if not line.strip():
                     continue
                 transaction = _parse(line, number)
+                if previous_step == 0:
+                    created = _creates_the_flow(transaction)
                 if transaction.step <= previous_step:
-                    raise JournalCorruption(
-                        f"{self.path}: line {number} steps backwards"
-                    )
+                    raise _steps_backwards(self.path, number, repairable=created)
                 previous_step = transaction.step
                 yield transaction
 
@@ -83,6 +99,44 @@ class Journal:
             handle.flush()
             os.fsync(handle.fileno())
         return size - keep
+
+    def entries(self) -> list[tuple[bytes, Transaction]]:
+        """Every whole line with what it holds, a torn trailing line left out.
+        Reads only: nothing on disk changes."""
+        if not self.path.exists():
+            return []
+        body = self.path.read_bytes()
+        if not body.endswith(b"\n"):
+            body = body[: body.rfind(b"\n") + 1]
+        return [
+            (line + b"\n", _parse(line, number))
+            for number, line in enumerate(body.split(b"\n"), start=1)
+            if line.strip()
+        ]
+
+
+class JournalMoved(FlowError):
+    def __init__(self, *, step: int, tail: int) -> None:
+        super().__init__(
+            f"the journal already reaches step {tail}, so step {step} would go "
+            "backwards"
+        )
+        self.step = step
+        self.tail = tail
+
+
+def _creates_the_flow(transaction: Transaction) -> bool:
+    return any(op.op == "flow_init" for op in transaction.ops)
+
+
+def _steps_backwards(path: Path, number: int, *, repairable: bool) -> JournalCorruption:
+    if not repairable:
+        return JournalCorruption(f"{path}: line {number} steps backwards")
+    return JournalCorruption(
+        f"{path}: line {number} steps backwards. "
+        f"`lumlflow flow repair {path.parent.parent}` recovers the notebook",
+        repairable=True,
+    )
 
 
 def _parse(line: bytes, number: int) -> Transaction:

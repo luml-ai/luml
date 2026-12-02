@@ -15,7 +15,15 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Literal, get_args
 
-from lumlflow.flow.daemon import envs, files, handoff, harnesses, queries, workspace
+from lumlflow.flow.daemon import (
+    envs,
+    files,
+    handoff,
+    harnesses,
+    presence,
+    queries,
+    workspace,
+)
 from lumlflow.flow.daemon.file_watcher import FileWatcher, Sessions
 from lumlflow.flow.daemon.hub import FlowSession, Hub
 from lumlflow.flow.daemon.projections import Projection
@@ -28,6 +36,7 @@ from lumlflow.flow.errors import (
     EditConflict,
     FlowError,
     FlowNotFound,
+    FlowOpenElsewhere,
     LaneMoved,
     NotAFile,
     ValueNotStored,
@@ -123,6 +132,7 @@ Method = Callable[[dict[str, Any]], Awaitable[Any]]
 AttachmentCheck = Callable[[str], dict[str, Any]]
 Leases = set[tuple[str | None, str, str]]
 LeaseCheck = Callable[[], Leases]
+PresenceCheck = Callable[[], list[dict[str, Any]]]
 
 _IMPORT_PASSES = 2
 
@@ -139,6 +149,7 @@ class Api:
         revoke_lease: Callable[[str, str], None] | None = None,
         file_sessions: Callable[[], Sessions] | None = None,
         file_activity: Callable[[object, str], None] | None = None,
+        present: PresenceCheck | None = None,
         instance_id: str = "",
         harness_service: harnesses.HarnessService | None = None,
     ) -> None:
@@ -150,6 +161,7 @@ class Api:
         self._attachments = attachments
         self._leases = leases
         self._revoke_lease = revoke_lease
+        self._present = present
         self._harnesses = harness_service or harnesses.HarnessService()
         # Upload jobs in flight. A task nothing references may be collected
         # mid-upload; the set holds each until its done callback drops it.
@@ -181,6 +193,7 @@ class Api:
             "agents.harnesses": self.agents_harnesses,
             "agents.setup": self.agents_setup,
             "agents.remove": self.agents_remove,
+            "agents.present": self.agents_present,
             "flow.init": self.flow_init,
             "flow.open": self.flow_open,
             "flow.checkout": self.flow_checkout,
@@ -196,6 +209,7 @@ class Api:
             "file.write_text": self.file_write_text,
             "file.agent_wrote": self.file_agent_wrote,
             "flow.duplicate": self.flow_duplicate,
+            "flow.repair": self.flow_repair,
             "flows.open": self.flows_open,
             "cells.list": self.cells_list,
             "cells.show": self.cells_show,
@@ -223,6 +237,7 @@ class Api:
             "rename": self.rename,
             "agent.begin": self.agent_begin,
             "agent.end": self.agent_end,
+            "agent.hello": self.agent_hello,
             "agent.payload": self.agent_payload,
             "settings.get": self.settings_get,
             "settings.set": self.settings_set,
@@ -265,8 +280,25 @@ class Api:
                 "source": interpreter.source,
             },
             "flows": flows,
+            "open_flows": self._open_flows(),
             "active": self._active_totals(),
         }
+
+    def _open_flows(self) -> list[dict[str, Any]]:
+        """Every flow this daemon has open, wherever it lies. The workspace
+        is a listing filter, so a flow opened from another directory would
+        otherwise be counted in `active` and named nowhere."""
+        return [
+            {
+                "flow": session.ref.name,
+                "path": session.ref.address,
+                "lane": session.branch,
+                "kernel": session.kernel.state,
+            }
+            for session in sorted(
+                self.hub.opened(), key=lambda session: str(session.ref.path)
+            )
+        ]
 
     async def flows_open(self, params: dict[str, Any]) -> dict[str, Any]:
         directory = self._directory(params)
@@ -288,7 +320,13 @@ class Api:
             session = self.hub.attached(ref.path)
             if session is None and not store_dir(ref.path).is_dir():
                 continue
-            store = session.store if session is not None else FlowStore.open(ref.path)
+            try:
+                store = (
+                    session.store if session is not None else FlowStore.open(ref.path)
+                )
+            except FlowOpenElsewhere:
+                # Its owner's to sweep: values it is writing may look orphaned.
+                continue
             try:
                 report = gc.sweep(store)
             finally:
@@ -323,7 +361,9 @@ class Api:
 
     async def tree(self, params: dict[str, Any]) -> dict[str, Any]:
         session, _ = await self._read(params)
-        return queries.tree(session, leased=self._leased_actors(session))
+        return queries.tree(session, leased=self._leased_actors(session)) | {
+            "present_agents": self.present_for(session)
+        }
 
     async def graph(self, params: dict[str, Any]) -> dict[str, Any]:
         session, branch = await self._read(params)
@@ -403,6 +443,13 @@ class Api:
     async def agents_harnesses(self, params: dict[str, Any]) -> dict[str, Any]:
         return {"harnesses": self._harnesses.list_harnesses()}
 
+    async def agents_present(self, params: dict[str, Any]) -> dict[str, Any]:
+        directory = self._directory(params)
+        return {
+            "directory": str(directory),
+            "agents": presence.in_directory(self._present_records(), directory),
+        }
+
     async def agents_setup(self, params: dict[str, Any]) -> dict[str, Any]:
         return self._harnesses.setup(
             str(params.get("harness") or params.get("id") or ""),
@@ -455,6 +502,26 @@ class Api:
         ref = self._mutation_flow(params)
         await self.hub.delete_flow(ref, close_open=params.get("close_open", False))
         return {"deleted": ref.name, "path": ref.address}
+
+    async def flow_repair(self, params: dict[str, Any]) -> dict[str, Any]:
+        ref = self._mutation_flow(params)
+        repaired = await self.hub.repair_flow(ref)
+        return {
+            "flow": ref.name,
+            "path": ref.address,
+            "repaired": repaired.backup is not None,
+            "backup": str(repaired.backup) if repaired.backup else None,
+            "truncated": repaired.truncated,
+            "kept_through": repaired.kept_through,
+            "checked_out": repaired.checked_out,
+            "lost_lanes": repaired.lost_lanes,
+            "lost_unknown": repaired.lost_unknown,
+            "message": repaired.message,
+            "dropped": [
+                {"step": entry.step, "actor": entry.actor, "intent": entry.intent}
+                for entry in repaired.dropped
+            ],
+        }
 
     async def flow_rename(self, params: dict[str, Any]) -> dict[str, Any]:
         ref = self._mutation_flow(params)
@@ -907,10 +974,18 @@ class Api:
                 artifact_handler.tracker.get_models, tracker["id"]
             )
         ]
+        # A model output the cell's last run did not record (it failed, or
+        # never got that far) is not one of its models: the experiment goes
+        # without it. One recorded but not persisted still refuses below.
+        mat = here.mats.get(uid)
         outputs = (
             []
             if linked
-            else [name for name, spec in produces.items() if spec.type == "model"]
+            else [
+                name
+                for name, spec in produces.items()
+                if spec.type == "model" and mat is not None and name in mat.outputs
+            ]
         )
         plan = upload_plan(upload_type, embed_experiment, len(linked or outputs))
         bundles: list[tuple[Path, str]] = []
@@ -1030,7 +1105,11 @@ class Api:
         here = queries.read(session, branch)
         slug, output, record = queries.locate(here, _target(params))
         if record is None or record.value_ref is None:
-            raise ValueNotStored(_unstored(slug, output, record is not None))
+            mat = here.mats.get(here.uid_of(slug))
+            failed = mat is not None and mat.state != "succeeded"
+            raise ValueNotStored(
+                _unstored(slug, output, record is not None, failed=failed)
+            )
         return session, branch, slug, output, record
 
     async def export(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -1282,6 +1361,12 @@ class Api:
             "label": registered.label,
         }
 
+    async def agent_hello(self, params: dict[str, Any]) -> dict[str, Any]:
+        """An MCP client saying it is connected. The socket keeps it: what is
+        checked here is only that the announcement is one it can keep."""
+        presence.hello_record(params)
+        return {"ok": True}
+
     async def agent_payload(self, params: dict[str, Any]) -> dict[str, Any]:
         session, branch = await self._read(params)
         return handoff.payload(
@@ -1448,9 +1533,20 @@ class Api:
             here = self.hub.lookup(name, directory)
             if here is not None:
                 return here
-        return workspace.select_flow(
-            directory, name=name, lister=partial(self.hub.listing, show_hidden=True)
-        )
+        try:
+            return workspace.select_flow(
+                directory, name=name, lister=partial(self.hub.listing, show_hidden=True)
+            )
+        except FlowNotFound as missing:
+            # Never settled on by a bare name: a flow nested in the directory
+            # may answer to it too. Naming them hands the caller a path.
+            opened = self._open_flows()
+            if not opened:
+                raise
+            listed = ", ".join(
+                f"`{flow['path']}` (lane `{flow['lane']}`)" for flow in opened
+            )
+            raise FlowNotFound(f"{missing}. open flows: {listed}") from missing
 
     async def sweep_idle(self) -> None:
         """Stop the kernels nothing has used lately, then let go of the flows
@@ -1652,6 +1748,26 @@ class Api:
             if session.ref.address == flow:
                 self._announce_agents(session)
                 return
+
+    def _present_records(self) -> list[dict[str, Any]]:
+        return self._present() if self._present is not None else []
+
+    def present_for(self, session: FlowSession) -> list[dict[str, Any]]:
+        return presence.for_flow(
+            self._present_records(),
+            session.ref.path,
+            session.workspace_dir,
+            worked=session.store.index.actor_wrote,
+        )
+
+    def announce_presence(self) -> None:
+        for session in self.hub.opened():
+            if session.streams is not None:
+                session.streams.presence(
+                    session.ref.address,
+                    self.present_for(session),
+                    step=session.store.next_step - 1,
+                )
 
     def fence(self, method: str, params: dict[str, Any]) -> None:
         if method not in _FENCED:
@@ -1880,6 +1996,7 @@ class Api:
             "checked_out": session.worktree.bound() is not None,
             "agent": sessions[0].label if sessions else None,
             "agent_sessions": self._agent_sessions(session),
+            "present_agents": self.present_for(session),
             "kernel": await _kernel(session, session.kernel.handshake),
             "settings": {
                 "reactivity": settings.reactivity,
@@ -2201,7 +2318,14 @@ def _scaffold(
     )
 
 
-def _unstored(slug: str, output: str, materialized: bool) -> str:
+def _unstored(
+    slug: str, output: str, materialized: bool, *, failed: bool = False
+) -> str:
+    if failed and not materialized:
+        return (
+            f"nothing is stored for `{slug}.{output}`: `{slug}` failed its last "
+            "run. fix it and run it again"
+        )
     if not materialized:
         return f"nothing is stored for `{slug}.{output}` yet. run `{slug}` first"
     return (

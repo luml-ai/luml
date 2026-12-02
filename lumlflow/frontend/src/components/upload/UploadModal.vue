@@ -11,12 +11,19 @@
     >
       <!-- Hidden, not unmounted: the form validates every field it registers, so `type` must stay one. -->
       <SelectButton
-        v-show="!publish"
+        v-show="!publish && hasModels"
         name="type"
         :options="selectTypeOptions"
         option-label="label"
         option-value="value"
       />
+      <p
+        v-if="!publish && modelsKnown && !hasModels"
+        class="text-sm text-muted-color"
+        data-testid="upload-experiment-only"
+      >
+        This experiment has no models, so only the experiment is uploaded.
+      </p>
       <FormField name="organization" class="flex flex-col gap-2">
         <label for="organization">
           Organization <span class="text-(--p-badge-warn-background)">*</span>
@@ -128,17 +135,39 @@ import { FormField, Form, type FormInstance, type FormSubmitEvent } from '@prime
 import { DIALOG_PT, resolver, selectTypeOptions } from './data'
 import { errorToast, successToast } from '@/toasts'
 import { apiService } from '@/api/api.service'
-import { useUpload } from '@/hooks/useUpload'
+import { describeUploaded, useUpload } from '@/hooks/useUpload'
 import UiTagsSelect from '../ui/UiTagsSelect.vue'
 import CollectionField from './CollectionField.vue'
 import { requiredArtifactKinds, type ArtifactKind } from './collectionTypes'
 import type { Model } from '@/store/experiments/experiments.interface'
 import { LUML_APP_URL } from '@/helpers/luml'
+import { apiKeyReasonOf, isApiKeyDismissed, useAuthStore } from '@/store/auth'
 
 const props = defineProps<UploadModalProps>()
 
 const toast = useToast()
-const { progress, loading: uploadLoading, error, complete, upload, follow } = useUpload()
+const authStore = useAuthStore()
+const {
+  progress,
+  loading: uploadLoading,
+  error,
+  errorCode,
+  complete,
+  uploaded,
+  follow,
+} = useUpload()
+
+/** The upload last started, so it can be sent again once a new LUML API key is saved. */
+let lastUpload: (() => Promise<{ job_id: string }>) | null = null
+
+function startUpload(start: () => Promise<{ job_id: string }>) {
+  lastUpload = start
+  return follow(start)
+}
+
+function loadFailed(error: unknown) {
+  if (!isApiKeyDismissed(error)) toast.add(errorToast(error))
+}
 
 const initialValues = reactive({
   type: props.publish ? UploadTypeEnum.MODEL : UploadTypeEnum.AUTO,
@@ -171,21 +200,32 @@ watch(
   },
 )
 
+const modelCount = computed(() => models.value.length || (props.modelCount ?? 0))
+const hasModels = computed(() => modelCount.value > 0)
+/** False while the experiment's models are still being fetched, so the note does not flash. */
+const modelsKnown = ref<boolean>(!!props.models || !props.experimentId)
+
+// With no models there is nothing for `model` to send and `auto` sends only the
+// experiment, so the choice is not offered and the experiment is what goes.
+function chosenType(event: FormSubmitEvent): UploadTypeEnum {
+  return hasModels.value ? event.values.type : UploadTypeEnum.EXPERIMENT
+}
+
 const requiredKinds = computed<ArtifactKind[]>(() =>
   props.publish
     ? [props.artifactKind ?? 'model']
     : requiredArtifactKinds(
         (formRef.value?.states['type']?.value as UploadTypeEnum | undefined) ?? UploadTypeEnum.AUTO,
-        models.value.length || (props.modelCount ?? 0),
+        modelCount.value,
       ),
 )
 
 async function getOrganizations() {
   try {
     organizationsLoading.value = true
-    organizations.value = await apiService.getLumlOrganizations()
+    organizations.value = await authStore.withApiKey(() => apiService.getLumlOrganizations())
   } catch (error) {
-    toast.add(errorToast(error))
+    loadFailed(error)
   } finally {
     organizationsLoading.value = false
   }
@@ -194,9 +234,9 @@ async function getOrganizations() {
 async function getOrbits(organizationId: string) {
   try {
     orbitsLoading.value = true
-    orbits.value = await apiService.getLumlOrbits(organizationId)
+    orbits.value = await authStore.withApiKey(() => apiService.getLumlOrbits(organizationId))
   } catch (error) {
-    toast.add(errorToast(error))
+    loadFailed(error)
   } finally {
     orbitsLoading.value = false
   }
@@ -223,23 +263,24 @@ function handleSubmit(event: FormSubmitEvent) {
   if (!event.valid) return
   if (props.publish) {
     const publish = props.publish
-    follow(() => publish(publishTarget(event)))
+    const target = publishTarget(event)
+    startUpload(() => publish(target))
     return
   }
   if (props.publishExperiment) {
     const publishExperiment = props.publishExperiment
-    follow(() =>
-      publishExperiment(publishTarget(event), {
-        upload_type: event.values.type,
-        embed_experiment: event.values.embedExperiment,
-      }),
-    )
+    const target = publishTarget(event)
+    const options = {
+      upload_type: chosenType(event),
+      embed_experiment: event.values.embedExperiment,
+    }
+    startUpload(() => publishExperiment(target, options))
     return
   }
   const experimentId = props.experimentId
   if (!experimentId) return
   const payload: UploadArtifactPayload = {
-    upload_type: event.values.type,
+    upload_type: chosenType(event),
     embed_experiment: event.values.embedExperiment,
     experiment_id: experimentId,
     organization_id: event.values.organization,
@@ -251,7 +292,7 @@ function handleSubmit(event: FormSubmitEvent) {
       tags: event.values.tags,
     },
   }
-  upload(payload)
+  startUpload(() => apiService.uploadArtifact(payload))
 }
 
 watch(
@@ -273,11 +314,15 @@ watch(visible, async (value) => {
     initialValues.name = props.defaultName ?? ''
     const experimentId = props.experimentId
     if (!props.models && experimentId) {
+      modelsKnown.value = false
       try {
         models.value = await apiService.getExperimentModels(experimentId)
+        modelsKnown.value = true
       } catch (error) {
         toast.add(errorToast(error))
       }
+    } else {
+      modelsKnown.value = true
     }
     if (props.defaultName) formRef.value?.setFieldValue('name', props.defaultName)
     await getOrganizations()
@@ -299,15 +344,20 @@ watch(
   },
 )
 
-watch(error, (value) => {
-  if (value) {
+watch(error, async (value) => {
+  if (!value) return
+  const reason = apiKeyReasonOf(errorCode.value)
+  if (!reason) {
     toast.add(errorToast(new Error(value)))
+    return
   }
+  const retry = lastUpload
+  if ((await authStore.requestApiKey(reason)) && retry && visible.value) startUpload(retry)
 })
 
 watch(complete, (value) => {
   if (value) {
-    toast.add(successToast('Successfully uploaded to LUML'))
+    toast.add(successToast(describeUploaded(uploaded.value)))
     visible.value = false
   }
 })

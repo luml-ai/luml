@@ -26,6 +26,8 @@ from lumlflow.flow.store.index import VersionRow
 from lumlflow.flow.store.models import OutputSpec, Transaction
 from lumlflow.tracker import TrackerProvider
 
+from tests.helpers.models import STUB_MODEL
+
 SCORE_CELL = """
 class Score:
     \"\"\"The headline metric.\"\"\"
@@ -54,15 +56,15 @@ class Broken:
         raise ValueError("the model did not converge")
 """
 
-TRAIN_CELL = """
+TRAIN_CELL = f"""
 class Train:
     \"\"\"Produces something that leaves the flow.\"\"\"
-    produces = {"model": "model", "run": "experiment"}
+    produces = {{"model": "model", "run": "experiment"}}
 
     def materialize(self, ctx):
         ctx.tracker.log_param("lr", 3e-4)
         ctx.tracker.log_metric("auc", 0.91)
-        return {"model": "WEIGHTS", "run": ctx.tracker.record}
+        return {{"model": {STUB_MODEL}, "run": ctx.tracker.record}}
 """
 
 EXTERNAL_CELL = """

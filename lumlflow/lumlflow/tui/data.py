@@ -38,7 +38,7 @@ from lumlflow.handlers.experiments import ExperimentsHandler
 from lumlflow.handlers.luml.artifacts import ArtifactHandler
 from lumlflow.handlers.luml.luml import LumlHandler
 from lumlflow.handlers.models import ModelsHandler
-from lumlflow.infra.exceptions import ApplicationError
+from lumlflow.infra.exceptions import ApplicationError, LumlApiKeyError
 from lumlflow.infra.progress_store import ProgressStore
 from lumlflow.schemas.annotations import (
     Annotation,
@@ -170,7 +170,10 @@ def _is_transient_lock(exc: BaseException) -> bool:
 def _to_result(exc: ApplicationError) -> Result[Any]:
     """Map an `ApplicationError`/`NotFound` to a `Result.failure`."""
 
-    return Result.failure(code=exc.status_code, message=exc.message)
+    # The web API answers a missing or rejected LUML key with 422 so it is not
+    # mistaken for a refused session token; the TUI gates on 401 for it.
+    code = 401 if isinstance(exc, LumlApiKeyError) else exc.status_code
+    return Result.failure(code=code, message=exc.message)
 
 
 class DataFacade:

@@ -547,6 +547,13 @@ class Index:
             changed_step=int(row["changed_step"]),
         )
 
+    def actor_wrote(self, actor: str) -> bool:
+        """Whether any journal entry of this flow was written by `actor`."""
+        row = self._conn.execute(
+            "SELECT 1 FROM transactions WHERE actor = ? LIMIT 1", (actor,)
+        ).fetchone()
+        return row is not None
+
     def agent_sessions(self) -> list[AgentSessionRow]:
         return [
             AgentSessionRow(

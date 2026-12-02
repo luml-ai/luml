@@ -1,6 +1,9 @@
 import asyncio
 import io
 import json
+import os
+import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -87,8 +90,43 @@ def workspace(tmp_path: Path) -> Path:
     return make_workspace(tmp_path / "project", flows=())
 
 
+class FakePresence:
+    """Stands in for the presence thread: what it would announce, and when."""
+
+    made: list["FakePresence"] = []
+
+    def __init__(self, directory: Path, hello: dict[str, Any]) -> None:
+        self.directory = directory
+        self.hello = hello
+        self.started = False
+        self.closed = False
+        self.traffic = 0
+        FakePresence.made.append(self)
+
+    def start(self) -> None:
+        self.started = True
+
+    def heard(self) -> None:
+        self.traffic += 1
+
+    def close(self) -> None:
+        self.closed = True
+
+
 @pytest.fixture
-def talk(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Talk]:
+def announced(monkeypatch: pytest.MonkeyPatch) -> list[FakePresence]:
+    made: list[FakePresence] = []
+    monkeypatch.setattr(FakePresence, "made", made)
+    monkeypatch.setattr(mcp, "Presence", FakePresence)
+    return made
+
+
+@pytest.fixture
+def talk(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    announced: list[FakePresence],
+) -> Iterator[Talk]:
     loop = asyncio.new_event_loop()
     hub = Hub()
     api = Api(hub, directory=workspace)
@@ -684,6 +722,186 @@ def checked_out(talk: Talk, name: str, *, branch: str) -> FlowSession:
     live.store.branches.fork(branch, from_branch="main", actor="user", intent="swept")
     live.worktree.checkout(branch, actor="user")
     return live
+
+
+def test_the_handshake_announces_presence_and_registers_no_session(
+    talk: Talk, workspace: Path, announced: list[FakePresence]
+) -> None:
+    answers = talk(hello(request_id=1, name="claude-code"))
+
+    said = announced[0].hello
+    assert answers[1]["result"]["serverInfo"]["name"] == "lumlflow"
+    assert announced[0].started and announced[0].closed
+    assert announced[0].directory == workspace.resolve()
+    assert said == {
+        "actor": f"claude-code-{os.getppid()}",
+        "label": "claude-code",
+        "harness": "claude-code",
+        "client": "claude-code",
+        "client_version": "1.0",
+        "pid": os.getpid(),
+        "ppid": os.getppid(),
+        "cwd": str(workspace.resolve()),
+        "started_at": said["started_at"],
+    }
+    assert isinstance(said["started_at"], int) and said["started_at"] > 0
+    assert talk.hub.opened() == []
+
+
+@pytest.mark.parametrize(
+    ("client_name", "label"),
+    [("claude-code", "claude-code"), ("codex-mcp-client", "codex")],
+)
+def test_presence_names_the_harness_the_client_belongs_to(
+    talk: Talk, announced: list[FakePresence], client_name: str, label: str
+) -> None:
+    talk(hello(request_id=1, name=client_name))
+
+    assert announced[0].hello["label"] == label
+    assert announced[0].hello["harness"] == label
+    assert announced[0].hello["actor"] == f"{label}-{os.getppid()}"
+
+
+def test_presence_hears_of_every_request_after_the_handshake(
+    talk: Talk, announced: list[FakePresence]
+) -> None:
+    talk(
+        hello(request_id=1),
+        request(2, "tools/list"),
+        request(3, "ping"),
+        request(4, "resources/list"),
+    )
+
+    assert announced[0].traffic == 3
+
+
+class FakeLink:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.closed = False
+
+    def call(self, method: str, params: dict[str, Any] | None = None) -> Any:
+        self.calls.append((method, dict(params or {})))
+        return {"ok": True}
+
+    def closed_within(self, timeout: float) -> bool:
+        time.sleep(min(timeout, 0.01))
+        return self.closed
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def _until(condition: Any, timeout: float = 5.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if condition():
+            return True
+        time.sleep(0.01)
+    return condition()
+
+
+def test_presence_refreshes_only_after_traffic_and_at_most_once_a_period(
+    workspace: Path,
+) -> None:
+    link = FakeLink()
+    presence = mcp.Presence(
+        workspace, {"actor": "a"}, connect=lambda *_, **__: link, refresh_s=0.3
+    )
+    presence.start()
+    try:
+        assert _until(lambda: len(link.calls) == 1)
+        time.sleep(0.5)
+        quiet = len(link.calls)
+        for _ in range(50):
+            presence.heard()
+        assert _until(lambda: len(link.calls) == 2)
+        time.sleep(0.5)
+        settled = len(link.calls)
+    finally:
+        presence.close()
+
+    assert quiet == 1
+    assert settled == 2
+    assert {method for method, _ in link.calls} == {"agent.hello"}
+    assert all(params == {"actor": "a"} for _, params in link.calls)
+
+
+def test_presence_never_starts_a_daemon_and_outlasts_refusals(
+    workspace: Path,
+) -> None:
+    link = FakeLink()
+    asked: list[dict[str, Any]] = []
+    refusals = [
+        ServerError("the lumlflow daemon is not running"),
+        ServerError("the running lumlflow daemon is version `0.0.1`"),
+    ]
+
+    def connect(directory: Path, **kwargs: Any) -> FakeLink:
+        asked.append(kwargs)
+        if refusals:
+            raise refusals.pop(0)
+        return link
+
+    presence = mcp.Presence(
+        workspace, {"actor": "a"}, connect=connect, retry_s=0.01, retry_cap_s=0.02
+    )
+    presence.start()
+    try:
+        assert _until(lambda: len(link.calls) == 1)
+    finally:
+        presence.close()
+
+    assert len(asked) == 3
+    assert all(kwargs == {"start": False} for kwargs in asked)
+
+
+def test_presence_looks_again_when_the_daemon_goes_away(workspace: Path) -> None:
+    links: list[FakeLink] = []
+
+    def connect(directory: Path, **kwargs: Any) -> FakeLink:
+        links.append(FakeLink())
+        return links[-1]
+
+    presence = mcp.Presence(workspace, {"actor": "a"}, connect=connect, retry_s=0.01)
+    presence.start()
+    try:
+        assert _until(lambda: len(links) == 1 and len(links[0].calls) == 1)
+        links[0].close()
+        assert _until(lambda: len(links) == 2 and len(links[1].calls) == 1)
+    finally:
+        presence.close()
+
+
+def test_closing_stops_presence_and_lets_go_of_its_connection(
+    workspace: Path,
+) -> None:
+    link = FakeLink()
+    presence = mcp.Presence(workspace, {"actor": "a"}, connect=lambda *_, **__: link)
+    presence.start()
+    assert _until(lambda: len(link.calls) == 1)
+
+    presence.close()
+
+    assert link.closed
+    assert not any(
+        thread.name == "lumlflow-presence" and thread.is_alive()
+        for thread in threading.enumerate()
+    )
+
+
+def test_presence_says_nothing_on_stdout(
+    workspace: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def refuse(directory: Path, **kwargs: Any) -> FakeLink:
+        raise RuntimeError("anything at all")
+
+    presence = mcp.Presence(workspace, {"actor": "a"}, connect=refuse, retry_s=0.01)
+    presence.start()
+    time.sleep(0.1)
+    presence.close()
+
+    assert capsys.readouterr().out == ""
 
 
 def hello(

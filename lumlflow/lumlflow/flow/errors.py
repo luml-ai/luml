@@ -69,7 +69,18 @@ class EnvError(FlowError):
 
 
 class JournalCorruption(FlowError):
-    pass
+    def __init__(self, message: str, *, repairable: bool = False) -> None:
+        super().__init__(message)
+        # `lumlflow flow repair` can make this journal whole again.
+        self.repairable = repairable
+
+
+class FlowOpenElsewhere(FlowError):
+    """Another lumlflow holds this notebook's store: it alone may write it."""
+
+    def __init__(self, message: str, *, owner: dict[str, object] | None = None) -> None:
+        super().__init__(message)
+        self.owner = owner or {}
 
 
 class BranchNotFound(FlowError):

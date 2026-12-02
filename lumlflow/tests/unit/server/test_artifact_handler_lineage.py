@@ -170,6 +170,28 @@ class TestOrderedPublish:
             {"id": "model-artifact-2"},
         ]
 
+    def test_model_mode_with_no_models_fails_instead_of_sending_nothing(
+        self,
+        handler: ArtifactHandler,
+        tracker: ExperimentTracker,
+        tmp_path: Path,
+    ) -> None:
+        experiment_id, _ = _seed_experiment(tracker, tmp_path, [])
+        client = MagicMock()
+        _start_job(handler, "job-empty")
+
+        with patch.object(handler, "_get_luml_client", return_value=client):
+            handler.upload_artifact(
+                _artifact_form(experiment_id, UploadType.MODEL), "job-empty"
+            )
+
+        job = handler.progress_store.get("job-empty")
+        assert job is not None
+        assert job.status == "error"
+        assert job.error is not None
+        assert "no models to upload" in job.error
+        client.artifacts.upload.assert_not_called()
+
     def test_model_mode_without_mapping_uploads_models_unlinked(
         self,
         handler: ArtifactHandler,

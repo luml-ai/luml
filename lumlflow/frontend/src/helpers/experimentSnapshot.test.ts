@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { workspaceApi } from '@/api/slices/workspace/workspace.api'
+import { ArchiveChangedError, workspaceApi } from '@/api/slices/workspace/workspace.api'
 import { findSnapshotMember, loadSnapshotSource } from './experimentSnapshot'
 
 afterEach(() => {
@@ -34,14 +34,14 @@ describe('loadSnapshotSource', () => {
     const fetch = vi.fn()
     vi.stubGlobal('fetch', fetch)
     await expect(
-      loadSnapshotSource('/work/run.luml', { name: 'exp.db', size: 4096 }, signal),
+      loadSnapshotSource('/work/run.luml', { name: 'exp.db', size: 4096 }, 'v1', signal),
     ).resolves.toEqual({
       kind: 'range',
       url: '/api/flow/file/entry?name=exp.db',
       offset: 0,
       size: 4096,
     })
-    expect(workspaceApi.fileUrl).toHaveBeenCalledWith('/work/run.luml', 'exp.db')
+    expect(workspaceApi.fileUrl).toHaveBeenCalledWith('/work/run.luml', 'exp.db', 'v1')
     expect(fetch).not.toHaveBeenCalled()
   })
 
@@ -51,6 +51,7 @@ describe('loadSnapshotSource', () => {
     const source = await loadSnapshotSource(
       '/work/run.luml',
       { name: 'exp.db.zip', size: 2 },
+      'v1',
       signal,
     )
     expect(source.kind).toBe('zip')
@@ -61,7 +62,15 @@ describe('loadSnapshotSource', () => {
     vi.spyOn(workspaceApi, 'fileUrl').mockResolvedValue('/member')
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 404 })))
     await expect(
-      loadSnapshotSource('/work/run.luml', { name: 'exp.db.zip', size: 2 }, signal),
+      loadSnapshotSource('/work/run.luml', { name: 'exp.db.zip', size: 2 }, 'v1', signal),
     ).rejects.toThrow('Could not read the experiment database (404)')
+  })
+
+  it('reports a zipped database whose archive was replaced since it was inspected', async () => {
+    vi.spyOn(workspaceApi, 'fileUrl').mockResolvedValue('/member')
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 409 })))
+    await expect(
+      loadSnapshotSource('/work/run.luml', { name: 'exp.db.zip', size: 2 }, 'v1', signal),
+    ).rejects.toBeInstanceOf(ArchiveChangedError)
   })
 })

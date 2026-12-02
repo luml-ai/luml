@@ -6,6 +6,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from lumlflow_kernel import models
 from lumlflow_kernel.executor import CellError, Executor
 
 _SAMPLE_ROWS = 5
@@ -22,6 +23,9 @@ def export_model(
 ) -> dict[str, Any]:
     """Write the fnnx bundle for a stored model at `destination`.
 
+    A model stored as a file is one luml already packaged, and is copied as
+    it is. Any other has to be of a flavor luml packages.
+
     `samples` name the stored frames the cell consumed, in manifest order.
     The head of one gives the flavor its input schema: the first whose
     columns cover the features the model names (`feature_names_in_`), or
@@ -29,8 +33,17 @@ def export_model(
     features is handed only those columns, so a training frame still
     carrying the target column does not leak it into the signature.
     """
-    registry, detect = _luml_flavors()
     model = executor.value(value_ref, kind)
+    if kind == "file":
+        return _copy_bundle(Path(model), Path(destination))
+    if flavor is None and models.flavor_of(model) is None:
+        # Stored before runs checked their `model` outputs: the SDK's own
+        # complaint asks for a `flavor=` nobody publishing can pass.
+        raise CellError(
+            models.unpackageable("this output's stored value is", model)
+            + ". re-run the cell after fixing it"
+        )
+    registry, detect = _luml_flavors()
     chosen = flavor or _detect(model, detect)
     if chosen not in registry:
         raise CellError(
@@ -70,6 +83,21 @@ def export_model(
         "path": str(target),
         "flavor": chosen,
         "size": target.stat().st_size,
+    }
+
+
+def _copy_bundle(stored: Path, destination: Path) -> dict[str, Any]:
+    """Publish a model luml already packaged: its `.luml` file as it is."""
+    if not models.is_bundle(stored):
+        raise CellError(
+            models.broken_bundle("this output's stored value is a file")
+            + ". re-run the cell after fixing it"
+        )
+    shutil.copyfile(stored, destination)
+    return {
+        "path": str(destination),
+        "flavor": None,
+        "size": destination.stat().st_size,
     }
 
 

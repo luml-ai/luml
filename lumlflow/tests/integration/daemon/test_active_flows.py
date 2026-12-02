@@ -429,3 +429,60 @@ async def test_a_run_started_while_a_close_stops_the_reactor_is_not_killed(
         assert closed is False
         assert ran["executed"] == ["score"] and not ran["failed"]
         assert api.hub.attached(session.ref.path) is session
+
+
+async def test_status_names_an_open_flow_outside_the_workspace(tmp_path: Path):
+    home = make_workspace(tmp_path / "home", flows=())
+    elsewhere = make_workspace(tmp_path / "tmp" / "churn", flows=("abc",))
+
+    async with daemon_api(home) as api:
+        await api.flow_open(
+            {"flow": "abc", "directory": str(elsewhere), "worktree": False}
+        )
+        status = await api.status({})
+
+    assert status["flows"] == []
+    assert status["active"]["open_flows"] == 1
+    assert status["open_flows"] == [
+        {
+            "flow": "abc",
+            "path": str(elsewhere / "abc.flow"),
+            "lane": "main",
+            "kernel": "stopped",
+        }
+    ]
+
+
+async def test_context_reaches_an_open_flow_outside_the_workspace_by_its_listed_path(
+    tmp_path: Path,
+):
+    home = make_workspace(tmp_path / "home", flows=())
+    elsewhere = make_workspace(tmp_path / "tmp" / "churn", flows=("abc",))
+
+    async with daemon_api(home) as api:
+        await api.flow_open(
+            {"flow": "abc", "directory": str(elsewhere), "worktree": False}
+        )
+        with pytest.raises(FlowNotFound) as missing:
+            await api.context({"flow": "abc.flow"})
+        (listed,) = (await api.status({}))["open_flows"]
+        reached = await api.context({"flow": listed["path"], "branch": listed["lane"]})
+
+    assert listed["path"] in str(missing.value)
+    assert reached["branch"] == "main"
+
+
+async def test_an_unknown_name_lists_the_open_flows_with_their_lanes(
+    tmp_path: Path,
+):
+    home = make_workspace(tmp_path / "home", flows=())
+    elsewhere = make_workspace(tmp_path / "tmp", flows=("abc",))
+
+    async with daemon_api(home) as api:
+        await api.flow_open(
+            {"flow": "abc", "directory": str(elsewhere), "worktree": False}
+        )
+        with pytest.raises(FlowNotFound) as missing:
+            api.resolve("xyz")
+
+    assert f"`{elsewhere / 'abc.flow'}` (lane `main`)" in str(missing.value)
