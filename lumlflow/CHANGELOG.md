@@ -28,10 +28,15 @@
 - An agent skill written for the installed version ships with the package:
   `lumlflow skills list`, `show <name>` and `files <name>`. `lumlflow guide`
   and the skill serve the same text.
+- A notebook whose journal is inconsistent can be repaired with
+  `lumlflow flow repair` or with `Repair notebook` in the web UI.
 
 ### Changed
 
 - Notebooks are no longer marked as a preview.
+- The notebook guide moved to the Flow documentation on docs.luml.ai.
+- A cell's `model` output must be something LUML can package; otherwise the
+  run fails. A failed model cell no longer offers an upload.
 
 ### Fixed
 
@@ -44,6 +49,18 @@
 - Windows: permission errors at startup are handled.
 - File previews use the same MIME types on every operating system.
 - Delete confirmations use the singular for one item.
+- A notebook has one writer. A second Flow that opens the same notebook no
+  longer corrupts its journal.
+- A LUML API key that LUML rejects is reported in the API key dialog. It no
+  longer opens the dialog that asks for the Flow link.
+- `Upload to LUML` without a valid API key opens the API key dialog with the
+  reason, and the upload continues once a key is saved.
+- `Update` in `Pair an agent` asks for consent instead of doing nothing, and
+  an agent shows as paired as soon as it connects over MCP.
+- An experiment archive replaced while it is open in the viewer is no longer
+  read as a mix of two versions; the viewer offers to reload it.
+- An upload that would send nothing fails instead of reporting success.
+- Windows: an agent set up for Flow is no longer reported as broken.
 
 ## 0.3.0
 
