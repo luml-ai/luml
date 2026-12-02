@@ -39,8 +39,8 @@ llm = [
     "openai>=1.0.0,<3.0.0",
 ]
 flow = [
-    "luml-relay[luml]>=0.1.1rc0,<0.2.0",
-    "luml-api>=0.6.0rc0,<0.7.0",
+    "luml-relay[luml]>=0.1.1,<0.2.0",
+    "luml-api>=0.6.0,<0.7.0",
 ]
 
 [project.scripts]
@@ -86,8 +86,8 @@ dev = [
     "xgboost>=3.2.0",
     "pandas-stubs>=3.0.0.260204",
     "scipy-stubs>=1.17.1.4",
-    "luml-relay[luml]>=0.1.1rc0,<0.2.0",
-    "luml-api>=0.6.0rc0,<0.7.0",
+    "luml-relay[luml]>=0.1.1,<0.2.0",
+    "luml-api>=0.6.0,<0.7.0",
 ]
 
 [tool.uv.sources]
