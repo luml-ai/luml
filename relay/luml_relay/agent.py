@@ -65,6 +65,8 @@ class LocalService(Protocol):
 
 
 class FixedToken:
+    """A token that never changes, for an agent that connects without LUML."""
+
     def __init__(self, token: str) -> None:
         self._token = token
 
@@ -76,11 +78,13 @@ class FixedToken:
 
 
 class AgentRefusedError(Exception):
-    pass
+    """The relay refused the agent, or another agent took over the session."""
 
 
 @dataclass(frozen=True)
 class ReconnectPolicy:
+    """Seconds the agent waits before it connects again; the delay doubles up to `max_delay`."""
+
     initial_delay: float = 1.0
     max_delay: float = 60.0
 
@@ -95,6 +99,12 @@ class LoopbackService:
     With `bearer_token`, every request reaches the service with that bearer token in
     its Authorization header in place of whatever the viewer sent, as Flow needs its
     session token.
+
+    Args:
+        port: Port of the service on the loopback address.
+        present_loopback_host: Send the loopback address as the host instead of the
+            session's public hostname.
+        bearer_token: Bearer token sent to the service with every request.
     """
 
     def __init__(
@@ -260,6 +270,15 @@ class _ServiceWebSocket:
 
 
 class Agent:
+    """Connects a local service to a relay and serves the requests the relay forwards.
+
+    Args:
+        relay_url: The `ws://` or `wss://` address agents connect to.
+        tokens: Source of the `expose` token the agent presents.
+        service: The service that answers the forwarded requests.
+        reconnect: Delays between connection attempts.
+    """
+
     def __init__(
         self,
         relay_url: str,

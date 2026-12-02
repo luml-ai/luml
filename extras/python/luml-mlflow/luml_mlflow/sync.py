@@ -1,14 +1,12 @@
-"""Sync orchestrator: upload a finished MLflow run to a luml orbit.
+"""Upload runs to their orbit from Python.
 
-Mirrors ``lumlflow``'s ``ArtifactHandler`` combine-vs-separate logic. Syncing
-one run translates to one or more ``luml_api`` ``artifacts.upload`` calls into a
-``mixed`` collection named after the MLflow experiment (= luml group). After
-upload, the per-run ``luml.*`` metadata is written back (artifact ids/urls,
-collection id, status) so the MLflow UI surfaces both the link and the state.
+The functions here do what the ``luml-mlflow`` command does. ``sync`` uploads
+one run, ``sync_experiment`` uploads every waiting run of an MLflow experiment,
+and ``status`` reads the upload state of a run. All three are importable from
+``luml_mlflow`` directly.
 
-The terminology offset of SPEC.md applies here: an MLflow ``run_id`` is a luml
-**experiment** id, and the MLflow experiment name is the luml **group** name —
-used as the collection name.
+A run is uploaded to a collection named after its MLflow experiment, which is
+created on first use. An MLflow run id is also the id of its LUML experiment.
 """
 
 from __future__ import annotations
@@ -62,7 +60,18 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class SyncResult:
-    """Outcome of syncing a single run."""
+    """Outcome of an upload, or the upload state of a run.
+
+    Attributes:
+        run_id: The MLflow run id, which is also the LUML experiment id.
+        status: ``not_uploaded``, ``uploading``, ``uploaded`` or ``failed``.
+        artifact_ids: Ids of the artifacts the run was uploaded as.
+        artifact_urls: Addresses of those artifacts in the LUML app.
+        collection_id: Id of the collection the run was uploaded to.
+        skipped_reason: Why no upload was attempted, such as
+            ``local-only target`` or ``already uploaded``.
+        error: Why the upload failed.
+    """
 
     run_id: str
     status: str
@@ -83,12 +92,24 @@ def sync(
     force: bool = False,
     client: LumlClient | None = None,
 ) -> SyncResult:
-    """Sync a single run to its target luml orbit.
+    """Upload one run to its orbit.
 
-    Resolves the target from the run's stored ``artifact_uri`` first, then falls
-    back to ``tracking_uri`` if the run has no stored target. Returns a
-    :class:`SyncResult` summarising the outcome; local-only or already-uploaded
-    runs are reported as skipped with a reason.
+    The orbit is the one in the tracking URI the run was logged with. A run
+    logged to ``luml://local``, a deleted run and a run that is already
+    uploaded are skipped. A failed upload does not raise: the reason is
+    returned and recorded on the run.
+
+    Args:
+        run_id: The MLflow run id.
+        tracking_uri: Orbit to upload to, as ``luml://<organization>/<orbit>``,
+            for a run that has no orbit stored.
+        force: Upload again a run that is already uploaded.
+        client: API client to upload with. By default one is created with the
+            API key from ``LUML_API_KEY``, ``~/.luml.json`` or the keyring.
+
+    Returns:
+        SyncResult: The new state of the run, with ``skipped_reason`` or
+        ``error`` set when it was not uploaded.
     """
     tracker = get_tracker()
     settings = get_settings()
@@ -146,11 +167,17 @@ def sync_experiment(
     force: bool = False,
     client: LumlClient | None = None,
 ) -> list[SyncResult]:
-    """Sync every not-yet-uploaded, non-local run of the given MLflow experiment.
+    """Upload every waiting run of an MLflow experiment.
 
-    ``experiment_name_or_id`` may be either the MLflow experiment id (= luml
-    group id) or the experiment name. Already-uploaded runs are skipped unless
-    ``force=True``.
+    Args:
+        experiment_name_or_id: Name or id of the MLflow experiment.
+        tracking_uri: Orbit to upload to, for runs that have no orbit stored.
+        force: Upload again the runs that are already uploaded.
+        client: API client to upload with, as in ``sync``.
+
+    Returns:
+        list[SyncResult]: One result per run of the experiment; empty when no
+        experiment has that name or id.
     """
     tracker = get_tracker()
     group = _resolve_group(tracker, experiment_name_or_id)
@@ -167,7 +194,15 @@ def sync_experiment(
 
 
 def status(run_id: str) -> SyncResult:
-    """Return a snapshot of a run's upload state (no upload performed)."""
+    """Read the upload state of a run without uploading it.
+
+    Args:
+        run_id: The MLflow run id.
+
+    Returns:
+        SyncResult: The state, the artifacts of a finished upload and the
+        error of a failed one.
+    """
     tracker = get_tracker()
     upload_status = tracker.get_experiment_upload_status(run_id)
     return SyncResult(
