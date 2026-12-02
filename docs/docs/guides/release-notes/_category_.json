@@ -1,0 +1,10 @@
+{
+  "label": "Release notes",
+  "position": 99,
+  "link": {
+    "type": "generated-index",
+    "title": "Release notes",
+    "slug": "/release-notes",
+    "description": "What changed in each version of the LUML packages published to PyPI."
+  }
+}

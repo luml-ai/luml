@@ -2,6 +2,7 @@
 title: Logging MLflow runs to LUML
 sidebar_label: MLflow
 sidebar_position: 3
+slug: /guides/Integrations/mlflow_tutorial
 ---
 
 # Logging MLflow runs to LUML
@@ -11,6 +12,8 @@ sidebar_position: 3
 The plugin registers itself for the `luml://` URI scheme. Setting the MLflow tracking URI to `luml://<org>/<orbit>` is the only change a project needs.
 
 *Note: the plugin requires Python 3.12 or later and MLflow 3.1 or later.*
+
+This page explains how the plugin works. The [examples](./examples/index.md) are scripts for the common cases: a first run, runs kept on disk, uploads decided in code, traces of an LLM application, a check of what an existing project loses, and a model prepared for monitoring. The [Python API](./python-api.md) lists the functions that upload runs from code, and the [release notes](../../release-notes/mlflow.md) list what changed in each version.
 
 ## Setup
 
@@ -30,7 +33,7 @@ The direct way is the `LUML_API_KEY` environment variable:
 export LUML_API_KEY="luml_your_api_key"
 ```
 
-Alternatively, save the key once through the [Flow](../../apps/lumlflow/lumlflow.md) app. Run `lumlflow ui`, open the interface, and enter the key. [Flow](../../apps/lumlflow/lumlflow.md) validates it against the platform and stores it in the system keyring, falling back to `~/.luml.json`. The plugin then reads the key back, looking at `LUML_API_KEY` first, then `~/.luml.json`, then the keyring.
+Alternatively, save the key once through the [Flow](../../../apps/lumlflow/lumlflow.md) app. Run `lumlflow ui`, open the interface, and enter the key. [Flow](../../../apps/lumlflow/lumlflow.md) validates it against the platform and stores it in the system keyring, falling back to `~/.luml.json`. The plugin then reads the key back, looking at `LUML_API_KEY` first, then `~/.luml.json`, then the keyring.
 
 The API key is only needed for uploads. Logging to the local store works without it.
 
@@ -54,7 +57,7 @@ mlflow.set_tracking_uri("luml://local")
 
 Local-only runs are recorded and viewable, but never uploaded. This is the way to try the plugin without an orbit, or to keep a run on disk until it is ready to publish.
 
-Independently of the orbit target, runs are staged on disk in a SQLite store. Its location defaults to `~/.luml/experiments` and is controlled by `LUML_BACKEND_STORE_URI`. This is the same store the [Flow](../../apps/lumlflow/lumlflow.md) application reads, so runs logged through MLflow appear in [Flow](../../apps/lumlflow/lumlflow.md) as well.
+Independently of the orbit target, runs are staged on disk in a SQLite store. Its location defaults to `~/.luml/experiments` and is controlled by `LUML_BACKEND_STORE_URI`. This is the same store the [Flow](../../../apps/lumlflow/lumlflow.md) application reads, so runs logged through MLflow appear in [Flow](../../../apps/lumlflow/lumlflow.md) as well.
 
 ## Logging a run
 
@@ -94,7 +97,7 @@ Reaching a terminal status (`FINISHED` or `FAILED`) triggers an automatic upload
 
 The upload lands in a LUML collection named after the MLflow experiment. The collection is of type `mixed` and is created on first use. Inside it:
 
-- A model logged through `log_model` is packaged as a LUML **model** in the platform's [`.luml` format](../../documentation/Core-Concepts/luml_model.md) and stored on the run.
+- A model logged through `log_model` is packaged as a LUML **model** in the platform's [`.luml` format](../../../documentation/Core-Concepts/luml_model.md) and stored on the run.
 - Any other artifact logged on the run is stored as a LUML **attachment**.
 - The run's parameters, metrics, and tags are packaged into an experiment snapshot.
 
@@ -106,7 +109,7 @@ To disable the automatic upload and publish runs manually instead, set `LUML_MLF
 
 ## Viewing runs
 
-Use [Flow](../../apps/lumlflow/lumlflow.md) to inspect runs. Runs logged through the plugin are written to the same local store [Flow](../../apps/lumlflow/lumlflow.md) reads, so they show up there with no extra step. [Flow](../../apps/lumlflow/lumlflow.md) renders the groups, runs, parameters, metrics, logged models, and traces produced through MLflow, and it is the interface this store is built for.
+Use [Flow](../../../apps/lumlflow/lumlflow.md) to inspect runs. Runs logged through the plugin are written to the same local store [Flow](../../../apps/lumlflow/lumlflow.md) reads, so they show up there with no extra step. [Flow](../../../apps/lumlflow/lumlflow.md) renders the groups, runs, parameters, metrics, logged models, and traces produced through MLflow, and it is the interface this store is built for.
 
 ```bash
 lumlflow ui
@@ -118,7 +121,7 @@ The plugin can also serve the standard MLflow web UI from the LUML store, but th
 mlflow ui --backend-store-uri luml://my-org/my-orbit
 ```
 
-The MLflow UI is supported only far enough to load runs, parameters, and metrics. Its other areas are partial. The model-registry pages stay empty, because the plugin does not map LUML's registry onto MLflow's registered-model model (see the limitations below). Logged models are held in memory by the process that logged them, so a separate `mlflow ui` process shows the run and its metrics but an empty Models section. Operations the plugin does not implement, such as renaming a run, fail when triggered from the UI. Treat `mlflow ui` as a last resort for an MLflow-native view you cannot get otherwise, and use [Flow](../../apps/lumlflow/lumlflow.md) for everything else.
+The MLflow UI is supported only far enough to load runs, parameters, and metrics. Its other areas are partial. The model-registry pages stay empty, because the plugin does not map LUML's registry onto MLflow's registered-model model (see the limitations below). Logged models are held in memory by the process that logged them, so a separate `mlflow ui` process shows the run and its metrics but an empty Models section. Operations the plugin does not implement, such as renaming a run, fail when triggered from the UI. Treat `mlflow ui` as a last resort for an MLflow-native view you cannot get otherwise, and use [Flow](../../../apps/lumlflow/lumlflow.md) for everything else.
 
 ## Syncing from the command line
 
@@ -151,6 +154,23 @@ luml-mlflow status --run <run_id>
 ```
 
 The status is one of `not_uploaded`, `uploading`, `uploaded`, or `failed`, followed by the collection id and the artifact links once an upload has completed.
+
+## Syncing from Python
+
+The same operations are functions of the `luml_mlflow` package, for a script that decides itself which runs to publish:
+
+```python
+import luml_mlflow
+
+result = luml_mlflow.sync(run_id)
+if result.error:
+    print(f"upload failed: {result.error}")
+
+luml_mlflow.sync_experiment("churn_prediction")
+luml_mlflow.status(run_id).status
+```
+
+None of them raises when an upload fails: the reason comes back in the result and is recorded on the run. The [Python API](./python-api.md) page describes the arguments, and the [deferred upload example](./examples/deferred_upload.md) picks the best run of a sweep and uploads only that one.
 
 ## Deleting and restoring runs
 
@@ -203,6 +223,6 @@ Configuration is read from environment variables, or from a `.env` file in the w
 
 Some MLflow operations have no LUML equivalent. By default they log a warning and continue; setting `LUML_MLFLOW_ON_UNSUPPORTED=raise` turns them into errors instead. This applies to deleting, restoring, and renaming experiments, logging dataset inputs, and linking traces to a run after the fact.
 
-LUML has a [Registry](../../documentation/Modules/Registry/registry.md), but it is organized around collections of artifacts rather than MLflow's registered models and their versions. The plugin does not bridge the two models, so the registry pages in the MLflow UI render empty rather than erroring. A run's model is published into the LUML Registry as an artifact in the orbit collection, not as an MLflow registered-model version.
+LUML has a [Registry](../../../documentation/Modules/Registry/registry.md), but it is organized around collections of artifacts rather than MLflow's registered models and their versions. The plugin does not bridge the two models, so the registry pages in the MLflow UI render empty rather than erroring. A run's model is published into the LUML Registry as an artifact in the orbit collection, not as an MLflow registered-model version.
 
 GenAI tracing is supported only while a run is active. MLflow allows a trace to exist without a run, but a LUML span needs an owning experiment, which here is the run. Spans logged with no active run are dropped through the unsupported path rather than persisted without a home.
