@@ -1,5 +1,7 @@
 import logging
-import shutil
+import os
+import stat
+import sys
 import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -10,7 +12,12 @@ from pathlib import Path
 import yaml
 from pydantic import ValidationError
 
-from lumlflow.flow.atomic import atomic_write_bytes
+from lumlflow.flow.atomic import (
+    atomic_write_bytes,
+    fsync_dir,
+    replace_retry,
+    staged_bytes,
+)
 from lumlflow.flow.errors import (
     FlowAlreadyExists,
     FlowError,
@@ -648,9 +655,12 @@ def repair_journal(flow_dir: Path) -> JournalRepair:
             # A torn trailing line is the next open's to drop, as always.
             return JournalRepair(backup=None, dropped=[])
         kept, truncated = _repaired(entries, backwards)
-        backup = _backup_path(journal.path)
-        shutil.copy2(journal.path, backup)
-        atomic_write_bytes(journal.path, b"".join(line for line, _ in kept))
+        original = os.stat(journal.path)
+        backup = _back_up(journal.path, journal.path.read_bytes(), original)
+        with staged_bytes(journal.path, b"".join(line for line, _ in kept)) as staged:
+            _access_like(staged, original)
+            replace_retry(staged, journal.path)
+        fsync_dir(journal.path.parent)
         Index.discard(directory / INDEX_NAME)
         held = {id(entry) for _, entry in kept}
         dropped = [entry for _, entry in entries if id(entry) not in held]
@@ -836,14 +846,49 @@ def _replayable_start(entries: list[tuple[bytes, Transaction]]) -> int:
         index.close()
 
 
-def _backup_path(journal: Path) -> Path:
+def _back_up(journal: Path, data: bytes, original: os.stat_result) -> Path:
+    """Write `data` to a new `<journal>.corrupt-<time>` beside the journal.
+    The name is only ever created, never opened: whatever the notebook
+    arrived with there, a link above all, is passed over for the next name."""
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     candidate = journal.with_name(f"{journal.name}.corrupt-{stamp}")
     attempt = 1
-    while candidate.exists():
-        attempt += 1
-        candidate = journal.with_name(f"{journal.name}.corrupt-{stamp}-{attempt}")
+    while True:
+        try:
+            descriptor = os.open(candidate, flags, 0o600)
+            break
+        except FileExistsError:
+            attempt += 1
+            candidate = journal.with_name(f"{journal.name}.corrupt-{stamp}-{attempt}")
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            _access_like(handle.fileno(), original)
+            os.fsync(handle.fileno())
+    except BaseException:
+        candidate.unlink(missing_ok=True)
+        raise
     return candidate
+
+
+def _access_like(target: int | Path, original: os.stat_result) -> None:
+    """Give a file written in place of `original` its mode and, where this
+    account can, its group, so a shared notebook's group keeps its access.
+    A file left in another group gets no group bits: they would go to it."""
+    if sys.platform == "win32":
+        return
+    mode = stat.S_IMODE(original.st_mode) & 0o777
+    if os.stat(target).st_gid != original.st_gid:
+        try:
+            os.chown(target, -1, original.st_gid)
+        except OSError:
+            pass  # Not a member of the journal's group.
+        if os.stat(target).st_gid != original.st_gid:
+            mode &= ~0o070
+    os.chmod(target, mode)
 
 
 def store_dir(flow_dir: Path) -> Path:

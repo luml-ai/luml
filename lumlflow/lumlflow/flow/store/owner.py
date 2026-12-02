@@ -43,6 +43,9 @@ _BUSY = frozenset({errno.EAGAIN, errno.EACCES, errno.EWOULDBLOCK, errno.EDEADLK}
 # supplier left there. It is never followed: a link would aim the owner record
 # at a file of the opener's.
 _NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+# Windows opens in text mode otherwise, and the record's newline would come
+# back as CRLF.
+_BINARY = getattr(os, "O_BINARY", 0)
 # What the owner record starts with: the locked byte, then the JSON object.
 _RECORD_START = b'\n{"pid":'
 
@@ -120,7 +123,9 @@ def _lock_path(store_dir: Path) -> Path:
 def read_owner(store_dir: Path) -> dict[str, object]:
     """The details the last owner left in the lock file, if any were readable."""
     try:
-        descriptor = os.open(store_dir / OWNER_LOCK_NAME, os.O_RDONLY | _NOFOLLOW)
+        descriptor = os.open(
+            store_dir / OWNER_LOCK_NAME, os.O_RDONLY | _NOFOLLOW | _BINARY
+        )
         with os.fdopen(descriptor, "rb") as handle:
             if not _is_lock_file(os.fstat(descriptor)):
                 return {}
@@ -158,7 +163,7 @@ def open_elsewhere(store_dir: Path) -> FlowOpenElsewhere:
 def _take(path: Path) -> int | None:
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        handle = os.open(path, os.O_CREAT | os.O_RDWR | _NOFOLLOW, 0o644)
+        handle = _open_lock(path)
     except OSError as error:
         # ELOOP is POSIX refusing a link; EMLINK is how FreeBSD says it.
         if error.errno in (errno.ELOOP, errno.EMLINK) or path.is_symlink():
@@ -166,10 +171,8 @@ def _take(path: Path) -> int | None:
         raise
     os.set_inheritable(handle, False)
     try:
-        status = os.fstat(handle)
-        if not _is_lock_file(status) or path.is_symlink():
+        if not _is_lock_file(os.fstat(handle)) or path.is_symlink():
             raise _not_a_lock_file(path)
-        _share_like_the_store(handle, status, path.parent)
     except BaseException:
         os.close(handle)
         raise
@@ -192,11 +195,27 @@ def _take(path: Path) -> int | None:
         _unlock(handle)
         os.close(handle)
         raise
+    # Only now: a file that is no lock keeps the access its owner gave it.
+    _share_like_the_store(handle, path.parent)
     try:
         _write_owner(handle)
     except OSError:
         logger.warning("could not record the owner in %s", path, exc_info=True)
     return handle
+
+
+def _open_lock(path: Path) -> int:
+    if _NOFOLLOW:
+        return os.open(path, os.O_CREAT | os.O_RDWR | _NOFOLLOW | _BINARY, 0o644)
+    # Without O_NOFOLLOW (Windows) a creating open follows a link to nothing
+    # and makes the file it points at. O_EXCL never follows one, so create
+    # only with it, and open what is already there without creating.
+    if path.is_symlink():
+        raise _not_a_lock_file(path)
+    try:
+        return os.open(path, os.O_CREAT | os.O_EXCL | os.O_RDWR | _BINARY, 0o644)
+    except FileExistsError:
+        return os.open(path, os.O_RDWR | _BINARY)
 
 
 def _is_lock_file(status: os.stat_result) -> bool:
@@ -220,16 +239,29 @@ def _not_a_lock_file(path: Path) -> FlowError:
     )
 
 
-def _share_like_the_store(handle: int, status: os.stat_result, store_dir: Path) -> None:
-    """Give the lock file the store directory's read and write bits. A store
-    its group can write to is one several accounts open in turn, and each of
-    them opens the lock for writing: created 0644, it would shut out everyone
-    but the first. Only the file's owner can do this, so it also mends a lock
-    an older lumlflow left."""
-    if sys.platform == "win32" or status.st_uid != os.geteuid():
+def _share_like_the_store(handle: int, store_dir: Path) -> None:
+    """Give the lock file the store directory's group and its read and write
+    bits. A store its group can write to is one several accounts open in turn,
+    and each of them opens the lock for writing: created 0644, or in the
+    creator's own group, it would shut out everyone but the first. Only the
+    file's owner can do this, so it also mends a lock an older lumlflow left."""
+    if sys.platform == "win32":
         return
     try:
-        shared = stat.S_IMODE(os.stat(store_dir).st_mode) & 0o066
+        status = os.fstat(handle)
+        if status.st_uid != os.geteuid():
+            return
+        store = os.stat(store_dir)
+        shared = stat.S_IMODE(store.st_mode) & 0o066
+        if status.st_gid != store.st_gid:
+            try:
+                os.fchown(handle, -1, store.st_gid)
+            except OSError:
+                pass  # Not a member of the store's group.
+            status = os.fstat(handle)
+        if status.st_gid != store.st_gid:
+            # The group bits would go to the creator's group, not the store's.
+            shared &= ~0o060
         wanted = 0o600 | shared
         if stat.S_IMODE(status.st_mode) != wanted:
             os.fchmod(handle, wanted)

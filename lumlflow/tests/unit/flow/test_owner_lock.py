@@ -2,12 +2,14 @@ import json
 import os
 import shutil
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
 from lumlflow.flow.errors import FlowError, FlowOpenElsewhere, JournalCorruption
+from lumlflow.flow.store import owner as owner_module
 from lumlflow.flow.store.flowstore import FlowStore, repair_journal
 from lumlflow.flow.store.journal import Journal
 from lumlflow.flow.store.models import AgentBegin
@@ -210,6 +212,70 @@ class TestRepair:
         assert repaired.backup is not None
         assert repaired.backup.read_bytes() == original
         assert _steps(broken) == [1, 2, 3, 4, 5, 6]
+
+    @pytest.mark.skipif(os.name == "nt", reason="POSIX links")
+    def test_a_link_at_the_backup_name_is_not_followed(
+        self, broken: Path, tmp_path: Path
+    ) -> None:
+        original = _journal(broken).read_bytes()
+        outside = tmp_path / "outside.jsonl"
+        now = datetime.now(UTC)
+        for seconds in range(10):
+            stamp = (now + timedelta(seconds=seconds)).strftime("%Y%m%dT%H%M%SZ")
+            link = _journal(broken).with_name(f"journal.jsonl.corrupt-{stamp}")
+            link.symlink_to(outside)
+
+        repaired = repair_journal(broken)
+
+        assert not outside.exists()
+        assert repaired.backup is not None
+        assert not repaired.backup.is_symlink()
+        assert repaired.backup.read_bytes() == original
+
+    @pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
+    def test_the_repaired_journal_keeps_its_mode(self, broken: Path) -> None:
+        _journal(broken).chmod(0o664)
+        (broken / ".lumlflow").chmod(0o775)
+
+        repaired = repair_journal(broken)
+
+        assert _journal(broken).stat().st_mode & 0o777 == 0o664
+        assert repaired.backup is not None
+        assert repaired.backup.stat().st_mode & 0o777 == 0o664
+
+    @pytest.mark.skipif(os.name == "nt", reason="POSIX groups")
+    def test_the_repaired_journal_keeps_its_group(self, broken: Path) -> None:
+        other = next((g for g in os.getgroups() if g != os.getgid()), None)
+        if other is None:
+            pytest.skip("needs a second group")
+        os.chown(broken / ".lumlflow", -1, os.getgid())
+        os.chown(_journal(broken), -1, other)
+        _journal(broken).chmod(0o664)
+
+        repair_journal(broken)
+
+        status = _journal(broken).stat()
+        assert (status.st_gid, status.st_mode & 0o777) == (other, 0o664)
+
+    @pytest.mark.skipif(os.name == "nt", reason="POSIX groups")
+    def test_a_journal_whose_group_cannot_be_kept_loses_the_group_bits(
+        self, broken: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        other = next((g for g in os.getgroups() if g != os.getgid()), None)
+        if other is None:
+            pytest.skip("needs a second group")
+        os.chown(broken / ".lumlflow", -1, os.getgid())
+        os.chown(_journal(broken), -1, other)
+        _journal(broken).chmod(0o664)
+
+        def refused(*_: object) -> None:
+            raise PermissionError("not a member")
+
+        monkeypatch.setattr(os, "chown", refused)
+        repair_journal(broken)
+
+        status = _journal(broken).stat()
+        assert (status.st_gid, status.st_mode & 0o777) == (os.getgid(), 0o604)
 
     def test_a_kept_line_that_needs_a_dropped_one_cuts_the_journal_short(
         self, broken: Path
@@ -460,6 +526,23 @@ class TestASuppliedLockEntry:
 
         assert not (tmp_path / "absent.txt").exists()
 
+    def test_a_link_to_nothing_creates_nothing_without_nofollow(
+        self, flow_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Windows has no O_NOFOLLOW."""
+        monkeypatch.setattr(owner_module, "_NOFOLLOW", 0)
+        self._lock(flow_dir).unlink()
+        self._lock(flow_dir).symlink_to(tmp_path / "absent.txt")
+
+        with pytest.raises(FlowError, match="not a lumlflow lock file"):
+            FlowStore.open(flow_dir)
+
+        assert not (tmp_path / "absent.txt").exists()
+        self._lock(flow_dir).unlink()
+        FlowStore.open(flow_dir).close()
+        FlowStore.open(flow_dir).close()
+        assert read_owner(flow_dir / ".lumlflow")["pid"] == os.getpid()
+
     def test_a_second_name_for_another_file_is_not_written_over(
         self, flow_dir: Path, tmp_path: Path
     ) -> None:
@@ -527,3 +610,50 @@ class TestASuppliedLockEntry:
         FlowStore.open(flow_dir).close()
 
         assert self._lock(flow_dir).stat().st_mode & 0o777 == 0o600
+
+    def test_a_private_file_that_is_no_lock_is_not_opened_up_to_the_group(
+        self, flow_dir: Path
+    ) -> None:
+        self._lock(flow_dir).write_text("not an owner record\n")
+        self._lock(flow_dir).chmod(0o600)
+        (flow_dir / ".lumlflow").chmod(0o775)
+
+        with pytest.raises(FlowError, match="not a lumlflow lock file"):
+            FlowStore.open(flow_dir)
+
+        assert self._lock(flow_dir).stat().st_mode & 0o777 == 0o600
+
+    def _store_in_another_group(self, flow_dir: Path) -> int:
+        """A shared store whose group is not the lock's: the lock was made by
+        an account whose own group differs, in a store without setgid."""
+        other = next((g for g in os.getgroups() if g != os.getgid()), None)
+        if other is None:
+            pytest.skip("needs a second group")
+        os.chown(self._lock(flow_dir), -1, os.getgid())
+        os.chown(flow_dir / ".lumlflow", -1, other)
+        (flow_dir / ".lumlflow").chmod(0o775)
+        return other
+
+    def test_the_lock_takes_the_group_of_the_store(self, flow_dir: Path) -> None:
+        group = self._store_in_another_group(flow_dir)
+
+        FlowStore.open(flow_dir).close()
+
+        status = self._lock(flow_dir).stat()
+        assert status.st_gid == group
+        assert status.st_mode & 0o777 == 0o664
+
+    def test_a_lock_left_in_another_group_is_not_opened_up_to_it(
+        self, flow_dir: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._store_in_another_group(flow_dir)
+
+        def refused(*_: object) -> None:
+            raise PermissionError("not a member")
+
+        monkeypatch.setattr(owner_module.os, "fchown", refused)
+        FlowStore.open(flow_dir).close()
+
+        status = self._lock(flow_dir).stat()
+        assert status.st_gid == os.getgid()
+        assert status.st_mode & 0o070 == 0
