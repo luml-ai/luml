@@ -14,16 +14,18 @@ from tests.helpers.daemon import (
     write_cell,
 )
 
-USER_GUIDE = Path(__file__).resolve().parents[3] / "docs" / "user-guide.md"
 README = Path(__file__).resolve().parents[3] / "README.md"
-PUBLIC_GUIDE = (
-    Path(__file__).resolve().parents[4]
-    / "docs"
-    / "docs"
-    / "apps"
-    / "lumlflow"
-    / "lumlflow.md"
+PUBLIC_DOCS = (
+    Path(__file__).resolve().parents[4] / "docs" / "docs" / "apps" / "lumlflow"
 )
+PUBLIC_GUIDE = PUBLIC_DOCS / "lumlflow.md"
+NOTEBOOK_DOCS = PUBLIC_DOCS / "notebooks"
+
+
+def _notebook_guide() -> str:
+    return "\n\n".join(
+        page.read_text("utf-8") for page in sorted(NOTEBOOK_DOCS.glob("*.md"))
+    )
 
 
 def test_the_served_guide_names_the_current_agent_surface() -> None:
@@ -43,7 +45,7 @@ def test_the_served_guide_names_the_current_agent_surface() -> None:
 
 
 def test_both_guides_say_what_a_model_output_must_be() -> None:
-    for guide in (docs.CHEATSHEET, USER_GUIDE.read_text("utf-8")):
+    for guide in (docs.CHEATSHEET, (NOTEBOOK_DOCS / "cells.md").read_text("utf-8")):
         flat = " ".join(guide.split())
         start = flat.index("A `model` output is what")
         definition = flat[start : flat.index("returns something else fails", start)]
@@ -51,44 +53,45 @@ def test_both_guides_say_what_a_model_output_must_be() -> None:
             assert library in definition
         assert "fitted model object" in definition
         assert "`ModelReference` that `ctx.tracker.log_model` returns" in definition
-        assert "every library but langgraph" in definition
+        assert "sklearn needs" in definition
         assert "consume the training frame as an input" in definition
         assert "a dict of weights" in definition and "is an `asset`" in definition
         assert "links it to the run's experiment" in flat
 
 
 def test_the_user_guide_does_not_describe_the_removed_file_lock() -> None:
-    guide = USER_GUIDE.read_text("utf-8")
+    guide = _notebook_guide()
 
     assert '"The agent is working in the files."' not in guide
     assert "saved · not yet written to files" not in guide
 
 
 def test_user_facing_docs_describe_the_shipped_flow_boundaries() -> None:
-    guide = USER_GUIDE.read_text("utf-8")
+    guide = _notebook_guide()
     readme = README.read_text("utf-8")
     public_guide = PUBLIC_GUIDE.read_text("utf-8")
 
-    assert "## What to commit and what a clone sees" in guide
+    assert "## What to commit" in guide
+    assert "## What a clone sees" in guide
     for phrase in (
         "experiment itself lives only in the tracker",
         "declares or consumes an `experiment` output needs `luml-sdk`",
-        "listing filter, not a daemon boundary",
-        "directory containing its `<name>.flow` directory",
-        "**Settings** has two controls",
-        "user-level configuration",
-        "entry has no workspace argument",
+        "run `lumlflow ui /path/to/folder`",
+        "in the folder of the notebook and then in each folder above it",
+        "**Auto below**",
+        "user settings of the agent",
+        "Flow does not add files to your project",
         "cells/*.py",
         "flow.yaml",
         ".lumlflow/",
         ".gitignore",
         "git init",
-        "fresh history under that flow id",
+        "Flow starts a new history from the files in `cells/`",
         "projection completed",
         "lumlflow rewind",
         "uv add luml-sdk",
-        "schema version and the version supported",
-        "re-initialise the flow from `cells/` and `flow.yaml`",
+        "schema version of the notebook store and the version supported",
+        "makes a new history from `cells/` and `flow.yaml`",
         "lumlflow doctor",
         "daemon log",
     ):
@@ -115,10 +118,10 @@ def test_user_facing_docs_describe_the_shipped_flow_boundaries() -> None:
     ]
     assert quickstart == sorted(quickstart)
     assert NON_LOOPBACK_WARNING in readme
-    assert "## Workspace / flows" in readme
-    assert "docs/user-guide.md" in readme
-    assert "## Workspace / flows" in public_guide
-    assert "lumlflow/docs/user-guide.md" in public_guide
+    assert "## Notebooks" in readme
+    assert "docs.luml.ai/apps/lumlflow/notebooks/overview" in readme
+    assert "## Notebooks" in public_guide
+    assert "./notebooks/overview.md" in public_guide
 
 
 async def test_flow_operations_write_no_agent_guide_into_the_workspace(

@@ -273,7 +273,7 @@ connectors.
 **The nine rules.** Every user-visible string obeys all of them: UI labels, banners,
 toasts, empty states, confirm sentences, tooltips, `aria-label`s, CLI stdout and stderr,
 CLI `--help`, MCP tool descriptions, the connect prompt, the handoff payloads, the
-generated `AGENTS.md`, and `docs/user-guide.md`.
+generated `AGENTS.md`, and the notebook guide in `docs/docs/apps/lumlflow/notebooks/` at the repository root.
 
 1. **Twenty words is the sentence ceiling.** Longer means it carries more than one fact.
 2. **One instruction per sentence.** Two imperatives joined by "and" are two sentences.
@@ -489,7 +489,7 @@ Run this before calling any UI work done.
       rendered text, and `no_git_words` in `tests/helpers/daemon.py` over the
       CLI, `AGENTS.md`, the connect prompt, the handoff payloads and the MCP
       tool list. A new surface that renders copy gets added to one of them.
-- [ ] **Guide quotes in sync**: `docs/user-guide.md` names sections, buttons and command
+- [ ] **Guide quotes in sync**: the notebook guide (`docs/docs/apps/lumlflow/notebooks/`) names sections, buttons and command
       strings by what the UI actually spells. The guide follows reality.
 - [ ] **Gallery updated**: new or changed shared components have a `/flow/design` entry.
 - [ ] **Gates pass**: `npm run type-check`, `npm run lint`, `npm test` from `frontend/`.

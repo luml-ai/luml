@@ -7,22 +7,22 @@ sidebar_custom_props: { icon: 'LineChart' }
 
 # Flow
 
-Flow is a local application for inspecting and managing machine learning experiment runs produced by the LUML SDK. It reads experiments from a local store populated by the SDK's `ExperimentTracker` and provides a structured interface for parameters, metrics, logged models, traces, and evaluation results. Once a run has been validated locally, it can be promoted to the central [Registry](../../documentation/Modules/Registry/registry.md) for long-term storage and reuse.
+Flow is a local application for machine learning work. It has two parts. **Experiments** shows the experiment runs that the LUML SDK records. **Notebooks** are agentic notebooks that you and an AI agent work on together.
 
-Flow is launched from the directory of the project that produced the experiments. The command starts a local server and opens the interface in the browser.
+The Experiments part is for inspecting and managing machine learning experiment runs produced by the LUML SDK. It reads experiments from a local store populated by the SDK's `ExperimentTracker` and provides a structured interface for parameters, metrics, logged models, traces, and evaluation results. Once a run has been validated locally, it can be promoted to the central [Registry](../../documentation/Modules/Registry/registry.md) for long-term storage and reuse.
+
+Run `lumlflow ui` in your project folder. The command starts a local server and opens the interface in the browser. Flow reads experiments from `~/.luml/experiments` by default. To read another store, add `--path <store>`.
 
 ```bash
-pip install lumlflow
+uv tool install lumlflow
 lumlflow ui
 ```
 
 For experiments to surface correctly in Flow, the producing code must use the LUML SDK to record runs. See the [SDK documentation](../../sdk/experiments/tracker.md) for the logging API.
 
-## Workspace / flows
+## Notebooks
 
-The **Workspace** tab lists `.flow` directories beneath the directory passed to `lumlflow ui`, or beneath the current directory by default. One per-user daemon can serve flows from different projects. Each flow uses its containing directory as its workspace and resolves its Python environment from the nearest `.venv` or `pyproject.toml` above it.
-
-See [Notebooks](./notebooks.md) for what a flow is, how it differs from a regular notebook, and how to work on it with an agent. The [flow user guide](https://github.com/luml-ai/luml/blob/main/lumlflow/docs/user-guide.md) has all the details.
+The **Notebooks** tab holds agentic notebooks. You and an AI agent write and run Python cells there together. See [Notebooks](./notebooks/overview.md).
 
 ## Home Screen
 

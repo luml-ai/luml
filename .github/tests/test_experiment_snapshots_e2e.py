@@ -51,7 +51,7 @@ MISSED_BEFORE = (
 UNRELATED = (
     "README.md",
     "frontend/README.md",
-    "lumlflow/docs/user-guide.md",
+    "lumlflow/README.md",
     "docs/docs/index.md",
     "docs/package.json",
     "prisma/pyproject.toml",

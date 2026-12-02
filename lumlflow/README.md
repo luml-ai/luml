@@ -183,11 +183,11 @@ Lumlflow consists of two parts:
 
 The server exposes a REST API that the UI consumes, so you can also integrate programmatically.
 
-## Workspace / flows
+## Notebooks
 
-The **Workspace** tab lists the `.flow` directories beneath the directory passed to `lumlflow ui`, or beneath the current directory by default. One daemon per user serves every flow opened by path. Each flow runs from the directory that contains it and resolves its interpreter from the nearest `.venv` or `pyproject.toml` above that directory.
+The **Notebooks** tab shows the folder passed to `lumlflow ui`, or the current folder by default, with its notebooks (`.flow` folders), folders and files. A notebook is a set of Python cells that you and an AI agent edit and run together. One daemon per user serves every notebook. Each notebook runs from the folder that contains it and resolves its interpreter from the nearest `.venv` or `pyproject.toml` above that folder.
 
-The [flow user guide](docs/user-guide.md) covers cells, lanes, reactivity, tracker outputs, agent setup, and the files to commit.
+The [notebook guide](https://docs.luml.ai/apps/lumlflow/notebooks/overview) covers cells, lanes, the workbench, agent setup, the Python environment, and the files to commit.
 
 ## CLI Reference
 
