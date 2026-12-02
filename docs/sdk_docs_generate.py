@@ -627,6 +627,21 @@ def should_include_item(item):
     return True
 
 
+def drop_pragma_docstrings(modules):
+    import re
+
+    import docspec
+
+    pragma = re.compile(r"^(ty|type|mypy|pyright):\s*ignore\b|^noqa\b")
+
+    def clear(item):
+        docstring = getattr(item, "docstring", None)
+        if docstring is not None and pragma.match(docstring.content.strip()):
+            item.docstring = None
+
+    docspec.visit(modules, clear)
+
+
 def postprocess_markdown(output):
     """Run every Markdown post-processing pass in the canonical order."""
     # Format function signatures
@@ -691,6 +706,7 @@ def render_module_markdown(import_root, module_name):
     for module in modules_data:
         module.members = [m for m in module.members if should_include_item(m)]
 
+    drop_pragma_docstrings(modules_data)
     session.process(modules_data)
     output = session.renderer.render_to_string(modules_data)
 
