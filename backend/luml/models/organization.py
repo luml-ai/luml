@@ -27,13 +27,13 @@ class OrganizationOrm(TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String, nullable=False)
     logo: Mapped[str | None] = mapped_column(String, nullable=True)
     members_limit: Mapped[int] = mapped_column(
-        Integer, nullable=False, server_default="3"
+        Integer, nullable=False, server_default="1"
     )
     orbits_limit: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default="1"
     )
     satellites_limit: Mapped[int] = mapped_column(
-        Integer, nullable=False, server_default="2"
+        Integer, nullable=False, server_default="1"
     )
     artifacts_limit: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default="50"
