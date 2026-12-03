@@ -19,6 +19,15 @@ def project_file(relative):
     return tomllib.loads((ROOT / relative).read_text())
 
 
+def dependency(relative, name):
+    requirements = project_file(relative)["project"]["dependencies"]
+    return next(
+        requirement
+        for requirement in requirements
+        if re.match(r"[A-Za-z0-9_.-]+", requirement)[0] == name
+    )
+
+
 class DependencyHygieneTests(unittest.TestCase):
     def test_lumlflow_commits_a_complete_dependency_lock(self):
         lock = project_file("lumlflow/uv.lock")
@@ -59,6 +68,24 @@ class DependencyHygieneTests(unittest.TestCase):
                         with self.subTest(job=name, command=line):
                             self.assertIn("--frozen", words[2:])
         self.assertTrue(commands)
+
+    def test_lumlflow_examples_require_the_luml_sdk_range_of_lumlflow(self):
+        expected = dependency("lumlflow/pyproject.toml", "luml-sdk")
+        examples = sorted((ROOT / "lumlflow/examples").glob("*/pyproject.toml"))
+        self.assertTrue(examples)
+        for path in examples:
+            with self.subTest(example=path.parent.name):
+                self.assertEqual(
+                    dependency(path.relative_to(ROOT), "luml-sdk"), expected
+                )
+
+    def test_luml_mlflow_requires_the_luml_ranges_of_lumlflow(self):
+        for name in ("luml-sdk", "luml-api"):
+            with self.subTest(package=name):
+                self.assertEqual(
+                    dependency("extras/python/luml-mlflow/pyproject.toml", name),
+                    dependency("lumlflow/pyproject.toml", name),
+                )
 
     def test_development_ports_only_publish_on_loopback(self):
         for relative in ("backend/docker-compose.yml", "dev/docker-compose.yml"):
@@ -169,6 +196,21 @@ class DependencyHygieneTests(unittest.TestCase):
         self.assertRegex(dockerfile, r"COPY [^\n]*pyproject\.toml[^\n]*uv\.lock")
         self.assertRegex(dockerfile, r"RUN uv sync --frozen --no-dev")
         self.assertNotIn("pip install", dockerfile)
+
+    def test_dockerfiles_use_one_uv_image_tag(self):
+        dockerfiles = subprocess.run(
+            ["git", "ls-files", "*Dockerfile*"],
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.split()
+        tags = {}
+        for relative in dockerfiles:
+            text = (ROOT / relative).read_text()
+            for tag in re.findall(r"ghcr\.io/astral-sh/uv:(\S+)", text):
+                tags.setdefault(tag, []).append(relative)
+        self.assertEqual(len(tags), 1, tags)
 
 
 if __name__ == "__main__":
