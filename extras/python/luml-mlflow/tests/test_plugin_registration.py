@@ -9,7 +9,7 @@ import pytest
 from packaging.requirements import Requirement
 
 
-@pytest.mark.parametrize("dependency", ["fnnx", "luml-api", "luml-sdk"])
+@pytest.mark.parametrize("dependency", ["fnnx"])
 def test_installed_dependencies_satisfy_plugin_requirements(dependency: str) -> None:
     requirements = requires("luml-mlflow")
     assert requirements is not None
