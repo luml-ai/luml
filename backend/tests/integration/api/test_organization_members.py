@@ -23,7 +23,7 @@ from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.authentication import AuthCredentials
 
-from tests.support.builders import create_sibling_orbit
+from tests.support.builders import create_sibling_orbit, lift_organization_limits
 from tests.support.seeds import OrganizationFixtureData
 
 
@@ -275,6 +275,7 @@ class TestOrganizationMemberScope:
         foreign_org = await repository.create_organization(
             owner.id, OrganizationCreateIn(name="foreign organization")
         )
+        await lift_organization_limits(data.engine, foreign_org.id)
         if role == OrgRole.OWNER:
             target_user = owner
             owner_member = await repository.get_organization_member(

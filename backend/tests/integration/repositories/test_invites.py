@@ -13,6 +13,7 @@ from luml.schemas.organization import (
 from luml.schemas.user import CreateUser, User
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from tests.support.builders import lift_organization_limits
 from tests.support.seeds import OrganizationFixtureData
 
 
@@ -158,6 +159,7 @@ class TestInviteRepository:
         other_org = await users.create_organization(
             data.user.id, OrganizationCreateIn(name="other organization")
         )
+        await lift_organization_limits(data.engine, other_org.id)
         invite_ids = []
         for organization_id, email in [
             (data.organization.id, "John_x@example.com"),
