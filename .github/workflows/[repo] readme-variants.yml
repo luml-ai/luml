@@ -1,0 +1,50 @@
+name: Readme Variants
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: readme-variants
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # A late or repeated run of an older push must not move the tags back.
+          ref: main
+
+      - name: Move variant tags
+        run: |
+          shopt -s nullglob
+          message="$(git log -1 --format=%B)"
+          author_date="$(git log -1 --format=%aI)"
+          committer_date="$(git log -1 --format=%cI)"
+          index="$(mktemp -d)/index"
+          # Fixed identity and dates give the same commit on a rerun.
+          export GIT_AUTHOR_NAME="github-actions[bot]"
+          export GIT_AUTHOR_EMAIL="41898282+github-actions[bot]@users.noreply.github.com"
+          export GIT_AUTHOR_DATE="$author_date"
+          export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME"
+          export GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
+          export GIT_COMMITTER_DATE="$committer_date"
+          for variant in .github/landing/*.md; do
+            name="$(basename "$variant" .md)"
+            git check-ref-format "refs/tags/for/$name"
+            blob="$(git rev-parse "HEAD:$variant")"
+            GIT_INDEX_FILE="$index" git read-tree HEAD
+            GIT_INDEX_FILE="$index" git update-index --cacheinfo "100644,$blob,README.md"
+            tree="$(GIT_INDEX_FILE="$index" git write-tree)"
+            commit="$(git commit-tree "$tree" -p HEAD -m "$message")"
+            git push --force origin "$commit:refs/tags/for/$name"
+          done
