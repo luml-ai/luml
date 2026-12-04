@@ -17,7 +17,9 @@ The solution turns the sign-in limiter into a general one that any route can use
 
 - Enforced limits on invitations, ownership transfer requests and password change.
 - Limits per user, per satellite and per relay on the rest of the traffic, and per IP on requests with invalid credentials. They ship in log-only mode; after a week of data in Logfire the values are set and the limits are switched on by configuration.
-- `luml-api`, the satellite agent and luml-relay wait for `Retry-After` on 429, and the web app shows a clear message.
+- Responses report the limit, the remaining requests and the time to reset in headers.
+- `luml-api` retries rate-limited and failed requests on its own, the satellite agent and luml-relay wait for `Retry-After`, and the web app shows a clear message.
+- A docs page that describes the limits, the headers and the retries.
 - A database statement timeout, explicit connection pool settings and a request body size limit.
 
 # Design
@@ -47,7 +49,14 @@ Each limit has a value, a window and a mode, all from settings. The mode is enfo
 
 A request over a log-only limit passes. The first would-be refusal for a key in a window is logged as a warning with the limit's name and, for user, satellite and relay limits, the id. Later ones in the same window are not logged, so a busy key does not use up the Logfire record budget.
 
-`luml-api` retries a 429 after waiting `Retry-After`, for every method: a 429 means the backend did not process the request. It retries a few times and only while the wait is short; a long `Retry-After`, such as an hourly email limit, fails at once. It then raises a new error class for 429 that is a subclass of the existing status error, so code that catches the status error keeps working. The SDK, Flow and luml-mlflow get this through `luml-api`.
+Every response of a route under an enforced limit carries `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` (seconds until the window resets) for the limit closest to running out, and a 429 also carries `Retry-After`. Log-only limits add no headers. The web app can read these headers across origins.
+
+`luml-api` retries on its own. The client takes `max_retries`, 2 by default; 0 turns retries off. The SDK, Flow and luml-mlflow get this through `luml-api`.
+
+- A 429 is retried for every method, because the backend did not process the request. The client waits `Retry-After` when it is 60 s or less and fails at once when it is longer, such as an hourly email limit.
+- Server errors and connection errors are retried only for GET requests, because a write may already have been applied.
+- Without `Retry-After`, the wait grows exponentially from 0.5 s up to 8 s, with jitter.
+- When the retries run out, a 429 raises `RateLimitError`, a subclass of the existing status error, so code that catches the status error keeps working.
 
 The satellite agent and luml-relay wait for `Retry-After` after a 429 instead of their usual retry interval. While luml-relay waits, it uses its cached token and grant verdicts the same way it does when the platform is unavailable. The web app shows a message that asks the user to wait and try again instead of the raw error text.
 
@@ -57,15 +66,16 @@ The statement timeout is 30 s by default and is set per backend connection, not 
 
 - Two organizations each invite `ann@example.com` twice within an hour. The first three invitations are sent; the fourth is refused with 429 and no email goes out.
 - An organization deletes an invitation and creates it again four times within an hour. The fourth new invitation is refused.
-- `luml-api` gets a 429 with `Retry-After: 5`, waits, retries and returns the result. With `Retry-After: 1800` it raises the 429 error without waiting.
+- `luml-api` gets a 429 with `Retry-After: 5`, waits, retries and returns the result. With `Retry-After: 1800` it raises `RateLimitError` without waiting.
+- `luml-api` gets a 502 on a POST and raises it without retrying; on a GET it retries.
 
 # Tasks
 
 - [ ] Add configurable rate limits with a log-only mode to the backend
-  The sign-in limits read their values from settings and behave as before; invitations, ownership transfers and password change are limited and enforced.
+  The sign-in limits read their values from settings and behave as before; invitations, ownership transfers and password change are limited and enforced, and limited responses carry the rate limit headers.
 - [ ] Limit requests per user, satellite, relay and invalid credentials in log-only mode
   Every authenticated request counts towards its limit, and would-be refusals appear in the logs.
-- [ ] Handle 429 in luml-api, the satellite agent, luml-relay and the web app
-  Each client waits for Retry-After as described in Design; the affected packages have changelog entries.
+- [ ] Handle rate limits in luml-api, the satellite agent, luml-relay and the web app
+  Each client behaves as described in Design; the affected packages have changelog entries, and the docs have a rate limits page.
 - [ ] Add a database statement timeout, pool settings and a request body limit
   New settings are listed in the backend README.
