@@ -5,9 +5,23 @@
       <img src="@/assets/img/Logo_Full_dark_mode.svg" alt="LUML" class="logo-img logo-dark" />
     </router-link>
     <div v-if="authStore.isAuth" class="logo-group" :class="{ 'logo-group-mobile': isBurgerOpen }">
-      <OrganizationManagePopover />
-      <span class="separator">/</span>
-      <OrbitManagePopover />
+      <template v-if="route.meta.lockedOrganization">
+        <div
+          v-if="organizationStore.currentOrganization"
+          class="locked-organization"
+          :title="organizationStore.currentOrganization.name"
+        >
+          <Users :size="14" class="locked-organization-icon" />
+          <span class="locked-organization-name">
+            {{ organizationStore.currentOrganization.name }}
+          </span>
+        </div>
+      </template>
+      <template v-else>
+        <OrganizationManagePopover />
+        <span class="separator">/</span>
+        <OrbitManagePopover />
+      </template>
     </div>
 
     <div v-if="isActivesVisible" class="actives">
@@ -46,6 +60,7 @@
 
 <script setup lang="ts">
 import { watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useToast } from 'primevue'
 import { api } from '@/lib/api'
 import { useOrganizationStore } from '@/stores/organization'
@@ -53,7 +68,7 @@ import { simpleSuccessToast } from '@/lib/primevue/data/toasts'
 import UserToolbar from '../user/UserToolbar.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useUserStore } from '@/stores/user'
-import { X, Menu } from '@lucide/vue'
+import { X, Menu, Users } from '@lucide/vue'
 import OrganizationManagePopover from '../organizations/OrganizationManagePopover.vue'
 import OrbitManagePopover from '../orbits/OrbitManagePopover.vue'
 
@@ -72,6 +87,7 @@ type Emits = {
 }
 defineEmits<Emits>()
 
+const route = useRoute()
 const authStore = useAuthStore()
 const organizationStore = useOrganizationStore()
 const userStore = useUserStore()
@@ -131,6 +147,25 @@ watch(
 .logo-group {
   display: flex;
   align-items: center;
+}
+.locked-organization {
+  display: flex;
+  align-items: center;
+  gap: var(--menubar-item-gap, 7px);
+  max-width: 240px;
+  height: 32px;
+  padding: 8px 12px;
+  color: var(--p-menu-item-color);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.locked-organization-icon {
+  flex: 0 0 auto;
+}
+.locked-organization-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .separator {
   color: var(--p-text-muted-color);

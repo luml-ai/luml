@@ -2,6 +2,8 @@ import { flushPromises, shallowMount } from '@vue/test-utils'
 import { reactive } from 'vue'
 import { beforeEach, expect, it, vi } from 'vitest'
 import LayoutHeader from '../LayoutHeader.vue'
+import OrganizationManagePopover from '../../organizations/OrganizationManagePopover.vue'
+import OrbitManagePopover from '../../orbits/OrbitManagePopover.vue'
 
 const mocks = vi.hoisted(() => ({
   read: vi.fn(),
@@ -9,8 +11,13 @@ const mocks = vi.hoisted(() => ({
   refreshDetails: vi.fn(),
   toast: vi.fn(),
 }))
-const route = reactive({ fullPath: '/organization/example' })
-const organization = reactive({ currentOrganization: { id: 'example' } as { id: string } | null })
+const route = reactive({
+  fullPath: '/organization/example',
+  meta: {} as { lockedOrganization?: boolean },
+})
+const organization = reactive({
+  currentOrganization: { id: 'example', name: 'Example' } as { id: string; name?: string } | null,
+})
 const session = reactive({ isAuth: true, userId: 'previous-owner' as string | undefined })
 vi.mock('vue-router', () => ({ useRoute: () => route }))
 vi.mock('@/lib/api', () => ({ api: { readOwnershipTransferNotices: mocks.read } }))
@@ -45,7 +52,8 @@ vi.mock('primevue', async (importOriginal) => ({
 beforeEach(() => {
   vi.resetAllMocks()
   route.fullPath = '/organization/example'
-  organization.currentOrganization = { id: 'example' }
+  route.meta = {}
+  organization.currentOrganization = { id: 'example', name: 'Example' }
   session.isAuth = true
   session.userId = 'previous-owner'
 })
@@ -172,5 +180,42 @@ it('does not refresh an organization that is no longer selected when its notice 
     expect.objectContaining({ detail: 'new@example.com declined the ownership transfer' }),
   )
   expect(mocks.refreshDetails).not.toHaveBeenCalled()
+  wrapper.unmount()
+})
+
+it('shows the organization and orbit switchers on an ordinary page', async () => {
+  mocks.read.mockResolvedValue([])
+  const wrapper = mountHeader()
+  await flushPromises()
+  expect(wrapper.findComponent(OrganizationManagePopover).exists()).toBe(true)
+  expect(wrapper.find('.separator').exists()).toBe(true)
+  expect(wrapper.findComponent(OrbitManagePopover).exists()).toBe(true)
+  expect(wrapper.find('.locked-organization').exists()).toBe(false)
+  wrapper.unmount()
+})
+
+it('shows the current organization as plain text on a page that locks the organization', async () => {
+  mocks.read.mockResolvedValue([])
+  route.meta = { lockedOrganization: true }
+  const wrapper = mountHeader()
+  await flushPromises()
+  const locked = wrapper.find('.locked-organization')
+  expect(locked.text()).toBe('Example')
+  expect(locked.find('button').exists()).toBe(false)
+  expect(wrapper.findComponent(OrganizationManagePopover).exists()).toBe(false)
+  expect(wrapper.find('.separator').exists()).toBe(false)
+  expect(wrapper.findComponent(OrbitManagePopover).exists()).toBe(false)
+  wrapper.unmount()
+})
+
+it('shows no organization on a page that locks the organization to a visitor who is not signed in', async () => {
+  route.meta = { lockedOrganization: true }
+  session.isAuth = false
+  organization.currentOrganization = null
+  const wrapper = mountHeader()
+  await flushPromises()
+  expect(wrapper.find('.locked-organization').exists()).toBe(false)
+  expect(wrapper.findComponent(OrganizationManagePopover).exists()).toBe(false)
+  expect(wrapper.findComponent(OrbitManagePopover).exists()).toBe(false)
   wrapper.unmount()
 })
