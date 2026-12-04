@@ -27,7 +27,6 @@ jobs:
       - name: Move variant tags
         run: |
           shopt -s nullglob
-          message="$(git log -1 --format=%B)"
           author_date="$(git log -1 --format=%aI)"
           committer_date="$(git log -1 --format=%cI)"
           index="$(mktemp -d)/index"
@@ -45,7 +44,7 @@ jobs:
             GIT_INDEX_FILE="$index" git read-tree HEAD
             GIT_INDEX_FILE="$index" git update-index --cacheinfo "100644,$blob,README.md"
             tree="$(GIT_INDEX_FILE="$index" git write-tree)"
-            commit="$(git commit-tree "$tree" -p HEAD -m "$message")"
+            commit="$(git commit-tree "$tree" -p HEAD -m "chore: sync")"
             # GitHub shows a warning on the tag page when no branch contains the commit.
             git push --force --atomic origin \
               "$commit:refs/tags/for/$name" \
