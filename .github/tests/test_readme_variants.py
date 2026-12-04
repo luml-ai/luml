@@ -62,7 +62,7 @@ class ReadmeVariantTagTests(unittest.TestCase):
             git(self.origin, "show", f"{tag}:README.md"), "notebooks readme"
         )
         self.assertEqual(
-            git(self.origin, "log", "-1", "--format=%s", tag), "chore: first (#1)"
+            git(self.origin, "log", "-1", "--format=%B", tag), "chore: update readme"
         )
 
     def test_main_and_the_checkout_stay_untouched(self) -> None:
