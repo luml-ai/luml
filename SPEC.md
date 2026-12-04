@@ -50,6 +50,12 @@ The traffic limits start in log-only mode because nobody knows the real request 
 - Lists of trusted IPs that skip the limits.
 - Pagination of the satellite task list.
 
+## Ideas for later
+
+These are ideas only. Nothing in this section is built in this work.
+
+- Tie the limits to billing plans. A plan would set the values of the traffic limits and of the invitation limit for an organization, the way the member and satellite limits are set per organization today. A higher plan would get higher values.
+
 # Design
 
 ## Limits and modes
