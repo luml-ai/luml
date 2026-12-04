@@ -46,5 +46,8 @@ jobs:
             GIT_INDEX_FILE="$index" git update-index --cacheinfo "100644,$blob,README.md"
             tree="$(GIT_INDEX_FILE="$index" git write-tree)"
             commit="$(git commit-tree "$tree" -p HEAD -m "$message")"
-            git push --force origin "$commit:refs/tags/for/$name"
+            # GitHub shows a warning on the tag page when no branch contains the commit.
+            git push --force --atomic origin \
+              "$commit:refs/tags/for/$name" \
+              "$commit:refs/heads/agent/for/$name"
           done

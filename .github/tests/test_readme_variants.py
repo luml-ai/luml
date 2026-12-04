@@ -90,6 +90,16 @@ class ReadmeVariantTagTests(unittest.TestCase):
             git(self.origin, "diff", "--name-only", head, tag), "README.md"
         )
 
+    def test_a_branch_contains_the_tagged_commit(self) -> None:
+        self.move_tags()
+        self.write("src/app.py", "print('changed')\n")
+        self.commit("fix: second (#2)")
+        self.move_tags()
+        self.assertEqual(
+            git(self.origin, "rev-parse", "refs/heads/agent/for/notebooks"),
+            self.tag("notebooks"),
+        )
+
     def test_each_variant_gets_its_own_tag(self) -> None:
         self.write(".github/landing/tracking.md", "tracking readme\n")
         self.commit("chore: third (#3)")
