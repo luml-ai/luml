@@ -6,6 +6,8 @@ All platform traffic goes to one backend process. The web app calls it with a br
 
 The backend limits only sign-up, sign-in, password reset, email change and the platform admin token. It counts attempts in Redis per IP and per email, 20 and 5 a minute, with the values written in the code. Over a limit the route answers 429 with `Retry-After`. When Redis is unavailable, requests pass.
 
+Large organizations reach the platform from one office network or VPN, so all their users share one public IP. Every sign-in attempt counts towards the IP limit, successful or not. Twenty people of one office signing in within a minute lock everyone else in that office out of sign-in until the minute is over.
+
 Everything else is unlimited:
 
 - Creating an organization invitation or requesting an ownership transfer sends an email. Deleting the invitation and creating it again, or cancelling the transfer and requesting it again, sends another one. Anyone with an organization can send mail from our domain to any address, which costs sender reputation and SendGrid quota.
@@ -21,8 +23,10 @@ The sign-in limiter becomes a general one that any route can use. Every limit ha
 
 The work includes:
 
+- Limits per IP only on routes that have no signed-in user, with values sized for a whole office behind one address. On sign-in only failed attempts count per IP.
 - Enforced limits on invitations, ownership transfer requests and password changes.
-- Limits per user, per satellite and per relay on all other traffic, and per IP on requests with unknown keys. They ship in log-only mode. After a week of data the values are set and the limits are switched on by configuration.
+- Limits per user, per satellite and per relay on all other traffic. They ship in log-only mode. After a week of data the values are set and the limits are switched on by configuration.
+- An unknown API key, satellite key or relay token is remembered for a short time, so repeating it costs no database lookup.
 - Rate limit headers on responses, so a client can see the limit, what is left and when it resets.
 - Retries in `luml-api`, the way the SDKs of other API platforms do it. The satellite agent and luml-relay wait for `Retry-After`. The web app shows a message with the wait time.
 - A database statement timeout, explicit connection pool settings and a request body size limit.
@@ -30,7 +34,7 @@ The work includes:
 
 ## Why this approach
 
-The limits live in the backend because only the backend knows who sends a request. A limit at the edge can count only IPs, and our problems are per organization, per user and per key. App Platform also gives no place for such a limit: its own edge is not configurable, a CDN of our own in front of it is not supported with a custom domain, and the default App Platform address would bypass it.
+The limits live in the backend because only the backend knows who sends a request. A limit at the edge can count only IPs, and our problems are per organization, per user and per key. An IP is also a poor key for our customers: a large organization sends all its traffic from one address, and a limit per IP would throttle the whole company for what one script does. App Platform also gives no place for such a limit: its own edge is not configurable, a CDN of our own in front of it is not supported with a custom domain, and the default App Platform address would bypass it.
 
 The existing limiter is extended instead of adding a rate limiting library. It already hashes its keys, reads the client IP behind the ingress and lets requests through when Redis is down. A second mechanism beside it would count the same requests twice.
 
@@ -42,6 +46,8 @@ The traffic limits start in log-only mode because nobody knows the real request 
 - Limits that depend on a plan or a subscription.
 - Limits on other emails. Orbit notifications and the result of an ownership transfer go only to members of the organization.
 - Limits per IP on requests without credentials, other than the sign-in limits that exist today.
+- Limits per IP on requests with credentials. They would count all users of an office together.
+- Lists of trusted IPs that skip the limits.
 - Pagination of the satellite task list.
 
 # Design
@@ -52,37 +58,47 @@ A limit counts requests per key in a fixed window, the way the sign-in limits do
 
 Each limit has three settings: the value, the window and the mode. The mode is `enforced` or `log-only`. Changing any of them needs only a configuration change and a restart.
 
-The sign-in limits keep their keys and their behaviour. The values written in the code today become their defaults.
+The sign-in limits keep their keys. Their email limit keeps today's value as its default. Their IP limit changes as described in Shared networks.
 
 *Note: a fixed window lets a client send up to twice the value around the moment the window resets. This is accepted.*
+
+## Shared networks
+
+Many users of one organization share one public IP. The limits follow three rules so that one office is not throttled as a whole:
+
+- A request with a browser session, an API key, a satellite key or a relay token is never counted or refused per IP. It is counted per user, satellite or relay.
+- A limit per IP exists only on routes without a signed-in user: sign-up, sign-in, password reset, email change confirmation and the platform admin token. Its default is 60 a minute, enough for an office where many people sign in at the start of the day.
+- On sign-in only failed attempts count towards the IP limit: a wrong password or an unknown email. Successful sign-ins do not use it up. When an IP is over the limit, every sign-in from it is refused until the window resets, successful or not, otherwise the limit would not stop password guessing.
+
+Sign-in with Google or Microsoft has no limit, as today.
 
 ## Limits at release
 
 | Limit | Counted per | Value | Mode at release |
 | --- | --- | --- | --- |
-| Sign-up, sign-in, password reset, email change, platform admin token | IP | 20 per minute | enforced, as today |
-| Same routes | email | 5 per minute | enforced, as today |
-| Create an organization invitation | organization | 20 per hour | enforced |
+| Sign-up, password reset, email change confirmation, platform admin token | IP | 60 per minute | enforced |
+| Failed sign-ins | IP | 60 per minute | enforced |
+| Sign-up, sign-in, password reset, email change, platform admin token | email | 5 per minute | enforced, as today |
+| Create an organization invitation | organization | 20 per hour, or the organization's member limit if it is higher | enforced |
 | Create an organization invitation | invitee address | 3 per hour | enforced |
 | Request an ownership transfer | organization | 20 per hour | enforced |
 | Request an ownership transfer | recipient | 3 per hour | enforced |
 | Change password | user | 5 per minute | enforced |
-| Change password | IP | 20 per minute | enforced |
 | Requests with a browser session | user | 600 per minute | log-only |
 | Requests with a user API key | user | 600 per minute | log-only |
 | Satellite access checks | satellite | 600 per minute | log-only |
 | Other satellite requests | satellite | 120 per minute | log-only |
 | Relay requests | relay | 300 per minute | log-only |
-| Requests with an unknown API key, satellite key or relay token | IP | 30 per minute | log-only |
 
 ## Limits on invitations, transfers and password changes
 
 An invitation or a transfer request counts towards its limits only after it has passed the permission and validation checks, at the point where the email would be sent. If refused requests counted, anyone could use up the quota of another organization or another address.
 
 - The invitee address is counted across all organizations. Several organizations together cannot send more than 3 invitations an hour to one address.
+- The organization limit follows the organization's member limit when that is higher than 20, so a large organization can invite its whole team in one go. A new organization keeps 20 an hour.
 - A request over the limit creates nothing and sends no email.
 
-Every password change attempt counts, whether the current password was right or wrong.
+Every password change attempt counts per user, whether the current password was right or wrong. Password changes are not counted per IP: the user is signed in, and colleagues on the same network must not share the limit.
 
 ## Limits on all traffic
 
@@ -97,9 +113,11 @@ When one of these limits is enforced, a request over it is refused before the ro
 
 ## Unknown keys
 
-A request that presents an API key, a satellite key or a relay token that the platform does not know counts per IP. When this limit is enforced and an IP has used it up, every further request from that IP with such a key or token is refused before the lookup, valid or not, until the window resets. Requests with a browser session from that IP are not affected.
+An API key, a satellite key or a relay token that the platform did not find is remembered as unknown for 60 seconds. A request that presents it again in that time gets 401 without a database lookup. A script in a loop with a revoked key costs one lookup a minute. Keys and tokens are random, so a valid one is never remembered as unknown, and other users on the same network are not affected.
 
-Session tokens are not counted. An expired session token is routine: the web app gets a 401 and refreshes it. A session token is checked for its signature and expiry before anything is read from the database, so a forged or expired one costs no lookup.
+Unknown keys are not counted per IP. In a large organization one misconfigured script would otherwise lock out every SDK and satellite on the office network.
+
+A session token is checked for its signature and expiry before anything is read from the database, so a forged or expired one costs no lookup. An expired session token is routine: the web app gets a 401 and refreshes it.
 
 ## Log-only mode
 
@@ -187,6 +205,16 @@ The backend README lists every new setting with its default. `luml-api` and luml
 **When** someone sends 6 sign-in requests for one email within a minute
 **Then** the sixth gets 429 with the detail `Too many authentication attempts` and `Retry-After`.
 
+## Scenario: an office signs in from one IP
+**Given** default settings
+**When** 100 users sign in from one IP within a minute, each with the right password
+**Then** every sign-in succeeds.
+
+## Scenario: failed sign-ins from one IP
+**Given** default settings
+**When** one IP sends 60 sign-ins with wrong passwords for 60 different emails within a minute, and then a sign-in with the right password
+**Then** the last request gets 429 with `Retry-After`.
+
 ## Scenario: a limit value is changed by configuration
 **Given** the email limit of the sign-in routes is set to 2 in the settings
 **When** someone sends 3 sign-in requests for one email within a minute
@@ -207,6 +235,11 @@ The backend README lists every new setting with its default. `luml-api` and luml
 **When** it creates one more
 **Then** the request gets 429 and no email is sent.
 
+## Scenario: a large organization invites its team
+**Given** an organization with a member limit of 200
+**When** its owner invites 150 different addresses within an hour
+**Then** every invitation is sent.
+
 ## Scenario: a refused request does not use up another address's quota
 **Given** a user who is not a member of an organization
 **When** the user tries 5 times to invite `ann@example.com` into it and gets 403 each time
@@ -221,6 +254,11 @@ The backend README lists every new setting with its default. `luml-api` and luml
 **Given** a signed-in user
 **When** the user sends 6 password change requests within a minute
 **Then** the sixth gets 429, also when its current password is right.
+
+## Scenario: password changes in one office
+**Given** 30 signed-in users on one IP
+**When** each changes the password within the same minute
+**Then** every change succeeds.
 
 ## Scenario: headers on a limited route
 **Given** a signed-in user with no password change attempts in the last minute
@@ -242,15 +280,20 @@ The backend README lists every new setting with its default. `luml-api` and luml
 **When** the same user opens a page in the web app
 **Then** the web app's requests succeed.
 
-## Scenario: unknown keys from one IP
-**Given** the unknown key limit enforced
-**When** one IP sends 31 requests with different unknown API keys within a minute and then one with a valid API key
-**Then** the first 30 get 401, and the next two get 429.
+## Scenario: a repeated unknown key costs no lookup
+**Given** an API key that was revoked
+**When** a script sends 100 requests with it within a minute
+**Then** each gets 401, and the platform looks the key up once.
 
-## Scenario: an expired session token is not counted
-**Given** the unknown key limit enforced
-**When** a browser sends 50 requests with an expired session token within a minute
-**Then** each gets 401, and a request with a valid API key from the same IP succeeds.
+## Scenario: a bad key does not affect the rest of the office
+**Given** a script on an office network that sends 1000 requests with different unknown API keys within a minute
+**When** a colleague on the same IP calls the API with a valid key, and a satellite on it polls for tasks
+**Then** both succeed.
+
+## Scenario: an expired session token costs no lookup
+**Given** a browser with an expired session token
+**When** it sends 50 requests within a minute
+**Then** each gets 401 without a database read.
 
 ## Scenario: satellite polling stays under its limit
 **Given** a satellite agent with default settings and no deployments
@@ -328,25 +371,25 @@ Each task ends with the linters, type checks and tests of every package it touch
 
 - [ ] feat: make the rate limiter configurable with enforced and log-only modes
   - [ ] The sign-in limiter becomes a general one with named limits. Each limit reads its value, window and mode from the backend settings.
-  - [ ] The sign-in and platform admin token routes stay on it, with today's values as defaults.
+  - [ ] The sign-in and platform admin token routes stay on it. The email limit keeps today's value. The IP limit follows Shared networks: 60 a minute by default, and on sign-in only failed attempts count.
   - [ ] Log-only mode writes a warning on the first excess and on each doubling. The limit name, the count and the user, satellite or relay id pass through the Logfire export.
   - [ ] Responses of routes under an enforced limit carry the rate limit headers, and the web app can read them and `Retry-After`.
   - [ ] The limiter has the Redis timeout and the pause after a failure.
-  - [ ] Tests: the existing limiter tests keep passing. New tests cover values from settings, both modes, the doubling rule, the headers, a slow Redis and a failed Redis.
+  - [ ] Tests: the existing limiter tests keep passing, adjusted to the new IP rules. New tests cover values from settings, both modes, the doubling rule, the headers, a slow Redis, a failed Redis and both sign-in scenarios from one IP.
   - [ ] The backend README lists the new settings in its rate limits section.
 - [ ] feat: limit invitations, ownership transfers and password changes
-  - [ ] Invitation creation is limited per organization and per invitee address, counted where the email would be sent.
+  - [ ] Invitation creation is limited per organization and per invitee address, counted where the email would be sent. The organization limit follows the member limit when that is higher.
   - [ ] Ownership transfer requests are limited per organization and per recipient, counted the same way.
-  - [ ] Password changes are limited per user and per IP.
+  - [ ] Password changes are limited per user only.
   - [ ] Tests for every scenario about invitations, transfers and password changes, including that a refused request creates nothing and sends no email.
   - [ ] The backend README lists the new settings.
-- [ ] feat: count requests per user, satellite, relay and unknown key
-  - [ ] Every authenticated request counts towards the limit of its sender, with separate counters for a browser session and a user API key.
+- [ ] feat: count requests per user, satellite and relay, and remember unknown keys
+  - [ ] Every authenticated request counts towards the limit of its sender, with separate counters for a browser session and a user API key. None of them is counted per IP.
   - [ ] Satellite access checks are counted apart from other satellite requests.
-  - [ ] Unknown API keys, satellite keys and relay tokens count per IP, and are refused before the lookup when the limit is enforced and used up.
+  - [ ] Unknown API keys, satellite keys and relay tokens are remembered for 60 seconds and answered with 401 without a lookup.
   - [ ] A session token's signature and expiry are checked before any database read.
   - [ ] All of these limits are log-only by default, and the backend README lists their settings.
-  - [ ] Tests for both modes of each limit, the separate counters, the unknown key rules and the expired session token.
+  - [ ] Tests for both modes of each limit, the separate counters, the unknown key scenarios and the expired session token.
 - [ ] feat: retry rate-limited and failed requests in luml-api
   - [ ] The sync and async clients retry by the rules of Design and take `max_retries`.
   - [ ] `RateLimitError` exists, is exported and is raised for a 429.
