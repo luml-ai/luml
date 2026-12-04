@@ -118,6 +118,15 @@ class ReadmeVariantRepoTests(unittest.TestCase):
         self.assertEqual(job["if"], "github.ref == 'refs/heads/main'")
         self.assertEqual(workflow["on"]["push"], {"branches": ["main"]})
 
+    def test_every_run_builds_from_the_main_head(self) -> None:
+        steps = load(WORKFLOW)["jobs"]["publish"]["steps"]
+        checkout = next(
+            step
+            for step in steps
+            if step.get("uses", "").startswith("actions/checkout@")
+        )
+        self.assertEqual(checkout["with"], {"ref": "main"})
+
     def test_variant_names_are_valid_tag_names(self) -> None:
         variants = list(VARIANTS.glob("*"))
         self.assertTrue(variants)

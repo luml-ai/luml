@@ -20,6 +20,9 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # A late or repeated run of an older push must not move the tags back.
+          ref: main
 
       - name: Move variant tags
         run: |
