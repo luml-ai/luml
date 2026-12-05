@@ -1121,11 +1121,25 @@ class Api:
         actor = _actor(params)
         carried = portable.read(str(params.get("source") or ""))
         _one_cell_per_identity(carried)
+        branch_id = session.store.branches.get(branch).branch_id
+        existing = set(session.store.index.slice_versions(branch_id))
         batch = Batch()
         accepted = _accept_carried(session, carried, batch, branch=branch, actor=actor)
         if batch.ops:
+            new = list(
+                dict.fromkeys(cell.uid for cell in accepted if cell.uid not in existing)
+            )
+            order_ops: list[CellsOrdered] = []
+            if new:
+                order_ops = [
+                    *session.store.fix_lane_orders(),
+                    CellsOrdered(
+                        branch_id=branch_id,
+                        orders=session.store.orders_at_end(new, branch_id=branch_id),
+                    ),
+                ]
             session.store.commit(
-                batch.ops,
+                [*batch.ops, *order_ops],
                 intent=params.get("intent")
                 or f"imported {portable.counted(len(carried))}",
                 actor=actor,
