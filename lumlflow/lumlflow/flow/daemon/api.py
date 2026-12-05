@@ -373,7 +373,11 @@ class Api:
             branch,
             around=str(around) if around else None,
             depth=_number(
-                params.get("depth") or queries.DEFAULT_DEPTH, int, name="depth"
+                params.get("depth")
+                if params.get("depth") is not None
+                else queries.DEFAULT_DEPTH,
+                int,
+                name="depth",
             ),
         )
 
