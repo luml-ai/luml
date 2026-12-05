@@ -10,7 +10,8 @@
         :disabled="
           !lineageStore.isEditable ||
           !lineageStore.hasEdits ||
-          lineageStore.unconnectedArtifactsCount > 0
+          lineageStore.unconnectedArtifactsCount > 0 ||
+          !!readOnlySaveReason
         "
         @click="onSave"
       />
@@ -33,6 +34,7 @@
 <script setup lang="ts">
 import { simpleErrorToast } from '@/lib/primevue/data/toasts'
 import { useLineageStore } from '@/stores/lineage'
+import { useOrganizationStore } from '@/stores/organization'
 import { Undo } from '@lucide/vue'
 import { Button, useToast } from 'primevue'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
@@ -40,6 +42,7 @@ import { getErrorMessage } from '@/helpers/helpers'
 
 const isMac = navigator.platform.toUpperCase().includes('MAC')
 const lineageStore = useLineageStore()
+const organizationStore = useOrganizationStore()
 const toast = useToast()
 
 const saveLoading = ref(false)
@@ -47,14 +50,18 @@ const saveBlocker = computed(() => {
   const count = lineageStore.unconnectedArtifactsCount
   return count > 0 ? `${count} artifacts are not connected — connect or remove them` : null
 })
+const readOnlySaveReason = computed(() =>
+  lineageStore.hasOnlyRemovals ? null : organizationStore.readOnlyReason,
+)
 const saveTooltip = computed(() => {
-  return saveBlocker.value ?? `${isMac ? '⌘' : 'Ctrl'}+S`
+  return readOnlySaveReason.value ?? saveBlocker.value ?? `${isMac ? '⌘' : 'Ctrl'}+S`
 })
 
 async function onSave() {
+  if (readOnlySaveReason.value) return
   saveLoading.value = true
   try {
-    await lineageStore.save()
+    await lineageStore.save({ removalsOnly: !!organizationStore.readOnlyReason })
   } catch (error) {
     toast.add(simpleErrorToast(getErrorMessage(error)))
   } finally {

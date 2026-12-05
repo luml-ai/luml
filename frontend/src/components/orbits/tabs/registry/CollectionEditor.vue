@@ -62,6 +62,7 @@ import { deleteCollectionConfirmOptions } from '@/lib/primevue/data/confirm'
 import { useCollectionsStore } from '@/stores/collections'
 import { collectionEditorResolver } from '@/utils/forms/resolvers'
 import { useOrbitsStore } from '@/stores/orbits'
+import { useOrganizationStore } from '@/stores/organization'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import type { FooterActions, FooterButton } from '@/components/ui/dialogs/UiDialogRight.vue'
 import UiDialogRight from '@/components/ui/dialogs/UiDialogRight.vue'
@@ -78,6 +79,7 @@ const toast = useToast()
 const confirm = useConfirm()
 const collectionsStore = useCollectionsStore()
 const orbitsStore = useOrbitsStore()
+const organizationStore = useOrganizationStore()
 
 const initialValues = ref({
   name: props.data.name,
@@ -119,7 +121,9 @@ const footerActions = computed<FooterActions>(() => {
         type: 'submit',
         form: 'collection-edit-form',
         loading: loading.value,
+        disabled: loading.value || !!organizationStore.readOnlyReason,
       },
+      tooltip: organizationStore.readOnlyReason,
     },
   }
 })

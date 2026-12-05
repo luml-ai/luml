@@ -83,7 +83,15 @@
       >
         Cancel
       </Button>
-      <Button v-else type="submit" fluid rounded>Upload</Button>
+      <Button
+        v-else
+        type="submit"
+        fluid
+        rounded
+        :disabled="!!organizationStore.readOnlyReason"
+        v-tooltip.top="organizationStore.readOnlyReason"
+        >Upload</Button
+      >
     </Form>
   </Dialog>
 </template>

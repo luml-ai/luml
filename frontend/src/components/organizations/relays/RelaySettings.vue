@@ -19,7 +19,8 @@
         </div>
         <ToggleSwitch
           :model-value="relay.status === RelayStatusEnum.draining"
-          :disabled="loading"
+          :disabled="loading || !!organizationStore.readOnlyReason"
+          v-tooltip.top="organizationStore.readOnlyReason"
           @update:model-value="setDraining"
         />
       </div>
@@ -31,6 +32,8 @@
           variant="outlined"
           size="small"
           :loading="rotating"
+          :disabled="rotating || !!organizationStore.readOnlyReason"
+          v-tooltip.top="organizationStore.readOnlyReason"
           @click="onRotate"
         />
       </div>
@@ -50,6 +53,7 @@ import { computed, ref } from 'vue'
 import { Button, ToggleSwitch, useConfirm, useToast } from 'primevue'
 import { Bolt } from '@lucide/vue'
 import { useRelaysStore } from '@/stores/relays'
+import { useOrganizationStore } from '@/stores/organization'
 import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
 import {
   deleteRelayConfirmOptions,
@@ -67,6 +71,7 @@ type Props = {
 
 const props = defineProps<Props>()
 const relaysStore = useRelaysStore()
+const organizationStore = useOrganizationStore()
 const confirm = useConfirm()
 const toast = useToast()
 
@@ -92,7 +97,9 @@ const footerActions = computed<FooterActions>(() => ({
       type: 'submit',
       form: 'relaySettingsForm',
       loading: loading.value,
+      disabled: loading.value || !!organizationStore.readOnlyReason,
     },
+    tooltip: organizationStore.readOnlyReason,
   },
 }))
 

@@ -81,6 +81,7 @@ import { useBucketsStore } from '@/stores/buckets'
 import { useRelaysStore } from '@/stores/relays'
 import { getRelayOptions } from '../relay-options'
 import { useOrbitsStore } from '@/stores/orbits'
+import { useOrganizationStore } from '@/stores/organization'
 import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
 import { deleteOrbitConfirmOptions } from '@/lib/primevue/data/confirm'
 import type { FooterActions, FooterButton } from '@/components/ui/dialogs/UiDialogRight.vue'
@@ -105,6 +106,7 @@ const visible = defineModel<boolean>('visible')
 const bucketsStore = useBucketsStore()
 const relaysStore = useRelaysStore()
 const orbitsStore = useOrbitsStore()
+const organizationStore = useOrganizationStore()
 const toast = useToast()
 const confirm = useConfirm()
 
@@ -140,7 +142,9 @@ const footerActions = computed<FooterActions>(() => {
         type: 'submit',
         form: 'orbit-edit-form',
         loading: loading.value,
+        disabled: loading.value || !!organizationStore.readOnlyReason,
       },
+      tooltip: organizationStore.readOnlyReason,
     },
   }
 })

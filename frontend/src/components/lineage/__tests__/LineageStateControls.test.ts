@@ -6,13 +6,16 @@ import LineageStateControls from '../LineageStateControls.vue'
 const store = vi.hoisted(() => ({
   isEditable: true,
   hasEdits: true,
+  hasOnlyRemovals: false,
   unconnectedArtifactsCount: 2,
   history: [{}],
   save: vi.fn(),
   goBack: vi.fn(),
 }))
 const toastAdd = vi.hoisted(() => vi.fn())
+const organization = vi.hoisted(() => ({ readOnlyReason: null as string | null }))
 
+vi.mock('@/stores/organization', () => ({ useOrganizationStore: () => organization }))
 vi.mock('@/stores/lineage', () => ({ useLineageStore: () => store }))
 vi.mock('primevue', async (importOriginal) => {
   const actual = await importOriginal<typeof import('primevue')>()
@@ -32,8 +35,10 @@ describe('LineageStateControls', () => {
     vi.clearAllMocks()
     store.isEditable = true
     store.hasEdits = true
+    store.hasOnlyRemovals = false
     store.unconnectedArtifactsCount = 2
     store.history = [{}]
+    organization.readOnlyReason = null
   })
 
   const mounted: VueWrapper[] = []
@@ -48,7 +53,11 @@ describe('LineageStateControls', () => {
     const wrapper = shallowMount(LineageStateControls, {
       global: {
         stubs: { Button: ButtonStub },
-        directives: { tooltip: () => undefined },
+        directives: {
+          tooltip: (el: HTMLElement, binding: { value: string | null }) => {
+            if (binding.value) el.setAttribute('data-tooltip', binding.value)
+          },
+        },
       },
     })
     mounted.push(wrapper)
@@ -115,5 +124,49 @@ describe('LineageStateControls', () => {
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail }))
     expect(store.history).toEqual([{}])
     expect(store.hasEdits).toBe(true)
+  })
+
+  it('disables saving with the reason and ignores the save shortcut when a read-only organization has additions or edits', () => {
+    store.unconnectedArtifactsCount = 0
+    organization.readOnlyReason = 'The organization is read-only'
+    const save = mountControls().find('button')
+
+    expect(save.attributes()).toHaveProperty('disabled')
+    expect(save.attributes('data-tooltip')).toBe('The organization is read-only')
+
+    document.body.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 's', ctrlKey: true, metaKey: true, bubbles: true }),
+    )
+    expect(store.save).not.toHaveBeenCalled()
+  })
+
+  it('enables saving with the shortcut hint when the organization is not read-only', async () => {
+    store.unconnectedArtifactsCount = 0
+    const save = mountControls().find('button')
+
+    expect(save.attributes()).not.toHaveProperty('disabled')
+    expect(save.attributes('data-tooltip')).toMatch(/\+S$/)
+
+    await save.trigger('click')
+    expect(store.save).toHaveBeenCalledWith({ removalsOnly: false })
+  })
+
+  it('keeps saving enabled in a read-only organization when the changes only remove connections', async () => {
+    store.unconnectedArtifactsCount = 0
+    store.hasOnlyRemovals = true
+    organization.readOnlyReason = 'The organization is read-only'
+    const save = mountControls().find('button')
+
+    expect(save.attributes()).not.toHaveProperty('disabled')
+    expect(save.attributes('data-tooltip')).toMatch(/\+S$/)
+
+    await save.trigger('click')
+    await flushPromises()
+    document.body.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 's', ctrlKey: true, metaKey: true, bubbles: true }),
+    )
+    expect(store.save).toHaveBeenCalledTimes(2)
+    expect(store.save).toHaveBeenNthCalledWith(1, { removalsOnly: true })
+    expect(store.save).toHaveBeenNthCalledWith(2, { removalsOnly: true })
   })
 })

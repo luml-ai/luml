@@ -60,6 +60,7 @@ import type { TrackStage, TrackUpdateIn } from '@/lib/api/orbit-tracks/interface
 import { InputText, Message, Textarea, useToast, useConfirm } from 'primevue'
 import { useTracksStore } from '@/stores/tracks'
 import { useOrbitsStore } from '@/stores/orbits'
+import { useOrganizationStore } from '@/stores/organization'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import { Bolt } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
@@ -74,6 +75,7 @@ import UiTagsSelect from '../ui/UiTagsSelect.vue'
 
 const tracksStore = useTracksStore()
 const orbitsStore = useOrbitsStore()
+const organizationStore = useOrganizationStore()
 const canDelete = computed(
   () => !!orbitsStore.getCurrentOrbitPermissions?.track?.includes(PermissionEnum.delete),
 )
@@ -126,7 +128,9 @@ const footerActions = computed<FooterActions>(() => {
         type: 'submit',
         form: 'track-edit-form',
         loading: saveLoading.value,
+        disabled: saveLoading.value || !!organizationStore.readOnlyReason,
       },
+      tooltip: organizationStore.readOnlyReason,
     },
   }
 })

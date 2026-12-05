@@ -1,6 +1,6 @@
 <template>
   <div class="card">
-    <Button severity="secondary" rounded @click="$emit('add')">
+    <Button severity="secondary" rounded :disabled="disabled" @click="$emit('add')">
       <template #icon>
         <Plus :size="14" />
       </template>
@@ -17,6 +17,7 @@ import { Plus } from '@lucide/vue'
 type Props = {
   title: string
   text: string
+  disabled?: boolean
 }
 
 type Emits = {

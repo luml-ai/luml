@@ -6,7 +6,12 @@
           organizationStore.organizationDetails?.orbits.length || 0
         }})
       </h3>
-      <Button v-if="createAvailable" @click="showCreator = true">
+      <Button
+        v-if="createAvailable"
+        :disabled="!!organizationStore.readOnlyReason"
+        v-tooltip.top="organizationStore.readOnlyReason"
+        @click="showCreator = true"
+      >
         <Plus :size="14" />
         <span>New Orbit</span>
       </Button>
