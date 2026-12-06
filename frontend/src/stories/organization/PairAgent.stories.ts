@@ -1,12 +1,12 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
-import MembersScene from './MembersScene.vue'
+import OrganizationScene from './OrganizationScene.vue'
 
 const meta = {
   title: 'OrganizationPage/PairAgent',
-  component: MembersScene,
+  component: OrganizationScene,
   args: { scene: { pairing: 'empty' } },
-} satisfies Meta<typeof MembersScene>
+} satisfies Meta<typeof OrganizationScene>
 export default meta
 type Story = StoryObj<typeof meta>
 

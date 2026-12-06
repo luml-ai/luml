@@ -6,10 +6,11 @@ import {
   type Orbit,
 } from '@/lib/api/api.interfaces'
 import { codie, lumen, notPairedAgent, orbie } from '@/stories/agents/fixtures'
+import type { AgentStatusValue, OrganizationAgent } from '@/lib/api/agents/interfaces'
 import { OrganizationRoleEnum as Role } from '@/components/organizations/organization.interfaces'
 import { BucketTypeEnum, type BucketSecret } from '@/lib/api/bucket-secrets/interfaces'
 
-export interface MembersScene {
+export interface OrganizationScene {
   narrow?: boolean
   plan?: 'light' | 'plus' | 'pro' | 'scale'
   many?: boolean
@@ -17,6 +18,7 @@ export interface MembersScene {
   atLimit?: boolean
   retired?: boolean
   pairing?: 'empty' | 'created'
+  profile?: AgentStatusValue | 'new'
 }
 
 const id = 'b81f0a31-9df5-4da9-b900-79ada8247c2d'
@@ -34,7 +36,7 @@ const plans = {
   pro: [5, 1, 1, 3, 5, 410, 1000, 1],
 } as const
 
-export function sceneData(scene: MembersScene) {
+export function sceneData(scene: OrganizationScene) {
   const plan = scene.plan ?? (scene.pairing ? 'light' : 'scale')
   const [
     users,
@@ -74,7 +76,13 @@ export function sceneData(scene: MembersScene) {
     updated_at: created,
     members_count: count,
     permissions: {
-      agent: [PermissionEnum.list, PermissionEnum.create, PermissionEnum.update],
+      agent: [
+        PermissionEnum.list,
+        PermissionEnum.read,
+        PermissionEnum.create,
+        PermissionEnum.update,
+        PermissionEnum.delete,
+      ],
       organization: [PermissionEnum.read],
       orbit: [],
     } as unknown as Organization['permissions'],
@@ -100,12 +108,29 @@ export function sceneData(scene: MembersScene) {
     ...base,
     status: scene.retired && agent.id === lumen.id ? ('retired' as const) : agent.status,
   }))
-  const agents =
+  let agents: OrganizationAgent[] =
     scene.pairing === 'created'
       ? [newAgent]
       : scene.noBucket || scene.pairing === 'empty'
         ? []
         : roster.slice(0, defaultAgents)
+  if (scene.profile) {
+    const justPaired = scene.profile === 'new'
+    const profile: OrganizationAgent =
+      scene.profile === 'not_paired'
+        ? { ...newAgent }
+        : {
+            ...orbie,
+            ...base,
+            status: scene.profile === 'new' ? 'online' : scene.profile,
+            llm: 'Claude Sonnet',
+            client_version: '1.5.0',
+            paired_at: justPaired ? '2026-11-12T12:00:00Z' : '2026-11-03T12:00:00Z',
+            last_seen_at: justPaired ? '2026-11-12T12:00:00Z' : '2026-11-08T18:42:00Z',
+          }
+    profile.id = '3d9c47a2-6b1e-4f08-9c52-a17e04d6b8f3'
+    agents = [profile]
+  }
   const used = agents.filter((agent) => agent.status !== 'retired').length
   const limits = [
     ['members', 'users', count, users],

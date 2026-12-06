@@ -3,36 +3,89 @@ from uuid import UUID
 
 from fastapi import status
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
+from luml.infra import agent_gateway
 from luml.infra.exceptions import (
     ApplicationError,
-    AuthError,
     BucketSecretNotFoundError,
-    NotFoundError,
 )
 from luml.models import AgentOrm, BucketSecretOrm
+from luml.repositories.agent_access import agent_for_key, organization_agent
+from luml.repositories.agent_messages import stage_message
 from luml.repositories.base import RepositoryBase
 from luml.repositories.limits import reserve_registered_organization_slot
-from luml.schemas.agent import Agent, AgentCreateIn, AgentDeclaration
+from luml.schemas.agent import Agent, AgentCreateIn, AgentDeclaration, AgentUpdateIn
 
 
-async def agent_for_key(
-    session: AsyncSession, key_hash: str, *, pairing: bool = False
-) -> AgentOrm:
-    agent = await session.scalar(
-        select(AgentOrm)
-        .where(AgentOrm.api_key_hash == key_hash, AgentOrm.retired_at.is_(None))
-        .with_for_update()
-    )
-    if agent is None:
-        raise AuthError()
-    if not pairing and agent.paired_at is None:
-        raise ApplicationError("Pair the agent first", status.HTTP_409_CONFLICT)
-    return agent
+def _require_active(agent: AgentOrm) -> None:
+    if agent.retired_at is not None or agent.paired_at is None:
+        raise ApplicationError(
+            "Only a paired, active agent can be changed", status.HTTP_409_CONFLICT
+        )
 
 
 class AgentRepository(RepositoryBase):
+    async def get_agent(self, organization_id: UUID, agent_id: UUID) -> Agent:
+        async with self._get_session() as session:
+            return Agent.model_validate(
+                await organization_agent(session, organization_id, agent_id)
+            )
+
+    async def update_agent(
+        self, organization_id: UUID, agent_id: UUID, data: AgentUpdateIn
+    ) -> Agent:
+        async with self._get_session() as session, session.begin():
+            agent = await organization_agent(
+                session, organization_id, agent_id, lock=True
+            )
+            _require_active(agent)
+            for name, value in data.model_dump(exclude_unset=True).items():
+                setattr(agent, name, value)
+            changed = session.is_modified(agent)
+            key_hash = agent.api_key_hash
+            if changed:
+                await stage_message(session, agent.id, "setup changed", {})
+            result = Agent.model_validate(agent)
+        if changed and key_hash is not None:
+            await agent_gateway.wake_agent(agent_id, key_hash)
+        return result
+
+    async def re_pair(
+        self, organization_id: UUID, agent_id: UUID, key_hash: str
+    ) -> Agent:
+        async with self._get_session() as session, session.begin():
+            agent = await organization_agent(
+                session, organization_id, agent_id, lock=True
+            )
+            _require_active(agent)
+            previous_key_hash = agent.api_key_hash
+            agent.api_key_hash = key_hash
+            agent.paired_at = None
+            result = Agent.model_validate(agent)
+        if previous_key_hash is not None:
+            await agent_gateway.disconnect_agent(agent_id, previous_key_hash)
+        return result
+
+    async def retire(self, organization_id: UUID, agent_id: UUID) -> Agent:
+        async with self._get_session() as session, session.begin():
+            agent = await organization_agent(
+                session, organization_id, agent_id, lock=True
+            )
+            if agent.retired_at is not None:
+                raise ApplicationError(
+                    "Agent is already retired", status.HTTP_409_CONFLICT
+                )
+            agent.retired_at = datetime.now(UTC)
+            agent.api_key_hash = None
+            return Agent.model_validate(agent)
+
+    async def delete(self, organization_id: UUID, agent_id: UUID) -> None:
+        async with self._get_session() as session, session.begin():
+            agent = await organization_agent(
+                session, organization_id, agent_id, lock=True
+            )
+            await session.delete(agent)
+
     async def list_agents(self, organization_id: UUID) -> list[Agent]:
         async with self._get_session() as session:
             agents = await session.scalars(
@@ -72,15 +125,9 @@ class AgentRepository(RepositoryBase):
         self, organization_id: UUID, agent_id: UUID, key_hash: str
     ) -> Agent:
         async with self._get_session() as session, session.begin():
-            agent = await session.scalar(
-                select(AgentOrm)
-                .where(
-                    AgentOrm.organization_id == organization_id, AgentOrm.id == agent_id
-                )
-                .with_for_update()
+            agent = await organization_agent(
+                session, organization_id, agent_id, lock=True
             )
-            if agent is None:
-                raise NotFoundError("Agent not found")
             if agent.status != "not_paired":
                 raise ApplicationError(
                     "Only an unpaired agent can regenerate its pairing key",
@@ -97,14 +144,15 @@ class AgentRepository(RepositoryBase):
                 )
             )
 
-    async def is_paired(self, agent_id: UUID) -> bool:
+    async def paired_key_hash(self, agent_id: UUID) -> str | None:
         async with self._get_session() as session:
-            paired = select(AgentOrm.id).where(
-                AgentOrm.id == agent_id,
-                AgentOrm.paired_at.is_not(None),
-                AgentOrm.retired_at.is_(None),
+            return await session.scalar(
+                select(AgentOrm.api_key_hash).where(
+                    AgentOrm.id == agent_id,
+                    AgentOrm.paired_at.is_not(None),
+                    AgentOrm.retired_at.is_(None),
+                )
             )
-            return bool(await session.scalar(select(paired.exists())))
 
     async def get_setup(self, key_hash: str) -> Agent:
         async with self._get_session() as session:

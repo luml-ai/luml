@@ -15,7 +15,7 @@ from luml.infra import agent_gateway
 from luml.infra.exceptions import ApplicationError, AuthError, NotFoundError
 from luml.models import AgentMessageOrm, AgentMessageOutcomeOrm, AgentOrm
 from luml.models.auth import AuthAgent
-from luml.repositories.agents import agent_for_key
+from luml.repositories.agent_access import agent_for_key
 from luml.repositories.base import RepositoryBase
 from luml.schemas.agent_message import (
     AgentMessage,
@@ -74,6 +74,41 @@ async def _paired_agent(session: AsyncSession, auth: AuthAgent) -> AgentOrm:
     return agent
 
 
+async def stage_message(
+    session: AsyncSession,
+    agent_id: UUID,
+    message_type: str,
+    content: MessageContent,
+    key: str | None = None,
+) -> tuple[AgentMessage, list[UUID]]:
+    """Queue a message in a transaction that holds the agent row lock."""
+    definition = registered_message_types()[message_type]
+    message = AgentMessage(id=uuid7(), type=message_type, content=content, key=key)
+    replaced: list[UUID] = []
+    if definition.replace:
+        replaced = list(
+            await session.scalars(
+                delete(AgentMessageOrm)
+                .where(
+                    AgentMessageOrm.agent_id == agent_id,
+                    AgentMessageOrm.type == message_type,
+                    AgentMessageOrm.package == definition.package,
+                    AgentMessageOrm.key == key,
+                )
+                .returning(AgentMessageOrm.id)
+            )
+        )
+    session.add(
+        AgentMessageOrm(
+            **message.model_dump(),
+            agent_id=agent_id,
+            package=definition.package,
+            expires_at=datetime.now(UTC) + definition.lifetime,
+        )
+    )
+    return message, replaced
+
+
 class AgentMessageQueue(RepositoryBase):
     async def enqueue(
         self,
@@ -82,39 +117,20 @@ class AgentMessageQueue(RepositoryBase):
         content: MessageContent,
         key: str | None = None,
     ) -> AgentMessage:
-        definition = registered_message_types()[message_type]
-        message = AgentMessage(id=uuid7(), type=message_type, content=content, key=key)
         async with self._get_session() as session, session.begin():
             agent = await session.scalar(
-                select(AgentOrm.id)
+                select(AgentOrm)
                 .where(AgentOrm.id == agent_id, AgentOrm.retired_at.is_(None))
                 .with_for_update()
             )
             if agent is None:
                 raise NotFoundError("Active agent not found")
-            replaced: list[UUID] = []
-            if definition.replace:
-                replaced = list(
-                    await session.scalars(
-                        delete(AgentMessageOrm)
-                        .where(
-                            AgentMessageOrm.agent_id == agent_id,
-                            AgentMessageOrm.type == message_type,
-                            AgentMessageOrm.package == definition.package,
-                            AgentMessageOrm.key == key,
-                        )
-                        .returning(AgentMessageOrm.id)
-                    )
-                )
-            session.add(
-                AgentMessageOrm(
-                    **message.model_dump(),
-                    agent_id=agent_id,
-                    package=definition.package,
-                    expires_at=datetime.now(UTC) + definition.lifetime,
-                )
+            message, replaced = await stage_message(
+                session, agent_id, message_type, content, key
             )
-        await agent_gateway.wake_agent(agent_id)
+            key_hash = agent.api_key_hash if agent.paired_at is not None else None
+        if key_hash is not None:
+            await agent_gateway.wake_agent(agent_id, key_hash)
         await self._notify(replaced)
         return message
 

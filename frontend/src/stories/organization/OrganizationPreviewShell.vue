@@ -26,13 +26,6 @@
     </header>
     <LayoutSidebar class="sidebar" />
     <main>
-      <OrganizationInfo />
-      <OrganizationLimits
-        class="limits"
-        :rows="orgStore.usageLimits"
-        :pending-invites="orgStore.organizationDetails?.invites.length"
-      />
-      <OrganizationTabs />
       <slot />
     </main>
     <LayoutFooter class="footer" />
@@ -45,9 +38,6 @@ import { Avatar, Button, Dialog } from 'primevue'
 import { Bell, ChevronDown, Orbit, Users } from '@lucide/vue'
 import LayoutFooter from '@/components/layout/LayoutFooter.vue'
 import LayoutSidebar from '@/components/layout/LayoutSidebar.vue'
-import OrganizationInfo from '@/components/organizations/OrganizationInfo.vue'
-import OrganizationLimits from '@/components/organizations/OrganizationLimits.vue'
-import OrganizationTabs from '@/components/organizations/OrganizationTabs.vue'
 import type { Member } from '@/lib/api/api.interfaces'
 import { useOrganizationStore } from '@/stores/organization'
 import { useOrbitsStore } from '@/stores/orbits'
@@ -106,13 +96,7 @@ header {
 }
 main {
   grid-area: 2 / 2;
-  padding: 30px 100px 44px;
-}
-.limits {
-  margin: 24px 0 44px;
-}
-main :deep(.members-view) {
-  margin-top: 24px;
+  padding: 0 100px 44px;
 }
 .footer {
   grid-area: 3 / 2;

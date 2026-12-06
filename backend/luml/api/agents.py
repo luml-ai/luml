@@ -59,13 +59,20 @@ agent_handler = AgentHandler()
 gateway_router = APIRouter(prefix="/agents/v1/gateway", tags=["agents-gateway"])
 
 
-@gateway_router.post("/identities/{agent_id}", status_code=204)
-async def check_gateway_identity(request: Request, agent_id: UUID) -> None:
+async def require_gateway_secret(request: Request) -> None:
     secret = config.AGENT_GATEWAY_SECRET
     supplied = request.headers.get("X-Agent-Gateway-Secret", "").encode()
     if not secret or not compare_digest(supplied, secret.get_secret_value().encode()):
         raise HTTPException(401)
-    if not await agent_handler.is_paired(agent_id):
+
+
+@gateway_router.post(
+    "/identities/{agent_id}",
+    status_code=204,
+    dependencies=[Depends(require_gateway_secret)],
+)
+async def check_gateway_identity(agent_id: UUID, pairing: str) -> None:
+    if not await agent_handler.matches_pairing(agent_id, pairing):
         raise HTTPException(404)
 
 
@@ -86,7 +93,9 @@ async def setup(request: Request) -> Agent:
 )
 async def gateway(request: Request, response: Response) -> GatewayConnection | Response:
     agent = await agent_handler.get_setup(request.user)
-    connection = gateway_connection(agent.id, agent.organization_id)
+    connection = gateway_connection(
+        agent.id, agent.organization_id, request.user.key_hash
+    )
     if connection is None:
         return Response(status_code=status.HTTP_204_NO_CONTENT)
     response.headers["Cache-Control"] = "no-store"

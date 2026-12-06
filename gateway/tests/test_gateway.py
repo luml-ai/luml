@@ -17,6 +17,7 @@ AGENT = UUID(int=1)
 OTHER = UUID(int=2)
 OFFLINE = UUID(int=3)
 ORGANIZATION = UUID(int=100)
+PAIRING = "1" * 64
 
 
 def claims(agent_id: UUID = AGENT) -> dict[str, object]:
@@ -24,6 +25,7 @@ def claims(agent_id: UUID = AGENT) -> dict[str, object]:
         "aud": "luml-agent-gateway",
         "sub": str(agent_id),
         "org": str(ORGANIZATION if agent_id == AGENT else UUID(int=200)),
+        "pairing": PAIRING,
         "iss": "https://platform.example",
         "exp": datetime.now(UTC) + timedelta(minutes=5),
     }
@@ -32,6 +34,10 @@ def claims(agent_id: UUID = AGENT) -> dict[str, object]:
 def agent_headers(agent_id: UUID = AGENT) -> dict[str, str]:
     token = jwt.encode(claims(agent_id), SECRET, algorithm="HS256")
     return {"Authorization": f"Bearer {token}"}
+
+
+def wake_url(agent_id: UUID) -> str:
+    return f"/agents/{agent_id}/wake?pairing={PAIRING}"
 
 
 @pytest.fixture
@@ -61,6 +67,8 @@ def test_invalid_secret(monkeypatch: pytest.MonkeyPatch, secret: str | None) -> 
         ("sub", "invalid-uuid"),
         ("org", None),
         ("org", "invalid-uuid"),
+        ("pairing", None),
+        ("pairing", {}),
         ("iss", None),
         ("exp", None),
         ("exp", 1),
@@ -98,7 +106,8 @@ def test_platform_secret_cannot_open_an_agent_socket(client: TestClient) -> None
 
 def test_platform_controls_require_server_credentials(client: TestClient) -> None:
     for headers in ({}, agent_headers(), {"Authorization": f"Basic {SECRET}"}):
-        assert client.post(f"/agents/{AGENT}/wake", headers=headers).status_code == 401
+        assert client.post(wake_url(AGENT), headers=headers).status_code == 401
+        assert client.post(f"/agents/{AGENT}/disconnect", headers=headers).status_code == 401
         assert client.post("/presence", headers=headers, json=[str(AGENT)]).status_code == 401
         url = f"/organizations/{ORGANIZATION}/disconnect"
         assert client.post(url, headers=headers).status_code == 401
@@ -116,7 +125,7 @@ def test_disconnect_only_closes_sockets_in_the_deleted_organization(client: Test
             with pytest.raises(WebSocketDisconnect) as closed:
                 socket.receive_text()
             assert closed.value.code == 1008
-        assert client.post(f"/agents/{OTHER}/wake", headers=PLATFORM).status_code == 204
+        assert client.post(wake_url(OTHER), headers=PLATFORM).status_code == 204
         assert other.receive_text() == "wake"
 
 
@@ -132,6 +141,37 @@ def test_socket_loses_presence_when_deletion_notification_is_missed(
             socket.receive_text()
         assert closed.value.code == 1008
     assert client.post("/presence", headers=PLATFORM, json=[str(AGENT)]).json() == []
+
+
+def test_agent_disconnect_and_replacement_pairing(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    check = AsyncMock(return_value=True)
+    monkeypatch.setattr("luml_agent_gateway.app._identity_active", check)
+    with (
+        client.websocket_connect("/connect", headers=agent_headers(OTHER)) as other,
+        client.websocket_connect("/connect", headers=agent_headers()) as old,
+    ):
+        check.assert_awaited_with("https://platform.example", AGENT, PAIRING, SECRET)
+        assert client.post(f"/agents/{AGENT}/disconnect", headers=PLATFORM).status_code == 204
+        with pytest.raises(WebSocketDisconnect) as closed:
+            old.receive_text()
+        assert closed.value.code == 1008
+        assert client.post(wake_url(OTHER), headers=PLATFORM).status_code == 204
+        assert other.receive_text() == "wake"
+
+        replacement = "2" * 64
+        check.side_effect = lambda issuer, agent_id, pairing, key: pairing == replacement
+        with (
+            pytest.raises(WebSocketDisconnect),
+            client.websocket_connect("/connect", headers=agent_headers()),
+        ):
+            pytest.fail("the old pairing was accepted")
+        token = jwt.encode({**claims(), "pairing": replacement}, SECRET, algorithm="HS256")
+        with client.websocket_connect("/connect", headers={"Authorization": f"Bearer {token}"}):
+            assert client.post("/presence", headers=PLATFORM, json=[str(AGENT)]).json() == [
+                str(AGENT)
+            ]
 
 
 def test_only_requested_agents_receive_wakes(
@@ -152,14 +192,14 @@ def test_only_requested_agents_receive_wakes(
     ):
         presence = client.post("/presence", json=[str(OFFLINE), str(AGENT)], headers=PLATFORM)
         assert presence.json() == [str(AGENT)]
-        assert client.post(f"/agents/{OFFLINE}/wake", headers=PLATFORM).status_code == 204
-        assert client.post(f"/agents/{AGENT}/wake", headers=PLATFORM).status_code == 204
+        assert client.post(wake_url(OFFLINE), headers=PLATFORM).status_code == 204
+        assert client.post(wake_url(AGENT), headers=PLATFORM).status_code == 204
         assert receiving.receive_text() == "wake"
     assert sent_to == [first["Authorization"]]
 
 
 def test_reconnect_keeps_both_sockets_until_each_disconnects(client: TestClient) -> None:
-    url = f"/agents/{AGENT}/wake"
+    url = wake_url(AGENT)
     headers = agent_headers()
     with client.websocket_connect("/connect", headers=headers) as first:
         with client.websocket_connect("/connect", headers=headers) as second:

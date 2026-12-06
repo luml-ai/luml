@@ -1,11 +1,11 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
-import MembersScene from './MembersScene.vue'
+import OrganizationScene from './OrganizationScene.vue'
 
 const meta = {
   title: 'OrganizationMembers/OrganizationMembers',
-  component: MembersScene,
+  component: OrganizationScene,
   args: { scene: { narrow: true } },
-} satisfies Meta<typeof MembersScene>
+} satisfies Meta<typeof OrganizationScene>
 export default meta
 type Story = StoryObj<typeof meta>
 

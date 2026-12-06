@@ -1,7 +1,7 @@
 <template>
   <Dialog
     :visible="true"
-    header="Add agent"
+    :header="agent ? 'Edit agent' : 'Add agent'"
     modal
     :draggable="false"
     :pt="dialogPt"
@@ -9,7 +9,7 @@
     :close-on-escape="!saving"
     @update:visible="emit('close')"
   >
-    <form class="form" @submit.prevent="create">
+    <form class="form" @submit.prevent="submit">
       <label for="agent-name">Name <span>*</span></label>
       <InputText
         id="agent-name"
@@ -52,6 +52,7 @@
         >Bucket for memory checkpoints <span>*</span></label
       >
       <Select
+        v-if="!agent"
         input-id="agent-bucket"
         aria-labelledby="agent-bucket-label"
         v-model="bucketId"
@@ -61,48 +62,103 @@
         placeholder="Select a bucket"
         aria-required="true"
       />
+      <InputText
+        v-else
+        id="agent-bucket"
+        :model-value="
+          agent.bucket_secret_id ? (bucketName ?? agent.bucket_secret_id) : 'Unavailable'
+        "
+        disabled
+      />
       <p class="hint">Can't be changed later.</p>
-      <Button type="submit" label="Create" rounded :disabled="!valid || saving" :loading="saving" />
+      <Button
+        type="submit"
+        :label="agent ? 'Save changes' : 'Create'"
+        rounded
+        :disabled="!valid || saving"
+        :loading="saving"
+      />
     </form>
   </Dialog>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { Button, Dialog, InputText, Select } from 'primevue'
 import AgentAvatar from '@/components/agents/AgentAvatar.vue'
+import { api } from '@/lib/api'
 import type { BucketSecret } from '@/lib/api/bucket-secrets/interfaces'
-import type { CreateAgentPayload } from '@/lib/api/agents'
+import type { CreateAgentPayload, UpdateAgentPayload } from '@/lib/api/agents'
 import {
   AGENT_CHARACTERS,
   AGENT_COLORS,
   type AgentCharacter,
   type AgentColor,
+  type OrganizationAgent,
 } from '@/lib/api/agents/interfaces'
 
-const props = defineProps<{ buckets: BucketSecret[]; saving: boolean; disabled: boolean }>()
-const emit = defineEmits<{ close: []; create: [payload: CreateAgentPayload] }>()
-const name = ref('')
-const bucketId = ref<string | null>(null)
-const character = ref<AgentCharacter>('lumen')
-const color = ref<AgentColor>('gold')
-const valid = computed(
-  () => !props.disabled && name.value.trim() && props.buckets.some((b) => b.id === bucketId.value),
+const props = withDefaults(
+  defineProps<{
+    buckets?: BucketSecret[]
+    agent?: OrganizationAgent
+    saving: boolean
+    disabled?: boolean
+  }>(),
+  { buckets: () => [] },
 )
+const emit = defineEmits<{
+  close: []
+  create: [payload: CreateAgentPayload]
+  save: [payload: UpdateAgentPayload]
+}>()
+const original = props.agent
+const name = ref(original?.name ?? '')
+const bucketId = ref<string | null>(null)
+const bucketName = ref<string | null>(null)
+const character = ref<AgentCharacter>(original?.character ?? 'lumen')
+const color = ref<AgentColor>(original?.color ?? 'gold')
+const changes = computed<UpdateAgentPayload>(() => {
+  const patch: UpdateAgentPayload = {}
+  if (name.value.trim() !== original?.name) patch.name = name.value.trim()
+  if (character.value !== original?.character) patch.character = character.value
+  if (color.value !== original?.color) patch.color = color.value
+  return patch
+})
+const valid = computed(() => {
+  if (props.disabled || !name.value.trim()) return false
+  if (original) return Object.keys(changes.value).length > 0
+  return props.buckets.some((bucket) => bucket.id === bucketId.value)
+})
 const dialogPt = {
   root: { style: 'width: min(500px, calc(100vw - 32px))' },
   header: { style: 'padding: 28px; text-transform: uppercase' },
   content: { style: 'padding: 0 28px 28px' },
 }
 
-function create() {
-  if (!valid.value || props.saving || !bucketId.value) return
-  emit('create', {
-    name: name.value.trim(),
-    character: character.value,
-    color: color.value,
-    bucket_secret_id: bucketId.value,
-  })
+onMounted(async () => {
+  const agent = props.agent
+  if (!agent?.bucket_secret_id) return
+  try {
+    const bucket = await api.bucketSecrets.getBucketSecret(
+      agent.organization_id,
+      agent.bucket_secret_id,
+    )
+    bucketName.value = bucket.bucket_name
+  } catch {
+    bucketName.value = null
+  }
+})
+
+function submit(): void {
+  if (!valid.value || props.saving) return
+  if (original) emit('save', changes.value)
+  else if (bucketId.value)
+    emit('create', {
+      name: name.value.trim(),
+      character: character.value,
+      color: color.value,
+      bucket_secret_id: bucketId.value,
+    })
 }
 </script>
 

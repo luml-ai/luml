@@ -16,9 +16,9 @@ export function useOrganizationSwitch() {
     const isOnOrgPage = route.matched.some((r) => r.name === 'organization')
     const hasOrgInUrl = !!route.params.organizationId
 
-    if (isOnOrgPage) {
+    if (isOnOrgPage || currentName === 'agent-profile') {
       await router.push({
-        name: currentName,
+        name: isOnOrgPage ? currentName : 'organization-members',
         params: { id: organizationId },
       })
     } else if (hasOrgInUrl) {

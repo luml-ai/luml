@@ -18,6 +18,12 @@ from luml.schemas.satellite import CapabilityEnvelope, CapabilityVersion
 type AgentCharacter = Literal["orbie", "lumen", "codie", "glimmer"]
 type AgentColor = Literal["blue", "pink", "gold"]
 type AgentStatus = Literal["not_paired", "online", "offline", "retired"]
+type AgentName = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=100, pattern=r"^[^\x00]+$"
+    ),
+]
 type AgentLabel = Annotated[
     str,
     StringConstraints(
@@ -55,15 +61,25 @@ class AgentDeclaration(BaseModel):
 class AgentCreateIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    name: Annotated[
-        str,
-        StringConstraints(
-            strip_whitespace=True, min_length=1, max_length=100, pattern=r"^[^\x00]+$"
-        ),
-    ]
+    name: AgentName
     character: AgentCharacter
     color: AgentColor
     bucket_secret_id: UUID
+
+
+class AgentUpdateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: AgentName | None = None
+    character: AgentCharacter | None = None
+    color: AgentColor | None = None
+
+    @field_validator("name", "character", "color", mode="before")
+    @classmethod
+    def reject_null(cls, value: object) -> object:
+        if value is None:
+            raise ValueError("Omit fields that should stay unchanged")
+        return value
 
 
 class Agent(BaseModel, BaseOrmConfig):
@@ -79,6 +95,7 @@ class Agent(BaseModel, BaseOrmConfig):
     client_version: str | None
     capabilities: AgentCapabilities
     paired_at: datetime | None
+    last_seen_at: datetime | None
     created_at: datetime
 
 

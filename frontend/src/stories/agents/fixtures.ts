@@ -29,6 +29,7 @@ function agent(
     client_version: harness ? '0.2.0' : null,
     capabilities: {},
     paired_at: harness ? created : null,
+    last_seen_at: harness ? created : null,
     created_at: created,
   }
 }
@@ -48,6 +49,4 @@ export const manyAgents: OrganizationAgent[] = [
   agent('a9', 'Iris', 'glimmer', 'pink', 'Codex', 14),
 ]
 
-export function profileLink(agent: OrganizationAgent): string {
-  return `/organization/${agent.organization_id}/agent/${agent.id}`
-}
+export { agentProfilePath as profileLink } from '@/router/agentProfile'

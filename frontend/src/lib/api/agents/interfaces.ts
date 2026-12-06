@@ -18,5 +18,6 @@ export interface OrganizationAgent {
   client_version: string | null
   capabilities: Record<string, { version: number; [field: string]: unknown }>
   paired_at: string | null
+  last_seen_at: string | null
   created_at: string
 }

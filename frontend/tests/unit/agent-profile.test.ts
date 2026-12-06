@@ -1,0 +1,136 @@
+import { cleanup, render, screen, within } from '@testing-library/vue'
+import { flushPromises } from '@vue/test-utils'
+import { createPinia } from 'pinia'
+import PrimeVue from 'primevue/config'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { defineComponent, h, type Component } from 'vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import AgentProfilePage from '@/pages/organization/AgentProfilePage.vue'
+import { outletRegistryKey } from '@/extensions'
+import { api } from '@/lib/api'
+import { PermissionEnum } from '@/lib/api/api.interfaces'
+import { OrganizationRoleEnum } from '@/components/organizations/organization.interfaces'
+import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
+import { sceneData } from '@/stories/organization/fixtures'
+import { orbie } from '@/stories/agents/fixtures'
+import { useOrganizationStore } from '@/stores/organization'
+
+const { organization } = sceneData({})
+const agent = { ...orbie, organization_id: organization.id }
+const overviewExtension = defineComponent(
+  (props: { agent: OrganizationAgent; readOnly: boolean }) => () =>
+    h('p', `${props.agent.name}: ${props.readOnly ? 'read-only' : 'active'}`),
+  { props: ['agent', 'readOnly'] },
+)
+
+beforeEach(() => {
+  vi.spyOn(api, 'getOrganizations').mockResolvedValue([organization])
+})
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+})
+
+function renderProfile() {
+  const pinia = createPinia()
+  const store = useOrganizationStore(pinia)
+  store.availableOrganizations = [organization]
+  store.setCurrentOrganizationId(organization.id)
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/:pathMatch(.*)*', component: { render: () => null } }],
+  })
+  return render(AgentProfilePage, {
+    props: { organizationId: organization.id, agentId: agent.id },
+    global: {
+      plugins: [pinia, router, [PrimeVue, { unstyled: true }]],
+      stubs: {
+        UiPageLoader: true,
+        UiId: true,
+        TabList: { template: '<div><slot /></div>' },
+        Tab: true,
+      },
+      provide: {
+        [outletRegistryKey as symbol]: new Map<string, Component[]>([
+          ['agent-profile-setup-rows', [() => [h('dt', 'Package setup'), h('dd', 'Installed')]]],
+          ['agent-profile-overview', [overviewExtension]],
+        ]),
+      },
+    },
+  })
+}
+
+it('renders package contributions inside Setup and below it with the current agent', async () => {
+  vi.spyOn(api.agents, 'get').mockResolvedValue({ ...agent, status: 'retired' })
+  renderProfile()
+  const row = await screen.findByText('Package setup')
+  const details = row.closest('dl')
+  if (!details) throw new Error('Package setup must be inside the Setup details')
+  expect(within(details).getByText('Installed')).toBeTruthy()
+  const extension = screen.getByText(`${agent.name}: read-only`)
+  expect(details.compareDocumentPosition(extension) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(details.contains(extension)).toBe(false)
+})
+
+it('ignores a previous profile request that finishes after navigation', async () => {
+  let finish!: (value: OrganizationAgent) => void
+  const pending = new Promise<OrganizationAgent>((resolve) => {
+    finish = resolve
+  })
+  const get = vi.spyOn(api.agents, 'get').mockReturnValueOnce(pending)
+  const next = { ...agent, id: 'another-id', name: 'Another agent' }
+  get.mockResolvedValueOnce(next)
+  const profile = renderProfile()
+  await flushPromises()
+  await profile.rerender({ agentId: next.id })
+  await screen.findByRole('heading', { name: next.name })
+  finish(agent)
+  await flushPromises()
+  expect(screen.queryByRole('heading', { name: agent.name })).toBeNull()
+  expect(get).toHaveBeenLastCalledWith(organization.id, next.id)
+})
+
+it('clears the profile if membership is revoked during a refresh', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(api.agents, 'get')
+    .mockResolvedValueOnce(agent)
+    .mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status: 403, data: { detail: 'Access denied' } },
+    })
+  renderProfile()
+  await flushPromises()
+  expect(screen.getByRole('heading', { name: agent.name })).toBeTruthy()
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(screen.getByRole('alert').textContent).toBe('Access denied')
+  expect(screen.queryByRole('heading', { name: agent.name })).toBeNull()
+})
+
+it('shows a read-only Overview after an admin is demoted while viewing the profile', async () => {
+  vi.useFakeTimers()
+  vi.mocked(api.getOrganizations).mockResolvedValue([
+    { ...organization, role: OrganizationRoleEnum.admin },
+  ])
+  vi.spyOn(api.agents, 'get').mockResolvedValue(agent)
+  renderProfile()
+  await flushPromises()
+  const actions = ['Edit agent', 'Re-pair', 'Retire agent', 'Delete agent']
+  for (const name of actions) expect(screen.getByRole('button', { name })).toBeTruthy()
+
+  vi.mocked(api.getOrganizations).mockResolvedValue([
+    {
+      ...organization,
+      role: OrganizationRoleEnum.member,
+      permissions: {
+        ...organization.permissions,
+        agent: [PermissionEnum.list, PermissionEnum.read],
+      },
+    },
+  ])
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(screen.getByRole('heading', { name: agent.name })).toBeTruthy()
+  expect(screen.getByText(`${agent.name}: read-only`)).toBeTruthy()
+  for (const name of actions) expect(screen.queryByRole('button', { name })).toBeNull()
+})

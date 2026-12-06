@@ -14,7 +14,7 @@ import {
 const orgPath = `**/v1/organizations/${ORG_ID}`
 const agentsPath = orgPath + '/agents'
 const agent = {
-  id: 'agent-id',
+  id: '3d9c47a2-6b1e-4f08-9c52-a17e04d6b8f3',
   organization_id: ORG_ID,
   name: 'Shiny 01',
   character: 'codie',
@@ -29,8 +29,8 @@ async function setupOrganization(api: ApiMocks, role: 'owner' | 'admin' | 'membe
   const org = makeOrganization()
   const permissions =
     role === 'member'
-      ? { organization: [], agent: ['list'] }
-      : { ...org.permissions, agent: ['list', 'create', 'update'] }
+      ? { organization: [], agent: ['list', 'read'] }
+      : { ...org.permissions, agent: ['list', 'read', 'create', 'update', 'delete'] }
   await api.get('**/v1/auth/users/me', USER_FIXTURE)
   await api.get('**/v1/users/me/organizations', [{ ...org, role, permissions }])
   await api.get('**/v1/users/me/invitations', [])
@@ -162,6 +162,16 @@ test('member can reach the read-only agent list without reading restricted data'
     return { status: 403 }
   })
   await apiMocks.get(agentsPath, [agent])
+  await apiMocks.get(agentsPath + '/' + agent.id, {
+    ...agent,
+    status: 'offline',
+    harness: 'mock',
+    llm: null,
+    client_version: '1.2.0',
+    capabilities: { memory: { version: 1 } },
+    paired_at: agent.created_at,
+    last_seen_at: agent.created_at,
+  })
   await page.goto(`/organization/${ORG_ID}/buckets`)
   await page.locator('.menu-link').filter({ hasText: 'Acme Corp' }).click()
   await page.getByRole('link', { name: 'Settings' }).click()
@@ -170,11 +180,91 @@ test('member can reach the read-only agent list without reading restricted data'
   await expect(
     page.getByRole('button', { name: /Add agent|Continue pairing|Invite member/ }),
   ).toHaveCount(0)
+  await page.getByRole('link', { name: agent.name }).click()
+  await expect(page.getByRole('tab', { name: 'Overview' })).toBeVisible()
+  await expect(page.getByText('Offline', { exact: true })).toBeVisible()
+  await expect(page.getByText(/Last seen/)).toBeVisible()
+  await expect(page.getByText('memory (v1)', { exact: true })).toBeVisible()
+  await expect(page.getByText('Danger zone')).toHaveCount(0)
+  await expect(
+    page.getByRole('button', { name: /Edit agent|Re-pair|Continue pairing/ }),
+  ).toHaveCount(0)
   expect(restricted).toEqual([])
   await page.goto(`/organization/${ORG_ID}/buckets`)
   await expect(
     page.getByRole('heading', { name: 'Settings unavailable for your role' }),
   ).toBeVisible()
+})
+
+test('admin manages the agent from its profile and returns to Members after deletion', async ({
+  page,
+  apiMocks,
+}) => {
+  await setupOrganization(apiMocks, 'admin')
+  let current = {
+    ...agent,
+    harness: 'mock',
+    status: 'online',
+    llm: null,
+    capabilities: {},
+    client_version: '1.2.0',
+    paired_at: agent.created_at as string | null,
+    last_seen_at: agent.created_at,
+  }
+  const path = agentsPath + '/' + agent.id
+  let deleted = false
+  await apiMocks.get(agentsPath, () => (deleted ? [] : [current]))
+  await apiMocks.get(path, () => current)
+  await apiMocks.get(
+    orgPath + '/bucket-secrets/' + BUCKET_ID,
+    makeBucketSecret({ bucket_name: 'checkpoints' }),
+  )
+  await apiMocks.patch(path, (request: Request) => {
+    const change = request.postDataJSON()
+    expect(change).toEqual({ name: 'Updated agent' })
+    current = { ...current, ...change }
+    return current
+  })
+  await apiMocks.post(path + '/re-pair', () => {
+    current = { ...current, status: 'not_paired', paired_at: null }
+    return { agent: current, pairing_key: 'pair_replacement_for_the_integration_test' }
+  })
+  await apiMocks.post(path + '/retire', () => {
+    current = { ...current, status: 'retired' }
+    return current
+  })
+  await apiMocks.delete(path, () => {
+    deleted = true
+    return { status: 204 }
+  })
+
+  await page.clock.install()
+  await page.goto(`/organization/${ORG_ID}`)
+  await page.getByRole('link', { name: agent.name }).click()
+  await page.getByRole('button', { name: 'Edit agent' }).click()
+  const edit = page.getByRole('dialog', { name: 'Edit agent' })
+  await edit.getByLabel('Name').fill('Updated agent')
+  await edit.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByRole('heading', { name: 'Updated agent' })).toBeVisible()
+  await page.getByRole('button', { name: 'Re-pair' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Re-pair' }).click()
+  await expect(page.getByRole('button', { name: 'Copy pairing key' })).toBeVisible()
+  await page.getByRole('button', { name: 'Done' }).click()
+  await page.getByRole('button', { name: 'Continue pairing' }).click()
+  await expect(page.getByRole('button', { name: 'Copy pairing key' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Regenerate key' })).toBeVisible()
+
+  current = { ...current, status: 'online', paired_at: agent.created_at }
+  await page.clock.fastForward(10_000)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Retire agent' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Retire', exact: true }).click()
+  await expect(page.getByText('Retired', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Re-pair|Edit agent|Retire agent/ })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Delete agent' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/organization/${ORG_ID}$`))
+  await expect(page.getByText('No agents yet.')).toBeVisible()
 })
 
 test('failed creation preserves the form and leaves the agent slot free for retry', async ({

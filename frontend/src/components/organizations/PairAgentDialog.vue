@@ -1,7 +1,7 @@
 <template>
   <Dialog
     :visible="true"
-    header="Pair agent"
+    :header="header"
     modal
     :draggable="false"
     :pt="dialogPt"
@@ -58,11 +58,15 @@ import { simpleErrorToast } from '@/lib/primevue/data/toasts'
 import AgentStatus from '@/components/agents/AgentStatus.vue'
 import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
 
-const props = defineProps<{
-  agent: OrganizationAgent
-  initialKey: string | null
-  disabled: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    agent: OrganizationAgent
+    initialKey: string | null
+    disabled?: boolean
+    header?: string
+  }>(),
+  { header: 'Pair agent' },
+)
 const emit = defineEmits<{ close: [] }>()
 const toast = useToast()
 const pairingKey = ref(props.initialKey)

@@ -30,7 +30,7 @@ async def _send_wakes(socket: WebSocket, pending: asyncio.Event) -> None:
             return
 
 
-async def _identity_active(issuer: str, agent_id: UUID, key: str) -> bool:
+async def _identity_active(issuer: str, agent_id: UUID, pairing: str, key: str) -> bool:
     try:
         url = httpx2.URL(issuer)
         local = url.host in {"localhost", "127.0.0.1", "::1"}
@@ -45,6 +45,7 @@ async def _identity_active(issuer: str, agent_id: UUID, key: str) -> bool:
         async with httpx2.AsyncClient(timeout=2, trust_env=not local) as client:
             response = await client.post(
                 f"{issuer.rstrip('/')}/agents/v1/gateway/identities/{agent_id}",
+                params={"pairing": pairing},
                 headers={"X-Agent-Gateway-Secret": key},
             )
             return response.status_code == 204
@@ -81,7 +82,8 @@ def create_app() -> FastAPI:
     secret = key.encode()
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-    connections: dict[UUID, set[asyncio.Event]] = {}
+    connections: dict[UUID, set[tuple[str, asyncio.Event]]] = {}
+    agents: dict[UUID, set[tuple[str, anyio.CancelScope]]] = {}
     organizations: dict[UUID, set[anyio.CancelScope]] = {}
 
     async def require_platform(request: Request) -> None:
@@ -98,25 +100,32 @@ def create_app() -> FastAPI:
                 secret,
                 algorithms=["HS256"],
                 audience="luml-agent-gateway",
-                options={"require": ["sub", "org", "iss", "exp", "aud"], "strict_aud": True},
+                options={
+                    "require": ["sub", "org", "pairing", "iss", "exp", "aud"],
+                    "strict_aud": True,
+                },
             )
             agent_id = UUID(claims["sub"])
             organization_id = UUID(str(claims["org"]))
             issuer = claims["iss"]
-            if not isinstance(issuer, str):
-                raise ValueError("Invalid issuer")
+            pairing = claims["pairing"]
+            if not isinstance(issuer, str) or not isinstance(pairing, str) or not pairing:
+                raise ValueError("Invalid gateway identity")
         except (jwt.InvalidTokenError, ValueError, TypeError, OverflowError):
             await socket.close(code=1008)
             return
 
-        active = partial(_identity_active, issuer, agent_id, key)
+        active = partial(_identity_active, issuer, agent_id, pairing, key)
         async with anyio.create_task_group() as tasks:
             # Register before checking the platform so deletion also cancels a handshake in flight.
-            with _registered(organizations, organization_id, tasks.cancel_scope):
+            with (
+                _registered(organizations, organization_id, tasks.cancel_scope),
+                _registered(agents, agent_id, (pairing, tasks.cancel_scope)),
+            ):
                 if await active():
                     await socket.accept()
                     pending = asyncio.Event()
-                    with _registered(connections, agent_id, pending):
+                    with _registered(connections, agent_id, (pairing, pending)):
                         tasks.start_soon(_send_wakes, socket, pending)
                         tasks.start_soon(_recheck_identity, active, tasks.cancel_scope)
                         while (await socket.receive())["type"] != "websocket.disconnect":
@@ -135,10 +144,20 @@ def create_app() -> FastAPI:
             scope.cancel()
         return Response(status_code=204)
 
+    @app.post(
+        "/agents/{agent_id}/disconnect", status_code=204, dependencies=[Depends(require_platform)]
+    )
+    async def disconnect_agent(agent_id: UUID, pairing: str | None = None) -> Response:
+        for socket_pairing, scope in agents.get(agent_id, ()):
+            if pairing is None or socket_pairing == pairing:
+                scope.cancel()
+        return Response(status_code=204)
+
     @app.post("/agents/{agent_id}/wake", status_code=204, dependencies=[Depends(require_platform)])
-    async def wake(agent_id: UUID) -> Response:
-        for signal in connections.get(agent_id, ()):
-            signal.set()
+    async def wake(agent_id: UUID, pairing: str) -> Response:
+        for socket_pairing, signal in connections.get(agent_id, ()):
+            if socket_pairing == pairing:
+                signal.set()
         return Response(status_code=204)
 
     @app.post("/presence", dependencies=[Depends(require_platform)])

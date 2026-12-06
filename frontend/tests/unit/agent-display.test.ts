@@ -21,6 +21,7 @@ const agent: OrganizationAgent = {
   client_version: '0.2.0',
   capabilities: {},
   paired_at: '2026-11-02T00:00:00Z',
+  last_seen_at: '2026-11-02T00:00:00Z',
   created_at: '2026-11-02T00:00:00Z',
 }
 const global = { stubs: { RouterLink: RouterLinkStub } }

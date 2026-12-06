@@ -7,12 +7,13 @@ from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
+from unittest.mock import AsyncMock, Mock
 from uuid import UUID, uuid7
 
 import pytest
 import uvicorn
 from fastapi import Request, Response
-from httpx2 import ASGITransport, AsyncClient
+from httpx2 import ASGITransport, AsyncClient, AsyncHTTPTransport, ReadTimeout
 from luml.api import agents as agent_api
 from luml.handlers.agents import AgentHandler
 from luml.handlers.auth import AuthHandler
@@ -31,15 +32,22 @@ from luml.schemas.organization import OrganizationMemberCreate, OrgRole
 from luml.schemas.user import CreateUser, User
 from luml.service import AppService
 from luml.settings import config
-from pydantic import SecretStr
+from pydantic import JsonValue, SecretStr
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from starlette.middleware.base import RequestResponseEndpoint
-from websockets.asyncio.client import connect
+from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from tests.support.builders import create_sibling_organization
 from tests.support.seeds import OrganizationFixtureData
+
+MOCK_DECLARATION: dict[str, JsonValue] = {
+    "harness": "mock",
+    "llm": "mock model",
+    "client_version": "1",
+    "capabilities": {"memory": {"version": 1}},
+}
 
 
 def _headers(user: User) -> dict[str, str]:
@@ -139,8 +147,10 @@ async def test_admin_creates_and_rotates_one_time_pairing_key(
     client.headers.update(_headers(admin))
     assert await _switcher_agent_permissions(client, data.organization.id) == {
         "list",
+        "read",
         "create",
         "update",
+        "delete",
     }
     path = f"/v1/organizations/{data.organization.id}/agents"
     created = await client.post(path, json=payload)
@@ -162,6 +172,7 @@ async def test_admin_creates_and_rotates_one_time_pairing_key(
         "client_version": None,
         "capabilities": {},
         "paired_at": None,
+        "last_seen_at": None,
         "created_at": agent["created_at"],
     }
     key = body["pairing_key"]
@@ -190,13 +201,22 @@ async def test_only_members_can_list_and_only_admins_or_owners_can_manage(
     path = f"/v1/organizations/{data.organization.id}/agents"
     assert await _switcher_agent_permissions(client, data.organization.id) == {
         "list",
+        "read",
         "create",
         "update",
+        "delete",
     }
     created = await client.post(path, json=payload)
     assert created.status_code == 201
     agent = created.json()["agent"]
-    rotation_path = f"{path}/{agent['id']}/regenerate-key"
+    profile = f"{path}/{agent['id']}"
+    mutation_requests = [
+        ("POST", profile + "/regenerate-key", None),
+        ("POST", profile + "/re-pair", None),
+        ("POST", profile + "/retire", None),
+        ("PATCH", profile, {"name": "Changed"}),
+        ("DELETE", profile, None),
+    ]
     users = UserRepository(data.engine)
     viewer = await users.create_user(
         new_user.model_copy(update={"email": "viewer@x.io"})
@@ -207,7 +227,10 @@ async def test_only_members_can_list_and_only_admins_or_owners_can_manage(
         assert (await client.get(path, headers=headers)).status_code == status
         denied = await client.post(path, json=payload, headers=headers)
         assert denied.status_code == status
-        assert (await client.post(rotation_path, headers=headers)).status_code == status
+        assert (await client.get(profile, headers=headers)).status_code == status
+        for method, url, body in mutation_requests:
+            denied = await client.request(method, url, json=body, headers=headers)
+            assert denied.status_code == status
 
     await users.create_organization_member(
         OrganizationMemberCreate(
@@ -215,12 +238,17 @@ async def test_only_members_can_list_and_only_admins_or_owners_can_manage(
         )
     )
     client.headers.update(_headers(viewer))
-    assert await _switcher_agent_permissions(client, data.organization.id) == {"list"}
+    assert await _switcher_agent_permissions(client, data.organization.id) == {
+        "list",
+        "read",
+    }
     listed = await client.get(path)
     assert listed.status_code == 200
     assert listed.json() == [agent]
     assert (await client.post(path, json=payload)).status_code == 403
-    assert (await client.post(rotation_path)).status_code == 403
+    assert (await client.get(profile)).json() == agent
+    for method, url, body in mutation_requests:
+        assert (await client.request(method, url, json=body)).status_code == 403
     await _assert_stored_key(
         data.engine, UUID(agent["id"]), created.json()["pairing_key"]
     )
@@ -246,8 +274,12 @@ async def test_bucket_and_agent_are_scoped_to_the_addressed_organization(
     agent = created.json()["agent"]
     assert (await client.get(sibling_path)).json() == []
     for agent_id in (agent["id"], str(uuid7())):
-        denied = await client.post(f"{sibling_path}/{agent_id}/regenerate-key")
-        assert denied.status_code == 404
+        profile = f"{sibling_path}/{agent_id}"
+        for suffix in ("regenerate-key", "re-pair", "retire"):
+            assert (await client.post(f"{profile}/{suffix}")).status_code == 404
+        assert (await client.get(profile)).status_code == 404
+        assert (await client.patch(profile, json={"name": "new"})).status_code == 404
+        assert (await client.delete(profile)).status_code == 404
     await _assert_stored_key(
         data.engine, UUID(agent["id"]), created.json()["pairing_key"]
     )
@@ -323,12 +355,9 @@ async def test_concurrent_adds_share_one_slot_until_the_agent_is_retired(
     row = next(row for row in usage if row["name"] == "agents")
     assert (row["used"], row["limit"]) == (1, 1)
 
-    async with AsyncSession(data.engine) as session, session.begin():
-        await session.execute(
-            update(AgentOrm)
-            .where(AgentOrm.id == UUID(agent["id"]))
-            .values(retired_at=datetime.now(UTC))
-        )
+    retired = await client.post(f"{path}/{agent['id']}/retire")
+    assert retired.status_code == 200
+    assert retired.json() == {**agent, "status": "retired"}
     assert (
         await client.post(f"{path}/{agent['id']}/regenerate-key")
     ).status_code == 409
@@ -410,17 +439,156 @@ async def test_worker_key_is_scoped_and_declarations_are_validated(
     assert redeclared.json()["capabilities"] == {}
     assert (await client.get(path)).json() == [redeclared.json()]
 
-    async with AsyncSession(seeded_organization.engine) as session, session.begin():
-        await session.execute(
-            update(AgentOrm)
-            .where(AgentOrm.id == UUID(agent_id))
-            .values(retired_at=datetime.now(UTC))
-        )
+    retired = await client.post(f"{path}/{agent_id}/retire")
+    assert retired.json() == {**redeclared.json(), "status": "retired"}
     assert (
         await client.post(pair, headers=worker, json=declaration)
     ).status_code == 401
     assert (await client.post(poll, headers=worker)).status_code == 401
     assert (await client.get(path)).json()[0]["status"] == "retired"
+
+
+async def test_profile_edits_are_limited_to_active_agents_and_reach_the_worker(
+    client: AsyncClient,
+    seeded_organization: OrganizationFixtureData,
+    payload: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = f"/v1/organizations/{seeded_organization.organization.id}/agents"
+    created = (await client.post(path, json=payload)).json()
+    initial = created["agent"]
+    profile = f"{path}/{initial['id']}"
+    assert (await client.get(profile)).json() == initial
+    assert (await client.patch(profile, json={"name": "new"})).status_code == 409
+    assert (await client.post(profile + "/re-pair")).status_code == 409
+    worker = {"Authorization": f"Bearer {created['pairing_key']}"}
+    paired = (
+        await client.post("/agents/v1/pair", headers=worker, json=MOCK_DECLARATION)
+    ).json()
+    assert (await client.get(profile)).json() == paired
+    assert paired["last_seen_at"] == paired["paired_at"]
+    for bad in (
+        {"name": None},
+        {"character": None},
+        {"color": None},
+        {"name": " "},
+        {"character": "unknown"},
+        {"color": "unknown"},
+        {"bucket_secret_id": payload["bucket_secret_id"]},
+        {"status": "retired"},
+    ):
+        assert (await client.patch(profile, json=bad)).status_code == 422
+    with monkeypatch.context() as clock:
+        clock.setattr("luml.models.organization.datetime", AfterMissedPolls)
+        assert (await client.get(profile)).json() == {**paired, "status": "offline"}
+        revised = await client.patch(profile, json={"name": " Renamed "})
+        assert revised.json() == {**paired, "name": "Renamed", "status": "offline"}
+    avatar = {"character": "codie", "color": "gold"}
+    edited = (await client.patch(profile, json=avatar)).json()
+    assert edited == {**paired, **avatar, "name": "Renamed"}
+    [changed] = (await client.post("/agents/v1/poll", headers=worker)).json()
+    assert (changed["type"], changed["content"]) == ("setup changed", {})
+    assert (await client.get("/agents/v1/setup", headers=worker)).json()[
+        "name"
+    ] == "Renamed"
+
+
+async def _assert_worker_key_revoked(
+    client: AsyncClient, headers: dict[str, str], message_id: UUID
+) -> None:
+    for method, suffix, body in (
+        ("POST", "pair", MOCK_DECLARATION),
+        ("GET", "setup", None),
+        ("GET", "gateway", None),
+        ("POST", "poll", None),
+        ("POST", f"messages/{message_id}/confirm", {"status": "done"}),
+    ):
+        refused = await client.request(
+            method, f"/agents/v1/{suffix}", headers=headers, json=body
+        )
+        assert refused.status_code == 401
+
+
+async def test_repair_keeps_profile_and_revokes_old_key_before_and_after_new_pairing(
+    client: AsyncClient,
+    seeded_organization: OrganizationFixtureData,
+    payload: dict[str, str],
+) -> None:
+    path = f"/v1/organizations/{seeded_organization.organization.id}/agents"
+    created = (await client.post(path, json=payload)).json()
+    agent_id = UUID(created["agent"]["id"])
+    profile = f"{path}/{agent_id}"
+    old = {"Authorization": f"Bearer {created['pairing_key']}"}
+    paired = (
+        await client.post("/agents/v1/pair", headers=old, json=MOCK_DECLARATION)
+    ).json()
+    waiting = await agent_api.message_queue.enqueue(agent_id, "setup changed", {})
+    responses = await asyncio.gather(
+        client.post(profile + "/re-pair"), client.post(profile + "/re-pair")
+    )
+    assert sorted(result.status_code for result in responses) == [200, 409]
+    rotated = next(result for result in responses if result.is_success)
+    assert rotated.headers["Cache-Control"] == "no-store"
+    fresh_key = rotated.json()["pairing_key"]
+    assert fresh_key != created["pairing_key"]
+    new = {"Authorization": f"Bearer {fresh_key}"}
+    expected = {**paired, "status": "not_paired", "paired_at": None}
+    assert rotated.json()["agent"] == expected
+    assert (await client.get(profile)).json() == expected
+    assert (await client.get("/agents/v1/setup", headers=new)).status_code == 409
+    await _assert_worker_key_revoked(client, old, waiting.id)
+
+    response = await client.post(
+        "/agents/v1/pair", headers=new, json=MOCK_DECLARATION | {"harness": "second"}
+    )
+    assert response.json()["id"] == str(agent_id)
+    assert response.json()["harness"] == "second"
+    assert (await client.post("/agents/v1/poll", headers=new)).json() == [
+        waiting.model_dump(mode="json")
+    ]
+    await _assert_worker_key_revoked(client, old, waiting.id)
+
+
+@pytest.mark.parametrize("state", ["active", "not_paired", "retired"])
+async def test_delete_is_permanent_for_every_state_and_cleans_queue(
+    state: str,
+    client: AsyncClient,
+    seeded_organization: OrganizationFixtureData,
+    payload: dict[str, str],
+    probe_package: asyncio.Queue[MessageOutcome],
+) -> None:
+    path = f"/v1/organizations/{seeded_organization.organization.id}/agents"
+    created = (await client.post(path, json=payload)).json()
+    agent_id = UUID(created["agent"]["id"])
+    profile = f"{path}/{agent_id}"
+    worker = {"Authorization": f"Bearer {created['pairing_key']}"}
+    if state != "not_paired":
+        assert (
+            await client.post("/agents/v1/pair", headers=worker, json=MOCK_DECLARATION)
+        ).is_success
+    pending = await agent_api.message_queue.enqueue(agent_id, "probe", {})
+    if state == "retired":
+        retired = (await client.post(profile + "/retire")).json()
+        assert (retired["status"], retired["harness"]) == ("retired", "mock")
+        assert (await client.get(profile)).json() == retired
+        assert (await client.patch(profile, json={"name": "later"})).status_code == 409
+        for suffix in ("retire", "re-pair", "regenerate-key"):
+            assert (await client.post(f"{profile}/{suffix}")).status_code == 409
+        assert (await client.get("/agents/v1/setup", headers=worker)).status_code == 401
+        async with AsyncSession(seeded_organization.engine) as session:
+            assert await session.get(AgentMessageOrm, pending.id) is None
+
+    removed = await client.delete(profile)
+    assert (removed.status_code, removed.content) == (204, b"")
+    assert (await client.get(profile)).status_code == 404
+    assert (await client.delete(profile)).status_code == 404
+    assert (await client.get(path)).json() == []
+    assert (await client.post("/agents/v1/poll", headers=worker)).status_code == 401
+    await agent_api.message_queue.maintain()
+    outcome = probe_package.get_nowait()
+    assert (outcome.id, outcome.status) == (pending.id, "not delivered")
+    replacement = await client.post(path, json=payload)
+    assert replacement.status_code == 201
 
 
 @asynccontextmanager
@@ -631,6 +799,107 @@ async def test_deleting_organization_revokes_gateway_access(
         with pytest.raises(InvalidStatus) as refused:
             await connect(grant["url"], additional_headers=headers, proxy=None)
         assert refused.value.response.status_code == 403
+
+
+@pytest.mark.parametrize("operation", ["re-pair", "retire", "delete"])
+async def test_profile_management_revokes_gateway_socket_and_grant(
+    operation: str,
+    live_platform: tuple[str, asyncio.Event],
+    client: AsyncClient,
+    seeded_organization: OrganizationFixtureData,
+    payload: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = f"/v1/organizations/{seeded_organization.organization.id}/agents"
+    created = (await client.post(path, json=payload)).json()
+    profile = f"{path}/{created['agent']['id']}"
+    worker = {"Authorization": f"Bearer {created['pairing_key']}"}
+    pair = "/agents/v1/pair"
+    clock = Mock(wraps=datetime)
+    clock.now.return_value = datetime(2026, 1, 1, tzinfo=UTC)
+    monkeypatch.setattr("luml.repositories.agents.datetime", clock)
+    first = await client.post(pair, headers=worker, json=MOCK_DECLARATION)
+    assert first.is_success
+    async with live_gateway(live_platform[0], monkeypatch):
+        grant = (await client.get("/agents/v1/gateway", headers=worker)).json()
+        headers = {"Authorization": f"Bearer {grant['token']}"}
+
+        async def assert_old_grant_refused() -> None:
+            with pytest.raises(InvalidStatus) as refused:
+                await connect(grant["url"], additional_headers=headers, proxy=None)
+            assert refused.value.response.status_code == 403
+
+        async with connect(
+            grant["url"], additional_headers=headers, proxy=None
+        ) as socket:
+            if operation == "delete":
+                result = await client.delete(profile)
+                assert result.status_code == 204
+            else:
+                result = await client.post(f"{profile}/{operation}")
+                assert result.is_success
+            with pytest.raises(ConnectionClosed):
+                await asyncio.wait_for(socket.recv(), timeout=2)
+        await assert_old_grant_refused()
+
+        if operation == "re-pair":
+            new = {"Authorization": f"Bearer {result.json()['pairing_key']}"}
+            second = await client.post(pair, headers=new, json=MOCK_DECLARATION)
+            assert second.is_success
+            assert second.json()["paired_at"] == first.json()["paired_at"]
+            fresh = (await client.get("/agents/v1/gateway", headers=new)).json()
+            fresh_headers = {"Authorization": f"Bearer {fresh['token']}"}
+            async with connect(
+                fresh["url"], additional_headers=fresh_headers, proxy=None
+            ) as replacement:
+                pong = await replacement.ping()
+                await asyncio.wait_for(pong, timeout=2)
+                await assert_old_grant_refused()
+
+
+async def test_replacement_receives_wakes_across_a_delayed_disconnect(
+    live_platform: tuple[str, asyncio.Event],
+    client: AsyncClient,
+    seeded_organization: OrganizationFixtureData,
+    payload: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    members = f"/v1/organizations/{seeded_organization.organization.id}/agents"
+    created = (await client.post(members, json=payload)).json()
+    agent_id = UUID(created["agent"]["id"])
+    profile = f"{members}/{agent_id}"
+
+    async def pair_and_connect(key: str) -> ClientConnection:
+        worker = {"Authorization": f"Bearer {key}"}
+        paired = await client.post(
+            "/agents/v1/pair", headers=worker, json=MOCK_DECLARATION
+        )
+        assert paired.is_success
+        grant = (await client.get("/agents/v1/gateway", headers=worker)).json()
+        headers = {"Authorization": f"Bearer {grant['token']}"}
+        return await connect(grant["url"], additional_headers=headers, proxy=None)
+
+    async with live_gateway(live_platform[0], monkeypatch) as sockets:
+        old = await pair_and_connect(created["pairing_key"])
+        sockets.push_async_callback(old.close)
+        delayed = AsyncMock(side_effect=ReadTimeout("Disconnect timed out"))
+        with monkeypatch.context() as timeout:
+            timeout.setattr(AsyncHTTPTransport, "handle_async_request", delayed)
+            moved = await client.post(f"{profile}/re-pair")
+        assert moved.is_success
+        await agent_api.message_queue.enqueue(agent_id, "setup changed", {})
+        replacement = await pair_and_connect(moved.json()["pairing_key"])
+        sockets.push_async_callback(replacement.close)
+        assert (await client.patch(profile, json={"name": "Moved"})).is_success
+        assert await asyncio.wait_for(replacement.recv(), timeout=2) == "wake"
+
+        assert delayed.await_args is not None
+        async with AsyncClient(trust_env=False) as sender:
+            assert (await sender.send(delayed.await_args.args[0])).is_success
+        with pytest.raises(ConnectionClosed):
+            await asyncio.wait_for(old.recv(), timeout=2)
+        await agent_api.message_queue.enqueue(agent_id, "setup changed", {})
+        assert await asyncio.wait_for(replacement.recv(), timeout=2) == "wake"
 
 
 @pytest.mark.parametrize("gateway_running", [True, False], ids=["wake", "poll"])

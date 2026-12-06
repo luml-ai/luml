@@ -28,7 +28,7 @@
             <td colspan="4" class="empty">No agents yet.</td>
           </tr>
           <tr v-for="agent in active" :key="agent.id">
-            <td><AgentName :agent="agent" harness /></td>
+            <td><AgentName :agent="agent" :to="agentProfilePath(agent)" harness /></td>
             <td><AgentStatus :status="agent.status" /></td>
             <td>{{ new Date(agent.created_at).toLocaleDateString() }}</td>
             <td class="action">
@@ -58,7 +58,7 @@
           </tr>
           <template v-if="expanded">
             <tr v-for="agent in retired" :key="agent.id">
-              <td><AgentName :agent="agent" harness /></td>
+              <td><AgentName :agent="agent" :to="agentProfilePath(agent)" harness /></td>
               <td></td>
               <td>{{ new Date(agent.created_at).toLocaleDateString() }}</td>
               <td></td>
@@ -77,6 +77,7 @@ import { ChevronDown, ChevronRight } from '@lucide/vue'
 import AgentName from '@/components/agents/AgentName.vue'
 import AgentStatus from '@/components/agents/AgentStatus.vue'
 import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
+import { agentProfilePath } from '@/router/agentProfile'
 
 const props = defineProps<{
   agents: OrganizationAgent[] | null

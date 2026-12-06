@@ -312,6 +312,13 @@ const router = createRouter({
       },
     },
     {
+      path: '/organization/:organizationId/agent/:agentId',
+      name: 'agent-profile',
+      component: () => import('../pages/organization/AgentProfilePage.vue'),
+      props: true,
+      meta: { requireAuth: true },
+    },
+    {
       path: '/organization/:id',
       name: 'organization',
       component: () => import('../pages/organization/index.vue'),

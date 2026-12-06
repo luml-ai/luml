@@ -1,0 +1,375 @@
+<template>
+  <div class="agent-page">
+    <p v-if="error" role="alert">{{ error }}</p>
+    <UiPageLoader v-if="!agent && !error" />
+    <template v-if="agent">
+      <Breadcrumb :model="breadcrumbs" :pt="{ root: { style: 'padding-left: 0' } }">
+        <template #item="{ item, props: itemProps }">
+          <RouterLink v-if="item.route" :to="item.route" v-bind="itemProps.action">
+            {{ item.label }}
+          </RouterLink>
+          <span v-else aria-current="page">{{ item.label }}</span>
+        </template>
+      </Breadcrumb>
+      <header class="identity">
+        <AgentAvatar
+          :agent="agent.character"
+          :color="agent.color"
+          :state="agent.status === 'online' ? 'idle' : 'offline'"
+          :size="48"
+        />
+        <h1>{{ agent.name }}</h1>
+        <UiId :id="agent.id" variant="button" />
+        <Button
+          v-if="active && canUpdate"
+          severity="secondary"
+          text
+          aria-label="Edit agent"
+          @click="action = 'edit'"
+        >
+          <template #icon><PenLine :size="14" /></template>
+        </Button>
+      </header>
+      <Tabs value="overview">
+        <TabList :pt="{ tabList: { style: 'border-width: 0 0 1px' } }">
+          <Tab value="overview" class="tab"><LayoutDashboard :size="14" /> Overview</Tab>
+        </TabList>
+        <TabPanels class="views">
+          <TabPanel value="overview">
+            <h2 class="setup-heading">Setup</h2>
+            <dl class="details">
+              <dt>Status</dt>
+              <dd class="inline">
+                <AgentStatus :status="agent.status" />
+                <span v-if="agent.status === 'offline' && agent.last_seen_at" class="muted">
+                  Last seen
+                  {{
+                    new Date(agent.last_seen_at).toLocaleString(undefined, {
+                      year: 'numeric',
+                      month: 'numeric',
+                      day: 'numeric',
+                      hour: 'numeric',
+                      minute: '2-digit',
+                    })
+                  }}
+                </span>
+              </dd>
+              <template v-if="active || (agent.status === 'not_paired' && canUpdate)">
+                <dt>Pairing</dt>
+                <dd class="inline">
+                  <span v-if="agent.paired_at"
+                    >Paired {{ new Date(agent.paired_at).toLocaleDateString() }}</span
+                  >
+                  <Button
+                    v-if="canUpdate && active"
+                    label="Re-pair"
+                    size="small"
+                    text
+                    @click="action = 're-pair-confirm'"
+                  />
+                  <Button
+                    v-else-if="canUpdate"
+                    class="first"
+                    label="Continue pairing"
+                    size="small"
+                    text
+                    @click="action = 'continue-pairing'"
+                  />
+                </dd>
+              </template>
+              <template v-if="agent.status !== 'not_paired'">
+                <dt>Harness</dt>
+                <dd>{{ agent.harness ?? '—' }}</dd>
+                <dt>LLM</dt>
+                <dd>{{ agent.llm ?? '—' }}</dd>
+                <template v-if="capabilities.length">
+                  <dt>Capabilities</dt>
+                  <dd>{{ capabilities.join(', ') }}</dd>
+                </template>
+              </template>
+              <ExtensionOutlet
+                name="agent-profile-setup-rows"
+                :agent="agent"
+                :read-only="!active || !canUpdate"
+              />
+              <template v-if="agent.status !== 'not_paired'">
+                <dt>Prisma client</dt>
+                <dd>{{ agent.client_version ? `v${agent.client_version}` : '—' }}</dd>
+              </template>
+            </dl>
+            <ExtensionOutlet
+              name="agent-profile-overview"
+              :agent="agent"
+              :read-only="!active || !canUpdate"
+            />
+            <section v-if="(active && canUpdate) || canDelete" class="danger-zone">
+              <h2>Danger zone</h2>
+              <div class="danger-box">
+                <div v-if="active && canUpdate" class="danger-row">
+                  <div>
+                    <h3>Retire agent</h3>
+                    <p>{{ agent.name }} leaves all orbits and can no longer be assigned tasks.</p>
+                  </div>
+                  <Button
+                    label="Retire agent"
+                    severity="warn"
+                    outlined
+                    @click="action = 'retire'"
+                  />
+                </div>
+                <div v-if="canDelete" class="danger-row">
+                  <div>
+                    <h3>Delete agent</h3>
+                    <p>Permanently remove {{ agent.name }} from the organization.</p>
+                  </div>
+                  <Button
+                    label="Delete agent"
+                    severity="warn"
+                    outlined
+                    @click="action = 'delete'"
+                  />
+                </div>
+              </div>
+            </section>
+          </TabPanel>
+        </TabPanels>
+      </Tabs>
+      <AgentProfileDialog
+        v-if="action"
+        :key="agent.id"
+        :action="action"
+        :agent="agent"
+        :pairing-key="pairingKey"
+        @close="closeDialog"
+        @updated="updated"
+        @re-paired="rePaired"
+        @deleted="router.replace({ name: 'organization-members', params: { id: organizationId } })"
+      />
+    </template>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { isAxiosError } from 'axios'
+import { useRouter } from 'vue-router'
+import { Breadcrumb, Button, Tab, TabList, TabPanel, TabPanels, Tabs } from 'primevue'
+import { LayoutDashboard, PenLine } from '@lucide/vue'
+import { api } from '@/lib/api'
+import { PermissionEnum } from '@/lib/api/api.interfaces'
+import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
+import type { AgentPairingResponse } from '@/lib/api/agents'
+import { useOrganizationStore } from '@/stores/organization'
+import { getErrorMessage } from '@/helpers/helpers'
+import AgentAvatar from '@/components/agents/AgentAvatar.vue'
+import AgentStatus from '@/components/agents/AgentStatus.vue'
+import AgentProfileDialog, {
+  type AgentProfileAction,
+} from '@/components/agents/AgentProfileDialog.vue'
+import UiPageLoader from '@/components/ui/UiPageLoader.vue'
+import UiId from '@/components/ui/UiId.vue'
+import ExtensionOutlet from '@/extensions/ExtensionOutlet.vue'
+
+const props = defineProps<{ organizationId: string; agentId: string }>()
+const router = useRouter()
+const store = useOrganizationStore()
+const agent = ref<OrganizationAgent | null>(null)
+const action = ref<AgentProfileAction | null>(null)
+const pairingKey = ref<string | null>(null)
+const error = ref('')
+const active = computed(() => agent.value?.status === 'online' || agent.value?.status === 'offline')
+const permissions = computed(() =>
+  store.currentOrganization?.id === props.organizationId && !store.readOnlyReason
+    ? (store.currentOrganization.permissions.agent ?? [])
+    : [],
+)
+const canUpdate = computed(() => permissions.value.includes(PermissionEnum.update))
+const canDelete = computed(() => permissions.value.includes(PermissionEnum.delete))
+const breadcrumbs = computed(() => [
+  { label: store.currentOrganization?.name, route: `/organization/${props.organizationId}` },
+  { label: agent.value?.name },
+])
+const capabilities = computed(() =>
+  Object.entries(agent.value?.capabilities ?? {}).map(
+    ([name, details]) => `${name} (v${details.version})`,
+  ),
+)
+
+function closeDialog(): void {
+  action.value = null
+  pairingKey.value = null
+}
+
+function updated(result: OrganizationAgent): void {
+  agent.value = result
+  closeDialog()
+}
+
+function rePaired(response: AgentPairingResponse): void {
+  agent.value = response.agent
+  pairingKey.value = response.pairing_key
+  action.value = 're-pair'
+}
+
+watch([canUpdate, canDelete, () => agent.value?.status], () => {
+  if (!action.value) return
+  const pairing = action.value === 're-pair' || action.value === 'continue-pairing'
+  const canAct =
+    action.value === 'delete'
+      ? canDelete.value
+      : canUpdate.value && (pairing ? agent.value?.status === 'not_paired' : active.value)
+  if (!canAct) closeDialog()
+})
+
+watch(
+  [() => props.organizationId, () => props.agentId],
+  async ([organizationId, agentId], _, onCleanup) => {
+    let current = true
+    let timer: ReturnType<typeof setTimeout>
+    onCleanup(() => {
+      current = false
+      clearTimeout(timer)
+    })
+    agent.value = null
+    closeDialog()
+    error.value = ''
+    try {
+      await store.getAvailableOrganizations()
+      if (!current) return
+      if (!store.availableOrganizations.some((org) => org.id === organizationId)) {
+        error.value = 'Organization not found'
+        return
+      }
+      if (store.currentOrganization?.id !== organizationId)
+        await store.switchOrganization(organizationId)
+    } catch (cause) {
+      if (current) error.value = getErrorMessage(cause, 'Could not load organization')
+      return
+    }
+    async function refresh(refreshPermissions = true): Promise<void> {
+      const previous = agent.value
+      try {
+        const [result] = await Promise.all([
+          api.agents.get(organizationId, agentId),
+          refreshPermissions && store.getAvailableOrganizations(),
+        ])
+        if (!current || agent.value !== previous) return
+        agent.value = result
+        error.value = ''
+      } catch (cause) {
+        if (current && agent.value === previous) {
+          error.value = getErrorMessage(cause, 'Could not load agent')
+          if (isAxiosError(cause) && [401, 403, 404].includes(cause.response?.status ?? 0)) {
+            agent.value = null
+            closeDialog()
+          }
+        }
+      } finally {
+        if (current) timer = setTimeout(refresh, 10_000)
+      }
+    }
+    if (current) await refresh(false)
+  },
+  { immediate: true },
+)
+</script>
+
+<style scoped>
+.agent-page {
+  padding-top: 18px;
+}
+.identity,
+.inline,
+.tab {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.identity {
+  gap: 12px;
+  margin: 12px 0 20px;
+  flex-wrap: wrap;
+}
+.identity h1 {
+  font-size: 18px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.tab {
+  border: none;
+}
+.views {
+  padding: 24px 0 44px;
+  background: transparent;
+}
+.setup-heading {
+  font-size: 20px;
+  font-weight: 500;
+  margin-bottom: 12px;
+}
+.details {
+  margin: 0;
+  padding: 20px;
+  display: grid;
+  grid-template-columns: 100px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px 24px;
+  background: var(--p-card-background);
+  border: 1px solid var(--p-content-border-color);
+  border-radius: 8px;
+  box-shadow: var(--card-shadow);
+  font-size: 14px;
+}
+.details dt,
+.muted,
+.danger-row p {
+  color: var(--p-text-muted-color);
+}
+.details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.inline {
+  flex-wrap: wrap;
+}
+.inline .p-button {
+  margin-block: -6px;
+}
+.inline .first {
+  margin-left: -12px;
+}
+.danger-zone {
+  padding-top: 68px;
+}
+.danger-zone h2 {
+  font-size: 16px;
+  font-weight: 500;
+  margin-bottom: 12px;
+}
+.danger-box {
+  background: var(--p-content-background);
+  border: 1px solid var(--p-button-outlined-warn-border-color);
+  border-radius: 8px;
+}
+.danger-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px;
+}
+.danger-row + .danger-row {
+  border-top: 1px solid var(--p-content-border-color);
+}
+.danger-row > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.danger-row .p-button {
+  flex-shrink: 0;
+}
+.danger-row h3 {
+  font-weight: 500;
+  font-size: inherit;
+}
+</style>

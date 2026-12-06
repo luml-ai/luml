@@ -52,7 +52,13 @@ class OrbitPermission(BaseModel, BaseOrmConfig):
 
 organization_permissions = {
     OrgRole.OWNER: {
-        Resource.AGENT: [Action.LIST, Action.CREATE, Action.UPDATE],
+        Resource.AGENT: [
+            Action.LIST,
+            Action.READ,
+            Action.CREATE,
+            Action.UPDATE,
+            Action.DELETE,
+        ],
         Resource.ORGANIZATION: [Action.READ, Action.UPDATE, Action.DELETE],
         Resource.ORGANIZATION_USER: [
             Action.LIST,
@@ -151,7 +157,13 @@ organization_permissions = {
         Resource.BILLING: [Action.READ, Action.UPDATE],
     },
     OrgRole.ADMIN: {
-        Resource.AGENT: [Action.LIST, Action.CREATE, Action.UPDATE],
+        Resource.AGENT: [
+            Action.LIST,
+            Action.READ,
+            Action.CREATE,
+            Action.UPDATE,
+            Action.DELETE,
+        ],
         Resource.ORGANIZATION: [Action.READ, Action.UPDATE, Action.LEAVE],
         Resource.ORGANIZATION_USER: [
             Action.LIST,
@@ -243,7 +255,7 @@ organization_permissions = {
         ],
     },
     OrgRole.MEMBER: {
-        Resource.AGENT: [Action.LIST],
+        Resource.AGENT: [Action.LIST, Action.READ],
         Resource.ORGANIZATION: [Action.LEAVE],
         Resource.ORBIT: [Action.LIST],
         Resource.RELAY: [Action.LIST, Action.READ],

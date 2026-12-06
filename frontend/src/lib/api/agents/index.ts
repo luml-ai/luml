@@ -8,6 +8,8 @@ export interface CreateAgentPayload {
   bucket_secret_id: string
 }
 
+export type UpdateAgentPayload = Partial<Omit<CreateAgentPayload, 'bucket_secret_id'>>
+
 export interface AgentPairingResponse {
   agent: OrganizationAgent
   pairing_key: string
@@ -19,6 +21,13 @@ export class AgentsApi {
   async list(organizationId: string): Promise<OrganizationAgent[]> {
     const { data } = await this.api.get<OrganizationAgent[]>(
       `/v1/organizations/${organizationId}/agents`,
+    )
+    return data
+  }
+
+  async get(organizationId: string, agentId: string): Promise<OrganizationAgent> {
+    const { data } = await this.api.get<OrganizationAgent>(
+      `/v1/organizations/${organizationId}/agents/${agentId}`,
     )
     return data
   }
@@ -36,5 +45,35 @@ export class AgentsApi {
       `/v1/organizations/${organizationId}/agents/${agentId}/regenerate-key`,
     )
     return data
+  }
+
+  async update(
+    organizationId: string,
+    agentId: string,
+    payload: UpdateAgentPayload,
+  ): Promise<OrganizationAgent> {
+    const { data } = await this.api.patch<OrganizationAgent>(
+      `/v1/organizations/${organizationId}/agents/${agentId}`,
+      payload,
+    )
+    return data
+  }
+
+  async rePair(organizationId: string, agentId: string): Promise<AgentPairingResponse> {
+    const { data } = await this.api.post<AgentPairingResponse>(
+      `/v1/organizations/${organizationId}/agents/${agentId}/re-pair`,
+    )
+    return data
+  }
+
+  async retire(organizationId: string, agentId: string): Promise<OrganizationAgent> {
+    const { data } = await this.api.post<OrganizationAgent>(
+      `/v1/organizations/${organizationId}/agents/${agentId}/retire`,
+    )
+    return data
+  }
+
+  async delete(organizationId: string, agentId: string): Promise<void> {
+    await this.api.delete(`/v1/organizations/${organizationId}/agents/${agentId}`)
   }
 }
