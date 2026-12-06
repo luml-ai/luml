@@ -132,7 +132,15 @@ export interface CreateOrganizationResponse {
   updated_at: Date
 }
 
+export interface OrganizationLimitUsage {
+  name: string
+  label: string
+  used: number
+  limit: number
+}
+
 export interface OrganizationDetails extends Omit<Organization, 'role'> {
+  usage_limits: OrganizationLimitUsage[]
   invites: Omit<Invitation, 'organization'>[]
   members: Member[]
   orbits: Orbit[]

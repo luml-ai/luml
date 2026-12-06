@@ -12,6 +12,7 @@ from luml.models.monitoring import MonitoringLaunchTokenOrm
 from luml.models.orbit import OrbitMembersOrm, OrbitOrm
 from luml.models.orbit_secret import OrbitSecretOrm
 from luml.models.organization import (
+    AgentOrm,
     OrganizationInviteOrm,
     OrganizationMemberOrm,
     OrganizationOrm,
@@ -29,6 +30,7 @@ __all__ = [
     "TimestampMixin",
     "UserOrm",
     "TokenBlackListOrm",
+    "AgentOrm",
     "OrganizationOrm",
     "OwnershipTransferOrm",
     "OrganizationMemberOrm",

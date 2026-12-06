@@ -163,6 +163,13 @@ export function makeOrganizationDetails(overrides: Record<string, unknown> = {})
     invites: [],
     members: [makeMember()],
     orbits: [],
+    usage_limits: [
+      { name: 'members', label: 'users limit per organization', used: 1, limit: 10 },
+      { name: 'orbits', label: 'orbits limit per organization', used: 0, limit: 5 },
+      { name: 'satellites', label: 'satellites limit per organization', used: 0, limit: 3 },
+      { name: 'artifacts', label: 'artifacts limit per organization', used: 0, limit: 100 },
+      { name: 'agents', label: 'agents limit per organization', used: 0, limit: 1 },
+    ],
     members_limit: 10,
     orbits_limit: 5,
     satellites_limit: 3,

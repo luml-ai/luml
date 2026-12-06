@@ -33,6 +33,7 @@ from luml.repositories.base import (
 )
 from luml.repositories.limits import (
     OrganizationResource,
+    registered_limit_usage,
     reserve_organization_slot,
     reserve_user_membership_slot,
 )
@@ -41,6 +42,7 @@ from luml.schemas.organization import (
     OrganizationCreate,
     OrganizationCreateIn,
     OrganizationDetails,
+    OrganizationLimitUsage,
     OrganizationMember,
     OrganizationMemberCreate,
     OrganizationOwnerCreate,
@@ -489,7 +491,7 @@ class UserRepository(RepositoryBase, CrudMixin):
             ]
 
     async def get_organization_details(
-        self, organization_id: UUID
+        self, organization_id: UUID, *, include_usage_limits: bool = False
     ) -> OrganizationDetails | None:
         async with self._get_session() as session:
             result = await session.execute(
@@ -524,6 +526,41 @@ class UserRepository(RepositoryBase, CrudMixin):
             )
             details.members_by_role = get_members_roles_count(db_organization.members)
 
+            if not include_usage_limits:
+                return details
+
+            details.usage_limits = [
+                OrganizationLimitUsage(
+                    name=name,
+                    label=f"{label} limit per organization",
+                    used=used,
+                    limit=limit,
+                )
+                for name, label, used, limit in (
+                    (
+                        "members",
+                        "users",
+                        details.total_members + len(details.invites),
+                        details.members_limit,
+                    ),
+                    ("orbits", "orbits", details.total_orbits, details.orbits_limit),
+                    (
+                        "satellites",
+                        "satellites",
+                        details.total_satellites,
+                        details.satellites_limit,
+                    ),
+                    (
+                        "artifacts",
+                        "artifacts",
+                        details.total_artifacts,
+                        details.artifacts_limit,
+                    ),
+                )
+            ]
+            details.usage_limits.extend(
+                await registered_limit_usage(session, db_organization)
+            )
             return details
 
     async def get_organization_users(

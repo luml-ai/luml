@@ -1,81 +1,21 @@
 <template>
-  <div v-if="organizationStore.organizationDetails" class="limits">
+  <div class="limits">
     <h3 class="limits-title">Monitor usage limits</h3>
     <p class="limits-text">
       Limits are based on the current plan. Upgrades will be available soon.
     </p>
     <div class="items">
-      <div class="item">
+      <div v-for="row in rows" :key="row.name" class="item">
         <UiCircleProgress
-          :progress="
-            (occupiedMemberSlots / organizationStore.organizationDetails.members_limit) * 100
-          "
-          class="progress"
-        ></UiCircleProgress>
-        <div class="item-content">
-          <div class="item-values">
-            {{ occupiedMemberSlots }}/{{ organizationStore.organizationDetails.members_limit }}
-          </div>
-          <div class="item-label">users limit per organization</div>
-          <div v-if="organizationStore.organizationDetails.invites.length" class="item-label">
-            Includes {{ organizationStore.organizationDetails.invites.length }} pending
-            {{ organizationStore.organizationDetails.invites.length === 1 ? 'invite' : 'invites' }}
-          </div>
-        </div>
-      </div>
-      <div class="item">
-        <UiCircleProgress
-          :progress="
-            ((organizationStore.organizationDetails.total_orbits || 0) /
-              organizationStore.organizationDetails.orbits_limit) *
-            100
-          "
-          class="progress"
-        ></UiCircleProgress>
-        <div class="item-content">
-          <div class="item-values">
-            {{ organizationStore.organizationDetails.total_orbits }}/{{
-              organizationStore.organizationDetails.orbits_limit
-            }}
-          </div>
-          <div class="item-label">orbits limit per organization</div>
-        </div>
-      </div>
-      <div class="item">
-        <UiCircleProgress
-          :progress="
-            ((organizationStore.organizationDetails.total_satellites || 0) /
-              organizationStore.organizationDetails.satellites_limit) *
-            100
-          "
+          :progress="row.limit ? Math.min(100, (row.used / row.limit) * 100) : row.used ? 100 : 0"
           class="progress"
         />
         <div class="item-content">
-          <div class="item-values">
-            {{ organizationStore.organizationDetails.total_satellites }}/{{
-              organizationStore.organizationDetails.satellites_limit
-            }}
+          <div class="item-values">{{ row.used }}/{{ row.limit }}</div>
+          <div class="item-label">{{ row.label }}</div>
+          <div v-if="row.name === 'members' && pendingInvites" class="item-label">
+            Includes {{ pendingInvites }} pending {{ pendingInvites === 1 ? 'invite' : 'invites' }}
           </div>
-          <div class="item-label">satellites limit per organization</div>
-        </div>
-      </div>
-
-      <div class="item">
-        <UiCircleProgress
-          :progress="
-            ((organizationStore.organizationDetails.total_artifacts || 0) /
-              organizationStore.organizationDetails.artifacts_limit) *
-            100
-          "
-          class="progress"
-        />
-        <div class="item-content">
-          <div class="item-values">
-            {{ organizationStore.organizationDetails.total_artifacts }}/{{
-              organizationStore.organizationDetails.artifacts_limit
-            }}
-          </div>
-          <div class="item-label">artifacts limit per organization</div>
         </div>
       </div>
     </div>
@@ -83,15 +23,10 @@
 </template>
 
 <script setup lang="ts">
-import { useOrganizationStore } from '@/stores/organization'
-import { computed } from 'vue'
+import type { OrganizationLimitUsage } from '@/lib/api/api.interfaces'
 import UiCircleProgress from '../ui/UiCircleProgress.vue'
 
-const organizationStore = useOrganizationStore()
-const occupiedMemberSlots = computed(() => {
-  const details = organizationStore.organizationDetails
-  return details ? details.members.length + details.invites.length : 0
-})
+defineProps<{ rows: OrganizationLimitUsage[]; pendingInvites?: number }>()
 </script>
 
 <style scoped>

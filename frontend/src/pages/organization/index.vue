@@ -5,7 +5,12 @@
     <OrganizationLocked v-if="!hasPermission"></OrganizationLocked>
     <div v-else class="organization-page">
       <OrganizationInfo class="info"></OrganizationInfo>
-      <OrganizationLimits class="limits"></OrganizationLimits>
+      <OrganizationLimits
+        v-if="organizationStore.organizationDetails"
+        class="limits"
+        :rows="organizationStore.usageLimits"
+        :pending-invites="organizationStore.organizationDetails.invites.length"
+      />
       <ExtensionOutlet
         name="organization-page-summary"
         :organization-id="organizationStore.currentOrganization.id"

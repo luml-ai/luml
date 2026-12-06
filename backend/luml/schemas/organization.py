@@ -141,7 +141,15 @@ class OrganizationOwnerCreate(BaseModel):
         return value
 
 
+class OrganizationLimitUsage(BaseModel):
+    name: str
+    label: str
+    used: int = Field(ge=0, strict=True)
+    limit: int = Field(ge=0)
+
+
 class OrganizationDetails(Organization):
+    usage_limits: list[OrganizationLimitUsage] = Field(default_factory=list)
     invites: list[OrganizationInvite]
     members: list[OrganizationMember]
     orbits: list[Orbit]

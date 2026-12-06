@@ -1,9 +1,11 @@
 import uuid
 from collections.abc import Sequence
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from pydantic import EmailStr
-from sqlalchemy import UUID, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import UUID, DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from luml.models import BucketSecretOrm
@@ -45,6 +47,10 @@ class OrganizationOrm(TimestampMixin, Base):
         Integer, nullable=False, server_default="5"
     )
 
+    registered_limit_overrides: Mapped[dict[str, int]] = mapped_column(
+        JSONB, server_default="{}"
+    )
+
     members: Mapped[list[OrganizationMemberOrm]] = relationship(
         back_populates="organization", cascade="all, delete, delete-orphan"
     )
@@ -66,6 +72,16 @@ class OrganizationOrm(TimestampMixin, Base):
 
     def to_organization_details(self) -> OrganizationDetails:
         return OrganizationDetails.model_validate(self)
+
+
+class AgentOrm(Base):
+    __tablename__ = "agents"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class OrganizationMemberOrm(TimestampMixin, Base):

@@ -23,6 +23,16 @@ export const useOrganizationStore = defineStore('organization', () => {
   let organizationRequestId = 0
   let detailsRequestId = 0
 
+  const usageLimits = computed(() => {
+    const details = organizationDetails.value
+    if (!details) return []
+    return details.usage_limits.map((row) =>
+      row.name === 'members'
+        ? { ...row, used: details.members.length + details.invites.length }
+        : row,
+    )
+  })
+
   const currentOrganization = computed(() => {
     return (
       availableOrganizations.value.find(
@@ -240,6 +250,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     currentOrganization,
     loading,
     organizationDetails,
+    usageLimits,
     switchOrganization,
     getAvailableOrganizations,
     createOrganization,
