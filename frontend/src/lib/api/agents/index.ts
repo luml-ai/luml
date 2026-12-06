@@ -1,5 +1,5 @@
 import type { AxiosInstance } from 'axios'
-import type { AgentCharacter, AgentColor, OrganizationAgent } from './interfaces'
+import type { AgentCharacter, AgentColor, AgentOrbit, OrganizationAgent } from './interfaces'
 
 export interface CreateAgentPayload {
   name: string
@@ -32,6 +32,21 @@ export class AgentsApi {
       `/v1/organizations/${organizationId}/agents/${agentId}`,
     )
     return data
+  }
+
+  async listOrbits(organizationId: string, agentId: string): Promise<AgentOrbit[]> {
+    const { data } = await this.api.get<AgentOrbit[]>(
+      `/v1/organizations/${organizationId}/agents/${agentId}/orbits`,
+    )
+    return data
+  }
+
+  async addToOrbit(organizationId: string, agentId: string, orbitId: string): Promise<void> {
+    await this.api.put(`/v1/organizations/${organizationId}/orbits/${orbitId}/agents/${agentId}`)
+  }
+
+  async removeFromOrbit(organizationId: string, agentId: string, orbitId: string): Promise<void> {
+    await this.api.delete(`/v1/organizations/${organizationId}/orbits/${orbitId}/agents/${agentId}`)
   }
 
   async getRole(organizationId: string, agentId: string): Promise<string> {

@@ -10,7 +10,11 @@
         :pending-invites="orgStore.organizationDetails?.invites.length"
       />
       <OrganizationTabs />
-      <OrganizationMembers class="members">
+      <template v-if="scene.orbits">
+        <OrganizationOrbits class="members" />
+        <ConfirmDialog style="width: 21.75rem" />
+      </template>
+      <OrganizationMembers v-else class="members">
         <template v-if="memberLimitReached" #invite-member>
           <Button disabled>Invite member <Plus :size="14" /></Button>
         </template>
@@ -23,16 +27,18 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { spyOn } from 'storybook/test'
-import { Button, useToast } from 'primevue'
+import { Button, ConfirmDialog, useToast } from 'primevue'
 import { Plus } from '@lucide/vue'
 import { SIDEBAR_SECTIONS } from '@/constants/constants'
 import AgentProfilePage from '@/pages/organization/AgentProfilePage.vue'
 import OrganizationInfo from '@/components/organizations/OrganizationInfo.vue'
 import OrganizationLimits from '@/components/organizations/OrganizationLimits.vue'
 import OrganizationMembers from '@/components/organizations/OrganizationMembers.vue'
+import OrganizationOrbits from '@/components/organizations/OrganizationOrbits.vue'
+import { orbitStoryMocks } from './orbitMocks'
 import OrganizationTabs from '@/components/organizations/OrganizationTabs.vue'
 import type { AgentPairingResponse } from '@/lib/api/agents'
-import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
+import type { AgentOrbit, OrganizationAgent } from '@/lib/api/agents/interfaces'
 import { useOrganizationStore } from '@/stores/organization'
 import { useOrbitsStore } from '@/stores/orbits'
 import { api } from '@/lib/api'
@@ -77,7 +83,42 @@ const roles = new Map(
 )
 const toast = useToast()
 const showToast = toast.add
+const agentMemberships = new Map<string, AgentOrbit[]>()
+for (const agent of agents) {
+  if (agent.name === 'Orbie' && agent.status !== 'retired' && props.scene.profile !== 'new') {
+    agentMemberships.set(
+      agent.id,
+      details.orbits.slice(0, 2).map((orbit, index) => ({
+        id: orbit.id,
+        name: orbit.name,
+        added_at: `2026-11-0${index + 2}T12:00:00Z`,
+      })),
+    )
+  }
+}
 const mocks = [
+  ...orbitStoryMocks(details, agents, agentMemberships),
+  spyOn(api, 'getOrganizationOrbits').mockResolvedValue(details.orbits),
+  spyOn(api.agents, 'listOrbits').mockImplementation(async (_, id) => [
+    ...(agentMemberships.get(id) ?? []),
+  ]),
+  spyOn(api.agents, 'addToOrbit').mockImplementation(async (_, id, orbitId) => {
+    const orbit = orbitStore.orbitsList.find((item) => item.id === orbitId)
+    if (!orbit) throw new Error('Orbit not found')
+    const memberships = agentMemberships.get(id) ?? []
+    if (!memberships.some((item) => item.id === orbitId)) {
+      agentMemberships.set(id, [
+        ...memberships,
+        { id: orbit.id, name: orbit.name, added_at: '2026-11-12T12:00:00Z' },
+      ])
+    }
+  }),
+  spyOn(api.agents, 'removeFromOrbit').mockImplementation(async (_, id, orbitId) => {
+    agentMemberships.set(
+      id,
+      (agentMemberships.get(id) ?? []).filter((item) => item.id !== orbitId),
+    )
+  }),
   spyOn(toast, 'add').mockImplementation((message) =>
     showToast(message.group === 'agent-role' ? { ...message, life: undefined } : message),
   ),
@@ -139,6 +180,7 @@ const mocks = [
   spyOn(api.agents, 'retire').mockImplementation(async (org, id) => {
     const agent = findAgent(org, id)
     agent.status = 'retired'
+    agentMemberships.delete(id)
     return { ...agent }
   }),
   spyOn(api.agents, 'delete').mockImplementation(async (org, id) => {
@@ -149,7 +191,7 @@ const mocks = [
 orgStore.availableOrganizations = [organization]
 orgStore.setCurrentOrganizationId(organization.id)
 orgStore.organizationDetails = details
-orbitStore.orbitsList = details.orbits
+orbitStore.orbitsList = [...details.orbits]
 orbitStore.currentOrbitId = props.scene.noBucket ? null : orbit.id
 
 const emptyView = { render: () => null }
@@ -177,7 +219,10 @@ for (const name of routes) {
 }
 const initialRoute = props.scene.profile
   ? { name: 'agent-profile', params: { organizationId: organization.id, agentId: agents[0]!.id } }
-  : { name: 'organization-members', params: { id: organization.id } }
+  : {
+      name: props.scene.orbits ? 'organization-orbits' : 'organization-members',
+      params: { id: organization.id },
+    }
 void router.replace(initialRoute).then(() => {
   ready.value = true
 })

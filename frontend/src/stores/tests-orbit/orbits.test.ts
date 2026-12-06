@@ -44,7 +44,7 @@ const baseOrbit: Orbit = {
   total_artifacts: 0,
   permissions: {
     orbit: PermissionEnum.read,
-    orbit_user: PermissionEnum.read,
+    orbit_user: [PermissionEnum.read],
     artifact: PermissionEnum.create,
     collection: PermissionEnum.create,
     track: PermissionEnum.create,
@@ -81,6 +81,7 @@ const createMockMember = (
 const createMockOrbitDetails = (id: string, overrides: Partial<OrbitDetails> = {}): OrbitDetails =>
   ({
     ...createMockOrbit(id),
+    agents: [],
     members: overrides.members ?? [
       createMockMember(
         '22222222-2222-2222-2222-222222222222',
@@ -467,7 +468,7 @@ describe('OrbitsStore', () => {
     it('setCurrentOrbitDetails works', () => {
       const perm = {
         orbit: PermissionEnum.read,
-        orbit_user: PermissionEnum.update,
+        orbit_user: [PermissionEnum.update],
         artifact: PermissionEnum.create,
         collection: PermissionEnum.delete,
         track: PermissionEnum.create,

@@ -3,9 +3,37 @@ from uuid import UUID
 from fastapi import status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 from luml.infra.exceptions import ApplicationError, AuthError, NotFoundError
 from luml.models import AgentOrm
+
+
+def require_active(agent: AgentOrm) -> None:
+    if agent.retired_at is not None or agent.paired_at is None:
+        raise ApplicationError(
+            "Only a paired, active agent can be changed", status.HTTP_409_CONFLICT
+        )
+
+
+async def lock_active_agents(
+    session: AsyncSession, organization_id: UUID, agent_ids: set[UUID]
+) -> None:
+    agents = (
+        await session.scalars(
+            select(AgentOrm)
+            .options(load_only(AgentOrm.paired_at, AgentOrm.retired_at))
+            .where(
+                AgentOrm.organization_id == organization_id, AgentOrm.id.in_(agent_ids)
+            )
+            .order_by(AgentOrm.id)
+            .with_for_update()
+        )
+    ).all()
+    if len(agents) != len(agent_ids):
+        raise NotFoundError("Agent not found")
+    for agent in agents:
+        require_active(agent)
 
 
 async def agent_for_key(

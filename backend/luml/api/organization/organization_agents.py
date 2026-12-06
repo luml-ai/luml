@@ -3,9 +3,11 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request, Response, status
 
 from luml.handlers.agents import AgentHandler
+from luml.handlers.orbits import OrbitHandler
 from luml.infra.dependencies import UserAuthentication
 from luml.infra.endpoint_responses import endpoint_responses
 from luml.schemas.agent import Agent, AgentCreateIn, AgentPairingKey, AgentUpdateIn
+from luml.schemas.orbit import AgentOrbit
 
 agents_router = APIRouter(
     prefix="/{organization_id}/agents",
@@ -14,6 +16,7 @@ agents_router = APIRouter(
     tags=["organizations-agents"],
 )
 agent_handler = AgentHandler()
+orbit_handler = OrbitHandler()
 
 
 @agents_router.get("")
@@ -56,6 +59,15 @@ async def update_agent(
 @agents_router.get("/{agent_id}/role")
 async def get_role(request: Request, organization_id: UUID, agent_id: UUID) -> str:
     return await agent_handler.get_role(request.user.id, organization_id, agent_id)
+
+
+@agents_router.get("/{agent_id}/orbits")
+async def get_agent_orbits(
+    request: Request, organization_id: UUID, agent_id: UUID
+) -> list[AgentOrbit]:
+    return await orbit_handler.get_agent_orbits(
+        request.user.id, organization_id, agent_id
+    )
 
 
 @agents_router.post("/{agent_id}/re-pair")

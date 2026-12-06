@@ -1,5 +1,6 @@
 import type { OrbitRoleEnum } from '@/components/orbits/orbits.interfaces'
 import { OrganizationRoleEnum } from '@/components/organizations/organization.interfaces'
+import type { OrganizationAgent } from './agents/interfaces'
 
 export interface BaseDetailResponse {
   detail: string
@@ -194,6 +195,7 @@ export interface CreateOrbitPayload {
   name: string
   bucket_secret_id: string
   relay_id?: string | null
+  agent_ids?: string[]
   members: {
     user_id: string
     role: OrbitRoleEnum
@@ -216,6 +218,7 @@ export interface AddMemberToOrbitPayload {
 
 export interface OrbitDetails extends Orbit {
   members: OrbitMember[]
+  agents: OrganizationAgent[]
 }
 
 export interface OrbitMember extends Omit<Member, 'organization_id' | 'role'> {
@@ -240,7 +243,7 @@ export interface OrganizationPermissions {
 
 export interface OrbitPermissions {
   orbit: Omit<PermissionEnum, PermissionEnum.deploy>
-  orbit_user: Omit<PermissionEnum, PermissionEnum.deploy>
+  orbit_user?: PermissionEnum[]
   artifact: PermissionEnum
   collection: PermissionEnum
   track: PermissionEnum

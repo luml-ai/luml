@@ -12,6 +12,7 @@ import { BucketTypeEnum, type BucketSecret } from '@/lib/api/bucket-secrets/inte
 
 export interface OrganizationScene {
   role?: string
+  orbits?: boolean
   narrow?: boolean
   plan?: 'light' | 'plus' | 'pro' | 'scale'
   many?: boolean
@@ -85,7 +86,7 @@ export function sceneData(scene: OrganizationScene) {
         PermissionEnum.delete,
       ],
       organization: [PermissionEnum.read],
-      orbit: [],
+      orbit: scene.orbits ? [PermissionEnum.create] : [],
     } as unknown as Organization['permissions'],
   }
   const bucket: BucketSecret = {
@@ -101,7 +102,14 @@ export function sceneData(scene: OrganizationScene) {
     updated_at: created,
     orbits: [],
   }
-  const orbit = { id: 'churn', name: 'Churn prediction', organization_id: id } as Orbit
+  const orbit = {
+    id: 'churn',
+    name: 'Churn prediction',
+    organization_id: id,
+    created_at: created,
+    total_members: 3,
+    bucket_secret_id: bucket.id,
+  } as Orbit
   const base = { organization_id: id, bucket_secret_id: bucket.id }
   const newAgent = { ...notPairedAgent, ...base }
   const roster = [orbie, lumen, codie].map((agent) => ({
@@ -144,7 +152,34 @@ export function sceneData(scene: OrganizationScene) {
     ...organization,
     members,
     invites: [],
-    orbits: scene.noBucket ? [] : [orbit],
+    orbits: scene.noBucket
+      ? []
+      : scene.profile
+        ? [
+            orbit,
+            { ...orbit, id: 'demand', name: 'Demand forecast' },
+            { ...orbit, id: 'fraud', name: 'Fraud detection' },
+            { ...orbit, id: 'pricing', name: 'Pricing models' },
+            { ...orbit, id: 'support', name: 'Support triage' },
+          ]
+        : scene.orbits
+          ? [
+              orbit,
+              {
+                ...orbit,
+                id: 'demand',
+                name: 'Demand forecasting',
+                created_at: new Date('2026-07-28T12:00:00Z'),
+              },
+              {
+                ...orbit,
+                id: 'fraud',
+                name: 'Fraud detection',
+                total_members: 2,
+                created_at: new Date('2026-08-04T12:00:00Z'),
+              },
+            ]
+          : [orbit],
     total_members: count,
     members_limit: users,
     orbits_limit: orbits,

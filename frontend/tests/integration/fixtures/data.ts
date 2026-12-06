@@ -213,6 +213,7 @@ export function makeOrbitDetails(overrides: Record<string, unknown> = {}) {
   return {
     ...makeOrbit(),
     members: [],
+    agents: [],
     ...overrides,
   }
 }

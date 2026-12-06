@@ -32,7 +32,7 @@ def _new_pairing_key() -> tuple[str, str]:
     return key, _key_hash(key)
 
 
-async def _update_presence(agents: list[Agent]) -> None:
+async def update_agent_presence(agents: list[Agent]) -> None:
     connected = await connected_agents([a.id for a in agents if a.status == "offline"])
     for agent in agents:
         if agent.id in connected:
@@ -59,7 +59,7 @@ class AgentHandler:
 
     async def get_setup(self, agent: AuthAgent) -> AgentSetup:
         setup = await self._repository.get_setup(agent.key_hash)
-        await _update_presence([setup])
+        await update_agent_presence([setup])
         return setup
 
     async def list_agents(self, user_id: UUID, organization_id: UUID) -> list[Agent]:
@@ -67,7 +67,7 @@ class AgentHandler:
             organization_id, user_id, Resource.AGENT, Action.LIST
         )
         agents = await self._repository.list_agents(organization_id)
-        await _update_presence(agents)
+        await update_agent_presence(agents)
         return agents
 
     async def get_agent(
@@ -77,7 +77,7 @@ class AgentHandler:
             organization_id, user_id, Resource.AGENT, Action.READ
         )
         agent = await self._repository.get_agent(organization_id, agent_id)
-        await _update_presence([agent])
+        await update_agent_presence([agent])
         return agent
 
     async def get_role(
@@ -95,7 +95,7 @@ class AgentHandler:
             organization_id, user_id, Resource.AGENT, Action.UPDATE
         )
         agent = await self._repository.update_agent(organization_id, agent_id, data)
-        await _update_presence([agent])
+        await update_agent_presence([agent])
         return agent
 
     async def retire(

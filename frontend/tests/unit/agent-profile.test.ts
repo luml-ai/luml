@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/vue'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/vue'
 import { flushPromises } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import PrimeVue from 'primevue/config'
@@ -24,12 +24,21 @@ const overviewExtension = defineComponent(
 )
 
 beforeEach(() => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  )
   vi.spyOn(api, 'getOrganizations').mockResolvedValue([organization])
 })
 
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   vi.useRealTimers()
 })
 
@@ -49,8 +58,6 @@ function renderProfile() {
       stubs: {
         UiPageLoader: true,
         UiId: true,
-        TabList: { template: '<div><slot /></div>' },
-        Tab: true,
       },
       provide: {
         [outletRegistryKey as symbol]: new Map<string, Component[]>([
@@ -132,5 +139,26 @@ it('shows a read-only Overview after an admin is demoted while viewing the profi
   await vi.advanceTimersByTimeAsync(10_000)
   expect(screen.getByRole('heading', { name: agent.name })).toBeTruthy()
   expect(screen.getByText(`${agent.name}: read-only`)).toBeTruthy()
+  expect(screen.queryByRole('tab', { name: 'Orbits' })).toBeNull()
   for (const name of actions) expect(screen.queryByRole('button', { name })).toBeNull()
+})
+
+it('closes the orbit confirmation and reloads memberships when the agent retires', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(api.agents, 'get')
+    .mockResolvedValueOnce(agent)
+    .mockResolvedValue({ ...agent, status: 'retired' })
+  vi.spyOn(api.agents, 'listOrbits')
+    .mockResolvedValueOnce([{ id: 'churn', name: 'Churn prediction', added_at: agent.created_at }])
+    .mockResolvedValue([])
+  renderProfile()
+  await flushPromises()
+  await fireEvent.click(screen.getByRole('tab', { name: 'Orbits' }))
+  await flushPromises()
+  await fireEvent.click(screen.getByRole('button', { name: 'Remove from orbit' }))
+  expect(screen.getByRole('dialog')).toBeTruthy()
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Add to orbit' })).toBeNull()
+  expect(screen.getByText('Not in any orbit.')).toBeTruthy()
 })

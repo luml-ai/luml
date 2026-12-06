@@ -3,10 +3,14 @@ import { test, expect } from './fixtures/test'
 import type { ApiMocks } from './fixtures/api-mocks'
 import {
   ORG_ID,
+  ORBIT_ID,
+  ORBIT_ID_2,
   BUCKET_ID,
   USER_FIXTURE,
   makeBucketSecret,
   makeMember,
+  makeOrbit,
+  makeOrbitDetails,
   makeOrganization,
   makeOrganizationDetails,
 } from './fixtures/data'
@@ -165,6 +169,10 @@ test('member can reach the read-only agent list without reading restricted data'
     restricted.push('role')
     return { status: 403 }
   })
+  await apiMocks.get(agentsPath + '/' + agent.id + '/orbits', () => {
+    restricted.push('agent orbits')
+    return { status: 403 }
+  })
   await apiMocks.get(agentsPath, [agent])
   await apiMocks.get(agentsPath + '/' + agent.id, {
     ...agent,
@@ -190,6 +198,7 @@ test('member can reach the read-only agent list without reading restricted data'
   await expect(page.getByText(/Last seen/)).toBeVisible()
   await expect(page.getByText('memory (v1)', { exact: true })).toBeVisible()
   await expect(page.getByRole('tab', { name: 'Role' })).toHaveCount(0)
+  await expect(page.getByRole('tab', { name: 'Orbits' })).toHaveCount(0)
   await expect(page.getByText('Danger zone')).toHaveCount(0)
   await expect(
     page.getByRole('button', { name: /Edit agent|Re-pair|Continue pairing/ }),
@@ -436,5 +445,98 @@ for (const status of ['not_paired', 'retired']) {
     await expect(editor).toHaveAttribute('readonly', '')
     await expect(editor).toHaveAttribute('placeholder', 'No Role')
     await expect(page.getByRole('button', { name: /Import file|Save changes/ })).toHaveCount(0)
+  })
+}
+
+for (const orgRole of ['admin', 'member'] as const) {
+  const manager = orgRole === 'admin' ? 'organization admin' : 'orbit admin'
+  test(`an ${manager} manages agent memberships from the profile and the orbit`, async ({
+    page,
+    apiMocks,
+  }) => {
+    await setupOrganization(apiMocks, orgRole)
+    const active = { ...agent, status: 'offline', harness: 'mock', capabilities: {} }
+    const orbit = makeOrbit()
+    const otherOrbit = makeOrbit({
+      id: ORBIT_ID_2,
+      name: 'Research',
+      role: 'member',
+      permissions: { orbit: ['read', 'list'] },
+    })
+    let joined = false
+    const orbitPath = orgPath + '/orbits/' + ORBIT_ID
+    const profilePath = agentsPath + '/' + agent.id
+    const membership = orbitPath + '/agents/' + agent.id
+    await apiMocks.get(agentsPath, [active])
+    await apiMocks.get(profilePath, active)
+    await apiMocks.get(profilePath + '/orbits', () =>
+      joined ? [{ id: orbit.id, name: orbit.name, added_at: agent.created_at }] : [],
+    )
+    await apiMocks.get(orgPath + '/orbits', [orbit, otherOrbit])
+    if (orgRole === 'admin') {
+      await apiMocks.get(orgPath, makeOrganizationDetails({ orbits: [orbit, otherOrbit] }))
+    }
+    await apiMocks.get(orbitPath, () =>
+      makeOrbitDetails({ agents: joined ? [active] : [], total_members: joined ? 2 : 1 }),
+    )
+    await apiMocks.put(membership, () => {
+      joined = true
+      return { status: 204 }
+    })
+    await apiMocks.delete(membership, () => {
+      joined = false
+      return { status: 204 }
+    })
+
+    await page.goto(`/organization/${ORG_ID}/agent/${agent.id}`)
+    await page.getByRole('tab', { name: 'Orbits' }).click()
+    await page.getByRole('button', { name: 'Add to orbit' }).click()
+    const add = page.getByRole('dialog', { name: 'Add to orbit' })
+    await add.getByText('Select orbits', { exact: true }).click()
+    if (orgRole === 'member') {
+      await expect(page.getByRole('option', { name: 'Research' })).toHaveCount(0)
+    }
+    await page.getByRole('option', { name: orbit.name }).click()
+    await page.keyboard.press('Escape')
+    await add.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Orbits (1)' })).toBeVisible()
+    expect(joined).toBe(true)
+    await page.getByRole('button', { name: 'Remove from orbit' }).click()
+    const confirmation = page.getByText(`Remove ${agent.name} from ${orbit.name}?`, { exact: true })
+    await expect(confirmation).toBeVisible()
+    await page.getByRole('button', { name: 'Remove', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Orbits (0)' })).toBeVisible()
+    expect(joined).toBe(false)
+
+    if (orgRole === 'admin') {
+      await page.goto(`/organization/${ORG_ID}/orbits-list`)
+      await page.getByRole('button', { name: `Manage members of ${orbit.name}` }).click()
+    } else {
+      await page.locator('.orbit-popover-wrapper .menu-link').click()
+      await page.getByRole('button', { name: 'Manage Orbit Members' }).click()
+    }
+    const manage = page.getByRole('dialog', { name: 'Manage Orbit Members' })
+    await manage.getByPlaceholder('Search users and agents in organization').fill(agent.name)
+    await page
+      .getByRole('listbox', { name: 'Option List' })
+      .getByRole('option', { name: agent.name })
+      .click()
+    await manage.getByRole('button', { name: 'Add members' }).click()
+    const row = manage.locator('.table-row').filter({ hasText: agent.name })
+    await expect(row).toBeVisible()
+    await expect(row.getByRole('combobox')).toHaveCount(0)
+    expect(joined).toBe(true)
+    const memberCount = page
+      .locator('.users-list .row')
+      .filter({ hasText: orbit.name })
+      .locator('.cell')
+      .nth(1)
+    if (orgRole === 'admin') await expect(memberCount).toHaveText('2')
+    await row.getByRole('button').click()
+    await expect(confirmation).toBeVisible()
+    await page.getByRole('button', { name: 'Remove', exact: true }).click()
+    await expect(row).toHaveCount(0)
+    if (orgRole === 'admin') await expect(memberCount).toHaveText('1')
+    expect(joined).toBe(false)
   })
 }

@@ -34,6 +34,7 @@
         <TabList :pt="{ tabList: { style: 'border-width: 0 0 1px' } }">
           <Tab value="overview" class="tab"><LayoutDashboard :size="14" /> Overview</Tab>
           <Tab v-if="canUpdate" value="role" class="tab"><FileUser :size="14" /> Role</Tab>
+          <Tab v-if="canManageOrbits" value="orbits" class="tab"><Orbit :size="14" /> Orbits</Tab>
         </TabList>
         <TabPanels class="views">
           <TabPanel value="overview">
@@ -138,6 +139,15 @@
               <AgentRole v-if="tab === 'role'" :agent="agent" :read-only="!active" />
             </KeepAlive>
           </TabPanel>
+          <TabPanel v-if="canManageOrbits" value="orbits">
+            <AgentOrbits
+              v-if="tab === 'orbits'"
+              :key="active ? agent.id : `${agent.id}-${agent.status}`"
+              :agent="agent"
+              :manageable-orbits="manageableOrbits"
+              :organization-admin="canUpdate"
+            />
+          </TabPanel>
         </TabPanels>
       </Tabs>
       <AgentProfileDialog
@@ -160,16 +170,19 @@ import { computed, ref, watch } from 'vue'
 import { isAxiosError } from 'axios'
 import { useRouter } from 'vue-router'
 import { Breadcrumb, Button, Tab, TabList, TabPanel, TabPanels, Tabs } from 'primevue'
-import { FileUser, LayoutDashboard, PenLine } from '@lucide/vue'
+import { FileUser, LayoutDashboard, Orbit, PenLine } from '@lucide/vue'
 import { api } from '@/lib/api'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
 import type { AgentPairingResponse } from '@/lib/api/agents'
 import { useOrganizationStore } from '@/stores/organization'
+import { useOrbitsStore } from '@/stores/orbits'
+import { OrbitRoleEnum } from '@/components/orbits/orbits.interfaces'
 import { getErrorMessage } from '@/helpers/helpers'
 import AgentAvatar from '@/components/agents/AgentAvatar.vue'
 import AgentStatus from '@/components/agents/AgentStatus.vue'
 import AgentRole from '@/components/agents/AgentRole.vue'
+import AgentOrbits from '@/components/agents/AgentOrbits.vue'
 import AgentProfileDialog, {
   type AgentProfileAction,
 } from '@/components/agents/AgentProfileDialog.vue'
@@ -180,6 +193,7 @@ import ExtensionOutlet from '@/extensions/ExtensionOutlet.vue'
 const props = defineProps<{ organizationId: string; agentId: string }>()
 const router = useRouter()
 const store = useOrganizationStore()
+const orbitsStore = useOrbitsStore()
 const agent = ref<OrganizationAgent | null>(null)
 const tab = ref('overview')
 const action = ref<AgentProfileAction | null>(null)
@@ -193,6 +207,19 @@ const permissions = computed(() =>
 )
 const canUpdate = computed(() => permissions.value.includes(PermissionEnum.update))
 const canDelete = computed(() => permissions.value.includes(PermissionEnum.delete))
+const manageableOrbits = computed(() =>
+  orbitsStore.orbitsList.filter(
+    (orbit) =>
+      orbit.organization_id === props.organizationId &&
+      (canUpdate.value || orbit.role === OrbitRoleEnum.admin),
+  ),
+)
+const canManageOrbits = computed(
+  () =>
+    store.currentOrganization?.id === props.organizationId &&
+    !store.readOnlyReason &&
+    (canUpdate.value || manageableOrbits.value.length > 0),
+)
 const breadcrumbs = computed(() => [
   { label: store.currentOrganization?.name, route: `/organization/${props.organizationId}` },
   { label: agent.value?.name },
@@ -219,8 +246,12 @@ function rePaired(response: AgentPairingResponse): void {
   action.value = 're-pair'
 }
 
-watch([canUpdate, canDelete, () => agent.value?.status], () => {
-  if (!canUpdate.value) tab.value = 'overview'
+watch([canUpdate, canDelete, canManageOrbits, () => agent.value?.status], () => {
+  if (
+    (tab.value === 'role' && !canUpdate.value) ||
+    (tab.value === 'orbits' && !canManageOrbits.value)
+  )
+    tab.value = 'overview'
   if (!action.value) return
   const pairing = action.value === 're-pair' || action.value === 'continue-pairing'
   const canAct =

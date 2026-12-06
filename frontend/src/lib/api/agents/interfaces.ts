@@ -5,6 +5,12 @@ export type AgentCharacter = (typeof AGENT_CHARACTERS)[number]
 export type AgentColor = (typeof AGENT_COLORS)[number]
 export type AgentStatusValue = 'not_paired' | 'online' | 'offline' | 'retired'
 
+export interface AgentOrbit {
+  id: string
+  name: string
+  added_at: string
+}
+
 export interface OrganizationAgent {
   id: string
   organization_id: string

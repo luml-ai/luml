@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import status
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import defer
 
 from luml.infra import agent_gateway
@@ -10,8 +10,12 @@ from luml.infra.exceptions import (
     ApplicationError,
     BucketSecretNotFoundError,
 )
-from luml.models import AgentOrm, BucketSecretOrm
-from luml.repositories.agent_access import agent_for_key, organization_agent
+from luml.models import AgentOrm, BucketSecretOrm, OrbitAgentOrm
+from luml.repositories.agent_access import (
+    agent_for_key,
+    organization_agent,
+    require_active,
+)
 from luml.repositories.agent_messages import stage_message
 from luml.repositories.base import RepositoryBase
 from luml.repositories.limits import reserve_registered_organization_slot
@@ -22,13 +26,6 @@ from luml.schemas.agent import (
     AgentSetup,
     AgentUpdateIn,
 )
-
-
-def _require_active(agent: AgentOrm) -> None:
-    if agent.retired_at is not None or agent.paired_at is None:
-        raise ApplicationError(
-            "Only a paired, active agent can be changed", status.HTTP_409_CONFLICT
-        )
 
 
 class AgentRepository(RepositoryBase):
@@ -45,7 +42,7 @@ class AgentRepository(RepositoryBase):
             agent = await organization_agent(
                 session, organization_id, agent_id, lock=True
             )
-            _require_active(agent)
+            require_active(agent)
             for name, value in data.model_dump(exclude_unset=True).items():
                 setattr(agent, name, value)
             changed = session.is_modified(agent)
@@ -68,7 +65,7 @@ class AgentRepository(RepositoryBase):
             agent = await organization_agent(
                 session, organization_id, agent_id, lock=True
             )
-            _require_active(agent)
+            require_active(agent)
             previous_key_hash = agent.api_key_hash
             agent.api_key_hash = key_hash
             agent.paired_at = None
@@ -88,6 +85,9 @@ class AgentRepository(RepositoryBase):
                 )
             agent.retired_at = datetime.now(UTC)
             agent.api_key_hash = None
+            await session.execute(
+                delete(OrbitAgentOrm).where(OrbitAgentOrm.agent_id == agent_id)
+            )
             return Agent.model_validate(agent)
 
     async def delete(self, organization_id: UUID, agent_id: UUID) -> None:
