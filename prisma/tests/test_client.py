@@ -12,8 +12,8 @@ from luml_prisma.harness import MockHarness
 from luml_prisma.version import __version__
 
 
-def test_each_agent_retains_its_own_identity_and_memory(tmp_path: Path) -> None:
-    def start_agent(name: str) -> None:
+async def test_each_agent_retains_its_own_identity_and_memory(tmp_path: Path) -> None:
+    async def start_agent(name: str) -> None:
         path = tmp_path / name / "identity.json"
         identity = Identity("https://platform.example", f"pair_{name}")
         harness = MockHarness(name, {}, path.parent / "memory")
@@ -30,72 +30,80 @@ def test_each_agent_retains_its_own_identity_and_memory(tmp_path: Path) -> None:
                     "capabilities": {},
                 }
                 return httpx2.Response(200)
+            if request.url.path == "/setup":
+                return httpx2.Response(200, json={"name": name})
             return httpx2.Response(401)
 
-        with (
-            httpx2.Client(
-                base_url=identity.platform_url,
-                headers={"Authorization": f"Bearer {identity.key}"},
-                transport=httpx2.MockTransport(respond),
-            ) as client,
-            pytest.raises(ValueError, match="HTTP 401"),
-        ):
-            run(client, harness, identity, path)
-        assert calls == ["/pair", "/poll"]
+        async with httpx2.AsyncClient(
+            base_url=identity.platform_url,
+            headers={"Authorization": f"Bearer {identity.key}"},
+            transport=httpx2.MockTransport(respond),
+        ) as client:
+            with pytest.raises(ValueError, match="HTTP 401"):
+                await run(client, harness, identity, path)
+        assert [path for path in calls if path != "/gateway"] == [
+            "/pair",
+            "/setup",
+            "/poll",
+        ]
+        assert harness.setup == {"name": name}
         assert Identity.load(path) == identity
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
         (harness.memory / "marker").write_text(name)
 
-    start_agent("first")
-    start_agent("second")
+    await start_agent("first")
+    await start_agent("second")
     assert (tmp_path / "first/memory/marker").read_text() == "first"
     assert (tmp_path / "second/memory/marker").read_text() == "second"
 
 
-def test_redeclares_and_resumes_after_transient_failures(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_redeclares_and_resumes_after_transient_failures(tmp_path: Path) -> None:
     paths: list[str] = []
-    statuses = iter([503, 200, 204, 0, 200, 403])
+    statuses = iter([503, 200, 200, 204, 0, 200, 200, 403])
+    setups = iter(["initial", "changed offline"])
 
     def respond(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/gateway":
+            return httpx2.Response(204)
         paths.append(request.url.path)
         code = next(statuses)
         if not code:
             raise httpx2.ConnectError("unavailable")
+        if request.url.path == "/setup":
+            return httpx2.Response(code, json={"name": next(setups)})
         return httpx2.Response(code)
 
-    pauses: list[float] = []
-    monkeypatch.setattr("luml_prisma.client.time.sleep", pauses.append)
     identity = Identity("https://platform.example", "pair_first")
-    with (
-        httpx2.Client(
-            base_url=identity.platform_url, transport=httpx2.MockTransport(respond)
-        ) as client,
-        pytest.raises(ValueError, match="HTTP 403"),
-    ):
-        run(
-            client,
-            MockHarness("mock", {}, tmp_path / "memory"),
-            identity,
-            tmp_path / "identity.json",
-        )
-    assert paths == ["/pair", "/pair", "/poll", "/poll", "/pair", "/poll"]
-    assert len(pauses) == 3
-    assert all(pause > 0 for pause in pauses)
+    harness = MockHarness("mock", {}, tmp_path / "memory")
+    async with httpx2.AsyncClient(
+        base_url=identity.platform_url, transport=httpx2.MockTransport(respond)
+    ) as client:
+        with pytest.raises(ValueError, match="HTTP 403"):
+            await run(client, harness, identity, tmp_path / "identity.json", 0.001)
+    assert paths == [
+        "/pair",
+        "/pair",
+        "/setup",
+        "/poll",
+        "/poll",
+        "/pair",
+        "/setup",
+        "/poll",
+    ]
+    assert harness.setup == {"name": "changed offline"}
 
 
-def test_refused_first_pair_does_not_save_a_key(tmp_path: Path) -> None:
+async def test_refused_first_pair_does_not_save_a_key(tmp_path: Path) -> None:
     identity = Identity("https://platform.example", "pair_invalid")
     path = tmp_path / "identity.json"
-    with (
-        httpx2.Client(
-            base_url=identity.platform_url,
-            transport=httpx2.MockTransport(lambda _: httpx2.Response(401)),
-        ) as client,
-        pytest.raises(ValueError, match="HTTP 401"),
-    ):
-        run(client, MockHarness("mock", {}, tmp_path / "memory"), identity, path)
+    async with httpx2.AsyncClient(
+        base_url=identity.platform_url,
+        transport=httpx2.MockTransport(lambda _: httpx2.Response(401)),
+    ) as client:
+        with pytest.raises(ValueError, match="HTTP 401"):
+            await run(
+                client, MockHarness("mock", {}, tmp_path / "memory"), identity, path
+            )
     assert Identity.load(path) is None
 
 
@@ -178,6 +186,7 @@ def test_pairing_bypasses_the_proxy_for_loopback_http(
         "argv",
         ["luml-prisma", "--data-dir", str(tmp_path), "--platform-url", platform_url],
     )
-    with patch("socket.create_connection", side_effect=KeyboardInterrupt) as connect:
+    with patch("anyio.connect_tcp", side_effect=KeyboardInterrupt) as connect:
         main()
-    assert connect.call_args.args[0] == destination
+    args = connect.call_args.kwargs
+    assert (args["remote_host"], args["remote_port"]) == destination

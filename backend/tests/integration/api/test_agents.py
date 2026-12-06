@@ -3,7 +3,8 @@ import hmac
 import os
 import socket
 import sys
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 from uuid import UUID, uuid7
@@ -12,23 +13,30 @@ import pytest
 import uvicorn
 from fastapi import Request, Response
 from httpx2 import ASGITransport, AsyncClient
+from luml.api import agents as agent_api
 from luml.handlers.agents import AgentHandler
 from luml.handlers.auth import AuthHandler
 from luml.handlers.bucket_secrets import BucketSecretHandler
 from luml.handlers.organizations import OrganizationHandler
 from luml.handlers.permissions import PermissionsHandler
-from luml.models import AgentOrm, OrganizationOrm
+from luml.models import AgentMessageOrm, AgentOrm, OrganizationOrm
+from luml.repositories import agent_messages
+from luml.repositories.agent_messages import AgentMessageQueue, MessageType
 from luml.repositories.agents import AgentRepository
 from luml.repositories.bucket_secrets import BucketSecretRepository
 from luml.repositories.token_blacklist import TokenBlackListRepository
 from luml.repositories.users import UserRepository
+from luml.schemas.agent_message import MessageOutcome
 from luml.schemas.organization import OrganizationMemberCreate, OrgRole
 from luml.schemas.user import CreateUser, User
 from luml.service import AppService
 from luml.settings import config
+from pydantic import SecretStr
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from starlette.middleware.base import RequestResponseEndpoint
+from websockets.asyncio.client import connect
+from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from tests.support.builders import create_sibling_organization
 from tests.support.seeds import OrganizationFixtureData
@@ -46,6 +54,7 @@ def app(
     data = seeded_organization
     users = UserRepository(data.engine)
     monkeypatch.setattr(AgentHandler, "_repository", AgentRepository(data.engine))
+    monkeypatch.setattr(agent_api, "message_queue", AgentMessageQueue(data.engine))
     monkeypatch.setattr(
         BucketSecretHandler,
         "_BucketSecretHandler__secret_repository",
@@ -361,6 +370,11 @@ async def test_worker_key_is_scoped_and_declarations_are_validated(
     assert (await client.post(pair, headers=old, json=declaration)).status_code == 401
     assert (await client.post(poll, headers=old)).status_code == 401
     worker = {"Authorization": f"Bearer {replacement['pairing_key']}"}
+    for endpoint in ("setup", "gateway"):
+        url = f"/agents/v1/{endpoint}"
+        assert (await client.get(url)).status_code == 403
+        assert (await client.get(url, headers=old)).status_code == 401
+        assert (await client.get(url, headers=worker)).status_code == 409
     assert (await client.post(poll, headers=worker)).status_code == 409
     assert (await client.get(path, headers=worker)).status_code == 403
 
@@ -382,6 +396,8 @@ async def test_worker_key_is_scoped_and_declarations_are_validated(
     assert agent["status"] == "online"
     for field, value in declaration.items():
         assert agent[field] == value
+    assert (await client.get("/agents/v1/setup", headers=worker)).json() == agent
+    assert (await client.get("/agents/v1/gateway", headers=worker)).status_code == 204
     assert (await client.post(poll, headers=worker)).status_code == 204
     assert (await client.post(f"{path}/{agent_id}/regenerate-key")).status_code == 409
     redeclared = await client.post(
@@ -407,6 +423,22 @@ async def test_worker_key_is_scoped_and_declarations_are_validated(
     assert (await client.get(path)).json()[0]["status"] == "retired"
 
 
+@asynccontextmanager
+async def live_server(config: uvicorn.Config) -> AsyncGenerator[str]:
+    app_socket = socket.socket()
+    app_socket.bind(("127.0.0.1", 0))
+    app_socket.listen()
+    platform = f"http://127.0.0.1:{app_socket.getsockname()[1]}"
+    server = uvicorn.Server(config)
+    serving = asyncio.create_task(server.serve(sockets=[app_socket]))
+    try:
+        yield platform
+    finally:
+        server.should_exit = True
+        await serving
+        app_socket.close()
+
+
 @pytest.fixture
 async def live_platform(app: AppService) -> AsyncIterator[tuple[str, asyncio.Event]]:
     polled = asyncio.Event()
@@ -420,18 +452,8 @@ async def live_platform(app: AppService) -> AsyncIterator[tuple[str, asyncio.Eve
             polled.set()
         return response
 
-    app_socket = socket.socket()
-    app_socket.bind(("127.0.0.1", 0))
-    app_socket.listen()
-    platform = f"http://127.0.0.1:{app_socket.getsockname()[1]}"
-    server = uvicorn.Server(uvicorn.Config(app, lifespan="off", log_config=None))
-    serving = asyncio.create_task(server.serve(sockets=[app_socket]))
-    try:
-        yield platform, polled
-    finally:
-        server.should_exit = True
-        await serving
-        app_socket.close()
+    async with live_server(uvicorn.Config(app, lifespan="off", log_config=None)) as url:
+        yield url, polled
 
 
 class AfterMissedPolls:
@@ -501,3 +523,187 @@ async def test_live_prisma_client_pairs_polls_goes_offline_and_restarts(
                 clock.setattr("luml.models.organization.datetime", AfterMissedPolls)
                 [offline] = (await admin.get(path)).json()
                 assert offline == {**online, "status": "offline"}
+
+
+@pytest.fixture
+def probe_package(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> asyncio.Queue[MessageOutcome]:
+    outcomes: asyncio.Queue[MessageOutcome] = asyncio.Queue()
+    definition = MessageType("probe", timedelta(hours=1), False, outcomes.put)
+    types = {
+        **agent_messages.registered_message_types(),
+        "probe": definition,
+        "unknown probe": definition,
+    }
+    monkeypatch.setattr(agent_messages, "registered_message_types", lambda: types)
+
+    metadata = tmp_path / "probe-1.0.dist-info"
+    metadata.mkdir()
+    (metadata / "METADATA").write_text("Name: probe\nVersion: 1.0\n")
+    (metadata / "entry_points.txt").write_text(
+        "[luml_prisma.message_handlers]\nprobe = probe:handle\n"
+    )
+    return outcomes
+
+
+async def test_platform_reports_expiry_without_an_agent_poll(
+    app: AppService,
+    client: AsyncClient,
+    seeded_organization: OrganizationFixtureData,
+    payload: dict[str, str],
+    probe_package: asyncio.Queue[MessageOutcome],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    members = f"/v1/organizations/{seeded_organization.organization.id}/agents"
+    created = await client.post(members, json=payload)
+    agent_id = UUID(created.json()["agent"]["id"])
+    sent = await agent_api.message_queue.enqueue(agent_id, "probe", {})
+    async with AsyncSession(seeded_organization.engine) as session, session.begin():
+        await session.execute(
+            update(AgentMessageOrm)
+            .where(AgentMessageOrm.id == sent.id)
+            .values(expires_at=datetime.now(UTC) - timedelta(seconds=1))
+        )
+    monkeypatch.setattr(agent_api, "MAINTENANCE_INTERVAL_SECONDS", 0.01)
+    async with app.router.lifespan_context(app):
+        outcome = await asyncio.wait_for(probe_package.get(), timeout=5)
+        assert (outcome.id, outcome.status) == (sent.id, "not delivered")
+
+
+@asynccontextmanager
+async def live_gateway(
+    platform: str, monkeypatch: pytest.MonkeyPatch
+) -> AsyncGenerator[AsyncExitStack]:
+    root = Path(__file__).resolve().parents[4]
+    monkeypatch.syspath_prepend(str(root / "gateway"))
+    secret = "local-test-gateway-signing-secret"
+    monkeypatch.setenv("AGENT_GATEWAY_SECRET", secret)
+    monkeypatch.setattr(config, "API_URL", platform)
+    monkeypatch.setattr(config, "AGENT_GATEWAY_SECRET", SecretStr(secret))
+    gateway = uvicorn.Config(
+        "luml_agent_gateway.app:create_app",
+        factory=True,
+        lifespan="off",
+        log_config=None,
+    )
+    async with AsyncExitStack() as servers:
+        url = await servers.enter_async_context(live_server(gateway))
+        monkeypatch.setattr(config, "AGENT_GATEWAY_URL", url)
+        yield servers
+
+
+@pytest.mark.parametrize(
+    "delete_owner_account", [False, True], ids=["organization", "account"]
+)
+async def test_deleting_organization_revokes_gateway_access(
+    delete_owner_account: bool,
+    live_platform: tuple[str, asyncio.Event],
+    client: AsyncClient,
+    seeded_organization: OrganizationFixtureData,
+    payload: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    organization = f"/v1/organizations/{seeded_organization.organization.id}"
+    created = (await client.post(f"{organization}/agents", json=payload)).json()
+    worker = {"Authorization": f"Bearer {created['pairing_key']}"}
+    declaration = {
+        "harness": "mock",
+        "llm": None,
+        "client_version": "1",
+        "capabilities": {},
+    }
+    assert (
+        await client.post("/agents/v1/pair", json=declaration, headers=worker)
+    ).is_success
+    async with live_gateway(live_platform[0], monkeypatch):
+        identity = f"/agents/v1/gateway/identities/{created['agent']['id']}"
+        assert (await client.post(identity, headers=worker)).status_code == 401
+        grant = (await client.get("/agents/v1/gateway", headers=worker)).json()
+        headers = {"Authorization": f"Bearer {grant['token']}"}
+        async with connect(
+            grant["url"], additional_headers=headers, proxy=None
+        ) as socket:
+            path = "/v1/auth/users/me" if delete_owner_account else organization
+            assert (await client.delete(path)).is_success
+            with pytest.raises(ConnectionClosed):
+                await asyncio.wait_for(socket.recv(), 2)
+        with pytest.raises(InvalidStatus) as refused:
+            await connect(grant["url"], additional_headers=headers, proxy=None)
+        assert refused.value.response.status_code == 403
+
+
+@pytest.mark.parametrize("gateway_running", [True, False], ids=["wake", "poll"])
+async def test_package_message_reaches_live_client_and_is_confirmed(
+    gateway_running: bool,
+    live_platform: tuple[str, asyncio.Event],
+    client: AsyncClient,
+    seeded_organization: OrganizationFixtureData,
+    payload: dict[str, str],
+    probe_package: asyncio.Queue[MessageOutcome],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    platform, polled = live_platform
+    members = f"/v1/organizations/{seeded_organization.organization.id}/agents"
+    created = await client.post(members, json=payload)
+    assert created.status_code == 201
+    agent_id = UUID(created.json()["agent"]["id"])
+
+    root = Path(__file__).resolve().parents[4]
+    async with live_gateway(platform, monkeypatch) as servers:
+        env = {
+            "PYTHONPATH": os.pathsep.join(
+                map(str, [root / "prisma/src", root / "prisma/tests", tmp_path])
+            ),
+            "LUML_PRISMA_PAIRING_KEY": created.json()["pairing_key"],
+        }
+        process = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-m",
+            "luml_prisma.client",
+            "--data-dir",
+            str(tmp_path),
+            "--platform-url",
+            platform,
+            "--poll-interval",
+            "3600" if gateway_running else "0.2",
+            env=env,
+            stdin=asyncio.subprocess.DEVNULL,
+        )
+        try:
+            async with asyncio.timeout(15):
+                await polled.wait()
+                # Move past the last-contact window to observe actual socket presence.
+                with monkeypatch.context() as clock:
+                    clock.setattr("luml.models.organization.datetime", AfterMissedPolls)
+                    while (await client.get(members)).json()[0]["status"] != "online":
+                        await asyncio.sleep(0.02)
+
+                if not gateway_running:
+                    await servers.aclose()
+
+                for text in (" joined", " received a message"):
+                    sent = await agent_api.message_queue.enqueue(
+                        agent_id, "probe", {"text": text}, key="thread"
+                    )
+                    outcome = await probe_package.get()
+                    assert (outcome.id, outcome.status, outcome.reason) == (
+                        sent.id,
+                        "done",
+                        None,
+                    )
+                    receipt = tmp_path / "memory" / str(sent.id)
+                    assert receipt.read_text() == payload["name"] + text
+                unknown = await agent_api.message_queue.enqueue(
+                    agent_id, "unknown probe", {}
+                )
+                unsupported = await probe_package.get()
+                assert (unsupported.id, unsupported.status) == (
+                    unknown.id,
+                    "not supported",
+                )
+        finally:
+            if process.returncode is None:
+                process.terminate()
+            await process.wait()

@@ -1,10 +1,12 @@
 import argparse
+import asyncio
 import getpass
 import json
 import logging
+import math
 import os
 import re
-import time
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -12,7 +14,9 @@ from typing import Self
 
 import httpx2
 
+from luml_prisma.gateway import listen
 from luml_prisma.harness import MockHarness
+from luml_prisma.messages import MessageQueue, check_response
 
 logger = logging.getLogger(__name__)
 
@@ -64,32 +68,59 @@ class Identity:
                     ) from None
 
 
-def run(
-    client: httpx2.Client, harness: MockHarness, identity: Identity, path: Path
+async def run(
+    client: httpx2.AsyncClient,
+    harness: MockHarness,
+    identity: Identity,
+    path: Path,
+    poll_interval: float = 30,
 ) -> None:
+    if not math.isfinite(poll_interval) or poll_interval <= 0:
+        raise ValueError("Poll interval must be positive and finite")
     harness.memory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    connected = False
-    while True:
-        try:
-            if not connected:
-                response = client.post("pair", json=harness.declaration())
-                response.raise_for_status()
-                identity.save(path)
-                connected = True
-                logger.info("Paired with the platform")
-            client.post("poll").raise_for_status()
-        except httpx2.HTTPStatusError as exc:
-            code = exc.response.status_code
-            if code < 500 and code not in {408, 429}:
-                raise ValueError(
-                    f"Platform refused the agent request (HTTP {code})"
-                ) from None
-            connected = False
-        except httpx2.TransportError:
-            connected = False
-        if not connected:
-            logger.warning("Platform unavailable. Retrying in 30 seconds.")
-        time.sleep(30)
+    queue = MessageQueue(client, harness, poll_interval)
+    wake = asyncio.Event()
+    refresh = asyncio.Event()
+    paired = False
+    gateway: asyncio.Task[None] | None = None
+    try:
+        async with asyncio.TaskGroup() as tasks:
+            while True:
+                wake.clear()
+                try:
+                    if not paired:
+                        response = await client.post("pair", json=harness.declaration())
+                        check_response(response)
+                        identity.save(path)
+                        paired = True
+                        refresh.set()
+                        logger.info("Paired with the platform")
+                    if gateway is None:
+                        gateway = tasks.create_task(
+                            listen(client, wake, refresh, poll_interval)
+                        )
+                    if refresh.is_set():
+                        refresh.clear()
+                        await queue.fetch_setup()
+                    await queue.poll(tasks)
+                except (httpx2.HTTPStatusError, httpx2.TransportError):
+                    paired = False
+                    logger.warning("Platform unavailable. Retrying.")
+                with suppress(TimeoutError):
+                    await asyncio.wait_for(wake.wait(), timeout=poll_interval)
+    except* (ValueError, OSError) as errors:
+        raise errors.exceptions[0] from None
+
+
+async def start(
+    identity: Identity, path: Path, harness: MockHarness, poll_interval: float
+) -> None:
+    async with httpx2.AsyncClient(
+        base_url=f"{identity.platform_url}/agents/v1/",
+        headers={"Authorization": f"Bearer {identity.key}"},
+        trust_env=httpx2.URL(identity.platform_url).scheme == "https",
+    ) as client:
+        await run(client, harness, identity, path, poll_interval)
 
 
 def main() -> None:
@@ -111,6 +142,9 @@ def main() -> None:
     )
     parser.add_argument(
         "--capabilities", default="{}", help="JSON object of versioned capabilities"
+    )
+    parser.add_argument(
+        "--poll-interval", type=float, default=30, help="Seconds between fallback polls"
     )
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -137,12 +171,7 @@ def main() -> None:
             )
         args.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         harness = MockHarness(args.harness_name, capabilities, args.data_dir / "memory")
-        with httpx2.Client(
-            base_url=f"{identity.platform_url}/agents/v1/",
-            headers={"Authorization": f"Bearer {identity.key}"},
-            trust_env=httpx2.URL(identity.platform_url).scheme == "https",
-        ) as client:
-            run(client, harness, identity, path)
+        asyncio.run(start(identity, path, harness, args.poll_interval))
     except KeyboardInterrupt:
         return
     except (ValueError, EOFError, OSError, httpx2.InvalidURL) as exc:

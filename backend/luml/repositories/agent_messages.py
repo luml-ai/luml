@@ -1,0 +1,240 @@
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable, Iterable, Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from functools import cache
+from importlib.metadata import entry_points
+from uuid import UUID, uuid7
+
+from fastapi import status
+from sqlalchemy import delete, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from luml.infra import agent_gateway
+from luml.infra.exceptions import ApplicationError, AuthError, NotFoundError
+from luml.models import AgentMessageOrm, AgentMessageOutcomeOrm, AgentOrm
+from luml.models.auth import AuthAgent
+from luml.repositories.agents import agent_for_key
+from luml.repositories.base import RepositoryBase
+from luml.schemas.agent_message import (
+    AgentMessage,
+    MessageConfirmation,
+    MessageContent,
+    MessageOutcome,
+)
+
+logger = logging.getLogger(__name__)
+CONFIRMATION_RETENTION = timedelta(days=3)
+OUTCOME_TIMEOUT_SECONDS = 5
+
+
+@dataclass(frozen=True)
+class MessageType:
+    """Outcome callbacks may be retried. Deduplicate using the message ID."""
+
+    package: str
+    lifetime: timedelta
+    replace: bool
+    on_outcome: Callable[[MessageOutcome], Awaitable[None]]
+
+    def __post_init__(self) -> None:
+        if not self.package.strip() or self.lifetime <= timedelta(0):
+            raise ValueError("A message type needs a package and positive lifetime")
+
+
+async def _setup_changed_outcome(outcome: MessageOutcome) -> None:
+    logger.info(
+        "Agent %s setup change %s: %s", outcome.agent_id, outcome.id, outcome.status
+    )
+
+
+@cache
+def registered_message_types() -> Mapping[str, MessageType]:
+    """Load MessageType definitions from the luml.agent_message_types entry points."""
+    types = {
+        "setup changed": MessageType(
+            "luml", timedelta(days=1), True, _setup_changed_outcome
+        )
+    }
+    for entry in entry_points(group="luml.agent_message_types"):
+        if not entry.name.strip() or entry.name in types:
+            raise ValueError(f"Invalid or duplicate agent message type: {entry.name!r}")
+        definition = entry.load()
+        if not isinstance(definition, MessageType):
+            raise TypeError(f"Agent message type {entry.name!r} must be a MessageType")
+        types[entry.name] = definition
+    return types
+
+
+async def _paired_agent(session: AsyncSession, auth: AuthAgent) -> AgentOrm:
+    agent = await agent_for_key(session, auth.key_hash)
+    if agent.id != auth.id:
+        raise AuthError()
+    return agent
+
+
+class AgentMessageQueue(RepositoryBase):
+    async def enqueue(
+        self,
+        agent_id: UUID,
+        message_type: str,
+        content: MessageContent,
+        key: str | None = None,
+    ) -> AgentMessage:
+        definition = registered_message_types()[message_type]
+        message = AgentMessage(id=uuid7(), type=message_type, content=content, key=key)
+        async with self._get_session() as session, session.begin():
+            agent = await session.scalar(
+                select(AgentOrm.id)
+                .where(AgentOrm.id == agent_id, AgentOrm.retired_at.is_(None))
+                .with_for_update()
+            )
+            if agent is None:
+                raise NotFoundError("Active agent not found")
+            replaced: list[UUID] = []
+            if definition.replace:
+                replaced = list(
+                    await session.scalars(
+                        delete(AgentMessageOrm)
+                        .where(
+                            AgentMessageOrm.agent_id == agent_id,
+                            AgentMessageOrm.type == message_type,
+                            AgentMessageOrm.package == definition.package,
+                            AgentMessageOrm.key == key,
+                        )
+                        .returning(AgentMessageOrm.id)
+                    )
+                )
+            session.add(
+                AgentMessageOrm(
+                    **message.model_dump(),
+                    agent_id=agent_id,
+                    package=definition.package,
+                    expires_at=datetime.now(UTC) + definition.lifetime,
+                )
+            )
+        await agent_gateway.wake_agent(agent_id)
+        await self._notify(replaced)
+        return message
+
+    async def poll(self, auth: AuthAgent) -> list[AgentMessage]:
+        async with self._get_session() as session, session.begin():
+            agent = await _paired_agent(session, auth)
+            now = datetime.now(UTC)
+            agent.last_seen_at = now
+            expired = list(
+                await session.scalars(
+                    delete(AgentMessageOrm)
+                    .where(
+                        AgentMessageOrm.agent_id == agent.id,
+                        AgentMessageOrm.expires_at <= now,
+                    )
+                    .returning(AgentMessageOrm.id)
+                )
+            )
+            rows = await session.scalars(
+                select(AgentMessageOrm)
+                .where(
+                    AgentMessageOrm.agent_id == agent.id,
+                    AgentMessageOrm.confirmed_at.is_(None),
+                )
+                .order_by(AgentMessageOrm.position)
+            )
+            messages = [AgentMessage.model_validate(row) for row in rows]
+        await self._notify(expired)
+        return messages
+
+    async def confirm(
+        self, auth: AuthAgent, message_id: UUID, body: MessageConfirmation
+    ) -> None:
+        async with self._get_session() as session, session.begin():
+            agent = await _paired_agent(session, auth)
+            row = await session.scalar(
+                select(AgentMessageOrm)
+                .where(
+                    AgentMessageOrm.id == message_id,
+                    AgentMessageOrm.agent_id == agent.id,
+                )
+                .with_for_update()
+            )
+            now = datetime.now(UTC)
+            if row is None or row.expires_at <= now:
+                raise NotFoundError("Agent message not found")
+            if row.confirmed_at is None:
+                row.confirmed_at = now
+                row.status = body.status
+                row.reason = body.reason
+                session.add(
+                    AgentMessageOutcomeOrm(
+                        **AgentMessage.model_validate(row).model_dump(),
+                        agent_id=agent.id,
+                        package=row.package,
+                        **body.model_dump(),
+                    )
+                )
+            elif row.status != body.status or row.reason != body.reason:
+                raise ApplicationError(
+                    "Message already confirmed", status.HTTP_409_CONFLICT
+                )
+        await self._notify([message_id])
+
+    async def withdraw(self, agent_id: UUID, package: str, key: str | None) -> None:
+        async with self._get_session() as session, session.begin():
+            await session.scalar(
+                select(AgentOrm.id).where(AgentOrm.id == agent_id).with_for_update()
+            )
+            removed = list(
+                await session.scalars(
+                    delete(AgentMessageOrm)
+                    .where(
+                        AgentMessageOrm.agent_id == agent_id,
+                        AgentMessageOrm.package == package,
+                        AgentMessageOrm.key == key,
+                    )
+                    .returning(AgentMessageOrm.id)
+                )
+            )
+        await self._notify(removed)
+
+    async def maintain(self) -> None:
+        """Expire messages and retry pending package notifications."""
+        now = datetime.now(UTC)
+        async with self._get_session() as session, session.begin():
+            await session.execute(
+                delete(AgentMessageOrm).where(
+                    or_(
+                        AgentMessageOrm.expires_at <= now,
+                        AgentMessageOrm.confirmed_at <= now - CONFIRMATION_RETENTION,
+                    )
+                )
+            )
+            pending = list(await session.scalars(select(AgentMessageOutcomeOrm.id)))
+        await self._notify(pending)
+
+    async def _notify(self, message_ids: Iterable[UUID]) -> None:
+        for message_id in message_ids:
+            async with self._get_session() as session, session.begin():
+                outcome = await session.scalar(
+                    select(AgentMessageOutcomeOrm)
+                    .where(AgentMessageOutcomeOrm.id == message_id)
+                    .with_for_update(skip_locked=True)
+                )
+                if outcome is None:
+                    continue
+                try:
+                    definition = registered_message_types()[outcome.type]
+                    if definition.package != outcome.package:
+                        raise ValueError(
+                            "The package that sent the message is unavailable"
+                        )
+                    async with asyncio.timeout(OUTCOME_TIMEOUT_SECONDS):
+                        await definition.on_outcome(
+                            MessageOutcome.model_validate(outcome)
+                        )
+                except Exception:
+                    logger.exception(
+                        "Could not notify package for agent message %s", message_id
+                    )
+                else:
+                    await session.delete(outcome)

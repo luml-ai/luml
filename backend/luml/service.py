@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.middleware.authentication import AuthenticationMiddleware
 
-from luml.api.agents import agent_worker_router
+from luml.api.agents import agent_worker_router, gateway_router
 from luml.api.auth import api_key_validate_router, auth_router
 from luml.api.bucket_secret_urls import bucket_secret_urls_router
 from luml.api.organization.organization import organization_router
@@ -48,6 +48,7 @@ class AppService(FastAPI):
         self.include_router(router=organization_all_routers, prefix="/v1")
         self.include_router(router=api_key_validate_router, prefix="/v1")
         self.include_router(router=agent_worker_router)
+        self.include_router(router=gateway_router)
         self.include_router(router=satellite_contract_router)
         self.include_router(router=satellite_worker_router)
         self.include_router(router=relay_worker_router)

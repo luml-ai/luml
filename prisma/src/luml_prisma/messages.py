@@ -1,0 +1,161 @@
+import asyncio
+from collections import OrderedDict
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from functools import partial
+from importlib.metadata import entry_points
+from typing import Self
+from uuid import UUID
+
+import httpx2
+
+from luml_prisma.harness import MockHarness
+
+
+@dataclass(frozen=True)
+class Message:
+    """A delivery to a package handler. Its ID is stable across redeliveries."""
+
+    id: UUID
+    type: str
+    key: str | None
+    content: dict[str, object]
+
+    @classmethod
+    def from_json(cls, row: object) -> Self:
+        if not isinstance(row, dict):
+            raise httpx2.RemoteProtocolError("Expected a message object")
+        raw_id, kind = row.get("id"), row.get("type")
+        key, content = row.get("key"), row.get("content")
+        if (
+            not isinstance(raw_id, str)
+            or not isinstance(kind, str)
+            or not kind.strip()
+            or (key is not None and not isinstance(key, str))
+            or not isinstance(content, dict)
+        ):
+            raise httpx2.RemoteProtocolError("Invalid message fields")
+        try:
+            message_id = UUID(raw_id)
+        except ValueError as exc:
+            raise httpx2.RemoteProtocolError("Invalid message ID") from exc
+        return cls(message_id, kind, key, content)
+
+
+type MessageHandler = Callable[[MockHarness, Message], Awaitable[None]]
+
+
+class PlatformRefusedError(ValueError):
+    pass
+
+
+def check_response(response: httpx2.Response) -> None:
+    code = response.status_code
+    if 300 <= code < 500 and code not in {408, 429}:
+        raise PlatformRefusedError(f"Platform refused the agent request (HTTP {code})")
+    response.raise_for_status()
+
+
+def json_payload(response: httpx2.Response) -> object:
+    try:
+        return response.json()
+    except (ValueError, RecursionError) as exc:
+        raise httpx2.RemoteProtocolError("Platform returned malformed JSON") from exc
+
+
+async def retry(operation: Callable[[], Awaitable[None]], interval: float) -> None:
+    while True:
+        try:
+            await operation()
+            return
+        except (httpx2.HTTPStatusError, httpx2.TransportError):
+            await asyncio.sleep(interval)
+
+
+class MessageQueue:
+    def __init__(
+        self, client: httpx2.AsyncClient, harness: MockHarness, interval: float
+    ) -> None:
+        self.client = client
+        self.harness = harness
+        self.interval = interval
+        self.setup_lock = asyncio.Lock()
+        self.handlers: dict[str, MessageHandler] = {"setup changed": self.setup_changed}
+        for entry in entry_points(group="luml_prisma.message_handlers"):
+            if entry.name in self.handlers:
+                raise ValueError(f"Duplicate Prisma message handler: {entry.name}")
+            self.handlers[entry.name] = entry.load()
+        self.processing: set[UUID] = set()
+        self.by_key: dict[str, OrderedDict[UUID, Message]] = {}
+
+    async def fetch_setup(self) -> None:
+        async with self.setup_lock:
+            response = await self.client.get("setup")
+            check_response(response)
+            setup = json_payload(response)
+            if not isinstance(setup, dict):
+                raise httpx2.RemoteProtocolError("Expected a setup object")
+            self.harness.setup = setup
+
+    async def setup_changed(self, harness: MockHarness, message: Message) -> None:
+        await retry(self.fetch_setup, self.interval)
+
+    async def poll(self, tasks: asyncio.TaskGroup) -> None:
+        # A concurrent confirmation can finish while this snapshot is in transit.
+        already_processing = self.processing.copy()
+        response = await self.client.post("poll")
+        check_response(response)
+        rows = [] if response.status_code == 204 else json_payload(response)
+        if not isinstance(rows, list):
+            raise httpx2.RemoteProtocolError("Expected a list of messages")
+        messages = [Message.from_json(row) for row in rows]
+        waiting = {message.id for message in messages}
+        for pending in self.by_key.values():
+            for withdrawn in pending.keys() - waiting:
+                del pending[withdrawn]
+                self.processing.remove(withdrawn)
+        for message in messages:
+            if message.id in already_processing or message.id in self.processing:
+                continue
+            self.processing.add(message.id)
+            key = message.key
+            if key is None:
+                tasks.create_task(self.deliver(message))
+            elif key in self.by_key:
+                self.by_key[key][message.id] = message
+            else:
+                self.by_key[key] = OrderedDict([(message.id, message)])
+                tasks.create_task(self.deliver_key(key))
+
+    async def deliver_key(self, key: str) -> None:
+        pending = self.by_key[key]
+        while pending:
+            _, message = pending.popitem(last=False)
+            await self.deliver(message)
+        del self.by_key[key]
+
+    async def deliver(self, message: Message) -> None:
+        handler = self.handlers.get(message.type)
+        outcome = {"status": "not supported"}
+        if handler is not None:
+            try:
+                await handler(self.harness, message)
+                outcome = {"status": "done"}
+            except PlatformRefusedError:
+                raise
+            except Exception as exc:
+                reason = str(exc).replace("\x00", "").strip()
+                outcome = {
+                    "status": "failed",
+                    "reason": (reason or type(exc).__name__)[:2048],
+                }
+        await retry(partial(self.confirm, message.id, outcome), self.interval)
+        self.processing.remove(message.id)
+
+    async def confirm(self, message_id: UUID, outcome: dict[str, str]) -> None:
+        response = await self.client.post(
+            f"messages/{message_id}/confirm", json=outcome
+        )
+        # The sender can withdraw a message or its lifetime can end during handling.
+        if response.status_code not in {404, 410}:
+            check_response(response)

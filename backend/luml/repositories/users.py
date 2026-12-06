@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
+from luml.infra.agent_gateway import disconnect_organization
 from luml.infra.exceptions import (
     AccountDeleteError,
     AuthError,
@@ -141,6 +142,7 @@ class UserRepository(RepositoryBase, CrudMixin):
             return db_user.to_public_user() if db_user else None
 
     async def delete_user(self, user_id: UUID) -> None:
+        deleted_organizations: list[UUID] = []
         async with self._get_session() as session, session.begin():
             if (
                 await session.scalar(select(UserOrm.id).where(UserOrm.id == user_id))
@@ -190,10 +192,13 @@ class UserRepository(RepositoryBase, CrudMixin):
                     is_owner
                     and not any(member.role == OrgRole.OWNER for member in remaining)
                 ):
+                    deleted_organizations.append(organization.id)
                     await session.delete(organization)
 
             await session.flush()
             await session.execute(delete(UserOrm).where(UserOrm.id == user_id))
+        for organization_id in deleted_organizations:
+            await disconnect_organization(organization_id)
 
     async def delete_signup(self, user_id: UUID) -> None:
         async with self._get_session() as session, session.begin():
@@ -388,7 +393,8 @@ class UserRepository(RepositoryBase, CrudMixin):
 
             await session.delete(organization)
             await session.commit()
-            return True
+        await disconnect_organization(organization_id)
+        return True
 
     async def get_organization_members_count(self, organization_id: UUID) -> int:
         async with self._get_session() as session:

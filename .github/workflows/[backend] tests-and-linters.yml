@@ -9,7 +9,9 @@ on:
     paths:
       - 'backend/**'
       - 'prisma/src/**'
+      - 'prisma/tests/probe.py'
       - 'prisma/pyproject.toml'
+      - 'gateway/**'
   workflow_call:
   workflow_dispatch:
 
