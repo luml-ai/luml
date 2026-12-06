@@ -1,4 +1,5 @@
 import asyncio
+import time
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -10,6 +11,8 @@ from uuid import UUID
 import httpx2
 
 from luml_prisma.harness import MockHarness
+
+OFFLINE_AFTER_SECONDS = 120
 
 
 @dataclass(frozen=True)
@@ -79,6 +82,7 @@ class MessageQueue:
         self.client = client
         self.harness = harness
         self.interval = interval
+        self.last_contact: float = time.time()
         self.setup_lock = asyncio.Lock()
         self.handlers: dict[str, MessageHandler] = {"setup changed": self.setup_changed}
         for entry in entry_points(group="luml_prisma.message_handlers"):
@@ -90,12 +94,14 @@ class MessageQueue:
 
     async def fetch_setup(self) -> None:
         async with self.setup_lock:
+            requested_at = time.time()
             response = await self.client.get("setup")
             check_response(response)
             setup = json_payload(response)
             if not isinstance(setup, dict):
                 raise httpx2.RemoteProtocolError("Expected a setup object")
             self.harness.setup = setup
+            self.last_contact = requested_at
 
     async def setup_changed(self, harness: MockHarness, message: Message) -> None:
         await retry(self.fetch_setup, self.interval)
@@ -105,6 +111,12 @@ class MessageQueue:
         already_processing = self.processing.copy()
         response = await self.client.post("poll")
         check_response(response)
+        # Wall time includes machine suspension even when the monotonic clock pauses.
+        now = time.time()
+        if not 0 <= now - self.last_contact < OFFLINE_AFTER_SECONDS:
+            await self.fetch_setup()
+        else:
+            self.last_contact = now
         rows = [] if response.status_code == 204 else json_payload(response)
         if not isinstance(rows, list):
             raise httpx2.RemoteProtocolError("Expected a list of messages")

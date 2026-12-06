@@ -20,7 +20,7 @@ from luml.infra.agent_gateway import GatewayConnection, gateway_connection
 from luml.infra.db import engine
 from luml.infra.dependencies import UserAuthentication
 from luml.repositories.agent_messages import AgentMessageQueue
-from luml.schemas.agent import Agent, AgentDeclaration
+from luml.schemas.agent import Agent, AgentDeclaration, AgentSetup
 from luml.schemas.agent_message import AgentMessage, MessageConfirmation
 from luml.settings import config
 
@@ -82,7 +82,7 @@ async def pair(request: Request, declaration: AgentDeclaration) -> Agent:
 
 
 @agent_worker_router.get("/setup")
-async def setup(request: Request) -> Agent:
+async def setup(request: Request) -> AgentSetup:
     return await agent_handler.get_setup(request.user)
 
 

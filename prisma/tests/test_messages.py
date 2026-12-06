@@ -1,5 +1,6 @@
 import asyncio
 import json
+import time
 from pathlib import Path
 from uuid import UUID
 
@@ -18,6 +19,49 @@ def delivery(number: int, key: str | None, kind: str = "probe") -> dict[str, obj
         "key": key,
         "content": {"number": number},
     }
+
+
+@pytest.mark.parametrize("work_waiting", [False, True], ids=["empty", "work"])
+async def test_poll_after_suspension_applies_current_role_before_dispatch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, work_waiting: bool
+) -> None:
+    now = 1_800_000_000.0
+    monkeypatch.setattr(time, "time", lambda: now)
+    role = "Original instructions"
+    waiting: list[dict[str, object]] = []
+    roles_used: list[object] = []
+
+    async def respond(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/setup":
+            await asyncio.sleep(0)
+            return httpx2.Response(200, json={"role": role})
+        if request.url.path == "/poll" and waiting:
+            return httpx2.Response(200, json=waiting)
+        return httpx2.Response(204)
+
+    async def work(harness: MockHarness, message: Message) -> None:
+        roles_used.append(harness.setup["role"])
+
+    harness = MockHarness("mock", {}, tmp_path)
+    async with (
+        httpx2.AsyncClient(
+            base_url="https://platform.example", transport=httpx2.MockTransport(respond)
+        ) as client,
+        asyncio.TaskGroup() as tasks,
+    ):
+        queue = MessageQueue(client, harness, 30)
+        queue.handlers["probe"] = work
+        await queue.fetch_setup()
+        await queue.poll(tasks)
+        assert harness.setup["role"] == role
+
+        role = "Changed while offline"
+        now += 2 * 24 * 60 * 60
+        if work_waiting:
+            waiting.append(delivery(1, None))
+        await queue.poll(tasks)
+    assert harness.setup["role"] == role
+    assert roles_used == ([role] if work_waiting else [])
 
 
 async def test_independent_keys_run_concurrently_across_polls(tmp_path: Path) -> None:

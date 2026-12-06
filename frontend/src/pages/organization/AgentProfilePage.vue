@@ -30,9 +30,10 @@
           <template #icon><PenLine :size="14" /></template>
         </Button>
       </header>
-      <Tabs value="overview">
+      <Tabs v-model:value="tab">
         <TabList :pt="{ tabList: { style: 'border-width: 0 0 1px' } }">
           <Tab value="overview" class="tab"><LayoutDashboard :size="14" /> Overview</Tab>
+          <Tab v-if="canUpdate" value="role" class="tab"><FileUser :size="14" /> Role</Tab>
         </TabList>
         <TabPanels class="views">
           <TabPanel value="overview">
@@ -132,6 +133,11 @@
               </div>
             </section>
           </TabPanel>
+          <TabPanel v-if="canUpdate" value="role">
+            <KeepAlive :key="`${agent.id}-${active}`">
+              <AgentRole v-if="tab === 'role'" :agent="agent" :read-only="!active" />
+            </KeepAlive>
+          </TabPanel>
         </TabPanels>
       </Tabs>
       <AgentProfileDialog
@@ -154,7 +160,7 @@ import { computed, ref, watch } from 'vue'
 import { isAxiosError } from 'axios'
 import { useRouter } from 'vue-router'
 import { Breadcrumb, Button, Tab, TabList, TabPanel, TabPanels, Tabs } from 'primevue'
-import { LayoutDashboard, PenLine } from '@lucide/vue'
+import { FileUser, LayoutDashboard, PenLine } from '@lucide/vue'
 import { api } from '@/lib/api'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
@@ -163,6 +169,7 @@ import { useOrganizationStore } from '@/stores/organization'
 import { getErrorMessage } from '@/helpers/helpers'
 import AgentAvatar from '@/components/agents/AgentAvatar.vue'
 import AgentStatus from '@/components/agents/AgentStatus.vue'
+import AgentRole from '@/components/agents/AgentRole.vue'
 import AgentProfileDialog, {
   type AgentProfileAction,
 } from '@/components/agents/AgentProfileDialog.vue'
@@ -174,6 +181,7 @@ const props = defineProps<{ organizationId: string; agentId: string }>()
 const router = useRouter()
 const store = useOrganizationStore()
 const agent = ref<OrganizationAgent | null>(null)
+const tab = ref('overview')
 const action = ref<AgentProfileAction | null>(null)
 const pairingKey = ref<string | null>(null)
 const error = ref('')
@@ -212,6 +220,7 @@ function rePaired(response: AgentPairingResponse): void {
 }
 
 watch([canUpdate, canDelete, () => agent.value?.status], () => {
+  if (!canUpdate.value) tab.value = 'overview'
   if (!action.value) return
   const pairing = action.value === 're-pair' || action.value === 'continue-pairing'
   const canAct =
@@ -231,6 +240,7 @@ watch(
       clearTimeout(timer)
     })
     agent.value = null
+    tab.value = 'overview'
     closeDialog()
     error.value = ''
     try {

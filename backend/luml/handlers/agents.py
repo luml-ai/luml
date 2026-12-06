@@ -16,6 +16,7 @@ from luml.schemas.agent import (
     AgentCreateIn,
     AgentDeclaration,
     AgentPairingKey,
+    AgentSetup,
     AgentUpdateIn,
 )
 from luml.schemas.permissions import Action, Resource
@@ -56,7 +57,7 @@ class AgentHandler:
             pairing_fingerprint(key_hash).encode("ascii"), pairing.encode()
         )
 
-    async def get_setup(self, agent: AuthAgent) -> Agent:
+    async def get_setup(self, agent: AuthAgent) -> AgentSetup:
         setup = await self._repository.get_setup(agent.key_hash)
         await _update_presence([setup])
         return setup
@@ -78,6 +79,14 @@ class AgentHandler:
         agent = await self._repository.get_agent(organization_id, agent_id)
         await _update_presence([agent])
         return agent
+
+    async def get_role(
+        self, user_id: UUID, organization_id: UUID, agent_id: UUID
+    ) -> str:
+        await self._permissions.check_permissions(
+            organization_id, user_id, Resource.AGENT, Action.UPDATE
+        )
+        return await self._repository.get_role(organization_id, agent_id)
 
     async def update_agent(
         self, user_id: UUID, organization_id: UUID, agent_id: UUID, data: AgentUpdateIn

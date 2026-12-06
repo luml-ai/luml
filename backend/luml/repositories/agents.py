@@ -3,6 +3,7 @@ from uuid import UUID
 
 from fastapi import status
 from sqlalchemy import select
+from sqlalchemy.orm import defer
 
 from luml.infra import agent_gateway
 from luml.infra.exceptions import (
@@ -14,7 +15,13 @@ from luml.repositories.agent_access import agent_for_key, organization_agent
 from luml.repositories.agent_messages import stage_message
 from luml.repositories.base import RepositoryBase
 from luml.repositories.limits import reserve_registered_organization_slot
-from luml.schemas.agent import Agent, AgentCreateIn, AgentDeclaration, AgentUpdateIn
+from luml.schemas.agent import (
+    Agent,
+    AgentCreateIn,
+    AgentDeclaration,
+    AgentSetup,
+    AgentUpdateIn,
+)
 
 
 def _require_active(agent: AgentOrm) -> None:
@@ -49,6 +56,10 @@ class AgentRepository(RepositoryBase):
         if changed and key_hash is not None:
             await agent_gateway.wake_agent(agent_id, key_hash)
         return result
+
+    async def get_role(self, organization_id: UUID, agent_id: UUID) -> str:
+        async with self._get_session() as session:
+            return (await organization_agent(session, organization_id, agent_id)).role
 
     async def re_pair(
         self, organization_id: UUID, agent_id: UUID, key_hash: str
@@ -90,6 +101,7 @@ class AgentRepository(RepositoryBase):
         async with self._get_session() as session:
             agents = await session.scalars(
                 select(AgentOrm)
+                .options(defer(AgentOrm.role))
                 .where(AgentOrm.organization_id == organization_id)
                 .order_by(AgentOrm.created_at, AgentOrm.id)
             )
@@ -154,9 +166,9 @@ class AgentRepository(RepositoryBase):
                 )
             )
 
-    async def get_setup(self, key_hash: str) -> Agent:
+    async def get_setup(self, key_hash: str) -> AgentSetup:
         async with self._get_session() as session:
-            return Agent.model_validate(await agent_for_key(session, key_hash))
+            return AgentSetup.model_validate(await agent_for_key(session, key_hash))
 
     async def pair(self, key_hash: str, declaration: AgentDeclaration) -> Agent:
         async with self._get_session() as session, session.begin():

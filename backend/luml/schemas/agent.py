@@ -73,12 +73,20 @@ class AgentUpdateIn(BaseModel):
     name: AgentName | None = None
     character: AgentCharacter | None = None
     color: AgentColor | None = None
+    role: str | None = None
 
-    @field_validator("name", "character", "color", mode="before")
+    @field_validator("name", "character", "color", "role", mode="before")
     @classmethod
     def reject_null(cls, value: object) -> object:
         if value is None:
             raise ValueError("Omit fields that should stay unchanged")
+        return value
+
+    @field_validator("role")
+    @classmethod
+    def validate_role(cls, value: str) -> str:
+        if "\x00" in value or len(value.encode()) > 1024 * 1024:
+            raise ValueError("Role must be text of at most 1 MiB without null bytes")
         return value
 
 
@@ -97,6 +105,10 @@ class Agent(BaseModel, BaseOrmConfig):
     paired_at: datetime | None
     last_seen_at: datetime | None
     created_at: datetime
+
+
+class AgentSetup(Agent):
+    role: str
 
 
 class AgentPairingKey(BaseModel):

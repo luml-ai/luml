@@ -23,7 +23,7 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { spyOn } from 'storybook/test'
-import { Button } from 'primevue'
+import { Button, useToast } from 'primevue'
 import { Plus } from '@lucide/vue'
 import { SIDEBAR_SECTIONS } from '@/constants/constants'
 import AgentProfilePage from '@/pages/organization/AgentProfilePage.vue'
@@ -36,6 +36,7 @@ import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
 import { useOrganizationStore } from '@/stores/organization'
 import { useOrbitsStore } from '@/stores/orbits'
 import { api } from '@/lib/api'
+import { role } from '../agents/fixtures'
 import { GitHubService } from '@/lib/github/GitHubService'
 import { sceneData, type OrganizationScene } from './fixtures'
 import OrganizationPreviewShell from './OrganizationPreviewShell.vue'
@@ -68,7 +69,21 @@ function findAgent(organizationId: string, agentId: string): OrganizationAgent {
   if (!agent) throw new Error('Agent not found')
   return agent
 }
+const roles = new Map(
+  agents.map((agent) => [
+    agent.id,
+    props.scene.role ?? (agent.status === 'not_paired' ? '' : role),
+  ]),
+)
+const toast = useToast()
+const showToast = toast.add
 const mocks = [
+  spyOn(toast, 'add').mockImplementation((message) =>
+    showToast(message.group === 'agent-role' ? { ...message, life: undefined } : message),
+  ),
+  spyOn(api.agents, 'getRole').mockImplementation(
+    async (org, id) => roles.get(findAgent(org, id).id) ?? '',
+  ),
   spyOn(api, 'getOrganizations').mockResolvedValue([organization]),
   spyOn(api, 'getOrganization').mockResolvedValue(details),
   spyOn(api, 'updateOrganization').mockImplementation(async (_, payload) => ({
@@ -109,7 +124,9 @@ const mocks = [
   ),
   spyOn(api.agents, 'update').mockImplementation(async (org, id, updates) => {
     const agent = findAgent(org, id)
-    Object.assign(agent, updates)
+    const { role, ...identity } = updates
+    if (role !== undefined) roles.set(id, role)
+    Object.assign(agent, identity)
     return { ...agent }
   }),
   spyOn(api.agents, 'rePair').mockImplementation(async (org, id) => {

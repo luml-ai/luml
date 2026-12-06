@@ -11,6 +11,7 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     String,
+    Text,
     UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -91,6 +92,7 @@ class AgentOrm(TimestampMixin, Base):
         ForeignKey("organizations.id", ondelete="CASCADE"), index=True
     )
     name: Mapped[str] = mapped_column(String(100), server_default="Agent")
+    role: Mapped[str] = mapped_column(Text, server_default="")
     character: Mapped[str] = mapped_column(String, server_default="orbie")
     color: Mapped[str] = mapped_column(String, server_default="blue")
     bucket_secret_id: Mapped[uuid.UUID | None] = mapped_column(

@@ -161,6 +161,10 @@ test('member can reach the read-only agent list without reading restricted data'
     restricted.push('buckets')
     return { status: 403 }
   })
+  await apiMocks.get(agentsPath + '/' + agent.id + '/role', () => {
+    restricted.push('role')
+    return { status: 403 }
+  })
   await apiMocks.get(agentsPath, [agent])
   await apiMocks.get(agentsPath + '/' + agent.id, {
     ...agent,
@@ -185,6 +189,7 @@ test('member can reach the read-only agent list without reading restricted data'
   await expect(page.getByText('Offline', { exact: true })).toBeVisible()
   await expect(page.getByText(/Last seen/)).toBeVisible()
   await expect(page.getByText('memory (v1)', { exact: true })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Role' })).toHaveCount(0)
   await expect(page.getByText('Danger zone')).toHaveCount(0)
   await expect(
     page.getByRole('button', { name: /Edit agent|Re-pair|Continue pairing/ }),
@@ -319,3 +324,117 @@ test('Members reflects pairing and subsequent loss of contact while the tab stay
   await page.clock.fastForward(10_000)
   await expect(row).toContainText('Offline')
 })
+
+test('admin writes, imports, retries and clears the Role from the profile', async ({
+  page,
+  apiMocks,
+}) => {
+  await setupOrganization(apiMocks, 'admin')
+  const profile = agentsPath + '/' + agent.id
+  const active = { ...agent, status: 'offline', capabilities: {}, harness: 'mock' }
+  let saved = ''
+  let rejectFirstLoad = true
+  let rejectNextSave = false
+  const writes: string[] = []
+  await apiMocks.get(profile, active)
+  await apiMocks.get(profile + '/role', () => {
+    if (rejectFirstLoad) {
+      rejectFirstLoad = false
+      return { status: 503, body: { detail: 'Role unavailable' } }
+    }
+    return JSON.stringify(saved)
+  })
+  await apiMocks.patch(profile, (request: Request) => {
+    const { role } = request.postDataJSON()
+    expect(request.postDataJSON()).toEqual({ role })
+    writes.push(role)
+    if (rejectNextSave) {
+      rejectNextSave = false
+      return { status: 503, body: { detail: 'Try again' } }
+    }
+    saved = role
+    return active
+  })
+
+  await page.goto(`/organization/${ORG_ID}/agent/${agent.id}`)
+  const roleTab = page.getByRole('tab', { name: 'Role' })
+  await roleTab.click()
+  const editor = page.getByRole('textbox', { name: 'Role' })
+  const save = page.getByRole('button', { name: 'Save changes' })
+  const file = page.locator('input[type=file]')
+  await expect(page.getByRole('alert')).toHaveText(/Role unavailable/)
+  await expect(editor).toHaveCount(0)
+  await page.getByRole('button', { name: 'Retry' }).click()
+  await expect(editor).toHaveAttribute('placeholder', 'Describe what this agent does and how it should work')
+  await expect(save).toBeDisabled()
+  await editor.fill('Written in the editor')
+  await page.getByRole('tab', { name: 'Overview' }).click()
+  await roleTab.click()
+  await expect(editor).toHaveValue('Written in the editor')
+  await save.click()
+  await expect(page.getByText("Shiny 01's Role is saved.")).toBeVisible()
+  await expect(save).toBeDisabled()
+
+  await editor.fill('Keep this draft')
+  const imported = '# Instructions\n\nKeep the team’s notes.\n'
+  const markdown = { name: 'agent.MD', mimeType: 'text/markdown', buffer: Buffer.from(imported) }
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Import file' }).click()
+  await (await chooser).setFiles(markdown)
+  const confirm = page.getByRole('dialog', { name: 'Import over your changes?' })
+  await confirm.getByRole('button', { name: 'Cancel' }).click()
+  await expect(editor).toHaveValue('Keep this draft')
+  await file.setInputFiles(markdown)
+  await confirm.getByRole('button', { name: 'Import', exact: true }).click()
+  await expect(editor).toHaveValue(imported)
+  expect(writes).toEqual(['Written in the editor'])
+  rejectNextSave = true
+  await save.click()
+  await expect(page.getByText('Try again')).toBeVisible()
+  await expect(editor).toHaveValue(imported)
+  await save.click()
+  await expect(save).toBeDisabled()
+  expect(saved).toBe(imported)
+
+  for (const [name, buffer] of [
+    ['agent-notes.pdf', Buffer.from('not markdown')],
+    ['binary.txt', Buffer.from([0xff])],
+    ['null.md', Buffer.from([65, 0, 66])],
+  ] as const) {
+    await file.setInputFiles({ name, mimeType: 'application/octet-stream', buffer })
+    await expect(page.getByText(`${name} is not a text file. Choose a .md or .txt file.`)).toBeVisible()
+    await expect(editor).toHaveValue(imported)
+    await expect(save).toBeDisabled()
+  }
+
+  await file.setInputFiles({
+    name: 'large.md',
+    mimeType: 'text/markdown',
+    buffer: Buffer.alloc(1024 * 1024 + 1, 'a'),
+  })
+  await expect(page.getByText('Choose a file of at most 1 MiB.')).toBeVisible()
+  await expect(editor).toHaveValue(imported)
+
+  await file.setInputFiles({ name: 'clear.txt', mimeType: 'text/plain', buffer: Buffer.alloc(0) })
+  await expect(editor).toHaveValue('')
+  await save.click()
+  await expect(save).toBeDisabled()
+  expect(writes).toEqual(['Written in the editor', imported, imported, ''])
+})
+
+for (const status of ['not_paired', 'retired']) {
+  test(`an admin can read the Role of a ${status} agent`, async ({ page, apiMocks }) => {
+    await setupOrganization(apiMocks)
+    const profile = agentsPath + '/' + agent.id
+    const saved = status === 'retired' ? 'Previous instructions' : ''
+    await apiMocks.get(profile, { ...agent, status, capabilities: {} })
+    await apiMocks.get(profile + '/role', JSON.stringify(saved))
+    await page.goto(`/organization/${ORG_ID}/agent/${agent.id}`)
+    await page.getByRole('tab', { name: 'Role' }).click()
+    const editor = page.getByRole('textbox', { name: 'Role' })
+    await expect(editor).toHaveValue(saved)
+    await expect(editor).toHaveAttribute('readonly', '')
+    await expect(editor).toHaveAttribute('placeholder', 'No Role')
+    await expect(page.getByRole('button', { name: /Import file|Save changes/ })).toHaveCount(0)
+  })
+}

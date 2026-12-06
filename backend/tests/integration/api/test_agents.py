@@ -5,6 +5,7 @@ import socket
 import sys
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock
@@ -215,6 +216,8 @@ async def test_only_members_can_list_and_only_admins_or_owners_can_manage(
         ("POST", profile + "/re-pair", None),
         ("POST", profile + "/retire", None),
         ("PATCH", profile, {"name": "Changed"}),
+        ("PATCH", profile, {"role": "Instructions"}),
+        ("GET", profile + "/role", None),
         ("DELETE", profile, None),
     ]
     users = UserRepository(data.engine)
@@ -278,6 +281,7 @@ async def test_bucket_and_agent_are_scoped_to_the_addressed_organization(
         for suffix in ("regenerate-key", "re-pair", "retire"):
             assert (await client.post(f"{profile}/{suffix}")).status_code == 404
         assert (await client.get(profile)).status_code == 404
+        assert (await client.get(profile + "/role")).status_code == 404
         assert (await client.patch(profile, json={"name": "new"})).status_code == 404
         assert (await client.delete(profile)).status_code == 404
     await _assert_stored_key(
@@ -425,7 +429,10 @@ async def test_worker_key_is_scoped_and_declarations_are_validated(
     assert agent["status"] == "online"
     for field, value in declaration.items():
         assert agent[field] == value
-    assert (await client.get("/agents/v1/setup", headers=worker)).json() == agent
+    assert (await client.get("/agents/v1/setup", headers=worker)).json() == {
+        **agent,
+        "role": "",
+    }
     assert (await client.get("/agents/v1/gateway", headers=worker)).status_code == 204
     assert (await client.post(poll, headers=worker)).status_code == 204
     assert (await client.post(f"{path}/{agent_id}/regenerate-key")).status_code == 409
@@ -491,6 +498,63 @@ async def test_profile_edits_are_limited_to_active_agents_and_reach_the_worker(
     assert (await client.get("/agents/v1/setup", headers=worker)).json()[
         "name"
     ] == "Renamed"
+
+
+async def test_role_is_private_persistent_and_editable_only_while_active(
+    client: AsyncClient,
+    seeded_organization: OrganizationFixtureData,
+    payload: dict[str, str],
+    new_user: CreateUser,
+) -> None:
+    users = UserRepository(seeded_organization.engine)
+    admin = await users.create_user(
+        new_user.model_copy(update={"email": "role-admin@x.io"})
+    )
+    await users.create_organization_member(
+        OrganizationMemberCreate(
+            organization_id=seeded_organization.organization.id,
+            user_id=admin.id,
+            role=OrgRole.ADMIN,
+        )
+    )
+    client.headers.update(_headers(admin))
+    members = f"/v1/organizations/{seeded_organization.organization.id}/agents"
+    created = (await client.post(members, json=payload)).json()
+    profile = f"{members}/{created['agent']['id']}"
+    role_path = f"{profile}/role"
+    worker = {"Authorization": f"Bearer {created['pairing_key']}"}
+    assert (await client.get(role_path)).json() == ""
+    assert (await client.patch(profile, json={"role": "draft"})).status_code == 409
+    paired = await client.post("/agents/v1/pair", headers=worker, json=MOCK_DECLARATION)
+    assert paired.is_success
+    assert (await client.get(role_path, headers=worker)).status_code == 403
+    for invalid in [None, 42, "a\x00b", "é" * (512 * 1024 + 1)]:
+        assert (await client.patch(profile, json={"role": invalid})).status_code == 422
+
+    role = "  # Instructions\n\nKeep the team’s notes.\n"
+    for value in (role, "", role):
+        assert (await client.patch(profile, json={"role": value})).is_success
+        assert (await client.get(role_path)).json() == value
+        assert (await client.get("/agents/v1/setup", headers=worker)).json()[
+            "role"
+        ] == value
+    assert "role" not in (await client.get(profile)).json()
+    assert "role" not in (await client.get(members)).json()[0]
+    [notice] = (await client.post("/agents/v1/poll", headers=worker)).json()
+    assert (notice["type"], notice["content"]) == ("setup changed", {})
+
+    moved = (await client.post(profile + "/re-pair")).json()
+    assert (await client.get("/agents/v1/setup", headers=worker)).status_code == 401
+    assert (await client.get(role_path)).json() == role
+    assert (await client.patch(profile, json={"role": ""})).status_code == 409
+    worker = {"Authorization": f"Bearer {moved['pairing_key']}"}
+    assert (
+        await client.post("/agents/v1/pair", headers=worker, json=MOCK_DECLARATION)
+    ).is_success
+    assert (await client.get("/agents/v1/setup", headers=worker)).json()["role"] == role
+    assert (await client.post(profile + "/retire")).is_success
+    assert (await client.get(role_path)).json() == role
+    assert (await client.patch(profile, json={"role": ""})).status_code == 409
 
 
 async def _assert_worker_key_revoked(
@@ -703,6 +767,7 @@ def probe_package(
         **agent_messages.registered_message_types(),
         "probe": definition,
         "unknown probe": definition,
+        "read role": definition,
     }
     monkeypatch.setattr(agent_messages, "registered_message_types", lambda: types)
 
@@ -710,7 +775,8 @@ def probe_package(
     metadata.mkdir()
     (metadata / "METADATA").write_text("Name: probe\nVersion: 1.0\n")
     (metadata / "entry_points.txt").write_text(
-        "[luml_prisma.message_handlers]\nprobe = probe:handle\n"
+        "[luml_prisma.message_handlers]\n"
+        "probe = probe:handle\nread role = probe:read_role\n"
     )
     return outcomes
 
@@ -902,6 +968,38 @@ async def test_replacement_receives_wakes_across_a_delayed_disconnect(
         assert await asyncio.wait_for(replacement.recv(), timeout=2) == "wake"
 
 
+@asynccontextmanager
+async def live_mock_agent(
+    platform: str, data_dir: Path, pairing_key: str, interval: str
+) -> AsyncGenerator[None]:
+    root = Path(__file__).resolve().parents[4]
+    env = {
+        "PYTHONPATH": os.pathsep.join(
+            map(str, [root / "prisma/src", root / "prisma/tests", data_dir])
+        ),
+        "LUML_PRISMA_PAIRING_KEY": pairing_key,
+    }
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-m",
+        "luml_prisma.client",
+        "--data-dir",
+        str(data_dir),
+        "--platform-url",
+        platform,
+        "--poll-interval",
+        interval,
+        env=env,
+        stdin=asyncio.subprocess.DEVNULL,
+    )
+    try:
+        yield
+    finally:
+        if process.returncode is None:
+            process.terminate()
+        await process.wait()
+
+
 @pytest.mark.parametrize("gateway_running", [True, False], ids=["wake", "poll"])
 async def test_package_message_reaches_live_client_and_is_confirmed(
     gateway_running: bool,
@@ -919,60 +1017,96 @@ async def test_package_message_reaches_live_client_and_is_confirmed(
     assert created.status_code == 201
     agent_id = UUID(created.json()["agent"]["id"])
 
-    root = Path(__file__).resolve().parents[4]
-    async with live_gateway(platform, monkeypatch) as servers:
-        env = {
-            "PYTHONPATH": os.pathsep.join(
-                map(str, [root / "prisma/src", root / "prisma/tests", tmp_path])
-            ),
-            "LUML_PRISMA_PAIRING_KEY": created.json()["pairing_key"],
-        }
-        process = await asyncio.create_subprocess_exec(
-            sys.executable,
-            "-m",
-            "luml_prisma.client",
-            "--data-dir",
-            str(tmp_path),
-            "--platform-url",
+    async with (
+        live_gateway(platform, monkeypatch) as servers,
+        live_mock_agent(
             platform,
-            "--poll-interval",
+            tmp_path,
+            created.json()["pairing_key"],
             "3600" if gateway_running else "0.2",
-            env=env,
-            stdin=asyncio.subprocess.DEVNULL,
+        ),
+        asyncio.timeout(15),
+    ):
+        await polled.wait()
+        # Move past the last-contact window to observe actual socket presence.
+        with monkeypatch.context() as clock:
+            clock.setattr("luml.models.organization.datetime", AfterMissedPolls)
+            while (await client.get(members)).json()[0]["status"] != "online":
+                await asyncio.sleep(0.02)
+
+        if not gateway_running:
+            await servers.aclose()
+
+        for text in (" joined", " received a message"):
+            sent = await agent_api.message_queue.enqueue(
+                agent_id, "probe", {"text": text}, key="thread"
+            )
+            outcome = await probe_package.get()
+            assert (outcome.id, outcome.status, outcome.reason) == (
+                sent.id,
+                "done",
+                None,
+            )
+            receipt = tmp_path / "memory" / str(sent.id)
+            assert receipt.read_text() == payload["name"] + text
+        unknown = await agent_api.message_queue.enqueue(agent_id, "unknown probe", {})
+        unsupported = await probe_package.get()
+        assert (unsupported.id, unsupported.status) == (
+            unknown.id,
+            "not supported",
         )
-        try:
-            async with asyncio.timeout(15):
-                await polled.wait()
-                # Move past the last-contact window to observe actual socket presence.
-                with monkeypatch.context() as clock:
-                    clock.setattr("luml.models.organization.datetime", AfterMissedPolls)
-                    while (await client.get(members)).json()[0]["status"] != "online":
-                        await asyncio.sleep(0.02)
 
-                if not gateway_running:
-                    await servers.aclose()
 
-                for text in (" joined", " received a message"):
-                    sent = await agent_api.message_queue.enqueue(
-                        agent_id, "probe", {"text": text}, key="thread"
-                    )
-                    outcome = await probe_package.get()
-                    assert (outcome.id, outcome.status, outcome.reason) == (
-                        sent.id,
-                        "done",
-                        None,
-                    )
-                    receipt = tmp_path / "memory" / str(sent.id)
-                    assert receipt.read_text() == payload["name"] + text
-                unknown = await agent_api.message_queue.enqueue(
-                    agent_id, "unknown probe", {}
+async def test_role_reaches_harness_by_poll_and_after_offline_notification_expires(
+    live_platform: tuple[str, asyncio.Event],
+    client: AsyncClient,
+    seeded_organization: OrganizationFixtureData,
+    payload: dict[str, str],
+    probe_package: asyncio.Queue[MessageOutcome],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    platform, polled = live_platform
+    members = f"/v1/organizations/{seeded_organization.organization.id}/agents"
+    created = (await client.post(members, json=payload)).json()
+    agent_id = UUID(created["agent"]["id"])
+    profile = f"{members}/{agent_id}"
+    key = created["pairing_key"]
+    ready: asyncio.Queue[MessageOutcome] = asyncio.Queue()
+    types = dict(agent_messages.registered_message_types())
+    types["setup changed"] = replace(types["setup changed"], on_outcome=ready.put)
+    monkeypatch.setattr(agent_messages, "registered_message_types", lambda: types)
+
+    async def role_in_harness() -> str:
+        probe = await agent_api.message_queue.enqueue(agent_id, "read role", {})
+        result = await probe_package.get()
+        assert (result.id, result.status) == (probe.id, "done")
+        return (tmp_path / "memory" / str(probe.id)).read_text(encoding="utf-8")
+
+    async with live_gateway(platform, monkeypatch) as gateway, asyncio.timeout(20):
+        await gateway.aclose()
+        async with live_mock_agent(platform, tmp_path, key, "0.1"):
+            await polled.wait()
+            assert (
+                await client.patch(profile, json={"role": "Written in the editor"})
+            ).is_success
+            assert (await ready.get()).status == "done"
+            assert await role_in_harness() == "Written in the editor"
+
+        offline_role = "# Imported instructions\n\nKeep the team’s notes.\n"
+        assert (await client.patch(profile, json={"role": offline_role})).is_success
+        async with AsyncSession(seeded_organization.engine) as session, session.begin():
+            await session.execute(
+                update(AgentMessageOrm)
+                .where(
+                    AgentMessageOrm.agent_id == agent_id,
+                    AgentMessageOrm.confirmed_at.is_(None),
                 )
-                unsupported = await probe_package.get()
-                assert (unsupported.id, unsupported.status) == (
-                    unknown.id,
-                    "not supported",
-                )
-        finally:
-            if process.returncode is None:
-                process.terminate()
-            await process.wait()
+                .values(expires_at=datetime.now(UTC) - timedelta(seconds=1))
+            )
+        await agent_api.message_queue.maintain()
+        assert (await ready.get()).status == "not delivered"
+        polled.clear()
+        async with live_mock_agent(platform, tmp_path, key, "0.1"):
+            await polled.wait()
+            assert await role_in_harness() == offline_role

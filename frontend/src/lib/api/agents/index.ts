@@ -8,7 +8,9 @@ export interface CreateAgentPayload {
   bucket_secret_id: string
 }
 
-export type UpdateAgentPayload = Partial<Omit<CreateAgentPayload, 'bucket_secret_id'>>
+export type UpdateAgentPayload = Partial<Omit<CreateAgentPayload, 'bucket_secret_id'>> & {
+  role?: string
+}
 
 export interface AgentPairingResponse {
   agent: OrganizationAgent
@@ -28,6 +30,13 @@ export class AgentsApi {
   async get(organizationId: string, agentId: string): Promise<OrganizationAgent> {
     const { data } = await this.api.get<OrganizationAgent>(
       `/v1/organizations/${organizationId}/agents/${agentId}`,
+    )
+    return data
+  }
+
+  async getRole(organizationId: string, agentId: string): Promise<string> {
+    const { data } = await this.api.get<string>(
+      `/v1/organizations/${organizationId}/agents/${agentId}/role`,
     )
     return data
   }

@@ -53,6 +53,11 @@ async def update_agent(
     )
 
 
+@agents_router.get("/{agent_id}/role")
+async def get_role(request: Request, organization_id: UUID, agent_id: UUID) -> str:
+    return await agent_handler.get_role(request.user.id, organization_id, agent_id)
+
+
 @agents_router.post("/{agent_id}/re-pair")
 async def re_pair(
     request: Request, response: Response, organization_id: UUID, agent_id: UUID

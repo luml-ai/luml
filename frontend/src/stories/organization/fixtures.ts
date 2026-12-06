@@ -11,6 +11,7 @@ import { OrganizationRoleEnum as Role } from '@/components/organizations/organiz
 import { BucketTypeEnum, type BucketSecret } from '@/lib/api/bucket-secrets/interfaces'
 
 export interface OrganizationScene {
+  role?: string
   narrow?: boolean
   plan?: 'light' | 'plus' | 'pro' | 'scale'
   many?: boolean
