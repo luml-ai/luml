@@ -1,0 +1,206 @@
+import type { Locator, Page, Request } from '@playwright/test'
+import { test, expect } from './fixtures/test'
+import type { ApiMocks } from './fixtures/api-mocks'
+import {
+  ORG_ID,
+  BUCKET_ID,
+  USER_FIXTURE,
+  makeBucketSecret,
+  makeMember,
+  makeOrganization,
+  makeOrganizationDetails,
+} from './fixtures/data'
+
+const orgPath = `**/v1/organizations/${ORG_ID}`
+const agentsPath = orgPath + '/agents'
+const agent = {
+  id: 'agent-id',
+  organization_id: ORG_ID,
+  name: 'Shiny 01',
+  character: 'codie',
+  color: 'pink',
+  bucket_secret_id: BUCKET_ID,
+  status: 'not_paired',
+  harness: null,
+  created_at: '2026-11-09T12:00:00Z',
+}
+
+async function setupOrganization(api: ApiMocks, role: 'owner' | 'admin' | 'member' = 'owner') {
+  const org = makeOrganization()
+  const permissions =
+    role === 'member'
+      ? { organization: [], agent: ['list'] }
+      : { ...org.permissions, agent: ['list', 'create', 'update'] }
+  await api.get('**/v1/auth/users/me', USER_FIXTURE)
+  await api.get('**/v1/users/me/organizations', [{ ...org, role, permissions }])
+  await api.get('**/v1/users/me/invitations', [])
+  await api.get('**/v1/users/me/invitations/ownership-transfers', [])
+  await api.post(orgPath + '/ownership-transfer-notices/read', [])
+  await api.get(orgPath + '/ownership-transfers/pending', null)
+  await api.get(orgPath + '/orbits', [])
+  await api.get(orgPath, makeOrganizationDetails())
+  await api.get(orgPath + '/bucket-secrets', [makeBucketSecret({ bucket_name: 'checkpoints' })])
+  await api.get(agentsPath, [])
+}
+
+async function copyManually(page: Page, dialog: Locator, expectedKey: string): Promise<void> {
+  await page.evaluate(() => {
+    const clipboard = navigator.clipboard
+    const write = clipboard.writeText.bind(clipboard)
+    clipboard.writeText = async () => {
+      clipboard.writeText = write
+      throw new DOMException('Clipboard access denied', 'NotAllowedError')
+    }
+  })
+  await dialog.getByRole('button', { name: 'Copy pairing key' }).click()
+  const field = dialog.getByRole('textbox', { name: 'Pairing key' })
+  await field.press('ControlOrMeta+a')
+  await field.press('ControlOrMeta+c')
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(expectedKey)
+  await page.evaluate(() => navigator.clipboard.writeText(''))
+}
+
+test('admin creates an agent, copies its key once, and can replace a hidden key', async ({
+  page,
+  context,
+  apiMocks,
+}) => {
+  await setupOrganization(apiMocks, 'admin')
+  await apiMocks.get(
+    orgPath,
+    makeOrganizationDetails({
+      members: [makeMember({ role: 'admin', user: { ...USER_FIXTURE, full_name: null } })],
+    }),
+  )
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  const firstKey = 'pair_test_first_key_for_integration_12345'
+  const replacement = 'pair_test_replacement_key_for_integration_67890'
+  let payload: unknown
+  await apiMocks.post(agentsPath, (request: Request) => {
+    payload = request.postDataJSON()
+    return { agent, pairing_key: firstKey }
+  })
+  await apiMocks.post(agentsPath + '/' + agent.id + '/regenerate-key', {
+    agent,
+    pairing_key: replacement,
+  })
+  await page.goto(`/organization/${ORG_ID}`)
+  await expect(page.getByRole('heading', { name: USER_FIXTURE.email })).toBeVisible()
+  const add = page.getByRole('button', { name: 'Add agent' })
+  await add.click()
+  const dialog = page.getByRole('dialog', { name: 'Add agent' })
+  const create = dialog.getByRole('button', { name: 'Create', exact: true })
+  await expect(create).toBeDisabled()
+  await dialog.getByLabel('Name').fill('  Shiny 01  ')
+  await dialog.getByRole('button', { name: 'codie' }).click()
+  await dialog.getByRole('button', { name: 'pink' }).click()
+  await expect(create).toBeDisabled()
+  await dialog.getByRole('combobox', { name: /Bucket for memory checkpoints/ }).click()
+  await page.getByRole('option', { name: 'checkpoints' }).click()
+  await create.click()
+
+  const pair = page.getByRole('dialog', { name: 'Pair agent' })
+  await expect(pair.getByText('Waiting for Shiny 01 to connect.')).toBeVisible()
+  expect(payload).toEqual({
+    name: agent.name,
+    color: agent.color,
+    character: agent.character,
+    bucket_secret_id: BUCKET_ID,
+  })
+  await copyManually(page, pair, firstKey)
+  await pair.getByRole('button', { name: 'Copy pairing key' }).click()
+  await expect(pair.getByRole('button', { name: 'Pairing key copied' })).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(firstKey)
+  await pair.getByRole('button', { name: 'Done' }).click()
+  await expect(add).toBeDisabled()
+  await expect(page.getByRole('row', { name: /Shiny 01.*Not paired/ })).toBeVisible()
+  await expect(
+    page.locator('.limits .item').filter({ hasText: 'agents limit per organization' }),
+  ).toContainText('1/1')
+  await page.getByRole('button', { name: 'Continue pairing' }).click()
+  await expect(pair.getByLabel('Pairing key', { exact: true })).toBeDisabled()
+  await expect(pair.getByLabel('Pairing key', { exact: true })).not.toHaveValue(firstKey)
+  await expect(pair.getByRole('button', { name: 'Copy pairing key' })).toBeHidden()
+  await pair.getByRole('button', { name: 'Regenerate key' }).click()
+  await copyManually(page, pair, replacement)
+  await pair.getByRole('button', { name: 'Copy pairing key' }).click()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(replacement)
+})
+
+test('no bucket explains the disabled action; retired agents stay in their own collapsed group', async ({
+  page,
+  apiMocks,
+}) => {
+  await setupOrganization(apiMocks)
+  await apiMocks.get(orgPath + '/bucket-secrets', [])
+  await apiMocks.get(agentsPath, [{ ...agent, status: 'retired', harness: 'Mock' }])
+  await page.goto(`/organization/${ORG_ID}`)
+  await expect(page.getByText('Prisma needs a bucket. Add one in the Buckets tab.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Add agent' })).toBeDisabled()
+  await expect(page.getByRole('heading', { name: 'Agents (0)' })).toBeVisible()
+  await expect(page.getByText('No agents yet.')).toBeVisible()
+  await expect(page.getByText(agent.name)).toBeHidden()
+  await page.getByRole('button', { name: 'Retired (1)' }).click()
+  await expect(page.getByText(agent.name)).toBeVisible()
+  await expect(page.getByText('Mock')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Continue pairing' })).toBeHidden()
+})
+
+test('member can reach the read-only agent list without reading restricted data', async ({
+  page,
+  apiMocks,
+}) => {
+  await setupOrganization(apiMocks, 'member')
+  const restricted: string[] = []
+  await apiMocks.get(orgPath, () => {
+    restricted.push('details')
+    return { status: 403 }
+  })
+  await apiMocks.get(orgPath + '/bucket-secrets', () => {
+    restricted.push('buckets')
+    return { status: 403 }
+  })
+  await apiMocks.get(agentsPath, [agent])
+  await page.goto(`/organization/${ORG_ID}/buckets`)
+  await page.locator('.menu-link').filter({ hasText: 'Acme Corp' }).click()
+  await page.getByRole('link', { name: 'Settings' }).click()
+  await expect(page.getByRole('heading', { name: 'Agents (1)' })).toBeVisible()
+  await expect(page.getByText(agent.name)).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: /Add agent|Continue pairing|Invite member/ }),
+  ).toHaveCount(0)
+  expect(restricted).toEqual([])
+  await page.goto(`/organization/${ORG_ID}/buckets`)
+  await expect(
+    page.getByRole('heading', { name: 'Settings unavailable for your role' }),
+  ).toBeVisible()
+})
+
+test('failed creation preserves the form and leaves the agent slot free for retry', async ({
+  page,
+  apiMocks,
+}) => {
+  await setupOrganization(apiMocks)
+  let attempts = 0
+  await apiMocks.post(agentsPath, () => {
+    attempts++
+    return attempts === 1
+      ? { status: 409, body: { detail: 'Agent could not be created.' } }
+      : { agent, pairing_key: 'pair_second_attempt_key_for_tests' }
+  })
+  await page.goto(`/organization/${ORG_ID}`)
+  await page.getByRole('button', { name: 'Add agent' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add agent' })
+  await dialog.getByLabel('Name').fill(agent.name)
+  await dialog.getByRole('combobox').click()
+  await page.getByRole('option', { name: 'checkpoints' }).click()
+  await dialog.getByRole('button', { name: 'Create', exact: true }).click()
+  await expect(page.getByText('Agent could not be created.')).toBeVisible()
+  await expect(dialog.getByLabel('Name')).toHaveValue(agent.name)
+  await expect(
+    page.locator('.limits .item').filter({ hasText: 'agents limit per organization' }),
+  ).toContainText('0/1')
+  await dialog.getByRole('button', { name: 'Create', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Pair agent' })).toBeVisible()
+  expect(attempts).toBe(2)
+})

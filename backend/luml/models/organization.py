@@ -10,6 +10,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from luml.models import BucketSecretOrm
 from luml.models.base import Base, TimestampMixin
+from luml.schemas.agent import AgentStatus
 from luml.schemas.organization import (
     Organization,
     OrganizationDetails,
@@ -74,14 +75,26 @@ class OrganizationOrm(TimestampMixin, Base):
         return OrganizationDetails.model_validate(self)
 
 
-class AgentOrm(Base):
+class AgentOrm(TimestampMixin, Base):
     __tablename__ = "agents"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
     organization_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("organizations.id", ondelete="CASCADE"), index=True
     )
+    name: Mapped[str] = mapped_column(String(100), server_default="Agent")
+    character: Mapped[str] = mapped_column(String, server_default="orbie")
+    color: Mapped[str] = mapped_column(String, server_default="blue")
+    bucket_secret_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("bucket_secrets.id", deferrable=True, initially="DEFERRED")
+    )
+    api_key_hash: Mapped[str | None] = mapped_column(String, unique=True)
+    harness: Mapped[str | None] = mapped_column(String)
     retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def status(self) -> AgentStatus:
+        return "retired" if self.retired_at is not None else "not_paired"
 
 
 class OrganizationMemberOrm(TimestampMixin, Base):

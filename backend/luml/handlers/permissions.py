@@ -119,6 +119,7 @@ class PermissionsHandler:
                 Resource.BILLING,
                 Resource.ORBIT,
                 Resource.RELAY,
+                Resource.AGENT,
             ],
         )
         if Action.CREATE in permissions.get(Resource.ORBIT, []):

@@ -2,7 +2,11 @@
   <UiPageLoader v-if="organizationStore.loading"></UiPageLoader>
 
   <div v-else-if="organizationStore.currentOrganization">
-    <OrganizationLocked v-if="!hasPermission"></OrganizationLocked>
+    <section v-if="canViewAgentsOnly" class="organization-page">
+      <h1 class="main-title">{{ organizationStore.currentOrganization.name }}</h1>
+      <RouterView :key="organizationStore.currentOrganization.id" />
+    </section>
+    <OrganizationLocked v-else-if="!hasPermission"></OrganizationLocked>
     <div v-else class="organization-page">
       <OrganizationInfo class="info"></OrganizationInfo>
       <OrganizationLimits
@@ -17,7 +21,7 @@
       ></ExtensionOutlet>
       <OrganizationTabs></OrganizationTabs>
       <div class="views">
-        <RouterView></RouterView>
+        <RouterView :key="organizationStore.currentOrganization.id" />
       </div>
       <section v-if="isOwner || canDeleteOrganization" class="danger-zone">
         <h2 class="danger-zone-heading">Danger zone</h2>
@@ -79,6 +83,13 @@ const hasPermission = computed(() => {
   if (!userRole || userRole === OrganizationRoleEnum.member) return false
   return true
 })
+
+const canViewAgentsOnly = computed(
+  () =>
+    !hasPermission.value &&
+    route.name === 'organization-members' &&
+    organizationStore.currentOrganization?.permissions?.agent?.includes(PermissionEnum.list),
+)
 
 const isOwner = computed(
   () => organizationStore.currentOrganization?.role === OrganizationRoleEnum.owner,

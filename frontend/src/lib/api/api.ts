@@ -50,6 +50,7 @@ import { PrismaApi } from './prisma'
 import { LineageApi } from './lineage'
 import { LiveSessionsApi } from './live-sessions'
 import { RelaysApi } from './relays'
+import { AgentsApi } from './agents'
 import { FlowsApi } from './flows'
 
 export class ApiClass {
@@ -67,6 +68,7 @@ export class ApiClass {
   public lineage: LineageApi
   public liveSessions: LiveSessionsApi
   public relays: RelaysApi
+  public agents: AgentsApi
   public flows: FlowsApi
 
   constructor() {
@@ -91,6 +93,7 @@ export class ApiClass {
     this.lineage = new LineageApi(this.api)
     this.liveSessions = new LiveSessionsApi(this.api)
     this.relays = new RelaysApi(this.api)
+    this.agents = new AgentsApi(this.api)
     this.flows = new FlowsApi(this.api)
   }
 

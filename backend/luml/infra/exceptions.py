@@ -101,7 +101,7 @@ class InsufficientPermissionsError(ApplicationError):
 class BucketSecretInUseError(ApplicationError):
     def __init__(
         self,
-        message: str = "Cannot delete bucket secret that is currently used by orbits",
+        message: str = "Cannot delete a bucket used by an orbit or agent",
     ) -> None:
         super().__init__(message, status.HTTP_409_CONFLICT)
 
