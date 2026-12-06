@@ -76,6 +76,7 @@ test('admin creates an agent, copies its key once, and can replace a hidden key'
   const firstKey = 'pair_test_first_key_for_integration_12345'
   const replacement = 'pair_test_replacement_key_for_integration_67890'
   let payload: unknown
+  await apiMocks.get(agentsPath, () => (payload ? [agent] : []))
   await apiMocks.post(agentsPath, (request: Request) => {
     payload = request.postDataJSON()
     return { agent, pairing_key: firstKey }
@@ -203,4 +204,28 @@ test('failed creation preserves the form and leaves the agent slot free for retr
   await dialog.getByRole('button', { name: 'Create', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'Pair agent' })).toBeVisible()
   expect(attempts).toBe(2)
+})
+
+test('Members reflects pairing and subsequent loss of contact while the tab stays open', async ({
+  page,
+  apiMocks,
+}) => {
+  await setupOrganization(apiMocks)
+  let current = { ...agent, harness: null as string | null }
+  await apiMocks.get(agentsPath, () => [current])
+  await page.clock.install()
+  await page.goto(`/organization/${ORG_ID}`)
+  await page.getByRole('button', { name: 'Continue pairing' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Pair agent' })
+  await expect(dialog).toBeVisible()
+
+  current = { ...current, status: 'online', harness: 'mock' }
+  await page.clock.fastForward(10_000)
+  await expect(dialog).toBeHidden()
+  const row = page.getByRole('row', { name: /Shiny 01/ })
+  await expect(row).toContainText('Online')
+  await expect(row).toContainText('mock')
+  current.status = 'offline'
+  await page.clock.fastForward(10_000)
+  await expect(row).toContainText('Offline')
 })

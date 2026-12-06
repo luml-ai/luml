@@ -51,3 +51,17 @@ class AuthRelay(BaseUser):
     @property
     def display_name(self) -> str:
         return f"relay-{self.id}"
+
+
+class AuthAgent(BaseUser):
+    def __init__(self, agent_id: UUID, key_hash: str) -> None:
+        self.id = agent_id
+        self.key_hash = key_hash
+
+    @property
+    def is_authenticated(self) -> bool:
+        return True
+
+    @property
+    def display_name(self) -> str:
+        return f"agent-{self.id}"

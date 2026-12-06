@@ -1,17 +1,10 @@
 [project]
 name = "luml-prisma"
 version = "0.2.0"
-description = "Web UI for orchestrating coding agents in isolated Git worktrees"
-readme = "README.md"
+description = "Prisma client for organization agents"
 requires-python = ">=3.12"
 dependencies = [
-    "alembic>=1.18.4",
-    "fastapi>=0.115.0",
     "httpx2>=2.16.0,<3.0.0",
-    "luml-sdk>=0.2.0,<0.7.0",
-    "sqlalchemy>=2.0.47",
-    "typer>=0.15.0",
-    "uvicorn[standard]>=0.34.0",
 ]
 
 [project.urls]
@@ -21,9 +14,7 @@ Repository = "https://github.com/luml-ai/luml"
 Changelog = "https://docs.luml.ai/release-notes/prisma"
 
 [project.scripts]
-luml-prisma = "luml_prisma.server:main"
-mock-agent = "luml_prisma.mock_agent:main"
-luml-inspect = "luml_prisma.cli.inspect:main"
+luml-prisma = "luml_prisma.client:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -32,23 +23,12 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/luml_prisma"]
 
-[tool.hatch.build.targets.wheel.force-include]
-"src/luml_prisma/data/guide.md" = "luml_prisma/data/guide.md"
-
 [tool.pytest.ini_options]
-asyncio_mode = "auto"
 testpaths = ["tests"]
-
-[tool.uv.workspace]
-members = [
-    "template/luml-autogen-model",
-]
 
 [dependency-groups]
 dev = [
     "pytest>=8.0",
-    "pytest-asyncio>=0.24",
-    "httpx2>=2.16.0,<3.0.0",
     "ruff>=0.15.4",
     "ty==0.0.104",
 ]

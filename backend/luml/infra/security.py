@@ -1,15 +1,17 @@
 from starlette.authentication import AuthCredentials, AuthenticationBackend
 from starlette.requests import HTTPConnection
 
+from luml.handlers.agents import AgentHandler
 from luml.handlers.api_keys import APIKeyHandler
 from luml.handlers.auth import AuthHandler
 from luml.handlers.relays import RELAY_TOKEN_PREFIX, RelayHandler
 from luml.handlers.satellites import SatelliteHandler
 from luml.infra.exceptions import AuthError
 from luml.models import AuthRelay, AuthSatellite, AuthUser
+from luml.models.auth import AuthAgent
 from luml.settings import config
 
-type AuthPrincipal = AuthUser | AuthSatellite | AuthRelay
+type AuthPrincipal = AuthUser | AuthSatellite | AuthRelay | AuthAgent
 
 
 class JWTAuthenticationBackend(AuthenticationBackend):
@@ -20,6 +22,7 @@ class JWTAuthenticationBackend(AuthenticationBackend):
         self.api_key_handler = APIKeyHandler()
         self.satellite_handler = SatelliteHandler()
         self.relay_handler = RelayHandler()
+        self.agent_handler = AgentHandler()
 
     async def _authenticate_with_api_key(
         self, token: str
@@ -90,6 +93,13 @@ class JWTAuthenticationBackend(AuthenticationBackend):
             token = conn.cookies.get("access_token")
 
         if token:
+            if token.startswith("pair_"):
+                agent = await self.agent_handler.authenticate(token)
+                return (
+                    (AuthCredentials(["authenticated", "agent"]), agent)
+                    if agent
+                    else None
+                )
             if token.startswith("dfs_"):
                 return await self._authenticate_with_api_key(token)
             if token.startswith("dfssat_"):

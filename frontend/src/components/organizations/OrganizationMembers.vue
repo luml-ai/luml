@@ -166,8 +166,10 @@ watch(
   [() => organization.value?.id, canList, canCreate],
   ([id, list, add], _, onCleanup) => {
     let current = true
+    let timer: ReturnType<typeof setTimeout>
     onCleanup(() => {
       current = false
+      clearTimeout(timer)
     })
     agents.value = null
     buckets.value = []
@@ -178,14 +180,27 @@ watch(
     saving.value = false
     pairing.value = null
     if (!id || !list) return
-    api.agents
-      .list(id)
-      .then((result) => {
-        if (current) agents.value = result
-      })
-      .catch((error: unknown) => {
+    const refreshAgents = async () => {
+      const previous = agents.value
+      try {
+        const result = await api.agents.list(id)
+        if (!current || previous !== agents.value) return
+        agents.value = result
+        listError.value = ''
+        if (
+          pairing.value &&
+          !result.some(
+            (agent) => agent.id === pairing.value?.agent.id && agent.status === 'not_paired',
+          )
+        )
+          pairing.value = null
+      } catch (error) {
         if (current) listError.value = getErrorMessage(error, 'Could not load agents')
-      })
+      } finally {
+        if (current) timer = setTimeout(refreshAgents, 10_000)
+      }
+    }
+    void refreshAgents()
     if (!add) return
     api.bucketSecrets
       .getBucketSecretsList(id)
@@ -209,7 +224,8 @@ async function create(payload: CreateAgentPayload) {
   try {
     const response = await organizationStore.createAgent(org.id, payload)
     if (org.id !== organization.value?.id || !adding.value) return
-    agents.value?.push(response.agent)
+    if (!agents.value?.some((agent) => agent.id === response.agent.id))
+      agents.value = [...(agents.value ?? []), response.agent]
     adding.value = false
     pairing.value = { agent: response.agent, key: response.pairing_key }
   } catch (error) {

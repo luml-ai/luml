@@ -1,14 +1,55 @@
+import json
 from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    JsonValue,
+    StringConstraints,
+    TypeAdapter,
+    field_validator,
+)
 
 from luml.schemas.base import BaseOrmConfig
+from luml.schemas.satellite import CapabilityEnvelope, CapabilityVersion
 
 type AgentCharacter = Literal["orbie", "lumen", "codie", "glimmer"]
 type AgentColor = Literal["blue", "pink", "gold"]
 type AgentStatus = Literal["not_paired", "online", "offline", "retired"]
+type AgentLabel = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=200, pattern=r"^[^\x00]+$"
+    ),
+]
+type AgentCapabilities = dict[str, dict[str, JsonValue]]
+_version = TypeAdapter(CapabilityVersion)
+
+
+class AgentDeclaration(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    harness: AgentLabel
+    llm: AgentLabel | None
+    client_version: AgentLabel
+    capabilities: AgentCapabilities
+
+    @field_validator("capabilities")
+    @classmethod
+    def validate_capabilities(cls, value: AgentCapabilities) -> AgentCapabilities:
+        encoded = json.dumps(value, ensure_ascii=False, allow_nan=False).encode()
+        if len(encoded) > 65536:
+            raise ValueError("Capabilities exceed 64 KiB")
+        for name, details in value.items():
+            if not name.strip():
+                raise ValueError("A capability needs a name")
+            if name in {"memory", "update"}:
+                CapabilityEnvelope.model_validate(details)
+            else:
+                _version.validate_python(details.get("version"))
+        return value
 
 
 class AgentCreateIn(BaseModel):
@@ -34,6 +75,10 @@ class Agent(BaseModel, BaseOrmConfig):
     bucket_secret_id: UUID | None
     status: AgentStatus
     harness: str | None
+    llm: str | None
+    client_version: str | None
+    capabilities: AgentCapabilities
+    paired_at: datetime | None
     created_at: datetime
 
 

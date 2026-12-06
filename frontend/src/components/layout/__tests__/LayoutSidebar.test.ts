@@ -166,10 +166,6 @@ const sidebarPages = [
   [`${orbitPath}/deployments/${ORG}/monitoring`, 'Deployments'],
   [`${orbitPath}/satellites`, 'Satellites'],
   [`${orbitPath}/flow`, 'Flow'],
-  ['/prisma', 'Prisma'],
-  ['/prisma/repos', 'Prisma'],
-  ['/prisma/tasks/task-id', 'Prisma'],
-  ['/prisma/runs/run-id', 'Prisma'],
 ]
 
 describe('LayoutSidebar subpage selection', () => {
@@ -188,6 +184,15 @@ describe('LayoutSidebar subpage selection', () => {
 
     expect(wrapper.findAll('a.active').map((link) => link.text())).toEqual([label])
     wrapper.unmount()
+  })
+
+  it('removes the local Prisma routes and sidebar entry', () => {
+    expect(appRouter.getRoutes().some(({ path }) => path.startsWith('/prisma'))).toBe(false)
+    expect(
+      mountSidebar()
+        .findAll('a')
+        .map((link) => link.text()),
+    ).not.toContain('Prisma')
   })
 
   it('updates the selection when navigating and going back and forward', async () => {
@@ -213,8 +218,8 @@ describe('LayoutSidebar subpage selection', () => {
     expect(selected()).toEqual(['Express tasks'])
     await router.push(`${artifactPath}/data`)
     expect(selected()).toEqual(['Registry'])
-    await router.push('/prisma/repos')
-    expect(selected()).toEqual(['Prisma'])
+    await router.push(`${orbitPath}/flow`)
+    expect(selected()).toEqual(['Flow'])
     await travel('back')
     expect(selected()).toEqual(['Registry'])
     await travel('back')

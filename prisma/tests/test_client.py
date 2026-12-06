@@ -1,0 +1,183 @@
+import json
+import stat
+import sys
+from pathlib import Path
+from unittest.mock import patch
+
+import httpx2
+import pytest
+
+from luml_prisma.client import Identity, main, run
+from luml_prisma.harness import MockHarness
+from luml_prisma.version import __version__
+
+
+def test_each_agent_retains_its_own_identity_and_memory(tmp_path: Path) -> None:
+    def start_agent(name: str) -> None:
+        path = tmp_path / name / "identity.json"
+        identity = Identity("https://platform.example", f"pair_{name}")
+        harness = MockHarness(name, {}, path.parent / "memory")
+        calls: list[str] = []
+
+        def respond(request: httpx2.Request) -> httpx2.Response:
+            calls.append(request.url.path)
+            assert request.headers["Authorization"] == f"Bearer pair_{name}"
+            if request.url.path.endswith("/pair"):
+                assert json.loads(request.content) == {
+                    "harness": name,
+                    "llm": None,
+                    "client_version": __version__,
+                    "capabilities": {},
+                }
+                return httpx2.Response(200)
+            return httpx2.Response(401)
+
+        with (
+            httpx2.Client(
+                base_url=identity.platform_url,
+                headers={"Authorization": f"Bearer {identity.key}"},
+                transport=httpx2.MockTransport(respond),
+            ) as client,
+            pytest.raises(ValueError, match="HTTP 401"),
+        ):
+            run(client, harness, identity, path)
+        assert calls == ["/pair", "/poll"]
+        assert Identity.load(path) == identity
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+        (harness.memory / "marker").write_text(name)
+
+    start_agent("first")
+    start_agent("second")
+    assert (tmp_path / "first/memory/marker").read_text() == "first"
+    assert (tmp_path / "second/memory/marker").read_text() == "second"
+
+
+def test_redeclares_and_resumes_after_transient_failures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths: list[str] = []
+    statuses = iter([503, 200, 204, 0, 200, 403])
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        paths.append(request.url.path)
+        code = next(statuses)
+        if not code:
+            raise httpx2.ConnectError("unavailable")
+        return httpx2.Response(code)
+
+    pauses: list[float] = []
+    monkeypatch.setattr("luml_prisma.client.time.sleep", pauses.append)
+    identity = Identity("https://platform.example", "pair_first")
+    with (
+        httpx2.Client(
+            base_url=identity.platform_url, transport=httpx2.MockTransport(respond)
+        ) as client,
+        pytest.raises(ValueError, match="HTTP 403"),
+    ):
+        run(
+            client,
+            MockHarness("mock", {}, tmp_path / "memory"),
+            identity,
+            tmp_path / "identity.json",
+        )
+    assert paths == ["/pair", "/pair", "/poll", "/poll", "/pair", "/poll"]
+    assert len(pauses) == 3
+    assert all(pause > 0 for pause in pauses)
+
+
+def test_refused_first_pair_does_not_save_a_key(tmp_path: Path) -> None:
+    identity = Identity("https://platform.example", "pair_invalid")
+    path = tmp_path / "identity.json"
+    with (
+        httpx2.Client(
+            base_url=identity.platform_url,
+            transport=httpx2.MockTransport(lambda _: httpx2.Response(401)),
+        ) as client,
+        pytest.raises(ValueError, match="HTTP 401"),
+    ):
+        run(client, MockHarness("mock", {}, tmp_path / "memory"), identity, path)
+    assert Identity.load(path) is None
+
+
+def test_existing_identity_cannot_be_replaced_or_sent_elsewhere(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "identity.json"
+    first = Identity("https://first.example", "pair_first")
+    first.save(path)
+    with pytest.raises(ValueError, match="another agent"):
+        Identity("https://second.example", "pair_second").save(path)
+    monkeypatch.delenv("LUML_PRISMA_PAIRING_KEY", raising=False)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "luml-prisma",
+            "--data-dir",
+            str(tmp_path),
+            "--platform-url",
+            "https://second.example",
+        ],
+    )
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 1
+    assert Identity.load(path) == first
+
+
+def test_reconnecting_with_saved_identity_needs_no_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "identity.json"
+    identity = Identity("https://platform.example", "pair_first")
+    identity.save(path)
+
+    def read_only(*args: object, **kwargs: object) -> None:
+        raise PermissionError("Read-only directory")
+
+    monkeypatch.setattr("luml_prisma.client.NamedTemporaryFile", read_only)
+    identity.save(path)
+    assert Identity.load(path) == identity
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://remote.example",
+        "https://user:pass@remote.example",
+        "ftp://localhost",
+        "https://remote.example?key=one",
+    ],
+)
+def test_refuses_unsafe_platform_url(url: str) -> None:
+    with pytest.raises(ValueError, match="platform URL"):
+        Identity(url, "pair_test")
+
+
+@pytest.mark.parametrize(
+    ("platform_url", "destination"),
+    [
+        ("http://localhost:8000", ("localhost", 8000)),
+        ("http://127.0.0.1:8000", ("127.0.0.1", 8000)),
+        ("http://[::1]:8000", ("::1", 8000)),
+        ("https://platform.example", ("proxy.example", 8080)),
+    ],
+)
+def test_pairing_bypasses_the_proxy_for_loopback_http(
+    platform_url: str,
+    destination: tuple[str, int],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("no_proxy", "")
+    monkeypatch.setenv("http_proxy", "http://proxy.example:8080")
+    monkeypatch.setenv("https_proxy", "http://proxy.example:8080")
+    monkeypatch.setenv("LUML_PRISMA_PAIRING_KEY", "pair_test")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["luml-prisma", "--data-dir", str(tmp_path), "--platform-url", platform_url],
+    )
+    with patch("socket.create_connection", side_effect=KeyboardInterrupt) as connect:
+        main()
+    assert connect.call_args.args[0] == destination

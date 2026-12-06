@@ -14,5 +14,9 @@ export interface OrganizationAgent {
   bucket_secret_id: string | null
   status: AgentStatusValue
   harness: string | null
+  llm: string | null
+  client_version: string | null
+  capabilities: Record<string, { version: number; [field: string]: unknown }>
+  paired_at: string | null
   created_at: string
 }

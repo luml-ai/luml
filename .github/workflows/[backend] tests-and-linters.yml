@@ -8,6 +8,8 @@ on:
     branches: [main, staging, production]
     paths:
       - 'backend/**'
+      - 'prisma/src/**'
+      - 'prisma/pyproject.toml'
   workflow_call:
   workflow_dispatch:
 

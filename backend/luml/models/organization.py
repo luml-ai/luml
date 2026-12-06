@@ -1,16 +1,24 @@
 import uuid
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from pydantic import EmailStr
-from sqlalchemy import UUID, DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    UUID,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from luml.models import BucketSecretOrm
 from luml.models.base import Base, TimestampMixin
-from luml.schemas.agent import AgentStatus
+from luml.schemas.agent import AgentCapabilities, AgentStatus
 from luml.schemas.organization import (
     Organization,
     OrganizationDetails,
@@ -90,11 +98,24 @@ class AgentOrm(TimestampMixin, Base):
     )
     api_key_hash: Mapped[str | None] = mapped_column(String, unique=True)
     harness: Mapped[str | None] = mapped_column(String)
+    llm: Mapped[str | None] = mapped_column(String)
+    client_version: Mapped[str | None] = mapped_column(String)
+    capabilities: Mapped[AgentCapabilities] = mapped_column(JSON, server_default="{}")
+    paired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     @property
     def status(self) -> AgentStatus:
-        return "retired" if self.retired_at is not None else "not_paired"
+        if self.retired_at is not None:
+            return "retired"
+        if self.paired_at is None:
+            return "not_paired"
+        if self.last_seen_at and datetime.now(UTC) - self.last_seen_at < timedelta(
+            minutes=2
+        ):
+            return "online"
+        return "offline"
 
 
 class OrganizationMemberOrm(TimestampMixin, Base):

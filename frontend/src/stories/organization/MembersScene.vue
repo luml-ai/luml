@@ -57,10 +57,11 @@ const mocks = [
     props.scene.noBucket ? [] : [bucket],
   ),
   spyOn(api.agents, 'list').mockImplementation(async () => [...agents]),
-  spyOn(api.agents, 'create').mockImplementation(async (_, payload) => ({
-    agent: { ...newAgent, ...payload },
-    pairing_key: key,
-  })),
+  spyOn(api.agents, 'create').mockImplementation(async (_, payload) => {
+    const agent = { ...newAgent, ...payload }
+    agents.push(agent)
+    return { agent, pairing_key: key }
+  }),
   spyOn(api.agents, 'regenerateKey').mockResolvedValue({ agent: newAgent, pairing_key: key }),
   spyOn(GitHubService, 'getStarsCount').mockResolvedValue(1000),
 ]

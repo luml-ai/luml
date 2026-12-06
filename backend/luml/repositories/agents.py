@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import status
@@ -5,13 +6,14 @@ from sqlalchemy import select
 
 from luml.infra.exceptions import (
     ApplicationError,
+    AuthError,
     BucketSecretNotFoundError,
     NotFoundError,
 )
 from luml.models import AgentOrm, BucketSecretOrm
 from luml.repositories.base import RepositoryBase
 from luml.repositories.limits import reserve_registered_organization_slot
-from luml.schemas.agent import Agent, AgentCreateIn
+from luml.schemas.agent import Agent, AgentCreateIn, AgentDeclaration
 
 
 class AgentRepository(RepositoryBase):
@@ -69,4 +71,35 @@ class AgentRepository(RepositoryBase):
                     status.HTTP_409_CONFLICT,
                 )
             agent.api_key_hash = key_hash
+            return Agent.model_validate(agent)
+
+    async def active_id_for_key(self, key_hash: str) -> UUID | None:
+        async with self._get_session() as session:
+            return await session.scalar(
+                select(AgentOrm.id).where(
+                    AgentOrm.api_key_hash == key_hash, AgentOrm.retired_at.is_(None)
+                )
+            )
+
+    async def record_contact(
+        self, key_hash: str, declaration: AgentDeclaration | None
+    ) -> Agent:
+        async with self._get_session() as session, session.begin():
+            agent = await session.scalar(
+                select(AgentOrm)
+                .where(AgentOrm.api_key_hash == key_hash, AgentOrm.retired_at.is_(None))
+                .with_for_update()
+            )
+            if agent is None:
+                raise AuthError()
+            now = datetime.now(UTC)
+            if declaration is not None:
+                agent.paired_at = agent.paired_at or now
+                agent.harness = declaration.harness
+                agent.llm = declaration.llm
+                agent.client_version = declaration.client_version
+                agent.capabilities = declaration.capabilities
+            elif agent.paired_at is None:
+                raise ApplicationError("Pair before polling", status.HTTP_409_CONFLICT)
+            agent.last_seen_at = now
             return Agent.model_validate(agent)

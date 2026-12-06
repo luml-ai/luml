@@ -312,37 +312,6 @@ const router = createRouter({
       },
     },
     {
-      path: '/prisma',
-      component: () => import('../pages/PrismaPage.vue'),
-      meta: {
-        sidebarRoute: 'prisma-board',
-        mobileAvailable: false,
-        showInvalidMessage: 992,
-      },
-      children: [
-        {
-          path: '',
-          name: 'prisma-board',
-          component: () => import('../pages/prisma/BoardView.vue'),
-        },
-        {
-          path: 'repos',
-          name: 'prisma-repos',
-          component: () => import('../pages/prisma/RepositoriesView.vue'),
-        },
-        {
-          path: 'tasks/:taskId',
-          name: 'prisma-task',
-          component: () => import('../pages/prisma/TaskDetailView.vue'),
-        },
-        {
-          path: 'runs/:runId',
-          name: 'prisma-run',
-          component: () => import('../pages/prisma/RunDetailView.vue'),
-        },
-      ],
-    },
-    {
       path: '/organization/:id',
       name: 'organization',
       component: () => import('../pages/organization/index.vue'),

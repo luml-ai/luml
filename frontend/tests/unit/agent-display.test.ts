@@ -17,6 +17,10 @@ const agent: OrganizationAgent = {
   bucket_secret_id: 'bucket',
   status: 'online',
   harness: 'Claude Code',
+  llm: null,
+  client_version: '0.2.0',
+  capabilities: {},
+  paired_at: '2026-11-02T00:00:00Z',
   created_at: '2026-11-02T00:00:00Z',
 }
 const global = { stubs: { RouterLink: RouterLinkStub } }

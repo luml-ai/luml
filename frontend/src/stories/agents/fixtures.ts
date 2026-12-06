@@ -15,6 +15,7 @@ function agent(
   day: number,
   status: OrganizationAgent['status'] = 'online',
 ): OrganizationAgent {
+  const created = `2026-11-${String(day).padStart(2, '0')}T12:00:00Z`
   return {
     id,
     organization_id: 'acme',
@@ -24,7 +25,11 @@ function agent(
     bucket_secret_id: 'acme-ml-store',
     harness,
     status,
-    created_at: `2026-11-${String(day).padStart(2, '0')}T12:00:00Z`,
+    llm: null,
+    client_version: harness ? '0.2.0' : null,
+    capabilities: {},
+    paired_at: harness ? created : null,
+    created_at: created,
   }
 }
 

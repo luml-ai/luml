@@ -1,10 +1,16 @@
 import asyncio
 import hmac
+import os
+import socket
+import sys
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, tzinfo
+from pathlib import Path
 from uuid import UUID, uuid7
 
 import pytest
+import uvicorn
+from fastapi import Request, Response
 from httpx2 import ASGITransport, AsyncClient
 from luml.handlers.agents import AgentHandler
 from luml.handlers.auth import AuthHandler
@@ -22,6 +28,7 @@ from luml.service import AppService
 from luml.settings import config
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from starlette.middleware.base import RequestResponseEndpoint
 
 from tests.support.builders import create_sibling_organization
 from tests.support.seeds import OrganizationFixtureData
@@ -33,9 +40,9 @@ def _headers(user: User) -> dict[str, str]:
 
 
 @pytest.fixture
-async def client(
+def app(
     seeded_organization: OrganizationFixtureData, monkeypatch: pytest.MonkeyPatch
-) -> AsyncIterator[AsyncClient]:
+) -> AppService:
     data = seeded_organization
     users = UserRepository(data.engine)
     monkeypatch.setattr(AgentHandler, "_repository", AgentRepository(data.engine))
@@ -56,10 +63,17 @@ async def client(
     monkeypatch.setattr(
         PermissionsHandler, "_PermissionsHandler__user_repository", users
     )
+    return AppService()
+
+
+@pytest.fixture
+async def client(
+    app: AppService, seeded_organization: OrganizationFixtureData
+) -> AsyncIterator[AsyncClient]:
     async with AsyncClient(
-        transport=ASGITransport(app=AppService()),
+        transport=ASGITransport(app=app),
         base_url="http://test",
-        headers=_headers(data.user),
+        headers=_headers(seeded_organization.user),
     ) as client:
         yield client
 
@@ -135,6 +149,10 @@ async def test_admin_creates_and_rotates_one_time_pairing_key(
         "organization_id": str(data.organization.id),
         "status": "not_paired",
         "harness": None,
+        "llm": None,
+        "client_version": None,
+        "capabilities": {},
+        "paired_at": None,
         "created_at": agent["created_at"],
     }
     key = body["pairing_key"]
@@ -314,3 +332,172 @@ async def test_concurrent_adds_share_one_slot_until_the_agent_is_retired(
         agent["id"]: "retired",
         replacement.json()["agent"]["id"]: "not_paired",
     }
+
+
+async def test_worker_key_is_scoped_and_declarations_are_validated(
+    client: AsyncClient,
+    seeded_organization: OrganizationFixtureData,
+    payload: dict[str, str],
+) -> None:
+    path = f"/v1/organizations/{seeded_organization.organization.id}/agents"
+    created = (await client.post(path, json=payload)).json()
+    agent_id = created["agent"]["id"]
+    key = created["pairing_key"]
+    capabilities = {
+        "memory": {"version": 1},
+        "another.package": {"version": 3, "options": {"labels": ["a", "b"]}},
+    }
+    declaration = {
+        "harness": "mock",
+        "llm": None,
+        "client_version": "1.2.3",
+        "capabilities": capabilities,
+    }
+    pair = "/agents/v1/pair"
+    poll = "/agents/v1/poll"
+    assert (await client.post(pair, json=declaration)).status_code == 403
+    replacement = (await client.post(f"{path}/{agent_id}/regenerate-key")).json()
+    old = {"Authorization": f"Bearer {key}"}
+    assert (await client.post(pair, headers=old, json=declaration)).status_code == 401
+    assert (await client.post(poll, headers=old)).status_code == 401
+    worker = {"Authorization": f"Bearer {replacement['pairing_key']}"}
+    assert (await client.post(poll, headers=worker)).status_code == 409
+    assert (await client.get(path, headers=worker)).status_code == 403
+
+    for changes in (
+        {"harness": "  "},
+        {"client_version": ""},
+        {"capabilities": {"memory": {"version": True}}},
+        {"capabilities": {"memory": {"version": 1, "api_versions": "one"}}},
+        {"capabilities": {"another.package": {"name": "unversioned"}}},
+    ):
+        invalid = await client.post(pair, headers=worker, json=declaration | changes)
+        assert invalid.status_code == 422
+    assert (await client.get(path)).json()[0]["status"] == "not_paired"
+
+    paired = await client.post(pair, headers=worker, json=declaration)
+    assert paired.status_code == 200
+    agent = paired.json()
+    assert agent["id"] == agent_id
+    assert agent["status"] == "online"
+    for field, value in declaration.items():
+        assert agent[field] == value
+    assert (await client.post(poll, headers=worker)).status_code == 204
+    assert (await client.post(f"{path}/{agent_id}/regenerate-key")).status_code == 409
+    redeclared = await client.post(
+        pair,
+        headers=worker,
+        json=declaration | {"harness": "alternate", "capabilities": {}},
+    )
+    assert redeclared.status_code == 200
+    assert redeclared.json()["paired_at"] == agent["paired_at"]
+    assert redeclared.json()["capabilities"] == {}
+    assert (await client.get(path)).json() == [redeclared.json()]
+
+    async with AsyncSession(seeded_organization.engine) as session, session.begin():
+        await session.execute(
+            update(AgentOrm)
+            .where(AgentOrm.id == UUID(agent_id))
+            .values(retired_at=datetime.now(UTC))
+        )
+    assert (
+        await client.post(pair, headers=worker, json=declaration)
+    ).status_code == 401
+    assert (await client.post(poll, headers=worker)).status_code == 401
+    assert (await client.get(path)).json()[0]["status"] == "retired"
+
+
+@pytest.fixture
+async def live_platform(app: AppService) -> AsyncIterator[tuple[str, asyncio.Event]]:
+    polled = asyncio.Event()
+
+    @app.middleware("http")
+    async def observe_poll(
+        request: Request, call_next: RequestResponseEndpoint
+    ) -> Response:
+        response = await call_next(request)
+        if request.url.path == "/agents/v1/poll" and response.status_code == 204:
+            polled.set()
+        return response
+
+    app_socket = socket.socket()
+    app_socket.bind(("127.0.0.1", 0))
+    app_socket.listen()
+    platform = f"http://127.0.0.1:{app_socket.getsockname()[1]}"
+    server = uvicorn.Server(uvicorn.Config(app, lifespan="off", log_config=None))
+    serving = asyncio.create_task(server.serve(sockets=[app_socket]))
+    try:
+        yield platform, polled
+    finally:
+        server.should_exit = True
+        await serving
+        app_socket.close()
+
+
+class AfterMissedPolls:
+    @staticmethod
+    def now(tz: tzinfo | None = None) -> datetime:
+        return datetime.now(tz) + timedelta(minutes=3)
+
+
+async def test_live_prisma_client_pairs_polls_goes_offline_and_restarts(
+    live_platform: tuple[str, asyncio.Event],
+    seeded_organization: OrganizationFixtureData,
+    payload: dict[str, str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    platform, polled = live_platform
+    data = seeded_organization
+    path = f"/v1/organizations/{data.organization.id}/agents"
+    prisma_src = Path(__file__).resolve().parents[4] / "prisma" / "src"
+    env = {**os.environ, "PYTHONPATH": str(prisma_src)}
+    capabilities = '{"extension": {"version": 2, "tools": ["mock"]}}'
+    async with AsyncClient(base_url=platform, headers=_headers(data.user)) as admin:
+        created = await admin.post(path, json=payload)
+        assert created.status_code == 201
+        agent = created.json()["agent"]
+        assert agent["status"] == "not_paired"
+        env["LUML_PRISMA_PAIRING_KEY"] = created.json()["pairing_key"]
+        for harness_name in ("mock", "restarted mock"):
+            polled.clear()
+            process = await asyncio.create_subprocess_exec(
+                sys.executable,
+                "-m",
+                "luml_prisma.client",
+                "--data-dir",
+                str(tmp_path),
+                "--harness-name",
+                harness_name,
+                "--capabilities",
+                capabilities,
+                *(
+                    ["--platform-url", platform]
+                    if "LUML_PRISMA_PAIRING_KEY" in env
+                    else []
+                ),
+                env=env,
+                stdin=asyncio.subprocess.DEVNULL,
+            )
+            try:
+                await asyncio.wait_for(polled.wait(), timeout=10)
+                [online] = (await admin.get(path)).json()
+                assert online["id"] == agent["id"]
+                assert online["status"] == "online"
+                assert online["harness"] == harness_name
+                assert online["llm"] is None
+                assert online["client_version"]
+                assert online["capabilities"] == {
+                    "extension": {"version": 2, "tools": ["mock"]}
+                }
+                assert (tmp_path / "memory").is_dir()
+            finally:
+                if process.returncode is None:
+                    process.terminate()
+                await process.wait()
+            env.pop("LUML_PRISMA_PAIRING_KEY", None)
+
+            with monkeypatch.context() as clock:
+                clock.setattr("luml.models.organization.datetime", AfterMissedPolls)
+                [offline] = (await admin.get(path)).json()
+                assert offline == {**online, "status": "offline"}
