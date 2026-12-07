@@ -1,9 +1,7 @@
 <template>
   <div v-if="organizationStore.organizationDetails" class="limits">
     <h3 class="limits-title">Monitor usage limits</h3>
-    <p class="limits-text">
-      Limits are based on the current plan. Upgrades will be available soon.
-    </p>
+    <p class="limits-text">Limits are based on the current plan.</p>
     <div class="items">
       <div class="item">
         <UiCircleProgress
