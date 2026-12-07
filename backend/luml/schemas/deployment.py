@@ -121,7 +121,6 @@ class DeploymentUpdate(DeploymentUpdateIn, BaseOrmConfig):
 
 
 class InferenceAccessIn(BaseModel):
-    work_id: UUID | None = None
     api_key: str = Field(max_length=255)
 
 

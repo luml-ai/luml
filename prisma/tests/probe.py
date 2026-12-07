@@ -31,13 +31,10 @@ async def hold_work(harness: MockHarness, message: Message) -> None:
 
 
 async def create_artifact(harness: MockHarness, message: Message) -> None:
-    assert harness.identity is not None
+    assert harness.open_work is not None
     content = message.content
-    async with harness.identity.orbit_client(
-        UUID(str(harness.setup["organization_id"])),
-        UUID(str(content["orbit_id"])),
-        UUID(str(content["work_id"])),
-    ) as client:
+    work = await harness.open_work(UUID(str(content["work_id"])))
+    async with work.orbit_client() as client:
         manifest = {
             "artifact_type": "model",
             "variant": "mock",

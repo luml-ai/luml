@@ -142,3 +142,9 @@ class AgentSetup(Agent):
 class AgentPairingKey(BaseModel):
     agent: Agent
     pairing_key: str
+
+
+class AgentWorkToken(BaseModel):
+    token: str
+    organization_id: UUID
+    orbit_id: UUID

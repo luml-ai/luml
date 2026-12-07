@@ -12,7 +12,12 @@ from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from luml_satellite.authorization import AuthorizationVerdict, Authorizer, _VerdictCache
+from luml_satellite.authorization import (
+    AGENT_CREDENTIAL_PREFIXES,
+    AuthorizationVerdict,
+    Authorizer,
+    _VerdictCache,
+)
 from luml_satellite.tokens import TokenDeriver, TokenPurpose
 from luml_satellite.wire import InferenceAccessIn
 from luml_satellite.workload import DeploymentMetadata, LocalDeployment, RecordingPolicy
@@ -89,9 +94,7 @@ class CompanionRecordSource(Protocol):
 class CompanionApi(Protocol):
     async def metadata(self) -> CompanionMetadata: ...
 
-    async def authorize(
-        self, api_key: str, work_id: str | None = None
-    ) -> CompanionAuthorization: ...
+    async def authorize(self, api_key: str) -> CompanionAuthorization: ...
 
     async def secrets(self) -> CompanionSecrets: ...
 
@@ -137,12 +140,8 @@ class CompanionClient:
         except ValidationError as error:
             raise CompanionUnavailableError("invalid companion metadata") from error
 
-    async def authorize(self, api_key: str, work_id: str | None = None) -> CompanionAuthorization:
-        payload = await self._request(
-            "POST",
-            "/inference-access",
-            json={"api_key": api_key, **({"work_id": work_id} if work_id else {})},
-        )
+    async def authorize(self, api_key: str) -> CompanionAuthorization:
+        payload = await self._request("POST", "/inference-access", json={"api_key": api_key})
         try:
             return CompanionAuthorization.model_validate(payload)
         except ValidationError as error:
@@ -194,10 +193,6 @@ class _AuthorizationCacheEntry:
     stale_until: float
 
 
-class CompanionInferenceAccess(InferenceAccessIn):
-    work_id: str | None = None
-
-
 class CompanionAuthorizer:
     def __init__(
         self,
@@ -230,12 +225,10 @@ class CompanionAuthorizer:
         self._refreshes: dict[str, asyncio.Task[None]] = {}
         self._unavailable_logged = False
 
-    async def authorize(self, api_key: str, work_id: str | None = None) -> AuthorizationVerdict:
-        if api_key.startswith("pair_"):
-            if not work_id:
-                return AuthorizationVerdict.DENIED
+    async def authorize(self, api_key: str) -> AuthorizationVerdict:
+        if api_key.startswith(AGENT_CREDENTIAL_PREFIXES):
             try:
-                result = await self._companion.authorize(api_key, work_id)
+                result = await self._companion.authorize(api_key)
             except CompanionUnavailableError:
                 return AuthorizationVerdict.UNAVAILABLE
             return (
@@ -492,14 +485,11 @@ def create_companion_router(
     )
     async def authorize(
         deployment_id: str,
-        body: CompanionInferenceAccess,
+        body: InferenceAccessIn,
     ) -> CompanionAuthorization | JSONResponse:
         if records.get_companion_record(deployment_id) is None:
             return _deployment_not_hosted()
-        if body.api_key.startswith("pair_"):
-            verdict = await authorizer.authorize(body.api_key, body.work_id)
-        else:
-            verdict = await authorizer.authorize(body.api_key)
+        verdict = await authorizer.authorize(body.api_key)
         if verdict is AuthorizationVerdict.UNAVAILABLE:
             raise HTTPException(status_code=503, detail="authorization unavailable")
         return CompanionAuthorization(

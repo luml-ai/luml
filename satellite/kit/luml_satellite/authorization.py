@@ -7,6 +7,9 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
+# An agent's credentials are checked on every request so revocation applies at once.
+AGENT_CREDENTIAL_PREFIXES = ("pair_", "work_")
+
 
 class AuthorizationVerdict(StrEnum):
     ALLOWED = "allowed"
@@ -15,13 +18,11 @@ class AuthorizationVerdict(StrEnum):
 
 
 class Authorizer(Protocol):
-    async def authorize(self, api_key: str, work_id: str | None = None) -> AuthorizationVerdict: ...
+    async def authorize(self, api_key: str) -> AuthorizationVerdict: ...
 
 
 class InferenceAuthorizationPlatform(Protocol):
-    async def authorize_inference_access(
-        self, api_key: str, work_id: str | None = None
-    ) -> bool: ...
+    async def authorize_inference_access(self, api_key: str) -> bool: ...
 
 
 class _VerdictCache[T]:
@@ -80,12 +81,10 @@ class PlatformAuthorizer:
         self._cache = _VerdictCache[_CachedVerdict](1024)
         self._denied_cache = _VerdictCache[_CachedVerdict](64)
 
-    async def authorize(self, api_key: str, work_id: str | None = None) -> AuthorizationVerdict:
-        if api_key.startswith("pair_"):
-            if not work_id:
-                return AuthorizationVerdict.DENIED
+    async def authorize(self, api_key: str) -> AuthorizationVerdict:
+        if api_key.startswith(AGENT_CREDENTIAL_PREFIXES):
             try:
-                allowed = await self._platform.authorize_inference_access(api_key, work_id)
+                allowed = await self._platform.authorize_inference_access(api_key)
             except Exception:
                 return AuthorizationVerdict.UNAVAILABLE
             return AuthorizationVerdict.ALLOWED if allowed else AuthorizationVerdict.DENIED

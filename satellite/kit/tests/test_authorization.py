@@ -11,7 +11,7 @@ class AuthorizationPlatform:
         self.answers = deque(answers)
         self.calls: list[str] = []
 
-    async def authorize_inference_access(self, api_key: str, work_id: str | None = None) -> bool:
+    async def authorize_inference_access(self, api_key: str) -> bool:
         self.calls.append(api_key)
         answer = self.answers.popleft()
         if isinstance(answer, Exception):
@@ -58,9 +58,7 @@ async def test_platform_authorizer_ttl_starts_when_the_platform_answers() -> Non
         def __init__(self) -> None:
             self.calls = 0
 
-        async def authorize_inference_access(
-            self, api_key: str, work_id: str | None = None
-        ) -> bool:
+        async def authorize_inference_access(self, api_key: str) -> bool:
             self.calls += 1
             now[0] += 30
             return self.calls == 1

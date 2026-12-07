@@ -21,7 +21,7 @@ from luml.infra.agent_gateway import GatewayConnection, gateway_connection
 from luml.infra.db import engine
 from luml.infra.dependencies import UserAuthentication
 from luml.repositories.agent_messages import AgentMessageQueue
-from luml.schemas.agent import Agent, AgentDeclaration, AgentSetup
+from luml.schemas.agent import Agent, AgentDeclaration, AgentSetup, AgentWorkToken
 from luml.schemas.agent_message import AgentMessage, MessageConfirmation
 from luml.settings import config
 
@@ -121,3 +121,11 @@ async def confirm(
     request: Request, message_id: UUID, confirmation: MessageConfirmation
 ) -> None:
     await message_queue.confirm(request.user, message_id, confirmation)
+
+
+@agent_worker_router.post("/work/{work_id}/token")
+async def work_token(
+    request: Request, work_id: UUID, response: Response
+) -> AgentWorkToken:
+    response.headers["Cache-Control"] = "no-store"
+    return await agent_handler.issue_work_token(request.user, work_id)

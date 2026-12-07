@@ -16,14 +16,16 @@ async def orbit_work_context(request: Request) -> AsyncIterator[None]:
     if not isinstance(request.user, AuthAgent) or "orbit_id" not in request.path_params:
         yield
         return
+    # For now an agent's key alone does not use its orbit rights.
+    if request.user.work_id is None:
+        raise InsufficientPermissionsError()
     try:
-        work_id = UUID(request.headers["X-Agent-Work-ID"])
         orbit_id = UUID(str(request.path_params["orbit_id"]))
         org_id = UUID(str(request.path_params["organization_id"]))
     except (KeyError, ValueError):
         raise InsufficientPermissionsError() from None
     access = await agent_work.access(
-        work_id, request.user.id, orbit_id, key_hash=request.user.key_hash
+        request.user.work_id, request.user.id, orbit_id, key_hash=request.user.key_hash
     )
     if access.organization_id != org_id:
         raise InsufficientPermissionsError()

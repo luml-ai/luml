@@ -3,7 +3,7 @@ from uuid import UUID
 from starlette.authentication import AuthCredentials, AuthenticationBackend
 from starlette.requests import HTTPConnection
 
-from luml.handlers.agents import AgentHandler
+from luml.handlers.agents import WORK_TOKEN_PREFIX, AgentHandler
 from luml.handlers.api_keys import APIKeyHandler
 from luml.handlers.auth import AuthHandler
 from luml.handlers.relays import RELAY_TOKEN_PREFIX, RelayHandler
@@ -115,6 +115,13 @@ class JWTAuthenticationBackend(AuthenticationBackend):
                 agent = await self.agent_handler.authenticate(token)
                 return (
                     (AuthCredentials(["authenticated", "agent"]), agent)
+                    if agent
+                    else None
+                )
+            if token.startswith(WORK_TOKEN_PREFIX):
+                agent = await self.agent_handler.authenticate_work_token(token)
+                return (
+                    (AuthCredentials(["authenticated", "agent_work"]), agent)
                     if agent
                     else None
                 )

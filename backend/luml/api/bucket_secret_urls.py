@@ -1,7 +1,4 @@
-from typing import Annotated
-from uuid import UUID
-
-from fastapi import APIRouter, Depends, Header, Request
+from fastapi import APIRouter, Depends, Request
 
 from luml.handlers.bucket_secrets import BucketSecretHandler
 from luml.infra.dependencies import UserAuthentication
@@ -40,19 +37,22 @@ async def get_bucket_secret_connection_urls(
 
 @bucket_secret_urls_router.post(
     "/upload/multipart",
-    dependencies=[Depends(UserAuthentication(["jwt", "api_key", "agent"]))],
+    dependencies=[
+        Depends(UserAuthentication(["jwt", "api_key", "agent", "agent_work"]))
+    ],
     responses=endpoint_responses,
     response_model=S3MultiPartUploadDetails | AzureMultiPartUploadDetails,
 )
 async def get_bucket_multipart_urls(
     request: Request,
     data: BucketMultipartUpload,
-    work_id: Annotated[UUID | None, Header(alias="X-Agent-Work-ID")] = None,
 ) -> S3MultiPartUploadDetails | AzureMultiPartUploadDetails:
     if isinstance(request.user, AuthAgent):
-        if work_id is None:
+        if request.user.work_id is None:
             raise InsufficientPermissionsError()
         return await bucket_secret_handler.get_bucket_multipart_urls(
-            request.user.id, data, agent_work=(work_id, request.user.key_hash)
+            request.user.id,
+            data,
+            agent_work=(request.user.work_id, request.user.key_hash),
         )
     return await bucket_secret_handler.get_bucket_multipart_urls(request.user.id, data)

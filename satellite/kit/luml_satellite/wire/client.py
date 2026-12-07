@@ -164,11 +164,11 @@ class PlatformClient:
         log_contract_comparison(comparison, self._logger)
         return comparison
 
-    async def authorize_inference_access(self, api_key: str, work_id: str | None = None) -> bool:
+    async def authorize_inference_access(self, api_key: str) -> bool:
         response = await self._request(
             "POST",
             "/satellites/v1/deployments/inference-access",
-            json_body={"api_key": api_key, **({"work_id": work_id} if work_id else {})},
+            json_body={"api_key": api_key},
         )
         return bool(_dict(response.json(), "inference authorization").get("authorized", False))
 

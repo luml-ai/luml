@@ -194,7 +194,7 @@ async def authorize_inference_access(
 ) -> InferenceAccessOut:
     with current_agent_work.set(None):
         authorized = await deployment_handler.verify_user_inference_access(
-            request.user.orbit_id, data.api_key, data.work_id
+            request.user.orbit_id, data.api_key
         )
     return InferenceAccessOut(authorized=authorized)
 

@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import status
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
-from luml.handlers.agents import AgentHandler
+from luml.handlers.agents import WORK_TOKEN_PREFIX, AgentHandler
 from luml.handlers.api_keys import APIKeyHandler
 from luml.handlers.permissions import PermissionsHandler
 from luml.infra.agent_work import current_agent_work
@@ -689,18 +689,14 @@ class DeploymentHandler:
             raise NotFoundError("Deployment not found")
         return updated
 
-    async def verify_user_inference_access(
-        self, orbit_id: UUID, api_key: str, work_id: UUID | None = None
-    ) -> bool:
-        if api_key.startswith("pair_"):
-            if (
-                work_id is None
-                or (agent := await AgentHandler().authenticate(api_key)) is None
-            ):
+    async def verify_user_inference_access(self, orbit_id: UUID, api_key: str) -> bool:
+        if api_key.startswith(WORK_TOKEN_PREFIX):
+            agent = await AgentHandler().authenticate_work_token(api_key)
+            if agent is None or agent.work_id is None:
                 return False
             try:
                 work = await AgentWorkRepository(engine).access(
-                    work_id, agent.id, orbit_id, key_hash=agent.key_hash
+                    agent.work_id, agent.id, orbit_id, key_hash=agent.key_hash
                 )
             except InsufficientPermissionsError:
                 return False

@@ -27,3 +27,5 @@ class AgentWorkOrm(Base):
     responsible_user_id: Mapped[UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE")
     )
+    token_hash: Mapped[str | None] = mapped_column(unique=True)
+    token_key_hash: Mapped[str | None]

@@ -9,7 +9,7 @@ from uuid import UUID
 import httpx2
 import pytest
 
-from luml_prisma.client import Identity, main, run
+from luml_prisma.client import Identity, WorkAccess, main, run
 from luml_prisma.harness import MockHarness
 from luml_prisma.version import __version__
 
@@ -200,7 +200,7 @@ def test_pairing_bypasses_the_proxy_for_loopback_http(
     assert (args["remote_host"], args["remote_port"]) == destination
 
 
-async def test_work_client_sends_identity_only_to_its_orbit(
+async def test_work_client_sends_only_the_work_token_to_its_orbit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     seen: list[httpx2.Request] = []
@@ -216,17 +216,108 @@ async def test_work_client_sends_identity_only_to_its_orbit(
         "AsyncClient",
         partial(httpx2.AsyncClient, transport=httpx2.MockTransport(respond)),
     )
-    identity = Identity("https://platform.example", "pair_test")
-    org, orbit, work = UUID(int=1), UUID(int=2), UUID(int=3)
-    async with identity.orbit_client(org, orbit, work) as client:
+    org, orbit = UUID(int=1), UUID(int=2)
+    work = WorkAccess("https://platform.example", "work_test", org, orbit)
+    assert "work_test" not in repr(work)
+    async with work.orbit_client() as client:
         with pytest.raises(ValueError, match="assigned orbit"):
             await client.get("collections", follow_redirects=True)
         with pytest.raises(ValueError, match="assigned orbit"):
             await client.get("https://platform.example/agents/v1/setup")
     assert len(seen) == 1
     assert seen[0].url.path == f"/v1/organizations/{org}/orbits/{orbit}/collections"
-    assert seen[0].headers["Authorization"] == "Bearer pair_test"
-    assert seen[0].headers["X-Agent-Work-ID"] == str(work)
+    assert seen[0].headers["Authorization"] == "Bearer work_test"
+    assert not any("work" in name.lower() for name in seen[0].headers)
+
+
+async def test_harness_fetches_work_tokens_without_holding_the_key(
+    tmp_path: Path,
+) -> None:
+    work_id, org, orbit = UUID(int=3), UUID(int=1), UUID(int=2)
+    fetched: list[httpx2.Request] = []
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/pair":
+            return httpx2.Response(200, json={"id": str(UUID(int=4))})
+        if request.url.path.startswith("/work/"):
+            fetched.append(request)
+            return httpx2.Response(
+                200,
+                json={
+                    "token": f"work_{len(fetched)}",
+                    "organization_id": str(org),
+                    "orbit_id": str(orbit),
+                },
+            )
+        if request.url.path == "/setup":
+            return httpx2.Response(200, json={"name": "agent"})
+        return httpx2.Response(401, json={"detail": "Not authenticated"})
+
+    identity = Identity("https://platform.example", "pair_secret")
+    harness = MockHarness("mock", {}, tmp_path / "memory")
+    async with httpx2.AsyncClient(
+        base_url=identity.platform_url,
+        headers={"Authorization": f"Bearer {identity.key}"},
+        transport=httpx2.MockTransport(respond),
+    ) as client:
+        with pytest.raises(ValueError, match="HTTP 401"):
+            await run(client, harness, identity, tmp_path / "identity.json", 0.001)
+        assert harness.open_work is not None
+        first = await harness.open_work(work_id)
+        second = await harness.open_work(work_id)
+    assert (first.token, second.token) == ("work_1", "work_2")
+    assert (first.organization_id, first.orbit_id) == (org, orbit)
+    assert [request.url.path for request in fetched] == [f"/work/{work_id}/token"] * 2
+    assert fetched[0].headers["Authorization"] == "Bearer pair_secret"
+    assert identity.key not in repr(vars(first))
+
+
+def _plainly_reachable(root: object) -> list[object]:
+    """What harness code reaches through attributes, partial arguments and bound
+    methods, without closures, frames or gc."""
+    found: list[object] = []
+    pending = [root]
+    while pending:
+        item = pending.pop()
+        if any(item is seen for seen in found):
+            continue
+        found.append(item)
+        if isinstance(item, dict):
+            pending.extend(item.values())
+        elif isinstance(item, list | tuple | set | frozenset):
+            pending.extend(item)
+        if item is root or callable(item):
+            pending.extend(vars(item).values() if hasattr(item, "__dict__") else ())
+            for name in ("args", "keywords", "__self__", "func"):
+                pending.extend([getattr(item, name)] if hasattr(item, name) else [])
+    return found
+
+
+async def test_harness_cannot_plainly_reach_the_key(tmp_path: Path) -> None:
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/pair":
+            return httpx2.Response(200, json={"id": str(UUID(int=4))})
+        if request.url.path == "/setup":
+            return httpx2.Response(200, json={"name": "agent"})
+        return httpx2.Response(401, json={"detail": "Not authenticated"})
+
+    identity = Identity("https://platform.example", "pair_secret")
+    harness = MockHarness("mock", {}, tmp_path / "memory")
+    async with httpx2.AsyncClient(
+        base_url=identity.platform_url,
+        headers={"Authorization": f"Bearer {identity.key}"},
+        transport=httpx2.MockTransport(respond),
+    ) as client:
+        with pytest.raises(ValueError, match="HTTP 401"):
+            await run(client, harness, identity, tmp_path / "identity.json", 0.001)
+    assert harness.open_work is not None
+    reachable = _plainly_reachable(harness)
+    assert any(item is harness.open_work for item in reachable)
+    assert not any(item is client for item in reachable)
+    assert not any(
+        isinstance(item, Identity | httpx2.AsyncClient) for item in reachable
+    )
+    assert not any(identity.key in repr(item) for item in reachable)
 
 
 REFUSED = {"detail": "Not authenticated"}

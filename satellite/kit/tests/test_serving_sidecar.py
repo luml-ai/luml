@@ -71,7 +71,7 @@ class FakeCompanion:
             raise self.failure
         return self.current_metadata
 
-    async def authorize(self, api_key: str, work_id: str | None = None) -> CompanionAuthorization:
+    async def authorize(self, api_key: str) -> CompanionAuthorization:
         self.authorization_calls.append(api_key)
         if self.failure is not None:
             raise self.failure

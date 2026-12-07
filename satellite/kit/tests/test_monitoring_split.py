@@ -52,7 +52,7 @@ from tests.helpers import DEPLOYMENT_ID, deployment_record
 
 
 class AllowingAuthorizer:
-    async def authorize(self, api_key: str, work_id: str | None = None) -> AuthorizationVerdict:
+    async def authorize(self, api_key: str) -> AuthorizationVerdict:
         return AuthorizationVerdict.ALLOWED
 
 

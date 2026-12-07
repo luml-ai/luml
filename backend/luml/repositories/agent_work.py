@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from luml.infra.agent_work import AgentWorkAccess
@@ -64,6 +64,48 @@ class AgentWorkRepository(RepositoryBase):
                 delete(AgentWorkOrm).where(AgentWorkOrm.id == work_id)
             )
 
+    async def store_token(
+        self, work_id: UUID, agent_id: UUID, key_hash: str, token_hash: str
+    ) -> tuple[UUID, UUID]:
+        """Replace the work's token and return its organization and orbit."""
+        async with self._get_session() as session, session.begin():
+            orbit_id = await session.scalar(
+                update(AgentWorkOrm)
+                .where(AgentWorkOrm.id == work_id, AgentWorkOrm.agent_id == agent_id)
+                .values(token_hash=token_hash, token_key_hash=key_hash)
+                .returning(AgentWorkOrm.orbit_id)
+            )
+            if orbit_id is None:
+                raise NotFoundError("Work not found")
+            organization_id = (
+                await session.execute(
+                    select(OrbitOrm.organization_id).where(OrbitOrm.id == orbit_id)
+                )
+            ).scalar_one()
+        return organization_id, orbit_id
+
+    async def token_holder(self, token_hash: str) -> tuple[UUID, UUID, str] | None:
+        """The work, agent and issuing key of a token the agent's current key holds."""
+        async with self._get_session() as session:
+            row = (
+                await session.execute(
+                    select(
+                        AgentWorkOrm.id,
+                        AgentWorkOrm.agent_id,
+                        AgentWorkOrm.token_key_hash,
+                    )
+                    .join(AgentOrm, AgentOrm.id == AgentWorkOrm.agent_id)
+                    .where(
+                        AgentWorkOrm.token_hash == token_hash,
+                        AgentOrm.api_key_hash == AgentWorkOrm.token_key_hash,
+                        AgentOrm.retired_at.is_(None),
+                    )
+                )
+            ).one_or_none()
+        if row is None or row.token_key_hash is None:
+            return None
+        return row.id, row.agent_id, row.token_key_hash
+
     async def access(
         self,
         work_id: UUID,
@@ -110,7 +152,10 @@ class AgentWorkRepository(RepositoryBase):
             )
         )
         if key_hash is not None:
-            query = query.where(AgentOrm.api_key_hash == key_hash)
+            query = query.where(
+                AgentOrm.api_key_hash == key_hash,
+                AgentWorkOrm.token_key_hash == key_hash,
+            )
         async with self._get_session() as session:
             row = (await session.execute(query)).one_or_none()
         if row is None:

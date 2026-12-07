@@ -44,7 +44,7 @@ class LineageHandler:
 
     @staticmethod
     def _creation_via(auth_scopes: Sequence[str]) -> LineageVia:
-        if "api_key" in auth_scopes or "agent" in auth_scopes:
+        if {"api_key", "agent", "agent_work"}.intersection(auth_scopes):
             return LineageVia.API
         return LineageVia.UI
 

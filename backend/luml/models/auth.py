@@ -59,9 +59,13 @@ class AuthRelay(BaseUser):
 
 
 class AuthAgent(BaseUser):
-    def __init__(self, agent_id: UUID, key_hash: str) -> None:
+    def __init__(
+        self, agent_id: UUID, key_hash: str, work_id: UUID | None = None
+    ) -> None:
         self.id = agent_id
+        # With the token of a piece of work, this is the key it was issued under.
         self.key_hash = key_hash
+        self.work_id = work_id
 
     @property
     def is_authenticated(self) -> bool:

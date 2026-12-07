@@ -11,6 +11,7 @@ from luml.infra.agent_gateway import (
 from luml.infra.db import engine
 from luml.infra.exceptions import InsufficientPermissionsError
 from luml.models.auth import AuthAgent
+from luml.repositories.agent_work import AgentWorkRepository
 from luml.repositories.agents import AgentRepository
 from luml.schemas.agent import (
     Agent,
@@ -20,6 +21,7 @@ from luml.schemas.agent import (
     AgentPermission,
     AgentSetup,
     AgentUpdateIn,
+    AgentWorkToken,
 )
 from luml.schemas.agent_access import AgentViewer
 from luml.schemas.permissions import Action, Resource
@@ -35,6 +37,9 @@ def _new_pairing_key() -> tuple[str, str]:
     return key, _key_hash(key)
 
 
+WORK_TOKEN_PREFIX = "work_"
+
+
 async def update_agent_presence(agents: list[Agent]) -> None:
     connected = await connected_agents([a.id for a in agents if a.status == "offline"])
     for agent in agents:
@@ -44,12 +49,29 @@ async def update_agent_presence(agents: list[Agent]) -> None:
 
 class AgentHandler:
     _repository: AgentRepository = AgentRepository(engine)
+    _work: AgentWorkRepository = AgentWorkRepository(engine)
     _permissions: PermissionsHandler = PermissionsHandler()
 
     async def authenticate(self, key: str) -> AuthAgent | None:
         key_hash = _key_hash(key)
         agent_id = await self._repository.active_id_for_key(key_hash)
         return AuthAgent(agent_id, key_hash) if agent_id is not None else None
+
+    async def authenticate_work_token(self, token: str) -> AuthAgent | None:
+        holder = await self._work.token_holder(_key_hash(token))
+        if holder is None:
+            return None
+        work_id, agent_id, key_hash = holder
+        return AuthAgent(agent_id, key_hash, work_id)
+
+    async def issue_work_token(self, agent: AuthAgent, work_id: UUID) -> AgentWorkToken:
+        token = f"{WORK_TOKEN_PREFIX}{secrets.token_urlsafe(32)}"
+        organization_id, orbit_id = await self._work.store_token(
+            work_id, agent.id, agent.key_hash, _key_hash(token)
+        )
+        return AgentWorkToken(
+            token=token, organization_id=organization_id, orbit_id=orbit_id
+        )
 
     async def pair(self, agent: AuthAgent, declaration: AgentDeclaration) -> Agent:
         return await self._repository.pair(agent.key_hash, declaration)

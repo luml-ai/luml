@@ -40,7 +40,7 @@ class FakeAuthorizer:
         self.verdicts = dict(verdicts or {"good": AuthorizationVerdict.ALLOWED})
         self.calls: list[str] = []
 
-    async def authorize(self, api_key: str, work_id: str | None = None) -> AuthorizationVerdict:
+    async def authorize(self, api_key: str) -> AuthorizationVerdict:
         self.calls.append(api_key)
         return self.verdicts.get(api_key, AuthorizationVerdict.DENIED)
 
@@ -908,11 +908,11 @@ async def test_predictions_require_the_callers_current_work() -> None:
     def platform(request: httpx2.Request) -> httpx2.Response:
         body = json.loads(request.content)
         assert request.headers["Authorization"] == "Bearer satellite"
-        allowed = active and body == {"api_key": "pair_agent", "work_id": DEPLOYMENT_ID}
+        allowed = active and body == {"api_key": "work_agent"}
         return httpx2.Response(200, json={"authorized": allowed})
 
     def predict(request: httpx2.Request) -> httpx2.Response:
-        assert "Authorization" not in request.headers and "X-Agent-Work-ID" not in request.headers
+        assert "Authorization" not in request.headers
         return httpx2.Response(200, json={"prediction": 42})
 
     async with (
@@ -934,7 +934,7 @@ async def test_predictions_require_the_callers_current_work() -> None:
             path = f"/deployments/{DEPLOYMENT_ID}/compute"
             headers = {"Authorization": "Bearer pair_agent"}
             assert (await client.post(path, headers=headers, json={})).status_code == 401
-            headers["X-Agent-Work-ID"] = DEPLOYMENT_ID
+            headers["Authorization"] = "Bearer work_agent"
             assert (await client.post(path, headers=headers, json={})).json() == {"prediction": 42}
             active = False
             assert (await client.post(path, headers=headers, json={})).status_code == 401

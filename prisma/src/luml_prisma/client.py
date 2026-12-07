@@ -6,6 +6,7 @@ import logging
 import math
 import os
 import re
+from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -47,29 +48,6 @@ class Identity:
             raise ValueError("Use an HTTPS platform URL or a local HTTP server")
         if not re.fullmatch(r"pair_[A-Za-z0-9_-]+", self.key):
             raise ValueError("Invalid pairing key")
-
-    def orbit_client(
-        self, organization_id: UUID, orbit_id: UUID, work_id: UUID
-    ) -> httpx2.AsyncClient:
-        """Open an HTTP client for the ordinary orbit API within package-issued work."""
-        base = httpx2.URL(
-            f"{self.platform_url.rstrip('/')}/v1/organizations/{organization_id}/orbits/{orbit_id}"
-        )
-
-        async def authenticate(request: httpx2.Request) -> None:
-            if request.url.origin != base.origin or not (
-                request.url.path == base.path
-                or request.url.path.startswith(base.path + "/")
-            ):
-                raise ValueError("Work requests must stay in the assigned orbit")
-            request.headers["Authorization"] = f"Bearer {self.key}"
-            request.headers["X-Agent-Work-ID"] = str(work_id)
-
-        return httpx2.AsyncClient(
-            base_url=base,
-            event_hooks={"request": [authenticate]},
-            trust_env=base.scheme == "https",
-        )
 
     @classmethod
     def load(cls, path: Path) -> Self | None:
@@ -122,6 +100,66 @@ class Identity:
             os.replace(f.name, path)
 
 
+@dataclass(frozen=True)
+class WorkAccess:
+    """The token of one piece of work and the orbit it acts in."""
+
+    platform_url: str
+    token: str = field(repr=False)
+    organization_id: UUID
+    orbit_id: UUID
+
+    def orbit_client(self) -> httpx2.AsyncClient:
+        """Open an HTTP client for the ordinary orbit API within this work."""
+        base = httpx2.URL(
+            f"{self.platform_url.rstrip('/')}/v1/organizations/"
+            f"{self.organization_id}/orbits/{self.orbit_id}"
+        )
+
+        async def authenticate(request: httpx2.Request) -> None:
+            if request.url.origin != base.origin or not (
+                request.url.path == base.path
+                or request.url.path.startswith(base.path + "/")
+            ):
+                raise ValueError("Work requests must stay in the assigned orbit")
+            request.headers["Authorization"] = f"Bearer {self.token}"
+
+        return httpx2.AsyncClient(
+            base_url=base,
+            event_hooks={"request": [authenticate]},
+            trust_env=base.scheme == "https",
+        )
+
+
+async def fetch_work_access(
+    client: httpx2.AsyncClient, platform_url: str, work_id: UUID
+) -> WorkAccess:
+    """Fetch a new token for a piece of work; the previous token stops working."""
+    response = await client.post(f"work/{work_id}/token")
+    check_response(response)
+    body = response.json()
+    token = body["token"]
+    if not isinstance(token, str) or not re.fullmatch(r"work_[A-Za-z0-9_-]+", token):
+        raise ValueError("Invalid work token")
+    return WorkAccess(
+        platform_url,
+        token,
+        UUID(str(body["organization_id"])),
+        UUID(str(body["orbit_id"])),
+    )
+
+
+def work_opener(
+    client: httpx2.AsyncClient, platform_url: str
+) -> Callable[[UUID], Awaitable[WorkAccess]]:
+    # A closure keeps the key-authenticated client out of what the harness can read
+    # plainly; real isolation needs the harness in its own process.
+    async def open_work(work_id: UUID) -> WorkAccess:
+        return await fetch_work_access(client, platform_url, work_id)
+
+    return open_work
+
+
 def _agent_id(response: httpx2.Response) -> UUID | None:
     try:
         return UUID(response.json()["id"])
@@ -169,7 +207,7 @@ async def run(
                 try:
                     if not paired:
                         identity = await pair(client, harness, identity, path)
-                        harness.identity = identity
+                        harness.open_work = work_opener(client, identity.platform_url)
                         refresh.set()
                         logger.info("Paired with the platform")
                     if gateway is None:
