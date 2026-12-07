@@ -1,8 +1,11 @@
 import base64
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
+from azure.core.exceptions import ResourceNotFoundError
 from azure.storage.blob import (
+    BlobBlock,
     BlobSasPermissions,
     BlobServiceClient,
     ContainerClient,
@@ -10,7 +13,7 @@ from azure.storage.blob import (
     generate_blob_sas,
 )
 
-from luml.clients.base_storage_client import BaseStorageClient
+from luml.clients.base_storage_client import BaseStorageClient, StorageRange
 from luml.infra.exceptions import BucketConnectionError
 from luml.schemas.bucket_secrets import (
     AzureBucketSecret,
@@ -102,8 +105,19 @@ class AzureBlobClient(BaseStorageClient):
             url, overwrite=True
         )
 
+    def compose_checkpoint(self, sources: list[StorageRange], destination: str) -> None:
+        blob = self._client.get_blob_client(destination)
+        blocks = []
+        for number, (key, offset, length) in enumerate(sources):
+            block = self._get_part_id(number)
+            url = self._generate_sas_url(key, BlobSasPermissions(read=True))
+            blob.stage_block_from_url(block, url, offset, length)
+            blocks.append(BlobBlock(block))
+        blob.commit_block_list(blocks)
+
     def delete_object(self, object_name: str) -> None:
-        self._client.delete_blob(object_name)
+        with suppress(ResourceNotFoundError):
+            self._client.delete_blob(object_name)
 
     async def get_upload_url(self, object_name: str) -> str:
         return self._generate_sas_url(

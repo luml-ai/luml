@@ -15,11 +15,13 @@ class AuthorizationVerdict(StrEnum):
 
 
 class Authorizer(Protocol):
-    async def authorize(self, api_key: str) -> AuthorizationVerdict: ...
+    async def authorize(self, api_key: str, work_id: str | None = None) -> AuthorizationVerdict: ...
 
 
 class InferenceAuthorizationPlatform(Protocol):
-    async def authorize_inference_access(self, api_key: str) -> bool: ...
+    async def authorize_inference_access(
+        self, api_key: str, work_id: str | None = None
+    ) -> bool: ...
 
 
 class _VerdictCache[T]:
@@ -78,7 +80,15 @@ class PlatformAuthorizer:
         self._cache = _VerdictCache[_CachedVerdict](1024)
         self._denied_cache = _VerdictCache[_CachedVerdict](64)
 
-    async def authorize(self, api_key: str) -> AuthorizationVerdict:
+    async def authorize(self, api_key: str, work_id: str | None = None) -> AuthorizationVerdict:
+        if api_key.startswith("pair_"):
+            if not work_id:
+                return AuthorizationVerdict.DENIED
+            try:
+                allowed = await self._platform.authorize_inference_access(api_key, work_id)
+            except Exception:
+                return AuthorizationVerdict.UNAVAILABLE
+            return AuthorizationVerdict.ALLOWED if allowed else AuthorizationVerdict.DENIED
         cache_key = hashlib.sha256(api_key.encode()).hexdigest()
         now = self._clock()
         cached = self._cache.get(cache_key, now)

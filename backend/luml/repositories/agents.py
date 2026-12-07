@@ -145,7 +145,7 @@ class AgentRepository(RepositoryBase):
                 )
             agent.backup_schedule = None
             agent.next_backup_at = None
-            agent.memory_message_id = None
+            await cancel_memory_operation(session, agent)
             agent.memory_error = None
             agent.retired_at = datetime.now(UTC)
             agent.api_key_hash = None
@@ -159,6 +159,7 @@ class AgentRepository(RepositoryBase):
             agent = await organization_agent(
                 session, organization_id, agent_id, lock=True
             )
+            await cancel_memory_operation(session, agent)
             await session.delete(agent)
 
     async def list_agents(self, organization_id: UUID) -> list[Agent]:

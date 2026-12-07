@@ -58,7 +58,7 @@ class FakeCompanion:
             artifact_id=ARTIFACT_ID,
         )
 
-    async def authorize(self, api_key: str) -> CompanionAuthorization:
+    async def authorize(self, api_key: str, work_id: str | None = None) -> CompanionAuthorization:
         self.authorization_calls.append(api_key)
         if self.failure is not None:
             raise self.failure
@@ -72,7 +72,7 @@ class FakeCompanion:
 
 
 class AllowKnownKeys:
-    async def authorize(self, api_key: str) -> AuthorizationVerdict:
+    async def authorize(self, api_key: str, work_id: str | None = None) -> AuthorizationVerdict:
         return (
             AuthorizationVerdict.ALLOWED
             if api_key in {"platform-key", "target-key"}
@@ -474,3 +474,15 @@ async def test_internal_sidecar_rejects_non_ascii_credentials() -> None:
     ) as client:
         response = await client.get("/healthz", headers={b"authorization": b"Bearer t\xe9"})
     assert response.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_companion_rechecks_agent_work_during_platform_outage() -> None:
+    companion = FakeCompanion(allowed={"pair_agent": True})
+    authorizer = CompanionAuthorizer(companion)
+    assert await authorizer.authorize("pair_agent") is AuthorizationVerdict.DENIED
+    assert await authorizer.authorize("pair_agent", DEPLOYMENT_ID) is AuthorizationVerdict.ALLOWED
+    companion.failure = CompanionUnavailableError("satellite down")
+    assert (
+        await authorizer.authorize("pair_agent", DEPLOYMENT_ID) is AuthorizationVerdict.UNAVAILABLE
+    )

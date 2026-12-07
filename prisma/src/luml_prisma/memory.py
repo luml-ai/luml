@@ -68,6 +68,8 @@ def open_memory_entry(
             and info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
         ):
             raise ValueError("Memory contains a link or special file")
+        if expected_type == stat.S_IFREG and info.st_nlink > 1:
+            raise ValueError("Memory contains a hard link")
         yield fd, info
         if expected_type == stat.S_IFDIR and not os.path.samestat(
             info, os.stat(path, dir_fd=parent_fd, follow_symlinks=False)
@@ -186,17 +188,40 @@ def install_checkpoint(memory: Path, archive: Path, message_id: UUID) -> None:
         recover_restore(memory)
 
 
+def bucket_url(address: object) -> str:
+    if isinstance(address, str):
+        url = httpx2.URL(address)
+        if url.scheme in {"https", "http"} and url.host and not url.userinfo:
+            return address
+    raise ValueError("Invalid bucket URL")
+
+
 async def upload(
-    bucket: httpx2.AsyncClient, url: str, azure: bool, archive: Path
+    bucket: httpx2.AsyncClient,
+    url: str,
+    azure: bool,
+    archive: Path,
+    *,
+    offset: int = 0,
+    size: int | None = None,
 ) -> None:
-    size = archive.stat().st_size
+    length = archive.stat().st_size if size is None else size
 
     async def chunks() -> AsyncIterator[bytes]:
         with archive.open("rb") as stream:
-            while chunk := stream.read(CHUNK_SIZE):
+            stream.seek(offset)
+            remaining = length
+            while remaining:
+                chunk = stream.read(min(CHUNK_SIZE, remaining))
+                if not chunk:
+                    raise ValueError("Incomplete checkpoint archive")
+                remaining -= len(chunk)
                 yield chunk
 
-    headers = {"Content-Length": str(size), "Content-Type": "application/octet-stream"}
+    headers = {
+        "Content-Length": str(length),
+        "Content-Type": "application/octet-stream",
+    }
     if azure:
         headers["x-ms-blob-type"] = "BlockBlob"
     try:
@@ -207,6 +232,35 @@ async def upload(
         raise ValueError("Bucket unavailable")
     if not response.is_success:
         raise ValueError("Bucket refused the checkpoint upload")
+
+
+async def upload_checkpoint(
+    bucket: httpx2.AsyncClient, details: dict[str, object], archive: Path
+) -> None:
+    azure = details.get("azure") is True
+    parts = details.get("parts")
+    if parts is None:
+        await upload(bucket, bucket_url(details.get("url")), azure, archive)
+        return
+    size = archive.stat().st_size
+    part_size = details.get("part_size")
+    if (
+        type(part_size) is not int
+        or part_size <= 0
+        or not isinstance(parts, list)
+        or len(parts) != (size + part_size - 1) // part_size
+    ):
+        raise ValueError("Invalid checkpoint upload parts")
+    for number, address in enumerate(parts):
+        offset = number * part_size
+        await upload(
+            bucket,
+            bucket_url(address),
+            azure,
+            archive,
+            offset=offset,
+            size=min(size - offset, part_size),
+        )
 
 
 async def download(
@@ -268,17 +322,16 @@ async def transfer_memory(
         details = await transfer_details(client, endpoint, receipt)
         if details is None:
             return
-        address = details.get("url")
-        if not isinstance(address, str):
-            raise ValueError("Invalid bucket URL")
-        url = httpx2.URL(address)
-        if url.scheme not in {"https", "http"} or not url.host or url.userinfo:
-            raise ValueError("Invalid bucket URL")
         # The bucket must never receive the platform client's Authorization header.
         async with httpx2.AsyncClient(trust_env=False) as bucket:
             if restore:
                 try:
-                    await download(bucket, address, archive, details.get("receipt"))
+                    await download(
+                        bucket,
+                        bucket_url(details.get("url")),
+                        archive,
+                        details.get("receipt"),
+                    )
                 except httpx2.RequestError:
                     raise ValueError("Bucket unavailable") from None
                 # Revalidate after waiting for work that still uses the memory folder.
@@ -289,7 +342,7 @@ async def transfer_memory(
                         install_checkpoint, memory, archive, message_id
                     )
             else:
-                await upload(bucket, address, details.get("azure") is True, archive)
+                await upload_checkpoint(bucket, details, archive)
                 response = await client.put(f"{endpoint}/checkpoint", json=receipt)
                 if response.status_code == 503:
                     raise ValueError("Bucket unavailable")

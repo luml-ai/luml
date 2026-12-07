@@ -56,6 +56,16 @@ def test_links_are_rejected_on_backup_and_restore(tmp_path: Path) -> None:
     assert (memory / "linked").is_symlink()
 
 
+def test_backup_rejects_hard_link_to_external_file(tmp_path: Path) -> None:
+    memory = tmp_path / "memory"
+    memory.mkdir()
+    private = tmp_path / "private"
+    private.write_bytes(b"private file contents")
+    (memory / "alias").hardlink_to(private)
+    with pytest.raises(ValueError, match="link"):
+        pack_folder(memory, tmp_path / "archive")
+
+
 def test_changed_directory_cannot_capture_outside_memory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

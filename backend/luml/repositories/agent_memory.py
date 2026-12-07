@@ -7,8 +7,8 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from luml.clients.azure_storage_client import AzureBlobClient
-from luml.clients.base_storage_client import BaseStorageClient
-from luml.clients.storage_factory import create_storage_client
+from luml.clients.base_storage_client import BaseStorageClient, StorageRange
+from luml.constants import USE_MULTIPART_BYTES
 from luml.infra import agent_gateway
 from luml.infra.exceptions import ApplicationError, BucketConnectionError, NotFoundError
 from luml.models import AgentCheckpointOrm, AgentMessageOrm, AgentOrm, BucketSecretOrm
@@ -22,6 +22,7 @@ from luml.repositories.agent_messages import (
     stage_memory_operation,
 )
 from luml.repositories.base import RepositoryBase
+from luml.repositories.checkpoint_storage import checkpoint_storage, restore_object
 from luml.schemas.agent_memory import (
     AgentMemory,
     BackupSchedule,
@@ -68,22 +69,42 @@ def checkpoint_keys(
     return archive, f"{archive}.upload"
 
 
-async def checkpoint_storage(
-    session: AsyncSession, agent: AgentOrm
-) -> BaseStorageClient:
-    bucket = await session.scalar(
-        select(BucketSecretOrm).where(
-            BucketSecretOrm.id == agent.bucket_secret_id,
-            BucketSecretOrm.organization_id == agent.organization_id,
+def checkpoint_parts(
+    storage: BaseStorageClient, key: str, size: int, *, staged: bool
+) -> list[StorageRange]:
+    max_parts = 50000 if isinstance(storage, AzureBlobClient) else 10000
+    part_size = max(USE_MULTIPART_BYTES, (size + max_parts - 1) // max_parts)
+    parts = []
+    for offset in range(0, size, part_size):
+        split = staged and size > part_size
+        parts.append(
+            StorageRange(
+                f"{key}.{offset}" if split else key,
+                0 if split else offset,
+                min(part_size, size - offset),
+            )
         )
-    )
-    if bucket is None:
-        raise ApplicationError("Bucket unavailable", 503)
+    return parts
+
+
+async def copy_checkpoint(
+    storage: BaseStorageClient, parts: list[StorageRange], destination: str
+) -> None:
     try:
-        secret = bucket.to_bucket_secret()
-        return create_storage_client(secret.type)(secret)  # ty: ignore[invalid-argument-type]
-    except (BucketConnectionError, ValueError) as exc:
+        if len(parts) == 1:
+            await asyncio.to_thread(storage.copy_object, parts[0].key, destination)
+        else:
+            await asyncio.to_thread(storage.compose_checkpoint, parts, destination)
+    except Exception as exc:
         raise ApplicationError("Bucket unavailable", 503) from exc
+
+
+async def lock_checkpoint(session: AsyncSession, operation: UUID) -> None:
+    # A slow bucket copy must not hold the agent lock and delay re-pairing.
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:operation, 0))"),
+        {"operation": f"agent-memory/{operation}"},
+    )
 
 
 async def discard_object(storage: BaseStorageClient, key: str) -> None:
@@ -112,6 +133,36 @@ async def pending_operation(
     ):
         raise NotFoundError("Memory operation is no longer pending")
     return agent, message
+
+
+async def restore_transfer(
+    session: AsyncSession, key_hash: str, agent: AgentOrm, message: AgentMessageOrm
+) -> MemoryTransfer:
+    checkpoint = await get_checkpoint(
+        session, agent, UUID(str(message.content["checkpoint_id"]))
+    )
+    receipt = CheckpointReceipt(size=checkpoint.size, sha256=checkpoint.sha256)
+    storage = await checkpoint_storage(session, agent)
+    message_id = message.id
+    key = restore_object(agent.id, message_id)
+    if not message.content.get("restore_granted"):
+        archive, _ = checkpoint_keys(agent.id, checkpoint.id, receipt.sha256)
+        await copy_checkpoint(
+            storage, checkpoint_parts(storage, archive, receipt.size, staged=False), key
+        )
+        session.expire_all()
+        try:
+            _, message = await pending_operation(session, key_hash, message_id)
+        except ApplicationError:
+            await session.rollback()
+            await discard_object(storage, key)
+            raise
+        message.content = {**message.content, "restore_granted": True}
+    return MemoryTransfer(
+        url=await storage.get_download_url(key),
+        azure=isinstance(storage, AzureBlobClient),
+        receipt=receipt,
+    )
 
 
 class AgentMemoryRepository(RepositoryBase):
@@ -204,50 +255,40 @@ class AgentMemoryRepository(RepositoryBase):
         self, key_hash: str, message_id: UUID, upload: CheckpointReceipt | None
     ) -> MemoryTransfer | None:
         async with self._get_session() as session, session.begin():
-            agent, message = await pending_operation(session, key_hash, message_id)
-            checkpoint_id = message_id
-            restore = message.type == "memory restore"
-            if restore:
-                checkpoint_id = UUID(str(message.content["checkpoint_id"]))
-                checkpoint = await get_checkpoint(session, agent, checkpoint_id)
-                archive = CheckpointReceipt(
-                    size=checkpoint.size, sha256=checkpoint.sha256
-                )
-            elif await session.get(AgentCheckpointOrm, message_id) is not None:
-                return None
-            elif upload is None:
-                raise ApplicationError(
-                    "A backup needs its archive size and checksum", 422
-                )
-            else:
-                archive = upload
-            storage = await checkpoint_storage(session, agent)
-            archive_key, upload_key = checkpoint_keys(
-                agent.id, checkpoint_id, archive.sha256
+            await lock_checkpoint(session, message_id)
+            agent, message = await pending_operation(
+                session, key_hash, message_id, lock=False
             )
             try:
-                url = await (
-                    storage.get_download_url(archive_key)
-                    if restore
-                    else storage.get_upload_url(upload_key)
+                if message.type == "memory restore":
+                    return await restore_transfer(session, key_hash, agent, message)
+                if await session.get(AgentCheckpointOrm, message_id) is not None:
+                    return None
+                if upload is None:
+                    raise ApplicationError(
+                        "A backup needs its archive size and checksum", 422
+                    )
+                storage = await checkpoint_storage(session, agent)
+                _, key = checkpoint_keys(agent.id, message_id, upload.sha256)
+                parts = checkpoint_parts(storage, key, upload.size, staged=True)
+                azure = isinstance(storage, AzureBlobClient)
+                if len(parts) == 1:
+                    return MemoryTransfer(
+                        url=await storage.get_upload_url(key), azure=azure
+                    )
+                return MemoryTransfer(
+                    azure=azure,
+                    parts=[await storage.get_upload_url(part.key) for part in parts],
+                    part_size=parts[0].length,
                 )
             except (BucketConnectionError, ValueError) as exc:
                 raise ApplicationError("Bucket unavailable", 503) from exc
-            return MemoryTransfer(
-                url=url,
-                azure=isinstance(storage, AzureBlobClient),
-                receipt=archive if restore else None,
-            )
 
     async def record(
         self, key_hash: str, message_id: UUID, receipt: CheckpointReceipt
     ) -> None:
         async with self._get_session() as session, session.begin():
-            # Serialize publishers of this object while allowing other agent requests.
-            await session.execute(
-                text("SELECT pg_advisory_xact_lock(hashtextextended(:operation, 0))"),
-                {"operation": f"agent-memory/{message_id}"},
-            )
+            await lock_checkpoint(session, message_id)
             agent, message = await pending_operation(
                 session, key_hash, message_id, lock=False
             )
@@ -262,17 +303,16 @@ class AgentMemoryRepository(RepositoryBase):
             archive_key, upload_key = checkpoint_keys(
                 agent.id, message_id, receipt.sha256
             )
-            try:
-                await asyncio.to_thread(storage.copy_object, upload_key, archive_key)
-            except Exception as exc:
-                raise ApplicationError("Bucket unavailable", 503) from exc
+            parts = checkpoint_parts(storage, upload_key, receipt.size, staged=True)
+            await copy_checkpoint(storage, parts, archive_key)
             session.expire_all()
             try:
                 agent, _ = await pending_operation(session, key_hash, message_id)
             except ApplicationError:
                 await session.rollback()
                 await discard_object(storage, archive_key)
-                await discard_object(storage, upload_key)
+                for part in parts:
+                    await discard_object(storage, part.key)
                 raise
             session.add(
                 AgentCheckpointOrm(
@@ -282,4 +322,5 @@ class AgentMemoryRepository(RepositoryBase):
                     **receipt.model_dump(),
                 )
             )
-        await discard_object(storage, upload_key)
+        for part in parts:
+            await discard_object(storage, part.key)

@@ -46,7 +46,7 @@ class AllowingAuthorizer:
     def __init__(self) -> None:
         self.calls: list[str] = []
 
-    async def authorize(self, api_key: str) -> AuthorizationVerdict:
+    async def authorize(self, api_key: str, work_id: str | None = None) -> AuthorizationVerdict:
         self.calls.append(api_key)
         return AuthorizationVerdict.ALLOWED
 

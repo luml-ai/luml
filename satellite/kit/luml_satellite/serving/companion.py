@@ -89,7 +89,9 @@ class CompanionRecordSource(Protocol):
 class CompanionApi(Protocol):
     async def metadata(self) -> CompanionMetadata: ...
 
-    async def authorize(self, api_key: str) -> CompanionAuthorization: ...
+    async def authorize(
+        self, api_key: str, work_id: str | None = None
+    ) -> CompanionAuthorization: ...
 
     async def secrets(self) -> CompanionSecrets: ...
 
@@ -135,11 +137,11 @@ class CompanionClient:
         except ValidationError as error:
             raise CompanionUnavailableError("invalid companion metadata") from error
 
-    async def authorize(self, api_key: str) -> CompanionAuthorization:
+    async def authorize(self, api_key: str, work_id: str | None = None) -> CompanionAuthorization:
         payload = await self._request(
             "POST",
             "/inference-access",
-            json={"api_key": api_key},
+            json={"api_key": api_key, **({"work_id": work_id} if work_id else {})},
         )
         try:
             return CompanionAuthorization.model_validate(payload)
@@ -192,6 +194,10 @@ class _AuthorizationCacheEntry:
     stale_until: float
 
 
+class CompanionInferenceAccess(InferenceAccessIn):
+    work_id: str | None = None
+
+
 class CompanionAuthorizer:
     def __init__(
         self,
@@ -224,7 +230,17 @@ class CompanionAuthorizer:
         self._refreshes: dict[str, asyncio.Task[None]] = {}
         self._unavailable_logged = False
 
-    async def authorize(self, api_key: str) -> AuthorizationVerdict:
+    async def authorize(self, api_key: str, work_id: str | None = None) -> AuthorizationVerdict:
+        if api_key.startswith("pair_"):
+            if not work_id:
+                return AuthorizationVerdict.DENIED
+            try:
+                result = await self._companion.authorize(api_key, work_id)
+            except CompanionUnavailableError:
+                return AuthorizationVerdict.UNAVAILABLE
+            return (
+                AuthorizationVerdict.ALLOWED if result.authorized else AuthorizationVerdict.DENIED
+            )
         cache_key = hashlib.sha256(api_key.encode()).hexdigest()
         now = self._clock()
         cached = self._cache.get(cache_key, now)
@@ -476,11 +492,14 @@ def create_companion_router(
     )
     async def authorize(
         deployment_id: str,
-        body: InferenceAccessIn,
+        body: CompanionInferenceAccess,
     ) -> CompanionAuthorization | JSONResponse:
         if records.get_companion_record(deployment_id) is None:
             return _deployment_not_hosted()
-        verdict = await authorizer.authorize(body.api_key)
+        if body.api_key.startswith("pair_"):
+            verdict = await authorizer.authorize(body.api_key, body.work_id)
+        else:
+            verdict = await authorizer.authorize(body.api_key)
         if verdict is AuthorizationVerdict.UNAVAILABLE:
             raise HTTPException(status_code=503, detail="authorization unavailable")
         return CompanionAuthorization(

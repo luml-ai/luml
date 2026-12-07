@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import hmac
+import logging
 import os
 import shutil
 import socket
@@ -20,14 +21,23 @@ from fastapi import FastAPI, Request, Response
 from httpx2 import ASGITransport, AsyncClient, AsyncHTTPTransport, ReadTimeout
 from luml.api import agents as agent_api
 from luml.handlers.agents import AgentHandler
+from luml.handlers.api_keys import APIKeyHandler
 from luml.handlers.artifacts import ArtifactHandler
 from luml.handlers.auth import AuthHandler
 from luml.handlers.bucket_secrets import BucketSecretHandler
 from luml.handlers.organizations import OrganizationHandler
 from luml.handlers.permissions import PermissionsHandler
 from luml.handlers.relay_worker import RelayWorkerHandler
+from luml.infra.encryption import encrypt
 from luml.infra.exceptions import NotFoundError
-from luml.models import AgentMessageOrm, AgentOrm, OrbitOrm, OrganizationOrm, UserOrm
+from luml.models import (
+    AgentMessageOrm,
+    AgentOrm,
+    BucketSecretOrm,
+    OrbitOrm,
+    OrganizationOrm,
+    UserOrm,
+)
 from luml.repositories import agent_messages
 from luml.repositories.agent_messages import AgentMessageQueue, MessageType
 from luml.repositories.agent_work import AgentWorkRepository
@@ -39,6 +49,7 @@ from luml.repositories.relays import RelayRepository
 from luml.repositories.token_blacklist import TokenBlackListRepository
 from luml.repositories.users import UserRepository
 from luml.schemas.agent_message import MessageOutcome
+from luml.schemas.bucket_secrets import BucketType
 from luml.schemas.orbit import OrbitMemberCreate, OrbitRole
 from luml.schemas.organization import OrganizationMemberCreate, OrgRole
 from luml.schemas.relay import SessionTokenValidateIn
@@ -1659,6 +1670,7 @@ async def test_agent_artifact_urls_require_open_work_and_preserve_published_byte
     seeded_satellite: SatelliteFixtureData,
     orbit_agent: tuple[UUID, dict[str, str]],
     package_work: AgentWorkRepository,
+    caplog: pytest.LogCaptureFixture,
     app: AppService,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1727,6 +1739,7 @@ async def test_agent_artifact_urls_require_open_work_and_preserve_published_byte
                 f"{artifacts}/{data.model.id}/download-url", headers=headers
             )
         ).json()["url"]
+        caplog.set_level(logging.INFO, logger="uvicorn.access")
         async with AsyncClient(trust_env=False) as transfers:
             assert (await transfers.get(source)).content == b"member data"
             assert (await transfers.put(target, content=b"agent")).is_success
@@ -1742,7 +1755,141 @@ async def test_agent_artifact_urls_require_open_work_and_preserve_published_byte
             await package_work.close(work)
             assert (await transfers.get(source)).status_code == 403
             assert (await transfers.put(target, content=b"other")).status_code == 403
+    accesses = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "uvicorn.access"
+    ]
+    assert any("/artifact-transfers/" in record for record in accesses)
+    assert all(source.rsplit("/", 1)[1] not in record for record in accesses)
     assert uploads == [b"agent"]
+
+
+@pytest.mark.parametrize("provider", [BucketType.S3, BucketType.AZURE])
+async def test_work_can_finish_multipart_artifact_upload(
+    provider: BucketType,
+    client: AsyncClient,
+    seeded_collection: CollectionFixtureData,
+    orbit_agent: tuple[UUID, dict[str, str]],
+    package_work: AgentWorkRepository,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    data = seeded_collection
+    agent_id, worker = orbit_agent
+    await OrbitRepository(data.engine).create_orbit_member(
+        OrbitMemberCreate(
+            user_id=data.user.id, orbit_id=data.orbit.id, role=OrbitRole.MEMBER
+        )
+    )
+    work = await package_work.open(
+        agent_id=agent_id, orbit_id=data.orbit.id, responsible_user_id=data.user.id
+    )
+    headers = worker | {"X-Agent-Work-ID": str(work)}
+    monkeypatch.setattr(config, "API_URL", "http://test")
+    bucket = FastAPI()
+    uploaded = []
+    completed = []
+    size = 501 * 1024**2
+
+    @bucket.api_route("/{path:path}", methods=["POST", "PUT"])
+    async def store(path: str, request: Request) -> Response:
+        assert "Authorization" not in request.headers
+        query = request.query_params
+        if "uploads" in query:
+            return Response(
+                "<InitiateMultipartUploadResult><UploadId>pending</UploadId></InitiateMultipartUploadResult>"
+            )
+        if "partNumber" in query or query.get("comp") == "block":
+            uploaded.append(await request.body())
+            return Response(headers={"ETag": "part-etag"})
+        completed.append(await request.body())
+        return Response(status_code=200)
+
+    async with live_server(
+        uvicorn.Config(bucket, lifespan="off", log_config=None)
+    ) as base:
+        endpoint = base.removeprefix("http://")
+        if provider == BucketType.AZURE:
+            endpoint = encrypt(
+                f"AccountName=checkpointtest;AccountKey=dGVzdA==;BlobEndpoint={base}"
+            )
+        async with AsyncSession(data.engine) as session, session.begin():
+            await session.execute(
+                update(BucketSecretOrm)
+                .where(BucketSecretOrm.id == data.bucket_secret.id)
+                .values(
+                    type=provider,
+                    endpoint=endpoint,
+                    secure=False,
+                    region="us-east-1",
+                    access_key=encrypt("test-access"),
+                    secret_key=encrypt("test-secret"),
+                )
+            )
+        orbit_path = f"/v1/organizations/{data.organization.id}/orbits/{data.orbit.id}"
+        path = f"{orbit_path}/collections/{data.collection.id}/artifacts"
+        created = await client.post(
+            path,
+            headers=headers,
+            json={
+                "file_name": "large.luml",
+                "file_hash": "sample",
+                "size": size,
+                "extra_values": {},
+                "file_index": {},
+                "manifest": {
+                    "artifact_type": "model",
+                    "variant": "mock",
+                    "producer_name": "probe",
+                    "producer_version": "1",
+                    "producer_tags": [],
+                    "payload": {},
+                },
+            },
+        )
+        assert created.is_success, created.text
+        target = created.json()["upload_details"]
+        assert target["multipart"]
+        body = {
+            "bucket_id": target["bucket_secret_id"],
+            "bucket_location": target["bucket_location"],
+            "size": size,
+        }
+        if provider == BucketType.S3:
+            initiation = await client.post(target["url"])
+            assert initiation.is_success
+            assert "pending" in initiation.text
+            body["upload_id"] = "pending"
+        multipart = "/v1/bucket-secrets/upload/multipart"
+        assert (
+            await client.post(multipart, headers=worker, json=body)
+        ).status_code == 403
+        response = await client.post(multipart, headers=headers, json=body)
+        assert response.is_success, response.text
+        details = response.json()
+        for part in details["parts"]:
+            result = await client.put(
+                part["url"], content=str(part["part_number"]).encode()
+            )
+            assert result.headers["etag"] == "part-etag"
+        assert sum(part["part_size"] for part in details["parts"]) == size
+        assert uploaded == [
+            str(number + 1).encode() for number in range(len(details["parts"]))
+        ]
+        complete = "PUT" if provider == BucketType.AZURE else "POST"
+        assert (
+            await client.request(
+                complete, details["complete_url"], content=b"<manifest/>"
+            )
+        ).is_success
+        assert completed == [b"<manifest/>"]
+        await package_work.close(work)
+        assert (
+            await client.put(details["parts"][0]["url"], content=b"retry")
+        ).status_code == 403
+        assert (
+            await client.request(complete, details["complete_url"])
+        ).status_code == 403
 
 
 async def test_work_is_bound_to_the_agent_and_revoked_on_repair(
@@ -1835,7 +1982,40 @@ async def test_agent_authorship_on_collections_secrets_satellites_and_track_stag
             assert record["stages"][0]["created_by_agent"] == payload["name"]
         paths.append(f"{orbit}/{resource}/{record['id']}")
     worker_key = {"Authorization": f"Bearer {satellite_key}"}
-    assert (await client.get("/satellites/v1/secrets", headers=worker_key)).is_success
+    private = (
+        await client.post(
+            f"{orbit}/secrets", json={"name": "private", "value": "owner-only"}
+        )
+    ).json()
+    listing = await client.get("/satellites/v1/secrets", headers=worker_key)
+    assert listing.is_success
+    assert {row["name"]: row["value"] for row in listing.json()} == {
+        "sample": "",
+        "private": "",
+    }
+    assert (
+        await client.get(f"/satellites/v1/secrets/{private['id']}", headers=worker_key)
+    ).status_code == 403
+    callback = "/satellites/v1/deployments/inference-access"
+    key = (await APIKeyHandler().create_user_api_key(member_id)).key
+    assert (
+        await client.post(callback, headers=worker_key, json={"api_key": key})
+    ).json() == {"authorized": True}
+    human_satellite = (
+        await client.post(f"{orbit}/satellites", json={"name": "shared"})
+    ).json()
+    human_worker = {"Authorization": f"Bearer {human_satellite['api_key']}"}
+    agent_key = worker["Authorization"].removeprefix("Bearer ")
+    for scope, allowed in (
+        ({}, False),
+        ({"work_id": str(uuid7())}, False),
+        ({"work_id": str(work)}, True),
+    ):
+        assert (
+            await client.post(
+                callback, headers=human_worker, json={"api_key": agent_key, **scope}
+            )
+        ).json() == {"authorized": allowed}
     assert (await client.post(f"{org}/agents/{agent_id}/re-pair")).is_success
     assert (
         await client.post(
@@ -1845,6 +2025,13 @@ async def test_agent_authorship_on_collections_secrets_satellites_and_track_stag
     assert (
         await client.get("/satellites/v1/secrets", headers=worker_key)
     ).status_code == 401
+    assert (
+        await client.post(
+            callback,
+            headers=human_worker,
+            json={"api_key": agent_key, "work_id": str(work)},
+        )
+    ).json() == {"authorized": False}
     assert (await client.delete(f"{org}/agents/{agent_id}")).status_code == 204
     for path in paths:
         assert (await client.get(path)).json()["created_by_agent"] == payload["name"]

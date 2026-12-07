@@ -40,6 +40,8 @@ class RestoreCheckpoint(BaseModel):
 
 
 class MemoryTransfer(BaseModel):
-    url: str
+    url: str | None = None
+    parts: list[str] | None = None
+    part_size: int | None = None
     azure: bool
     receipt: CheckpointReceipt | None = None

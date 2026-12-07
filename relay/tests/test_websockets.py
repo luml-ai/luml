@@ -1,4 +1,9 @@
+import asyncio
+
 import pytest
+from starlette.applications import Starlette
+from starlette.routing import WebSocketRoute
+from starlette.websockets import WebSocket, WebSocketDisconnect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from luml_relay.agent import Agent
@@ -16,6 +21,7 @@ from tests.harness import (
     bound_socket,
     port_of,
     running_agent,
+    serve,
     until,
     viewer,
     viewer_websocket,
@@ -185,3 +191,39 @@ async def test_websocket_when_the_service_does_not_answer(
             assert connection is not None and not connection.closed
 
     assert refused.value.response.status_code == 502
+
+
+@pytest.mark.parametrize("kind", [TokenKind.VIEW, TokenKind.EXPOSE])
+@pytest.mark.parametrize("from_viewer", [True, False])
+async def test_open_socket_stops_forwarding_after_work_ends(
+    relay: Relay, relay_port: int, luml: FakeRelayApi, kind: TokenKind, from_viewer: bool
+) -> None:
+    expose, view = luml.issue(TokenKind.EXPOSE), luml.issue(TokenKind.VIEW)
+    token = view if kind == TokenKind.VIEW else expose
+    luml.tokens[token].work_scoped = True
+    revoked = asyncio.Event()
+    received: list[str] = []
+
+    async def service(socket: WebSocket) -> None:
+        await socket.accept()
+        await revoked.wait()
+        if from_viewer:
+            try:
+                received.append(await socket.receive_text())
+            except WebSocketDisconnect:
+                return
+        await socket.send_text("private output")
+
+    async with (
+        serve(Starlette(routes=[WebSocketRoute("/session", service)])) as port,
+        running_agent(relay, relay_port, expose, port),
+        viewer_websocket(relay_port, view, "/session") as viewer_socket,
+    ):
+        del luml.tokens[token]
+        revoked.set()
+        if from_viewer:
+            await viewer_socket.send("new command")
+        with pytest.raises(ConnectionClosed) as closed:
+            await viewer_socket.recv()
+        assert closed.value.rcvd is not None and closed.value.rcvd.code == 1008
+    assert received == []

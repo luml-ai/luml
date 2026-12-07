@@ -8,6 +8,7 @@ from luml.handlers.permissions import PermissionsHandler, orbit_author_name
 from luml.infra.agent_work import current_agent_work
 from luml.infra.artifact_transfers import ArtifactTransfer
 from luml.infra.db import engine
+from luml.infra.encryption import decrypt
 from luml.infra.exceptions import (
     ArtifactDeployedError,
     ArtifactNotFoundError,
@@ -396,17 +397,26 @@ class ArtifactHandler:
             Resource.ARTIFACT, Action.READ if reading else Action.CREATE
         ):
             raise InsufficientPermissionsError()
+        if (
+            transfer.upstream is not None
+            and not self.__permissions_handler.has_organization_permission(
+                access.responsible_org_role, Resource.BUCKET_SECRET, Action.READ
+            )
+        ):
+            raise InsufficientPermissionsError()
         artifact = await self.__repository.get_artifact(transfer.artifact_id)
         if artifact is None:
             raise ArtifactNotFoundError()
         orbit, _ = await self._check_orbit_and_collection_access(
             access.organization_id, transfer.orbit_id, artifact.collection_id
         )
+        if not reading and artifact.status != ArtifactStatus.PENDING_UPLOAD:
+            raise InvalidStatusTransitionError("Artifact is no longer pending upload")
+        if transfer.upstream is not None:
+            return decrypt(transfer.upstream)
         storage = await self._get_storage_client(orbit.bucket_secret_id)
         if reading:
             return await storage.get_download_url(artifact.bucket_location)
-        if artifact.status != ArtifactStatus.PENDING_UPLOAD:
-            raise InvalidStatusTransitionError("Artifact is no longer pending upload")
         details = await storage.create_upload(artifact.bucket_location, artifact.size)
         if details.url is None:
             raise InvalidStatusTransitionError("No upload URL for this artifact")

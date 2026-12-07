@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi import status
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
+from luml.handlers.agents import AgentHandler
 from luml.handlers.api_keys import APIKeyHandler
 from luml.handlers.permissions import PermissionsHandler
 from luml.infra.agent_work import current_agent_work
@@ -17,6 +18,7 @@ from luml.infra.exceptions import (
     InvalidStatusTransitionError,
     NotFoundError,
 )
+from luml.repositories.agent_work import AgentWorkRepository
 from luml.repositories.artifacts import ArtifactRepository
 from luml.repositories.base import is_foreign_key_violation
 from luml.repositories.bucket_secrets import BucketSecretRepository
@@ -687,9 +689,24 @@ class DeploymentHandler:
             raise NotFoundError("Deployment not found")
         return updated
 
-    async def verify_user_inference_access(self, orbit_id: UUID, api_key: str) -> bool:
+    async def verify_user_inference_access(
+        self, orbit_id: UUID, api_key: str, work_id: UUID | None = None
+    ) -> bool:
+        if api_key.startswith("pair_"):
+            if (
+                work_id is None
+                or (agent := await AgentHandler().authenticate(api_key)) is None
+            ):
+                return False
+            try:
+                work = await AgentWorkRepository(engine).access(
+                    work_id, agent.id, orbit_id, key_hash=agent.key_hash
+                )
+            except InsufficientPermissionsError:
+                return False
+            return work.permits(Resource.DEPLOYMENT, Action.READ)
         user = await self.__api_key_handler.authenticate_api_key(api_key)
-        if not user:
+        if not user or user.disabled:
             return False
         orbit = await self.__orbit_repo.get_orbit_by_id(orbit_id)
         if not orbit:

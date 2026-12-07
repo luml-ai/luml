@@ -22,6 +22,7 @@ from luml.models import (
 from luml.models.auth import AuthAgent
 from luml.repositories.agent_access import agent_for_key
 from luml.repositories.base import RepositoryBase
+from luml.repositories.checkpoint_storage import revoke_restore
 from luml.schemas.agent_message import (
     AgentMessage,
     MessageConfirmation,
@@ -104,6 +105,8 @@ async def _memory_outcome(session: AsyncSession, outcome: MessageOutcome) -> Non
     )
     if agent is None:
         return
+    if outcome.content.get("restore_granted"):
+        await revoke_restore(session, agent, outcome.id)
     agent.memory_message_id = None
     agent.memory_error = None
     if outcome.type == "memory backup":
@@ -207,6 +210,11 @@ async def stage_memory_operation(
 
 async def cancel_memory_operation(session: AsyncSession, agent: AgentOrm) -> None:
     if agent.memory_message_id is not None:
+        pending = await session.get(AgentMessageOrm, agent.memory_message_id)
+        if pending is None:
+            pending = await session.get(AgentMessageOutcomeOrm, agent.memory_message_id)
+        if pending is not None and pending.content.get("restore_granted"):
+            await revoke_restore(session, agent, pending.id)
         await session.execute(
             delete(AgentMessageOrm).where(AgentMessageOrm.id == agent.memory_message_id)
         )

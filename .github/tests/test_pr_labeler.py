@@ -16,6 +16,7 @@ PACKAGES = {
     "lumlflow": {"Lumlflow"},
     "lumlflow/frontend": {"lumlflow-frontend"},
     "model_servers/default": {"model-server"},
+    "gateway": {"gateway"},
     "prisma": {"prisma"},
     "relay": {"relay"},
     "sdk/python/api": {"sdk-api"},

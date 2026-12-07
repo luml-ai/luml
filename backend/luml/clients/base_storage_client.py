@@ -1,6 +1,6 @@
 import math
 from abc import ABC, abstractmethod
-from typing import Any
+from typing import Any, NamedTuple
 
 from luml.constants import MAX_FILE_SIZE_BYTES, USE_MULTIPART_BYTES
 from luml.schemas.bucket_secrets import (
@@ -16,6 +16,12 @@ from luml.schemas.storage import (
     S3MultiPartUploadDetails,
     S3UploadDetails,
 )
+
+
+class StorageRange(NamedTuple):
+    key: str
+    offset: int
+    length: int
 
 
 class BaseStorageClient(ABC):
@@ -85,6 +91,10 @@ class BaseStorageClient(ABC):
 
     @abstractmethod
     def copy_object(self, source: str, destination: str) -> None:
+        pass
+
+    @abstractmethod
+    def compose_checkpoint(self, sources: list[StorageRange], destination: str) -> None:
         pass
 
     @abstractmethod

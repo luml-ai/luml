@@ -29,7 +29,7 @@ from luml.schemas.monitoring import (
     MonitoringTokenIntrospectIn,
     MonitoringTokenIntrospectOut,
 )
-from luml.schemas.orbit_secret import OrbitSecret
+from luml.schemas.orbit_secret import OrbitSecret, OrbitSecretOut
 from luml.schemas.satellite import (
     SATELLITE_API_VERSION,
     Satellite,
@@ -74,7 +74,13 @@ async def pair_satellite(request: Request, satellite: SatellitePairIn) -> Satell
 @satellite_worker_router.get(
     "/secrets", responses=endpoint_responses, response_model=list[OrbitSecret]
 )
-async def list_orbit_secrets(request: Request) -> list[OrbitSecret]:
+async def list_orbit_secrets(
+    request: Request,
+) -> list[OrbitSecret] | list[OrbitSecretOut]:
+    if work := current_agent_work.get():
+        return await orbit_secret_handler.get_orbit_secrets(
+            work.agent_id, work.organization_id, work.orbit_id
+        )
     return await orbit_secret_handler.get_worker_orbit_secrets(request.user.orbit_id)
 
 
@@ -83,7 +89,13 @@ async def list_orbit_secrets(request: Request) -> list[OrbitSecret]:
     responses=endpoint_responses,
     response_model=OrbitSecret,
 )
-async def get_orbit_secret(request: Request, secret_id: UUID) -> OrbitSecret:
+async def get_orbit_secret(
+    request: Request, secret_id: UUID
+) -> OrbitSecret | OrbitSecretOut:
+    if work := current_agent_work.get():
+        return await orbit_secret_handler.get_orbit_secret(
+            work.agent_id, work.organization_id, work.orbit_id, secret_id
+        )
     return await orbit_secret_handler.get_worker_orbit_secret(
         request.user.orbit_id,
         secret_id,
@@ -180,9 +192,10 @@ async def delete_deployment(request: Request, deployment_id: UUID) -> None:
 async def authorize_inference_access(
     request: Request, data: InferenceAccessIn
 ) -> InferenceAccessOut:
-    authorized = await deployment_handler.verify_user_inference_access(
-        request.user.orbit_id, data.api_key
-    )
+    with current_agent_work.set(None):
+        authorized = await deployment_handler.verify_user_inference_access(
+            request.user.orbit_id, data.api_key, data.work_id
+        )
     return InferenceAccessOut(authorized=authorized)
 
 

@@ -385,12 +385,18 @@ def create_serving_application(
     application.state.starting_gate = active_gate
     security = HTTPBearer(auto_error=False)
 
+    async def authorize_key(request: Request, key: str) -> AuthorizationVerdict:
+        if key.startswith("pair_"):
+            return await authorizer.authorize(key, request.headers.get("X-Agent-Work-ID"))
+        return await authorizer.authorize(key)
+
     async def verify_token(
+        request: Request,
         credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(security)],
     ) -> None:
         if credentials is None:
             raise HTTPException(status_code=403, detail="Not authenticated")
-        verdict = await authorizer.authorize(credentials.credentials)
+        verdict = await authorize_key(request, credentials.credentials)
         if verdict is AuthorizationVerdict.DENIED:
             raise HTTPException(status_code=401, detail="Invalid API key")
         if verdict is AuthorizationVerdict.UNAVAILABLE:
@@ -436,8 +442,10 @@ def create_serving_application(
         description="Check whether the supplied API key may call inference on this Satellite.",
         dependencies=[Depends(verify_token)],
     )
-    async def authorize_inference_access(body: InferenceAccessIn) -> InferenceAccessOut:
-        verdict = await authorizer.authorize(body.api_key)
+    async def authorize_inference_access(
+        request: Request, body: InferenceAccessIn
+    ) -> InferenceAccessOut:
+        verdict = await authorize_key(request, body.api_key)
         if verdict is AuthorizationVerdict.UNAVAILABLE:
             raise HTTPException(
                 status_code=authorization_unavailable_status_code,
@@ -600,7 +608,8 @@ def _request_headers(request: Request, transformed: TransformedRequest) -> dict[
     headers = {
         name: value
         for name, value in request.headers.items()
-        if name.lower() not in _HOP_BY_HOP_HEADERS and name.lower() not in {"authorization", "host"}
+        if name.lower() not in _HOP_BY_HOP_HEADERS
+        and name.lower() not in {"authorization", "host", "x-agent-work-id"}
     }
     if transformed.content_changed:
         headers.pop("content-length", None)

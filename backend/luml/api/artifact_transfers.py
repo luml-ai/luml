@@ -30,20 +30,23 @@ async def transfer_artifact(
     url = await artifacts.resolve_transfer(transfer)
     forwarded = (
         ("content-length", "content-type", "x-ms-blob-type")
-        if transfer.method == "PUT"
+        if transfer.method != "GET"
         else ("range",)
     )
     headers = {
         name: request.headers[name] for name in forwarded if name in request.headers
     }
-    if transfer.method == "PUT":
+    if not transfer.part and (
+        transfer.method == "PUT" or transfer.upstream is not None
+    ):
         # A concurrent retry must never overwrite the first successful upload.
         headers["if-none-match"] = "*"
+    has_body = transfer.method == "PUT" or transfer.upstream is not None
     upstream = client.build_request(
         transfer.method,
         url,
         headers=headers,
-        content=request.stream() if transfer.method == "PUT" else None,
+        content=request.stream() if has_body else None,
     )
     try:
         response = await client.send(upstream, stream=True)

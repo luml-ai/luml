@@ -1,11 +1,13 @@
 import asyncio
 import shutil
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import Event
 from unittest.mock import Mock
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
+from xml.etree import ElementTree
 
 import pytest
 import uvicorn
@@ -14,7 +16,7 @@ from httpx2 import AsyncClient
 from luml.api import agent_memory
 from luml.clients.s3_storage_client import S3Client
 from luml.infra.encryption import encrypt
-from luml.models import AgentOrm, BucketSecretOrm
+from luml.models import AgentCheckpointOrm, AgentOrm, BucketSecretOrm
 from luml.repositories.agent_memory import AgentMemoryRepository
 from luml.repositories.users import UserRepository
 from luml.schemas.bucket_secrets import BucketType
@@ -232,7 +234,9 @@ async def test_checkpoint_history_mismatch_and_cancelled_operations(
     assert (await client.post(memory + "/backup")).status_code == 409
 
 
-async def test_repair_during_publication_preserves_queue_access(
+@pytest.mark.parametrize("restore", [False, True])
+async def test_repair_during_checkpoint_copy_preserves_queue_access(
+    restore: bool,
     client: AsyncClient,
     memory_agent: MemoryAgent,
     engine: AsyncEngine,
@@ -242,7 +246,24 @@ async def test_repair_during_publication_preserves_queue_access(
     await client.post(
         "/agents/v1/pair", headers=worker, json=test_agents.MOCK_DECLARATION
     )
-    await make_backup_due(engine, UUID(profile.rsplit("/", 1)[1]))
+    agent_id = UUID(profile.rsplit("/", 1)[1])
+    checkpoint_id = uuid4()
+    if restore:
+        async with AsyncSession(engine) as session, session.begin():
+            session.add(
+                AgentCheckpointOrm(
+                    id=checkpoint_id,
+                    agent_id=agent_id,
+                    size=1,
+                    sha256="a" * 64,
+                    harness="mock",
+                )
+            )
+        assert (
+            await client.post(f"{profile}/memory/{checkpoint_id}/restore", json={})
+        ).is_success
+    else:
+        await make_backup_due(engine, agent_id)
     [message] = (await client.post("/agents/v1/poll", headers=worker)).json()
     copying, finish = asyncio.Event(), Event()
     loop = asyncio.get_running_loop()
@@ -254,9 +275,12 @@ async def test_repair_during_publication_preserves_queue_access(
     monkeypatch.setattr(S3Client, "copy_object", copy_object)
     monkeypatch.setattr(S3Client, "delete_object", Mock())
     async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
-        recording = tasks.create_task(
-            client.put(
-                f"/agents/v1/memory/{message['id']}/checkpoint",
+        path = f"/agents/v1/memory/{message['id']}"
+        transfer = tasks.create_task(
+            client.post(path + "/transfer", headers=worker)
+            if restore
+            else client.put(
+                path + "/checkpoint",
                 headers=worker,
                 json={"size": 1, "sha256": "a" * 64},
             )
@@ -267,63 +291,113 @@ async def test_repair_during_publication_preserves_queue_access(
             assert (await client.post(profile + "/re-pair")).is_success
         finally:
             finish.set()
-    assert recording.result().status_code == 401
-    assert not (await client.get(profile + "/memory")).json()["checkpoints"]
+    assert transfer.result().status_code == 401
+    checkpoints = (await client.get(profile + "/memory")).json()["checkpoints"]
+    assert [row["id"] for row in checkpoints] == (
+        [str(checkpoint_id)] if restore else []
+    )
 
 
-type CheckpointBucket = tuple[FastAPI, dict[str, bytes], list[str], list[str]]
+@dataclass
+class CheckpointBucket:
+    provider: BucketType
+    multipart: bool
+    objects: dict[str, bytes] = field(default_factory=dict)
+    uploads: list[str] = field(default_factory=list)
+    downloads: list[str] = field(default_factory=list)
+    blocks: dict[str, bytes] = field(default_factory=dict)
 
+    async def direct_transfer(self, key: str, request: Request) -> Response:
+        assert "Authorization" not in request.headers
+        if request.method == "PUT":
+            self.uploads.append(key)
+            body = await request.body()
+            if self.multipart and len(body) > 5 * 1024**2:
+                return Response(status_code=413)
+            self.objects[key] = body
+            return Response(status_code=200)
+        assert request.method == "GET"
+        if key not in self.objects:
+            return Response(status_code=404)
+        self.downloads.append(key)
+        return Response(self.objects[key])
 
-@pytest.fixture
-def checkpoint_bucket(provider: BucketType) -> CheckpointBucket:
-    bucket = FastAPI()
-    objects: dict[str, bytes] = {}
-    uploads: list[str] = []
-    downloads: list[str] = []
-
-    @bucket.api_route("/{key:path}", methods=["PUT", "GET", "HEAD", "DELETE"])
-    async def object_store(key: str, request: Request) -> Response:
-        signature = "sig" if provider == BucketType.AZURE else "X-Amz-Signature"
+    async def object_store(self, key: str, request: Request) -> Response:
+        signature = "sig" if self.provider == BucketType.AZURE else "X-Amz-Signature"
         if request.query_params.get(signature):
-            assert "Authorization" not in request.headers
-            if request.method == "PUT":
-                uploads.append(key)
-                objects[key] = await request.body()
-                return Response(status_code=200)
-            assert request.method == "GET"
-            downloads.append(key)
-            return Response(objects[key])
+            return await self.direct_transfer(key, request)
 
         assert request.headers["Authorization"].startswith(
             ("AWS4-HMAC-SHA256 ", "SharedKey ")
         )
+        query = request.query_params
+        if request.method == "POST" and "uploads" in query:
+            return Response(
+                "<InitiateMultipartUploadResult><UploadId>upload</UploadId></InitiateMultipartUploadResult>"
+            )
+        if request.method == "POST" or query.get("comp") == "blocklist":
+            root = ElementTree.fromstring(await request.body())
+            order = [
+                node.text
+                for node in root.iter()
+                if node.tag.rsplit("}", 1)[-1] in {"Latest", "PartNumber"}
+            ]
+            self.objects[key] = b"".join(
+                self.blocks.pop(block) for block in order if block
+            )
+            return (
+                Response(status_code=201)
+                if self.provider == BucketType.AZURE
+                else Response(
+                    "<CompleteMultipartUploadResult><ETag>copied</ETag></CompleteMultipartUploadResult>"
+                )
+            )
         assert not await request.body()
         if request.method == "HEAD":
-            if key not in objects:
+            if key not in self.objects:
                 return Response(status_code=404)
-            return Response(headers={"Content-Length": str(len(objects[key]))})
+            return Response(headers={"Content-Length": str(len(self.objects[key]))})
         if request.method == "DELETE":
-            objects.pop(key, None)
-            return Response(status_code=202 if provider == BucketType.AZURE else 204)
+            self.objects.pop(key, None)
+            return Response(
+                status_code=202 if self.provider == BucketType.AZURE else 204
+            )
         assert request.method == "PUT"
-        if provider == BucketType.AZURE:
-            source = urlsplit(request.headers["x-ms-copy-source"]).path.lstrip("/")
-            objects[key] = objects[source]
+        return self.copy_source(key, request)
+
+    def copy_source(self, key: str, request: Request) -> Response:
+        azure = self.provider == BucketType.AZURE
+        source_header = "x-ms-copy-source" if azure else "x-amz-copy-source"
+        source = urlsplit(request.headers[source_header]).path.lstrip("/")
+        byte_range = request.headers.get(
+            "x-ms-source-range" if azure else "x-amz-copy-source-range"
+        )
+        if byte_range:
+            start, end = map(int, byte_range.removeprefix("bytes=").split("-"))
+            block = request.query_params["blockid" if azure else "partNumber"]
+            self.blocks[block] = self.objects[source][start : end + 1]
+        else:
+            self.objects[key] = self.objects[source]
+        if azure:
             return Response(status_code=201)
-        source = request.headers["x-amz-copy-source"].lstrip("/")
-        objects[key] = objects[source]
         return Response(
             "<CopyObjectResult><ETag>copied</ETag>"
             "<LastModified>2026-01-01T00:00:00.000Z</LastModified></CopyObjectResult>",
             media_type="application/xml",
         )
 
-    return bucket, objects, uploads, downloads
+
+@pytest.fixture
+def checkpoint_bucket(provider: BucketType, multipart: bool) -> CheckpointBucket:
+    return CheckpointBucket(provider, multipart)
 
 
+@pytest.mark.parametrize("multipart", [False, True])
 @pytest.mark.parametrize("provider", [BucketType.S3, BucketType.AZURE])
 async def test_scheduled_backup_and_restore_transfer_only_between_client_and_bucket(
     provider: BucketType,
+    multipart: bool,
+    monkeypatch: pytest.MonkeyPatch,
     checkpoint_bucket: CheckpointBucket,
     live_platform: tuple[str, asyncio.Event],
     memory_agent: MemoryAgent,
@@ -334,12 +408,25 @@ async def test_scheduled_backup_and_restore_transfer_only_between_client_and_buc
     profile, key, _ = memory_agent
     platform, polled = live_platform
     agent_id = UUID(profile.rsplit("/", 1)[1])
-    bucket, objects, uploads, downloads = checkpoint_bucket
+    bucket = FastAPI()
+    bucket.api_route("/{key:path}", methods=["PUT", "POST", "GET", "HEAD", "DELETE"])(
+        checkpoint_bucket.object_store
+    )
+    objects, uploads, downloads = (
+        checkpoint_bucket.objects,
+        checkpoint_bucket.uploads,
+        checkpoint_bucket.downloads,
+    )
     data = seeded_organization
     memory = tmp_path / "memory"
     (memory / "nested").mkdir(parents=True)
     (memory / "nested" / "note").write_text("remember this")
     (memory / "empty").mkdir()
+    if multipart:
+        monkeypatch.setattr(
+            "luml.repositories.agent_memory.USE_MULTIPART_BYTES", 5 * 1024**2
+        )
+        (memory / "large").write_bytes(b"m" * (5 * 1024**2))
     async with test_agents.live_server(
         uvicorn.Config(bucket, log_config=None)
     ) as bucket_url:
@@ -381,10 +468,22 @@ async def test_scheduled_backup_and_restore_transfer_only_between_client_and_buc
                     break
                 await asyncio.sleep(0.05)
             [checkpoint] = state["checkpoints"]
-            assert len(uploads) == 1
+            assert len(uploads) > 1 if multipart else len(uploads) == 1
             assert not downloads
             assert checkpoint["size"] == len(next(iter(objects.values())))
+        assert (
+            await client.post(f"{profile}/memory/{checkpoint['id']}/restore", json={})
+        ).is_success
+        worker = {"Authorization": f"Bearer {key}"}
+        [pending] = (await client.post("/agents/v1/poll", headers=worker)).json()
+        grant = (
+            await client.post(
+                f"/agents/v1/memory/{pending['id']}/transfer", headers=worker
+            )
+        ).json()["url"]
         new_key = (await client.post(profile + "/re-pair")).json()["pairing_key"]
+        async with AsyncClient(trust_env=False) as former_machine:
+            assert (await former_machine.get(grant)).status_code == 404
         # A write under the old upload grant can affect only its original object.
         objects[uploads[0]] = b"late upload"
         replacement = tmp_path / "replacement"
@@ -399,6 +498,7 @@ async def test_scheduled_backup_and_restore_transfer_only_between_client_and_buc
             (memory / "nested" / "note").write_text("changed")
             (memory / "empty").rmdir()
             (memory / "later").touch()
+            (memory / "large").unlink(missing_ok=True)
             assert (
                 await client.post(
                     f"{profile}/memory/{checkpoint['id']}/restore", json={}
@@ -410,7 +510,10 @@ async def test_scheduled_backup_and_restore_transfer_only_between_client_and_buc
             assert (memory / "nested" / "note").read_text() == "remember this"
             assert (memory / "empty").is_dir()
             assert not (memory / "later").exists()
+            if multipart:
+                assert (memory / "large").read_bytes() == b"m" * (5 * 1024**2)
         assert (await client.delete(profile)).is_success
         assert len(downloads) == 1
         assert downloads[0] != uploads[0]
-        assert len(objects[downloads[0]]) == checkpoint["size"]
+        assert downloads[0] not in objects
+        assert any(len(content) == checkpoint["size"] for content in objects.values())

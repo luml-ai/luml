@@ -267,7 +267,11 @@ class TestBucketSecretUrls:
         storage_instance.create_multipart_upload = AsyncMock(return_value=expected)
         service_class = Mock(return_value=storage_instance)
         mocks.secret_repository.get_bucket_secret.return_value = original_secret
-        mocks.artifact_repository.get_pending_upload_orbit.return_value = ORBIT_ID
+        mocks.artifact_repository.get_pending_upload.return_value = (
+            ORBIT_ID,
+            SECRET_ID,
+            10485760,
+        )
 
         with patch(
             "luml.handlers.bucket_secrets.create_storage_client",
@@ -277,7 +281,7 @@ class TestBucketSecretUrls:
 
         assert result == expected
         mocks.secret_repository.get_bucket_secret.assert_awaited_once_with(SECRET_ID)
-        mocks.artifact_repository.get_pending_upload_orbit.assert_awaited_once_with(
+        mocks.artifact_repository.get_pending_upload.assert_awaited_once_with(
             SECRET_ID, ORGANIZATION_ID, bucket_location
         )
         assert mocks.permissions_handler.check_permissions.await_args_list == [
@@ -320,7 +324,7 @@ class TestBucketSecretUrls:
         mocks.secret_repository.get_bucket_secret.side_effect = (
             _scoped_get_bucket_secret
         )
-        mocks.artifact_repository.get_pending_upload_orbit.return_value = None
+        mocks.artifact_repository.get_pending_upload.return_value = None
         data = BucketMultipartUpload(
             bucket_id=SECRET_ID,
             bucket_location="orbit-OTHER/collection-OTHER/anything.bin",
@@ -336,7 +340,7 @@ class TestBucketSecretUrls:
         ):
             await mocks.handler.get_bucket_multipart_urls(USER_ID, data)
 
-        mocks.artifact_repository.get_pending_upload_orbit.assert_awaited_once_with(
+        mocks.artifact_repository.get_pending_upload.assert_awaited_once_with(
             SECRET_ID, ORGANIZATION_ID, data.bucket_location
         )
         create_storage_client.assert_not_called()
@@ -347,7 +351,11 @@ class TestBucketSecretUrls:
         mocks.secret_repository.get_bucket_secret.side_effect = (
             _scoped_get_bucket_secret
         )
-        mocks.artifact_repository.get_pending_upload_orbit.return_value = ORBIT_ID
+        mocks.artifact_repository.get_pending_upload.return_value = (
+            ORBIT_ID,
+            SECRET_ID,
+            10485760,
+        )
         mocks.permissions_handler.check_permissions.side_effect = [
             None,
             InsufficientPermissionsError(),

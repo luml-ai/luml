@@ -25,6 +25,7 @@ from luml.handlers.platform_admin import (
     PLATFORM_ADMIN_LOGGER,
     configure_platform_admin_logging,
 )
+from luml.infra.artifact_transfers import redact_transfer_access
 from luml.infra.error_handlers import request_validation_error_handler
 from luml.infra.exceptions import ApplicationError
 from luml.infra.middleware import (
@@ -43,6 +44,7 @@ class AppService(FastAPI):
         kwargs.setdefault("strict_content_type", False)
         super().__init__(*args, **kwargs)
 
+        logging.getLogger("uvicorn.access").addFilter(redact_transfer_access)
         self.include_router(router=artifact_transfer_router, prefix="/v1")
         self.include_router(router=auth_router, prefix="/v1")
         self.include_router(router=users_routers, prefix="/v1")
