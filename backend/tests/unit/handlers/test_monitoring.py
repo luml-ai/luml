@@ -6,6 +6,7 @@ from uuid import UUID, uuid7
 import jwt
 import pytest
 from luml.handlers.monitoring import MonitoringHandler
+from luml.infra.agent_work import AgentWorkAccess, current_agent_work
 from luml.infra.exceptions import (
     ApplicationError,
     InsufficientPermissionsError,
@@ -16,6 +17,8 @@ from luml.schemas.monitoring import (
     MONITORING_READ_SCOPE,
     MonitoringIneligibilityReason,
 )
+from luml.schemas.orbit import OrbitRole
+from luml.schemas.organization import OrgRole
 from luml.schemas.permissions import Action, Resource
 from luml.schemas.satellite import get_present_capabilities
 
@@ -331,6 +334,49 @@ class TestMonitoringHandler:
         assert result.launch_url == (
             f"{BASE_URL}/monitoring/launch?token={result.token}"
         )
+
+    @pytest.mark.parametrize("permitted", [False, True])
+    async def test_agent_launch_checks_its_work_again_at_redemption(
+        self, mocks: CollaboratorMocks[MonitoringHandler], permitted: bool
+    ) -> None:
+        mocks.deployment_repo.get_deployment.return_value = _deployment()
+        mocks.satellite_repo.get_satellite.return_value = _satellite()
+        mocks.work.credential_permitted.return_value = permitted
+        mocks.launch_token_repo.consume.return_value = True
+        work = AgentWorkAccess(
+            uuid7(),
+            uuid7(),
+            "Runner",
+            ORBIT_ID,
+            ORGANIZATION_ID,
+            USER_ID,
+            OrbitRole.MEMBER,
+            OrgRole.MEMBER,
+        )
+        with current_agent_work.set(work):
+            launch = await mocks.handler.mint_launch_token(
+                work.agent_id, ORGANIZATION_ID, ORBIT_ID, DEPLOYMENT_ID
+            )
+        assert not (
+            await mocks.handler.introspect_token(SATELLITE_ID, launch.token)
+        ).active
+        verdict = await mocks.handler.introspect_token(
+            SATELLITE_ID, launch.token, supports_work_sessions=True
+        )
+        assert verdict.active is permitted
+        mocks.work.credential_permitted.assert_awaited_once_with(
+            work.id, work.agent_id, ORBIT_ID, Resource.DEPLOYMENT, Action.READ
+        )
+
+        if permitted:
+            assert verdict.session_token
+            for allowed in (True, False):
+                mocks.work.credential_permitted.return_value = allowed
+                session = await mocks.handler.introspect_token(
+                    SATELLITE_ID, verdict.session_token, supports_work_sessions=True
+                )
+                assert session.active is allowed
+                assert session.claims is None
 
     async def test_introspect_token_returns_active_claims_when_token_valid(
         self, mocks: CollaboratorMocks[MonitoringHandler]

@@ -1,3 +1,11 @@
+import hashlib
+import io
+import json
+import tarfile
+from uuid import UUID
+
+import httpx2
+
 from luml_prisma.harness import MockHarness
 from luml_prisma.messages import Message
 
@@ -11,3 +19,53 @@ async def read_role(harness: MockHarness, message: Message) -> None:
     role = harness.setup["role"]
     assert isinstance(role, str)
     (harness.memory / str(message.id)).write_text(role, encoding="utf-8")
+
+
+async def create_artifact(harness: MockHarness, message: Message) -> None:
+    assert harness.identity is not None
+    content = message.content
+    async with harness.identity.orbit_client(
+        UUID(str(harness.setup["organization_id"])),
+        UUID(str(content["orbit_id"])),
+        UUID(str(content["work_id"])),
+    ) as client:
+        manifest = {
+            "artifact_type": "model",
+            "variant": "mock",
+            "producer_name": "probe",
+            "producer_version": "1",
+            "producer_tags": [],
+            "payload": {},
+        }
+        manifest_bytes = json.dumps(manifest).encode()
+        archive = io.BytesIO()
+        with tarfile.open(fileobj=archive, mode="w") as tar:
+            info = tarfile.TarInfo("manifest.json")
+            info.size = len(manifest_bytes)
+            tar.addfile(info, io.BytesIO(manifest_bytes))
+        model = archive.getvalue()
+        path = f"collections/{UUID(str(content['collection_id']))}/artifacts"
+        created = await client.post(
+            path,
+            json={
+                "file_name": "result.luml",
+                "file_hash": hashlib.sha256(model).hexdigest(),
+                "size": len(model),
+                "extra_values": {},
+                "manifest": manifest,
+                "file_index": {
+                    "manifest.json": [tarfile.BLOCKSIZE, len(manifest_bytes)]
+                },
+            },
+        )
+        created.raise_for_status()
+        body = created.json()
+        async with httpx2.AsyncClient(trust_env=False) as storage:
+            uploaded = await storage.put(body["upload_details"]["url"], content=model)
+            uploaded.raise_for_status()
+        artifact_id = UUID(body["artifact"]["id"])
+        finished = await client.patch(
+            f"{path}/{artifact_id}", json={"status": "uploaded"}
+        )
+        finished.raise_for_status()
+        (harness.memory / str(message.id)).write_text(str(artifact_id))

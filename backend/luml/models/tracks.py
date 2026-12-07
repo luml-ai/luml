@@ -15,6 +15,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 
+from luml.models.agent_work import AgentAuthorMixin
 from luml.models.base import Base, TimestampMixin
 
 
@@ -73,7 +74,7 @@ class TrackArtifactOrm(TimestampMixin, Base):
         return f"TrackArtifact(id={self.id!r}, version={self.version!r})"
 
 
-class TrackOrm(TimestampMixin, Base):
+class TrackOrm(AgentAuthorMixin, TimestampMixin, Base):
     __tablename__ = "tracks"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -115,7 +116,7 @@ class TrackOrm(TimestampMixin, Base):
         return f"Track(id={self.id!r}, name={self.name!r})"
 
 
-class TrackStageOrm(TimestampMixin, Base):
+class TrackStageOrm(AgentAuthorMixin, TimestampMixin, Base):
     __tablename__ = "track_stages"
     __table_args__ = (
         UniqueConstraint("track_id", "name", name="uq_track_stages_track_id_name"),

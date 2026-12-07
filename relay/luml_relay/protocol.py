@@ -257,6 +257,7 @@ class RelayConnection(_Connection):
         super().__init__(transport)
         self.limits = limits
         self._stream_ids = itertools.count(1)
+        self.work_token: str | None = None
         self._renewed_tokens: asyncio.Queue[str | None] = asyncio.Queue()
 
     async def announce_limits(self) -> None:

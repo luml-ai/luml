@@ -4,6 +4,7 @@ from uuid import UUID
 from luml.handlers.agents import update_agent_presence
 from luml.handlers.emails import EmailHandler
 from luml.handlers.permissions import PermissionsHandler
+from luml.infra.agent_work import current_agent_work
 from luml.infra.db import engine
 from luml.infra.exceptions import (
     DatabaseConstraintError,
@@ -217,12 +218,15 @@ class OrbitHandler:
             Action.READ,
             orbit_id,
         )
-        org_role = await self.__user_repository.get_organization_member_role(
-            organization_id, user_id
-        )
-        orbit_role = await self.__orbits_repository.get_orbit_member_role(
-            orbit_id, user_id
-        )
+        if current_agent_work.get():
+            org_role, orbit_role = None, OrbitRole.MEMBER
+        else:
+            org_role = await self.__user_repository.get_organization_member_role(
+                organization_id, user_id
+            )
+            orbit_role = await self.__orbits_repository.get_orbit_member_role(
+                orbit_id, user_id
+            )
         orbit = await self.__orbits_repository.get_orbit(orbit_id, organization_id)
 
         if not orbit:

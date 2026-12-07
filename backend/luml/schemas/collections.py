@@ -51,6 +51,9 @@ class CollectionCreateIn(BaseModel):
 
 
 class Collection(BaseModel, BaseOrmConfig):
+    created_by_agent: str | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     id: UUID
     orbit_id: UUID
     description: str

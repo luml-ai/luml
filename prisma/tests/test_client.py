@@ -1,8 +1,10 @@
 import json
 import stat
 import sys
+from functools import partial
 from pathlib import Path
 from unittest.mock import patch
+from uuid import UUID
 
 import httpx2
 import pytest
@@ -190,3 +192,32 @@ def test_pairing_bypasses_the_proxy_for_loopback_http(
         main()
     args = connect.call_args.kwargs
     assert (args["remote_host"], args["remote_port"]) == destination
+
+
+async def test_work_client_sends_identity_only_to_its_orbit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[httpx2.Request] = []
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        return httpx2.Response(
+            302, headers={"Location": "https://bucket.example/upload"}
+        )
+
+    monkeypatch.setattr(
+        httpx2,
+        "AsyncClient",
+        partial(httpx2.AsyncClient, transport=httpx2.MockTransport(respond)),
+    )
+    identity = Identity("https://platform.example", "pair_test")
+    org, orbit, work = UUID(int=1), UUID(int=2), UUID(int=3)
+    async with identity.orbit_client(org, orbit, work) as client:
+        with pytest.raises(ValueError, match="assigned orbit"):
+            await client.get("collections", follow_redirects=True)
+        with pytest.raises(ValueError, match="assigned orbit"):
+            await client.get("https://platform.example/agents/v1/setup")
+    assert len(seen) == 1
+    assert seen[0].url.path == f"/v1/organizations/{org}/orbits/{orbit}/collections"
+    assert seen[0].headers["Authorization"] == "Bearer pair_test"
+    assert seen[0].headers["X-Agent-Work-ID"] == str(work)

@@ -17,6 +17,7 @@ class MonitoringTokenClaims(PlatformModel):
 
 class MonitoringIntrospection(PlatformModel):
     active: bool
+    session_token: str | None = None
     claims: MonitoringTokenClaims | None = None
 
 

@@ -7,7 +7,8 @@ from uuid import UUID
 
 from fastapi import status
 
-from luml.handlers.permissions import PermissionsHandler
+from luml.handlers.permissions import PermissionsHandler, orbit_author_name
+from luml.infra.agent_work import current_agent_work
 from luml.infra.db import engine
 from luml.infra.exceptions import (
     ApplicationError,
@@ -53,7 +54,10 @@ class SatelliteHandler:
 
     @staticmethod
     def _generate_api_key() -> str:
-        return f"dfssat_{secrets.token_urlsafe(32)}"
+        key = f"dfssat_{secrets.token_urlsafe(32)}"
+        if work := current_agent_work.get():
+            return f"{key}.{work.id}.{work.agent_id}"
+        return key
 
     def _get_key_hash(self, key: str) -> str:
         return hmac.new(
@@ -168,9 +172,7 @@ class SatelliteHandler:
         if not orbit:
             raise NotFoundError("Orbit not found")
 
-        user = await self.__user_repo.get_public_user_by_id(user_id)
-        if not user:
-            raise NotFoundError("User not found")
+        await orbit_author_name(user_id, self.__user_repo)
 
         api_key = self._generate_api_key()
 

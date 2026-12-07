@@ -13,6 +13,7 @@ from tests.support.ids import ARTIFACT_ID, ORBIT_ID, ORGANIZATION_ID, USER_ID
 from tests.support.mocks import CollaboratorMocks, mock_collaborators
 
 ARTIFACT_COLLABORATORS = {
+    "work",
     "repository",
     "orbit_repository",
     "secret_repository",

@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Self
+from uuid import UUID
 
 import httpx2
 
@@ -39,6 +40,29 @@ class Identity:
             raise ValueError("Use an HTTPS platform URL or a local HTTP server")
         if not re.fullmatch(r"pair_[A-Za-z0-9_-]+", self.key):
             raise ValueError("Invalid pairing key")
+
+    def orbit_client(
+        self, organization_id: UUID, orbit_id: UUID, work_id: UUID
+    ) -> httpx2.AsyncClient:
+        """Open an HTTP client for the ordinary orbit API within package-issued work."""
+        base = httpx2.URL(
+            f"{self.platform_url.rstrip('/')}/v1/organizations/{organization_id}/orbits/{orbit_id}"
+        )
+
+        async def authenticate(request: httpx2.Request) -> None:
+            if request.url.origin != base.origin or not (
+                request.url.path == base.path
+                or request.url.path.startswith(base.path + "/")
+            ):
+                raise ValueError("Work requests must stay in the assigned orbit")
+            request.headers["Authorization"] = f"Bearer {self.key}"
+            request.headers["X-Agent-Work-ID"] = str(work_id)
+
+        return httpx2.AsyncClient(
+            base_url=base,
+            event_hooks={"request": [authenticate]},
+            trust_env=base.scheme == "https",
+        )
 
     @classmethod
     def load(cls, path: Path) -> Self | None:
@@ -92,6 +116,7 @@ async def run(
                         response = await client.post("pair", json=harness.declaration())
                         check_response(response)
                         identity.save(path)
+                        harness.identity = identity
                         paired = True
                         refresh.set()
                         logger.info("Paired with the platform")

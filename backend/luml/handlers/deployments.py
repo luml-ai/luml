@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from luml.handlers.api_keys import APIKeyHandler
 from luml.handlers.permissions import PermissionsHandler
+from luml.infra.agent_work import current_agent_work
 from luml.infra.db import engine
 from luml.infra.exceptions import (
     ApplicationError,
@@ -419,9 +420,13 @@ class DeploymentHandler:
         if not collection or collection.orbit_id != orbit_id:
             raise NotFoundError("Collection not found")
 
-        user = await self.__user_repo.get_public_user_by_id(user_id)
-        if not user:
-            raise NotFoundError("User not found")
+        if work := current_agent_work.get():
+            author = work.agent_name
+        else:
+            user = await self.__user_repo.get_public_user_by_id(user_id)
+            if not user:
+                raise NotFoundError("User not found")
+            author = user.full_name
 
         self._validate_create_capabilities(
             satellite,
@@ -447,7 +452,7 @@ class DeploymentHandler:
                         data.env_variables_secrets
                     ),
                     env_variables=data.env_variables,
-                    created_by_user=user.full_name,
+                    created_by_user=author,
                     tags=data.tags,
                 )
             )

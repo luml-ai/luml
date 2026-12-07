@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import hmac
 import os
 import socket
@@ -13,23 +14,33 @@ from uuid import UUID, uuid7
 
 import pytest
 import uvicorn
-from fastapi import Request, Response
+from fastapi import FastAPI, Request, Response
 from httpx2 import ASGITransport, AsyncClient, AsyncHTTPTransport, ReadTimeout
 from luml.api import agents as agent_api
 from luml.handlers.agents import AgentHandler
+from luml.handlers.artifacts import ArtifactHandler
 from luml.handlers.auth import AuthHandler
 from luml.handlers.bucket_secrets import BucketSecretHandler
 from luml.handlers.organizations import OrganizationHandler
 from luml.handlers.permissions import PermissionsHandler
-from luml.models import AgentMessageOrm, AgentOrm, OrganizationOrm
+from luml.handlers.relay_worker import RelayWorkerHandler
+from luml.infra.exceptions import NotFoundError
+from luml.models import AgentMessageOrm, AgentOrm, OrbitOrm, OrganizationOrm, UserOrm
 from luml.repositories import agent_messages
 from luml.repositories.agent_messages import AgentMessageQueue, MessageType
+from luml.repositories.agent_work import AgentWorkRepository
 from luml.repositories.agents import AgentRepository
+from luml.repositories.base import RepositoryBase
 from luml.repositories.bucket_secrets import BucketSecretRepository
+from luml.repositories.orbits import OrbitRepository
+from luml.repositories.relays import RelayRepository
 from luml.repositories.token_blacklist import TokenBlackListRepository
 from luml.repositories.users import UserRepository
 from luml.schemas.agent_message import MessageOutcome
+from luml.schemas.orbit import OrbitMemberCreate, OrbitRole
 from luml.schemas.organization import OrganizationMemberCreate, OrgRole
+from luml.schemas.relay import SessionTokenValidateIn
+from luml.schemas.storage import S3UploadDetails
 from luml.schemas.user import CreateUser, User
 from luml.service import AppService
 from luml.settings import config
@@ -41,7 +52,14 @@ from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from tests.support.builders import create_sibling_organization
-from tests.support.seeds import OrganizationFixtureData
+from tests.support.live_sessions import create_relay
+from tests.support.relays import add_organization_user
+from tests.support.seeds import (
+    CollectionFixtureData,
+    OrbitFixtureData,
+    OrganizationFixtureData,
+    SatelliteFixtureData,
+)
 
 MOCK_DECLARATION: dict[str, JsonValue] = {
     "harness": "mock",
@@ -768,6 +786,7 @@ def probe_package(
         "probe": definition,
         "unknown probe": definition,
         "read role": definition,
+        "create artifact": definition,
     }
     monkeypatch.setattr(agent_messages, "registered_message_types", lambda: types)
 
@@ -777,6 +796,7 @@ def probe_package(
     (metadata / "entry_points.txt").write_text(
         "[luml_prisma.message_handlers]\n"
         "probe = probe:handle\nread role = probe:read_role\n"
+        "create artifact = probe:create_artifact\n"
     )
     return outcomes
 
@@ -1110,3 +1130,489 @@ async def test_role_reaches_harness_by_poll_and_after_offline_notification_expir
         async with live_mock_agent(platform, tmp_path, key, "0.1"):
             await polled.wait()
             assert await role_in_harness() == offline_role
+
+
+@pytest.fixture
+def package_work(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> AgentWorkRepository:
+    # The live API and the test package share the function-scoped migrated database.
+    monkeypatch.setattr(
+        RepositoryBase, "_get_session", lambda self: AsyncSession(engine)
+    )
+    return AgentWorkRepository(engine)
+
+
+@pytest.fixture
+async def orbit_agent(
+    client: AsyncClient,
+    seeded_orbit: OrbitFixtureData,
+    payload: dict[str, str],
+    package_work: AgentWorkRepository,
+) -> tuple[UUID, dict[str, str]]:
+    data = seeded_orbit
+    members = f"/v1/organizations/{data.organization.id}/agents"
+    created = (await client.post(members, json=payload)).json()
+    agent_id = UUID(created["agent"]["id"])
+    worker = {"Authorization": f"Bearer {created['pairing_key']}"}
+    assert (
+        await client.post("/agents/v1/pair", headers=worker, json=MOCK_DECLARATION)
+    ).status_code == 200
+    await OrbitRepository(data.engine).set_agent_membership(
+        data.organization.id, data.orbit.id, agent_id, assigned=True
+    )
+    return agent_id, worker
+
+
+async def test_live_package_work_creates_artifact_and_keeps_author_after_deletion(
+    package_work: AgentWorkRepository,
+    live_platform: tuple[str, asyncio.Event],
+    seeded_collection: CollectionFixtureData,
+    client: AsyncClient,
+    payload: dict[str, str],
+    tmp_path: Path,
+    probe_package: asyncio.Queue[MessageOutcome],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    data = seeded_collection
+    org = f"/v1/organizations/{data.organization.id}"
+    orbit = f"{org}/orbits/{data.orbit.id}"
+    created = (await client.post(f"{org}/agents", json=payload)).json()
+    agent_id = UUID(created["agent"]["id"])
+    bucket = FastAPI()
+    stored = tmp_path / "result.luml"
+
+    @bucket.put("/result.luml", status_code=204)
+    async def upload_object(request: Request) -> None:
+        assert "Authorization" not in request.headers
+        stored.write_bytes(await request.body())
+
+    platform, polled = live_platform
+    monkeypatch.setattr(config, "API_URL", platform)
+    async with (
+        live_server(uvicorn.Config(bucket, lifespan="off", log_config=None)) as storage,
+        live_mock_agent(platform, tmp_path, created["pairing_key"], "0.1"),
+        asyncio.timeout(15),
+    ):
+        upload = S3UploadDetails(
+            url=f"{storage}/result.luml",
+            bucket_location="result.luml",
+            bucket_secret_id=data.bucket_secret.id,
+        )
+        monkeypatch.setattr(
+            ArtifactHandler,
+            "_get_storage_client",
+            AsyncMock(
+                return_value=AsyncMock(create_upload=AsyncMock(return_value=upload))
+            ),
+        )
+        await polled.wait()
+        assert (await client.put(f"{orbit}/agents/{agent_id}")).status_code == 204
+        await OrbitRepository(data.engine).create_orbit_member(
+            OrbitMemberCreate(
+                user_id=data.user.id, orbit_id=data.orbit.id, role=OrbitRole.MEMBER
+            )
+        )
+        work_id = await package_work.open(
+            agent_id=agent_id, orbit_id=data.orbit.id, responsible_user_id=data.user.id
+        )
+        sent = await agent_api.message_queue.enqueue(
+            agent_id,
+            "create artifact",
+            {
+                "work_id": str(work_id),
+                "orbit_id": str(data.orbit.id),
+                "collection_id": str(data.collection.id),
+            },
+        )
+        result = await probe_package.get()
+        assert (result.id, result.status, result.reason) == (sent.id, "done", None)
+        artifact_id = UUID((tmp_path / "memory" / str(sent.id)).read_text())
+
+    path = f"{orbit}/collections/{data.collection.id}/artifacts/{artifact_id}"
+    artifact = (await client.get(path)).json()
+    assert artifact["created_by_user"] == payload["name"]
+    assert artifact["status"] == "uploaded"
+    assert artifact["file_hash"] == hashlib.sha256(stored.read_bytes()).hexdigest()
+    assert (await client.delete(f"{org}/agents/{agent_id}")).status_code == 204
+    assert (await client.get(path)).json()["created_by_user"] == payload["name"]
+
+
+async def test_agent_work_requires_both_current_memberships_and_the_addressed_orbit(
+    client: AsyncClient,
+    seeded_orbit: OrbitFixtureData,
+    orbit_agent: tuple[UUID, dict[str, str]],
+    package_work: AgentWorkRepository,
+) -> None:
+    data = seeded_orbit
+    agent_id, worker = orbit_agent
+    org = f"/v1/organizations/{data.organization.id}"
+    path = f"{org}/orbits/{data.orbit.id}"
+    repo = OrbitRepository(data.engine)
+    work = await package_work.open(
+        agent_id=agent_id, orbit_id=data.orbit.id, responsible_user_id=data.user.id
+    )
+    headers = worker | {"X-Agent-Work-ID": str(work)}
+    # Even the responsible organization owner must belong to this orbit.
+    assert (await client.get(path, headers=headers)).status_code == 403
+    member = await repo.create_orbit_member(
+        OrbitMemberCreate(
+            user_id=data.user.id, orbit_id=data.orbit.id, role=OrbitRole.ADMIN
+        )
+    )
+    response = await client.get(path, headers=headers)
+    assert response.status_code == 200
+    assert response.json()["permissions"]["artifact"] == [
+        "list",
+        "read",
+        "create",
+        "update",
+    ]
+    assert (await client.delete(path, headers=headers)).status_code == 403
+    for target in (
+        f"{org}/agents",
+        f"{org}/orbits/{uuid7()}",
+        path.replace(str(data.organization.id), str(uuid7())),
+        "/v1/auth/users/me",
+    ):
+        assert (await client.get(target, headers=headers)).status_code == 403
+    for bad in (
+        worker,
+        worker | {"X-Agent-Work-ID": "invalid"},
+        worker | {"X-Agent-Work-ID": str(uuid7())},
+    ):
+        assert (await client.get(path, headers=bad)).status_code == 403
+    await repo.delete_orbit_member(member.id, data.orbit.id)
+    assert (await client.get(path, headers=headers)).status_code == 403
+    await repo.create_orbit_member(
+        OrbitMemberCreate(
+            user_id=data.user.id, orbit_id=data.orbit.id, role=OrbitRole.MEMBER
+        )
+    )
+    async with AsyncSession(data.engine) as session, session.begin():
+        await session.execute(
+            update(UserOrm).where(UserOrm.id == data.user.id).values(disabled=True)
+        )
+    assert (await client.get(path, headers=headers)).status_code == 403
+    async with AsyncSession(data.engine) as session, session.begin():
+        await session.execute(
+            update(UserOrm).where(UserOrm.id == data.user.id).values(disabled=False)
+        )
+    await package_work.close(work)
+    await package_work.close(work)
+    assert (await client.get(path, headers=headers)).status_code == 403
+
+    work = await package_work.open(
+        agent_id=agent_id, orbit_id=data.orbit.id, responsible_user_id=data.user.id
+    )
+    headers["X-Agent-Work-ID"] = str(work)
+    await repo.set_agent_membership(
+        data.organization.id, data.orbit.id, agent_id, assigned=False
+    )
+    assert (await client.get(path, headers=headers)).status_code == 403
+    with pytest.raises(NotFoundError):
+        await package_work.open(
+            agent_id=agent_id, orbit_id=data.orbit.id, responsible_user_id=data.user.id
+        )
+    await repo.set_agent_membership(
+        data.organization.id, data.orbit.id, agent_id, assigned=True
+    )
+    assert (await client.get(path, headers=headers)).status_code == 403
+
+
+async def test_agent_private_flow_ownership_and_relay_grant_revocation(
+    client: AsyncClient,
+    seeded_orbit: OrbitFixtureData,
+    orbit_agent: tuple[UUID, dict[str, str]],
+    package_work: AgentWorkRepository,
+    payload: dict[str, str],
+    seeded_organization: OrganizationFixtureData,
+    new_user: CreateUser,
+) -> None:
+    data = seeded_orbit
+    agent_id, worker = orbit_agent
+    relay = await create_relay(data.engine, data.organization.id)
+    await RelayRepository(data.engine).record_report(
+        relay.id, 0, {"sessions": {"version": 1, "api_versions": [1]}}
+    )
+    async with AsyncSession(data.engine) as session, session.begin():
+        await session.execute(
+            update(OrbitOrm)
+            .where(OrbitOrm.id == data.orbit.id)
+            .values(relay_id=relay.id)
+        )
+    await OrbitRepository(data.engine).create_orbit_member(
+        OrbitMemberCreate(
+            user_id=data.user.id, orbit_id=data.orbit.id, role=OrbitRole.MEMBER
+        )
+    )
+    work = await package_work.open(
+        agent_id=agent_id, orbit_id=data.orbit.id, responsible_user_id=data.user.id
+    )
+    headers = worker | {"X-Agent-Work-ID": str(work)}
+    path = f"/v1/organizations/{data.organization.id}/orbits/{data.orbit.id}"
+    human = await client.post(f"{path}/flows", json={"name": "training"})
+    agent = await client.post(
+        f"{path}/flows", headers=headers, json={"name": "training"}
+    )
+    assert human.status_code == agent.status_code == 200
+    flow = agent.json()["flow"]
+    assert (flow["agent_id"], flow["agent_name"]) == (str(agent_id), payload["name"])
+    assert [
+        f["id"] for f in (await client.get(f"{path}/flows", headers=headers)).json()
+    ] == [flow["id"]]
+    session_url = f"{path}/live-sessions/{agent.json()['session']['id']}"
+    assert (await client.get(session_url)).status_code == 200
+    other_id = await add_organization_user(
+        seeded_organization, new_user, OrgRole.MEMBER
+    )
+    await OrbitRepository(data.engine).create_orbit_member(
+        OrbitMemberCreate(
+            user_id=other_id, orbit_id=data.orbit.id, role=OrbitRole.MEMBER
+        )
+    )
+    other_person = await UserRepository(data.engine).get_user_by_id(other_id)
+    assert other_person is not None
+    other_work = await package_work.open(
+        agent_id=agent_id, orbit_id=data.orbit.id, responsible_user_id=other_id
+    )
+    for denied in (
+        _headers(other_person),
+        worker | {"X-Agent-Work-ID": str(other_work)},
+    ):
+        assert (await client.get(session_url, headers=denied)).status_code == 404
+        assert (
+            await client.post(f"{session_url}/end", headers=denied)
+        ).status_code == 404
+    sessions = (await client.get(f"{path}/live-sessions")).json()
+    assert agent.json()["session"]["id"] in {item["id"] for item in sessions}
+    assert (
+        await client.get(f"{path}/flows/{human.json()['flow']['id']}", headers=headers)
+    ).status_code == 404
+    token = (await client.post(f"{session_url}/view-token", headers=headers)).json()[
+        "token"
+    ]
+    relay_worker = RelayWorkerHandler()
+    human_token = (await client.post(f"{session_url}/view-token")).json()["token"]
+    human_verdict = await relay_worker.validate_token(
+        relay.id, SessionTokenValidateIn(token=human_token)
+    )
+    assert human_verdict.active
+    assert human_verdict.user_id == data.user.id
+    verdict = await relay_worker.validate_token(
+        relay.id,
+        SessionTokenValidateIn(token=token, launch=True, supports_work_sessions=True),
+    )
+    assert verdict.active
+    assert verdict.user_id == agent_id
+    assert verdict.grant_id is not None
+    assert (
+        await relay_worker.check_grant(
+            relay.id, verdict.grant_id, supports_work_sessions=True
+        )
+    ).work_scoped
+    await package_work.close(work)
+    assert not (
+        await relay_worker.check_grant(
+            relay.id, verdict.grant_id, supports_work_sessions=True
+        )
+    ).active
+    org = f"/v1/organizations/{data.organization.id}"
+    assert (await client.delete(f"{org}/agents/{agent_id}")).status_code == 204
+    assert (await client.post(f"{session_url}/end")).json()["status"] == "ended"
+
+
+async def test_agent_artifact_urls_require_open_work_and_preserve_published_bytes(
+    client: AsyncClient,
+    seeded_satellite: SatelliteFixtureData,
+    orbit_agent: tuple[UUID, dict[str, str]],
+    package_work: AgentWorkRepository,
+    app: AppService,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    data = seeded_satellite
+    agent_id, worker = orbit_agent
+    await OrbitRepository(data.engine).create_orbit_member(
+        OrbitMemberCreate(
+            user_id=data.user.id, orbit_id=data.orbit.id, role=OrbitRole.MEMBER
+        )
+    )
+    work = await package_work.open(
+        agent_id=agent_id, orbit_id=data.orbit.id, responsible_user_id=data.user.id
+    )
+    headers = worker | {"X-Agent-Work-ID": str(work)}
+    orbit = f"/v1/organizations/{data.organization.id}/orbits/{data.orbit.id}"
+    artifacts = f"{orbit}/collections/{data.model.collection_id}/artifacts"
+    bucket = FastAPI()
+    uploads: list[bytes] = []
+
+    @bucket.get("/private")
+    async def download() -> Response:
+        return Response(b"member data")
+
+    @bucket.put("/new", status_code=201)
+    async def upload(request: Request) -> None:
+        uploads.append(await request.body())
+
+    async with (
+        live_server(uvicorn.Config(app, lifespan="off", log_config=None)) as platform,
+        live_server(uvicorn.Config(bucket, lifespan="off", log_config=None)) as storage,
+    ):
+        monkeypatch.setattr(config, "API_URL", platform)
+        mock_storage = AsyncMock()
+        mock_storage.create_upload.return_value = S3UploadDetails(
+            url=f"{storage}/new",
+            bucket_location="new",
+            bucket_secret_id=data.bucket_secret.id,
+        )
+        mock_storage.get_download_url.return_value = f"{storage}/private"
+        monkeypatch.setattr(
+            ArtifactHandler, "_get_storage_client", AsyncMock(return_value=mock_storage)
+        )
+        saved = await client.post(
+            artifacts,
+            headers=headers,
+            json={
+                "file_name": "agent.luml",
+                "file_hash": hashlib.sha256(b"agent").hexdigest(),
+                "size": 5,
+                "extra_values": {},
+                "file_index": {},
+                "manifest": {
+                    "artifact_type": "model",
+                    "variant": "mock",
+                    "producer_name": "probe",
+                    "producer_version": "1",
+                    "producer_tags": [],
+                    "payload": {},
+                },
+            },
+        )
+        assert saved.is_success, saved.text
+        target = saved.json()["upload_details"]["url"]
+        source = (
+            await client.get(
+                f"{artifacts}/{data.model.id}/download-url", headers=headers
+            )
+        ).json()["url"]
+        async with AsyncClient(trust_env=False) as transfers:
+            assert (await transfers.get(source)).content == b"member data"
+            assert (await transfers.put(target, content=b"agent")).is_success
+            artifact_id = saved.json()["artifact"]["id"]
+            assert (
+                await client.patch(
+                    f"{artifacts}/{artifact_id}",
+                    headers=headers,
+                    json={"status": "uploaded"},
+                )
+            ).is_success
+            assert (await transfers.put(target, content=b"other")).is_client_error
+            await package_work.close(work)
+            assert (await transfers.get(source)).status_code == 403
+            assert (await transfers.put(target, content=b"other")).status_code == 403
+    assert uploads == [b"agent"]
+
+
+async def test_work_is_bound_to_the_agent_and_revoked_on_repair(
+    client: AsyncClient,
+    seeded_orbit: OrbitFixtureData,
+    orbit_agent: tuple[UUID, dict[str, str]],
+    package_work: AgentWorkRepository,
+    payload: dict[str, str],
+) -> None:
+    data = seeded_orbit
+    agent_id, worker = orbit_agent
+    agents = f"/v1/organizations/{data.organization.id}/agents"
+    orbit = f"/v1/organizations/{data.organization.id}/orbits/{data.orbit.id}"
+    async with AsyncSession(data.engine) as session, session.begin():
+        await session.execute(
+            update(OrganizationOrm)
+            .where(OrganizationOrm.id == data.organization.id)
+            .values(registered_limit_overrides={"agents": 2})
+        )
+    other = (await client.post(agents, json=payload)).json()
+    other_key = {"Authorization": f"Bearer {other['pairing_key']}"}
+    assert (
+        await client.post("/agents/v1/pair", headers=other_key, json=MOCK_DECLARATION)
+    ).status_code == 200
+    assert (
+        await client.put(f"{orbit}/agents/{other['agent']['id']}")
+    ).status_code == 204
+    await OrbitRepository(data.engine).create_orbit_member(
+        OrbitMemberCreate(
+            user_id=data.user.id, orbit_id=data.orbit.id, role=OrbitRole.MEMBER
+        )
+    )
+    work = await package_work.open(
+        agent_id=agent_id, orbit_id=data.orbit.id, responsible_user_id=data.user.id
+    )
+    scope = {"X-Agent-Work-ID": str(work)}
+    assert (await client.get(orbit, headers=other_key | scope)).status_code == 403
+    assert (await client.get(orbit, headers=worker | scope)).status_code == 200
+    replacement = (await client.post(f"{agents}/{agent_id}/re-pair")).json()
+    assert (await client.get(orbit, headers=worker | scope)).status_code == 401
+    new_key = {"Authorization": f"Bearer {replacement['pairing_key']}"}
+    assert (await client.get(orbit, headers=new_key | scope)).status_code == 403
+    assert (
+        await client.post("/agents/v1/pair", headers=new_key, json=MOCK_DECLARATION)
+    ).status_code == 200
+    assert (await client.get(orbit, headers=new_key | scope)).status_code == 403
+
+
+async def test_agent_authorship_on_collections_secrets_satellites_and_track_stages(
+    client: AsyncClient,
+    seeded_organization: OrganizationFixtureData,
+    seeded_orbit: OrbitFixtureData,
+    orbit_agent: tuple[UUID, dict[str, str]],
+    package_work: AgentWorkRepository,
+    payload: dict[str, str],
+    new_user: CreateUser,
+) -> None:
+    data = seeded_orbit
+    agent_id, worker = orbit_agent
+    member_id = await add_organization_user(
+        seeded_organization, new_user, OrgRole.MEMBER
+    )
+    await OrbitRepository(data.engine).create_orbit_member(
+        OrbitMemberCreate(
+            user_id=member_id, orbit_id=data.orbit.id, role=OrbitRole.MEMBER
+        )
+    )
+    work = await package_work.open(
+        agent_id=agent_id, orbit_id=data.orbit.id, responsible_user_id=member_id
+    )
+    headers = worker | {"X-Agent-Work-ID": str(work)}
+    org = f"/v1/organizations/{data.organization.id}"
+    orbit = f"{org}/orbits/{data.orbit.id}"
+    resources = {
+        "collections": {"name": "models", "description": "", "type": "model"},
+        "secrets": {"name": "sample", "value": "test fixture"},
+        "satellites": {"name": "runner"},
+        "tracks": {"name": "stable", "artifact_type": "model", "stages": ["review"]},
+    }
+    paths = []
+    satellite_key = ""
+    for resource, body in resources.items():
+        reply = await client.post(f"{orbit}/{resource}", json=body, headers=headers)
+        assert reply.is_success, reply.text
+        record = reply.json()["satellite"] if resource == "satellites" else reply.json()
+        assert record["created_by_agent"] == payload["name"]
+        if resource == "satellites":
+            satellite_key = reply.json()["api_key"]
+        if resource == "tracks":
+            assert record["stages"][0]["created_by_agent"] == payload["name"]
+        paths.append(f"{orbit}/{resource}/{record['id']}")
+    worker_key = {"Authorization": f"Bearer {satellite_key}"}
+    assert (await client.get("/satellites/v1/secrets", headers=worker_key)).is_success
+    assert (await client.post(f"{org}/agents/{agent_id}/re-pair")).is_success
+    assert (
+        await client.post(
+            f"{orbit}/secrets", json={"name": "new", "value": "new secret"}
+        )
+    ).is_success
+    assert (
+        await client.get("/satellites/v1/secrets", headers=worker_key)
+    ).status_code == 401
+    assert (await client.delete(f"{org}/agents/{agent_id}")).status_code == 204
+    for path in paths:
+        assert (await client.get(path)).json()["created_by_agent"] == payload["name"]

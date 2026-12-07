@@ -10,7 +10,7 @@ from luml.infra.exceptions import (
     ApplicationError,
     BucketSecretNotFoundError,
 )
-from luml.models import AgentOrm, BucketSecretOrm, OrbitAgentOrm
+from luml.models import AgentOrm, AgentWorkOrm, BucketSecretOrm, OrbitAgentOrm
 from luml.repositories.agent_access import (
     agent_for_key,
     organization_agent,
@@ -66,6 +66,9 @@ class AgentRepository(RepositoryBase):
                 session, organization_id, agent_id, lock=True
             )
             require_active(agent)
+            await session.execute(
+                delete(AgentWorkOrm).where(AgentWorkOrm.agent_id == agent_id)
+            )
             previous_key_hash = agent.api_key_hash
             agent.api_key_hash = key_hash
             agent.paired_at = None

@@ -2,6 +2,7 @@ from uuid import UUID
 
 from luml.handlers.live_sessions import LiveSessionHandler
 from luml.handlers.permissions import PermissionsHandler
+from luml.infra.agent_work import session_owner
 from luml.infra.db import engine
 from luml.infra.exceptions import NotFoundError
 from luml.repositories.flows import FlowRepository
@@ -54,10 +55,12 @@ class FlowHandler:
             LiveSessionStartIn(label=data.name),
             replacing=replacing,
         )
+        owner_id, agent_id = session_owner(user_id)
         flow, previous_session_id = await self.__repo.attach_session(
             FlowCreate(
                 orbit_id=orbit_id,
-                user_id=user_id,
+                user_id=owner_id,
+                agent_id=agent_id,
                 name=data.name,
                 session_id=started.id,
             )

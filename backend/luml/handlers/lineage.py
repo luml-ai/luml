@@ -5,7 +5,7 @@ from fastapi import status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from luml.handlers.permissions import PermissionsHandler
+from luml.handlers.permissions import PermissionsHandler, orbit_author_name
 from luml.infra.db import engine
 from luml.infra.exceptions import (
     ApplicationError,
@@ -44,7 +44,7 @@ class LineageHandler:
 
     @staticmethod
     def _creation_via(auth_scopes: Sequence[str]) -> LineageVia:
-        if "api_key" in auth_scopes:
+        if "api_key" in auth_scopes or "agent" in auth_scopes:
             return LineageVia.API
         return LineageVia.UI
 
@@ -167,7 +167,9 @@ class LineageHandler:
         via: LineageVia,
     ) -> LineageBatchResult:
         created_by_user = (
-            await self._get_created_by_user(user_id) if changes.create else ""
+            await orbit_author_name(user_id, self.__user_repository)
+            if changes.create
+            else ""
         )
 
         async with self.__repository.transaction() as session:
@@ -399,14 +401,6 @@ class LineageHandler:
 
         if not orbit:
             raise OrbitNotFoundError()
-
-    async def _get_created_by_user(self, user_id: UUID) -> str:
-        user = await self.__user_repository.get_public_user_by_id(user_id)
-
-        if not user:
-            raise NotFoundError("User not found")
-
-        return str(user.full_name or user.email)
 
     async def apply_changes(
         self,

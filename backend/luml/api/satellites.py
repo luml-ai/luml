@@ -1,3 +1,4 @@
+from collections.abc import AsyncIterator
 from functools import lru_cache
 from typing import Any
 from uuid import UUID
@@ -10,6 +11,7 @@ from luml.handlers.deployments import DeploymentHandler
 from luml.handlers.monitoring import MonitoringHandler
 from luml.handlers.orbit_secrets import OrbitSecretHandler
 from luml.handlers.satellites import SatelliteHandler
+from luml.infra.agent_work import current_agent_work
 from luml.infra.dependencies import UserAuthentication
 from luml.infra.endpoint_responses import endpoint_responses
 from luml.schemas.artifacts import (
@@ -39,9 +41,18 @@ from luml.schemas.satellite import (
 )
 from luml.settings import config
 
+
+async def satellite_work_context(request: Request) -> AsyncIterator[None]:
+    with current_agent_work.set(request.user.work):
+        yield
+
+
 satellite_worker_router = APIRouter(
     prefix="/satellites/v1",
-    dependencies=[Depends(UserAuthentication(["satellite"]))],
+    dependencies=[
+        Depends(UserAuthentication(["satellite"])),
+        Depends(satellite_work_context),
+    ],
     tags=["satellites-worker"],
 )
 satellite_contract_router = APIRouter(prefix="/satellites/v1")
@@ -183,7 +194,9 @@ async def authorize_inference_access(
 async def introspect_monitoring_token(
     request: Request, data: MonitoringTokenIntrospectIn
 ) -> MonitoringTokenIntrospectOut:
-    return await monitoring_handler.introspect_token(request.user.id, data.token)
+    return await monitoring_handler.introspect_token(
+        request.user.id, data.token, supports_work_sessions=data.supports_work_sessions
+    )
 
 
 @satellite_worker_router.get(

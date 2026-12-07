@@ -1,4 +1,4 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
 from luml.api.orbits.orbit_artifacts import artifacts_router
 from luml.api.orbits.orbit_collections import collections_router
@@ -19,9 +19,11 @@ from luml.api.organization.organization_bucket_secrets import bucket_secrets_rou
 from luml.api.organization.organization_invites import invites_router
 from luml.api.organization.organization_members import members_router
 from luml.api.organization.organization_relays import relays_router
+from luml.infra.dependencies import orbit_work_context
 
 organization_all_routers = APIRouter(
     prefix="/organizations",
+    dependencies=[Depends(orbit_work_context)],
 )
 
 organization_all_routers.include_router(invites_router)

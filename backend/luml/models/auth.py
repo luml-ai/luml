@@ -3,6 +3,8 @@ from uuid import UUID
 from pydantic import EmailStr
 from starlette.authentication import BaseUser
 
+from luml.infra.agent_work import AgentWorkAccess
+
 
 class AuthUser(BaseUser):
     def __init__(
@@ -27,7 +29,10 @@ class AuthUser(BaseUser):
 
 
 class AuthSatellite(BaseUser):
-    def __init__(self, satellite_id: UUID, orbit_id: UUID) -> None:
+    def __init__(
+        self, satellite_id: UUID, orbit_id: UUID, work: AgentWorkAccess | None = None
+    ) -> None:
+        self.work = work
         self.id = satellite_id
         self.orbit_id = orbit_id
 

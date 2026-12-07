@@ -1,6 +1,7 @@
 from collections.abc import Sequence
 from uuid import UUID
 
+from luml.infra.agent_work import current_agent_work
 from luml.infra.db import engine
 from luml.infra.exceptions import (
     InsufficientPermissionsError,
@@ -16,6 +17,17 @@ from luml.schemas.permissions import (
     orbit_permissions,
     organization_permissions,
 )
+
+
+async def orbit_author_name(user_id: UUID, users: UserRepository) -> str:
+    if work := current_agent_work.get():
+        if work.agent_id != user_id:
+            raise InsufficientPermissionsError()
+        return work.agent_name
+    user = await users.get_public_user_by_id(user_id)
+    if not user:
+        raise NotFoundError("User not found")
+    return user.full_name or user.email
 
 
 class PermissionsHandler:
@@ -44,6 +56,16 @@ class PermissionsHandler:
         action: Action,
         orbit_id: UUID | None = None,
     ) -> None:
+        if work := current_agent_work.get():
+            if (
+                work.agent_id != user_id
+                or work.organization_id != organization_id
+                or work.orbit_id != orbit_id
+                or not work.permits(resource, action)
+            ):
+                raise InsufficientPermissionsError()
+            return
+
         org_member_role = await self.__user_repository.get_organization_member_role(
             organization_id, user_id
         )

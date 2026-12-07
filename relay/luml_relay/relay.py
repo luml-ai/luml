@@ -198,6 +198,7 @@ class Relay:
         try:
             await websocket.accept(SUBPROTOCOL)
             connection = RelayConnection(_AsgiWebSocketTransport(websocket), self.settings.limits)
+            connection.work_token = token if claims.work_scoped else None
             previous = self.agents.get(claims.session)
             self.agents.register(claims.session, connection)
         finally:
@@ -246,7 +247,9 @@ class Relay:
             except (TokenRejectedError, TokenCheckUnavailableError) as error:
                 logger.info("Ignored a renewed token for session %s: %s", claims.session, error)
                 continue
-            expires_at = max(expires_at, renewed.expires_at)
+            if renewed.expires_at >= expires_at:
+                connection.work_token = token if renewed.work_scoped else None
+                expires_at = renewed.expires_at
 
     async def _run_lifespan(self, receive: Receive, send: Send) -> None:
         reporting: asyncio.Task[None] | None = None
@@ -378,9 +381,15 @@ class Relay:
         try:
             if connection is None:
                 raise StreamResetError("no agent")
+            if connection.work_token is not None:
+                await self._verifier.verify(connection.work_token, TokenKind.EXPOSE, session)
             if scope["type"] == "websocket":
                 return await connection.open_websocket(target, headers)
             return await connection.open_http(scope["method"], target, headers)
+        except TokenRejectedError:
+            await _not_connected(scope, receive, send)
+        except TokenCheckUnavailableError:
+            await _respond_text(scope, receive, send, TRY_AGAIN, 503)
         except TooManyStreamsError:
             await _respond_text(scope, receive, send, "The session has too many open requests", 503)
         except StreamResetError:

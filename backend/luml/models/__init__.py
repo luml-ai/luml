@@ -1,4 +1,5 @@
 from luml.models.agent_message import AgentMessageOrm, AgentMessageOutcomeOrm
+from luml.models.agent_work import AgentWorkOrm
 from luml.models.artifacts import ArtifactOrm
 from luml.models.auth import AuthRelay, AuthSatellite, AuthUser
 from luml.models.base import Base, TimestampMixin
@@ -32,6 +33,7 @@ __all__ = [
     "UserOrm",
     "TokenBlackListOrm",
     "AgentOrm",
+    "AgentWorkOrm",
     "AgentMessageOrm",
     "AgentMessageOutcomeOrm",
     "OrganizationOrm",

@@ -111,7 +111,7 @@ def _build_router(introspect: IntrospectFn, cookie_secure: bool) -> APIRouter:
             return _denied_response()
 
         store: MonitoringSessionStore = request.app.state.monitoring_sessions
-        session = store.create(claims.deployment_id, claims.scope)
+        session = store.create(claims.deployment_id, claims.scope, introspection.session_token)
         target = MONITORING_APP_PATH
         if theme in ("light", "dark"):
             target = f"{MONITORING_APP_PATH}?theme={theme}"
@@ -153,6 +153,7 @@ def register_monitoring(
     recording_source: RecordingSource | None = None,
 ) -> None:
     store = session_store or MonitoringSessionStore(ttl_seconds=session_ttl_seconds)
+    app.state.monitoring_introspect = introspect
     app.state.monitoring_sessions = store
     app.state.monitoring_cookie_secure = cookie_secure
     app.state.monitoring_query = MonitoringQueryService(

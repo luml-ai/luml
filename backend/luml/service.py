@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.authentication import AuthenticationMiddleware
 
 from luml.api.agents import agent_worker_router, gateway_router
+from luml.api.artifact_transfers import artifact_transfer_router
 from luml.api.auth import api_key_validate_router, auth_router
 from luml.api.bucket_secret_urls import bucket_secret_urls_router
 from luml.api.organization.organization import organization_router
@@ -42,6 +43,7 @@ class AppService(FastAPI):
         kwargs.setdefault("strict_content_type", False)
         super().__init__(*args, **kwargs)
 
+        self.include_router(router=artifact_transfer_router, prefix="/v1")
         self.include_router(router=auth_router, prefix="/v1")
         self.include_router(router=users_routers, prefix="/v1")
         self.include_router(router=organization_router, prefix="/v1")

@@ -251,6 +251,32 @@ async def test_relay_asks_luml_once_per_window(
     assert luml.validations_of(view_token) == 2
 
 
+async def test_authorized_viewer_cannot_send_a_new_request_to_a_revoked_tunnel(
+    relay: Relay,
+    relay_port: int,
+    service_port: int,
+    echo: EchoService,
+    luml: FakeRelayApi,
+    expose_token: str,
+    view_token: str,
+) -> None:
+    luml.tokens[expose_token].work_scoped = True
+    async with (
+        running_agent(relay, relay_port, expose_token, service_port),
+        viewer(relay_port, view_token) as client,
+    ):
+        assert (await client.get("/before")).status_code == 200
+        del luml.tokens[expose_token]
+        luml.outage = Outage.FAILING
+        assert (await client.post("/outage", content=b"private")).status_code == 503
+        luml.outage = None
+        assert (await client.post("/after", content=b"private")).status_code == 502
+        with pytest.raises(InvalidStatus) as refused:
+            await viewer_websocket(relay_port, view_token, "/ws/echo")
+        assert refused.value.response.status_code == 502
+    assert [request.path for request in echo.requests] == ["/before"]
+
+
 async def test_relay_caches_a_refused_token(
     connected: None, luml: FakeRelayApi, relay_port: int, echo: EchoService
 ) -> None:
