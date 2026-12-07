@@ -13,7 +13,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from luml.infra import agent_gateway
 from luml.infra.exceptions import ApplicationError, AuthError, NotFoundError
-from luml.models import AgentMessageOrm, AgentMessageOutcomeOrm, AgentOrm
+from luml.models import (
+    AgentCheckpointOrm,
+    AgentMessageOrm,
+    AgentMessageOutcomeOrm,
+    AgentOrm,
+)
 from luml.models.auth import AuthAgent
 from luml.repositories.agent_access import agent_for_key
 from luml.repositories.base import RepositoryBase
@@ -89,6 +94,32 @@ async def _client_update_outcome(
         )
 
 
+async def _memory_outcome(session: AsyncSession, outcome: MessageOutcome) -> None:
+    agent = await session.scalar(
+        select(AgentOrm)
+        .where(
+            AgentOrm.id == outcome.agent_id, AgentOrm.memory_message_id == outcome.id
+        )
+        .with_for_update()
+    )
+    if agent is None:
+        return
+    agent.memory_message_id = None
+    agent.memory_error = None
+    if outcome.type == "memory backup":
+        failed = await session.get(AgentCheckpointOrm, outcome.id) is None
+    else:
+        failed = outcome.status != "done"
+    if failed:
+        if outcome.reason == "Bucket unavailable":
+            agent.memory_error = "bucket_unavailable"
+        else:
+            agent.memory_error = (
+                "backup_failed" if outcome.type == "memory backup" else "restore_failed"
+            )
+    agent.memory_error_at = datetime.now(UTC) if agent.memory_error else None
+
+
 @cache
 def registered_message_types() -> Mapping[str, MessageType]:
     """Load MessageType definitions from the luml.agent_message_types entry points."""
@@ -103,6 +134,10 @@ def registered_message_types() -> Mapping[str, MessageType]:
             TransactionalOutcome(_client_update_outcome),
         ),
     }
+    for kind in ("memory backup", "memory restore"):
+        types[kind] = MessageType(
+            "luml", timedelta(days=1), False, TransactionalOutcome(_memory_outcome)
+        )
     for entry in entry_points(group="luml.agent_message_types"):
         if not entry.name.strip() or entry.name in types:
             raise ValueError(f"Invalid or duplicate agent message type: {entry.name!r}")
@@ -155,6 +190,29 @@ async def stage_message(
     return message, replaced
 
 
+async def stage_memory_operation(
+    session: AsyncSession, agent: AgentOrm, checkpoint_id: UUID | None = None
+) -> None:
+    if agent.memory_message_id is not None:
+        raise ApplicationError("A memory operation is already pending", 409)
+    content: MessageContent = (
+        {"checkpoint_id": str(checkpoint_id)} if checkpoint_id else {}
+    )
+    kind = "memory restore" if checkpoint_id else "memory backup"
+    message, _ = await stage_message(session, agent.id, kind, content, key="memory")
+    agent.memory_message_id = message.id
+    agent.memory_error = None
+    agent.memory_error_at = None
+
+
+async def cancel_memory_operation(session: AsyncSession, agent: AgentOrm) -> None:
+    if agent.memory_message_id is not None:
+        await session.execute(
+            delete(AgentMessageOrm).where(AgentMessageOrm.id == agent.memory_message_id)
+        )
+        agent.memory_message_id = None
+
+
 class AgentMessageQueue(RepositoryBase):
     async def enqueue(
         self,
@@ -185,6 +243,12 @@ class AgentMessageQueue(RepositoryBase):
             agent = await _paired_agent(session, auth)
             now = datetime.now(UTC)
             agent.last_seen_at = now
+            if agent.supports_memory and agent.backup_schedule:
+                if agent.next_backup_at is None:
+                    agent.advance_backup_schedule(now)
+                elif agent.next_backup_at <= now and agent.memory_message_id is None:
+                    await stage_memory_operation(session, agent)
+                    agent.advance_backup_schedule(now)
             expired = list(
                 await session.scalars(
                     delete(AgentMessageOrm)

@@ -96,6 +96,15 @@ class AzureBlobClient(BaseStorageClient):
         except Exception as error:
             raise BucketConnectionError("Failed to generate SAS URL.") from error
 
+    def copy_object(self, source: str, destination: str) -> None:
+        url = self._generate_sas_url(source, BlobSasPermissions(read=True))
+        self._client.get_blob_client(destination).upload_blob_from_url(
+            url, overwrite=True
+        )
+
+    def delete_object(self, object_name: str) -> None:
+        self._client.delete_blob(object_name)
+
     async def get_upload_url(self, object_name: str) -> str:
         return self._generate_sas_url(
             object_name,

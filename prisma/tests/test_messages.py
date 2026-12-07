@@ -1,8 +1,12 @@
 import asyncio
+import hashlib
 import json
 import time
+from functools import partial
+from io import BytesIO
 from pathlib import Path
 from uuid import UUID
+from zipfile import ZipFile
 
 import httpx2
 import pytest
@@ -62,6 +66,77 @@ async def test_poll_after_suspension_applies_current_role_before_dispatch(
         await queue.poll(tasks)
     assert harness.setup["role"] == role
     assert roles_used == ([role] if work_waiting else [])
+
+
+@pytest.mark.parametrize("kind", ["memory backup", "memory restore"])
+async def test_role_changes_during_memory_transfer_and_confirmation(
+    tmp_path: Path, kind: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness = MockHarness("mock", {"memory": {"version": 1}}, tmp_path / "memory")
+    harness.memory.mkdir()
+    rows = [delivery(1, "memory", kind)]
+    transferring, confirming = asyncio.Event(), asyncio.Event()
+    release_transfer, release_confirmation = asyncio.Event(), asyncio.Event()
+    role_applied = asyncio.Event()
+    role = ""
+    stream = BytesIO()
+    with ZipFile(stream, "w") as archive:
+        archive.writestr("note", "saved")
+    data = stream.getvalue()
+    receipt = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+
+    async def bucket(request: httpx2.Request) -> httpx2.Response:
+        transferring.set()
+        await release_transfer.wait()
+        return httpx2.Response(200, stream=httpx2.ByteStream(data))
+
+    async def respond(request: httpx2.Request) -> httpx2.Response:
+        path = request.url.path
+        if path == "/poll":
+            return httpx2.Response(200, json=rows)
+        if path == "/setup":
+            return httpx2.Response(200, json={"role": role})
+        if path.endswith("/transfer"):
+            return httpx2.Response(
+                200,
+                json={"url": "https://bucket.example/checkpoint", "receipt": receipt},
+            )
+        if path == f"/messages/{UUID(int=1)}/confirm":
+            assert json.loads(request.content) == {"status": "done"}
+            if not confirming.is_set():
+                confirming.set()
+                return httpx2.Response(503)
+            await release_confirmation.wait()
+        elif path.endswith("/confirm"):
+            assert json.loads(request.content) == {"status": "done"}
+            role_applied.set()
+        return httpx2.Response(204)
+
+    async with (
+        asyncio.timeout(3),
+        httpx2.AsyncClient(
+            base_url="https://platform.example", transport=httpx2.MockTransport(respond)
+        ) as client,
+        asyncio.TaskGroup() as tasks,
+    ):
+        monkeypatch.setattr(
+            httpx2,
+            "AsyncClient",
+            partial(httpx2.AsyncClient, transport=httpx2.MockTransport(bucket)),
+        )
+        queue = MessageQueue(client, harness, 0)
+        await queue.poll(tasks)
+        for number, (stage, release) in enumerate(
+            [(transferring, release_transfer), (confirming, release_confirmation)], 2
+        ):
+            await stage.wait()
+            role = f"Role {number}"
+            rows[:] = [rows[0], delivery(number, "role", "setup changed")]
+            role_applied.clear()
+            await queue.poll(tasks)
+            await role_applied.wait()
+            assert harness.setup["role"] == role
+            release.set()
 
 
 async def test_independent_keys_run_concurrently_across_polls(tmp_path: Path) -> None:

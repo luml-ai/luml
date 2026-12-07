@@ -5,7 +5,7 @@ import shutil
 import stat
 import sys
 from collections.abc import AsyncGenerator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Never
@@ -17,7 +17,7 @@ from luml_prisma._launch import diagnostic
 from luml_prisma.version import __version__
 
 
-class WorkGate:
+class ActivityGate:
     def __init__(self) -> None:
         self._admission = asyncio.Lock()
         self._active: int = 0
@@ -26,7 +26,6 @@ class WorkGate:
 
     @asynccontextmanager
     async def running(self) -> AsyncGenerator[None, None]:
-        """Hold off client updates for the duration of a piece of work."""
         async with self._admission:
             self._active += 1
             self._idle.clear()
@@ -38,13 +37,32 @@ class WorkGate:
                 self._idle.set()
 
     @asynccontextmanager
-    async def updating(self) -> AsyncGenerator[None, None]:
+    async def updating(
+        self, *, check: Callable[[], Awaitable[object]] | None = None
+    ) -> AsyncGenerator[None, None]:
         while True:
             await self._idle.wait()
+            if check is not None:
+                await check()
             async with self._admission:
                 if not self._active:
                     yield
                     return
+
+
+class WorkGate(ActivityGate):
+    def __init__(self) -> None:
+        super().__init__()
+        self.memory = ActivityGate()
+
+    @asynccontextmanager
+    async def running(self, *, uses_memory: bool = True) -> AsyncGenerator[None, None]:
+        """Defer client updates and protect memory used by local work."""
+        async with (
+            super().running(),
+            self.memory.running() if uses_memory else nullcontext(),
+        ):
+            yield
 
 
 def release_version(value: object) -> str:

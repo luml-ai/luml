@@ -22,7 +22,7 @@ from luml.repositories.agent_access import (
     organization_agent,
     require_active,
 )
-from luml.repositories.agent_messages import stage_message
+from luml.repositories.agent_messages import cancel_memory_operation, stage_message
 from luml.repositories.base import RepositoryBase
 from luml.repositories.limits import reserve_registered_organization_slot
 from luml.schemas.agent import (
@@ -115,6 +115,9 @@ class AgentRepository(RepositoryBase):
             await session.execute(
                 delete(AgentWorkOrm).where(AgentWorkOrm.agent_id == agent_id)
             )
+            await cancel_memory_operation(session, agent)
+            agent.next_backup_at = None
+            agent.memory_error = None
             previous_key_hash = agent.api_key_hash
             await session.execute(
                 delete(AgentMessageOrm).where(
@@ -140,6 +143,10 @@ class AgentRepository(RepositoryBase):
                 raise ApplicationError(
                     "Agent is already retired", status.HTTP_409_CONFLICT
                 )
+            agent.backup_schedule = None
+            agent.next_backup_at = None
+            agent.memory_message_id = None
+            agent.memory_error = None
             agent.retired_at = datetime.now(UTC)
             agent.api_key_hash = None
             await session.execute(
@@ -231,6 +238,12 @@ class AgentRepository(RepositoryBase):
         async with self._get_session() as session, session.begin():
             agent = await agent_for_key(session, key_hash, pairing=True)
             now = datetime.now(UTC)
+            if agent.harness != declaration.harness or agent.capabilities.get(
+                "memory"
+            ) != declaration.capabilities.get("memory"):
+                await cancel_memory_operation(session, agent)
+                agent.next_backup_at = None
+                agent.memory_error = None
             agent.paired_at = agent.paired_at or now
             agent.harness = declaration.harness
             agent.llm = declaration.llm

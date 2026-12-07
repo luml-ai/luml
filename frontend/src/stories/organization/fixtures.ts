@@ -6,11 +6,12 @@ import {
   type Orbit,
 } from '@/lib/api/api.interfaces'
 import { codie, lumen, notPairedAgent, orbie } from '@/stories/agents/fixtures'
-import type { AgentStatusValue, OrganizationAgent } from '@/lib/api/agents/interfaces'
+import type { AgentStatusValue, OrganizationAgent, AgentMemory } from '@/lib/api/agents/interfaces'
 import { OrganizationRoleEnum as Role } from '@/components/organizations/organization.interfaces'
 import { BucketTypeEnum, type BucketSecret } from '@/lib/api/bucket-secrets/interfaces'
 
 export interface OrganizationScene {
+  memory?: Partial<AgentMemory>
   role?: string
   orbits?: boolean
   narrow?: boolean
@@ -145,7 +146,11 @@ export function sceneData(scene: OrganizationScene) {
                       : null,
                 }
               : null,
-            capabilities: scene.clientUpdate ? { update: { version: 1 } } : {},
+            capabilities: scene.memory
+              ? { memory: { version: 1 } }
+              : scene.clientUpdate
+                ? { update: { version: 1 } }
+                : {},
             paired_at: justPaired ? '2026-11-12T12:00:00Z' : '2026-11-03T12:00:00Z',
             last_seen_at: justPaired ? '2026-11-12T12:00:00Z' : '2026-11-08T18:42:00Z',
           }

@@ -2,6 +2,7 @@ from datetime import timedelta
 from uuid import UUID
 
 from minio import Minio
+from minio.commonconfig import CopySource
 
 from luml.clients.base_storage_client import BaseStorageClient
 from luml.infra.exceptions import BucketConnectionError
@@ -90,6 +91,14 @@ class S3Client(BaseStorageClient):
             return urls
         except Exception as error:
             raise BucketConnectionError(f"Failed to generate URL: {error}") from error
+
+    def copy_object(self, source: str, destination: str) -> None:
+        self._client.copy_object(
+            self._bucket_name, destination, CopySource(self._bucket_name, source)
+        )
+
+    def delete_object(self, object_name: str) -> None:
+        self._client.remove_object(self._bucket_name, object_name)
 
     async def get_upload_url(self, object_name: str) -> str:
         try:

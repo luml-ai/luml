@@ -84,6 +84,14 @@ class BaseStorageClient(ABC):
         pass
 
     @abstractmethod
+    def copy_object(self, source: str, destination: str) -> None:
+        pass
+
+    @abstractmethod
+    def delete_object(self, object_name: str) -> None:
+        pass
+
+    @abstractmethod
     async def get_upload_url(self, object_name: str) -> str:
         pass
 

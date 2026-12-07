@@ -1,3 +1,4 @@
+from luml.models.agent_checkpoint import AgentCheckpointOrm
 from luml.models.agent_message import AgentMessageOrm, AgentMessageOutcomeOrm
 from luml.models.agent_work import AgentWorkOrm
 from luml.models.artifacts import ArtifactOrm
@@ -33,6 +34,7 @@ __all__ = [
     "UserOrm",
     "TokenBlackListOrm",
     "AgentOrm",
+    "AgentCheckpointOrm",
     "AgentWorkOrm",
     "AgentMessageOrm",
     "AgentMessageOutcomeOrm",

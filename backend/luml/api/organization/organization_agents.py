@@ -3,6 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, Request, Response, status
 
+from luml.api.agent_memory import profile_router as memory_profile_router
 from luml.handlers.agents import AgentHandler
 from luml.handlers.orbits import OrbitHandler
 from luml.infra.dependencies import UserAuthentication
@@ -16,6 +17,7 @@ agents_router = APIRouter(
     responses=endpoint_responses,
     tags=["organizations-agents"],
 )
+agents_router.include_router(memory_profile_router)
 agent_handler = AgentHandler()
 orbit_handler = OrbitHandler()
 

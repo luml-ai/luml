@@ -37,13 +37,12 @@ async def lock_active_agents(
 
 
 async def agent_for_key(
-    session: AsyncSession, key_hash: str, *, pairing: bool = False
+    session: AsyncSession, key_hash: str, *, pairing: bool = False, lock: bool = True
 ) -> AgentOrm:
-    agent = await session.scalar(
-        select(AgentOrm)
-        .where(AgentOrm.api_key_hash == key_hash, AgentOrm.retired_at.is_(None))
-        .with_for_update()
+    query = select(AgentOrm).where(
+        AgentOrm.api_key_hash == key_hash, AgentOrm.retired_at.is_(None)
     )
+    agent = await session.scalar(query.with_for_update() if lock else query)
     if agent is None:
         raise AuthError()
     if not pairing and agent.paired_at is None:

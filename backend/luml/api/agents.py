@@ -15,6 +15,7 @@ from fastapi import (
     status,
 )
 
+from luml.api.agent_memory import worker_router as memory_worker_router
 from luml.handlers.agents import AgentHandler
 from luml.infra.agent_gateway import GatewayConnection, gateway_connection
 from luml.infra.db import engine
@@ -55,6 +56,7 @@ agent_worker_router = APIRouter(
     tags=["agents-worker"],
     lifespan=_queue_lifespan,
 )
+agent_worker_router.include_router(memory_worker_router)
 agent_handler = AgentHandler()
 gateway_router = APIRouter(prefix="/agents/v1/gateway", tags=["agents-gateway"])
 

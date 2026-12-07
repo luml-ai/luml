@@ -1,5 +1,12 @@
 import type { AxiosInstance } from 'axios'
-import type { AgentCharacter, AgentColor, AgentOrbit, OrganizationAgent } from './interfaces'
+import type {
+  AgentCharacter,
+  AgentColor,
+  AgentOrbit,
+  OrganizationAgent,
+  AgentMemory,
+  BackupSchedule,
+} from './interfaces'
 
 export interface CreateAgentPayload {
   name: string
@@ -47,6 +54,37 @@ export class AgentsApi {
 
   async removeFromOrbit(organizationId: string, agentId: string, orbitId: string): Promise<void> {
     await this.api.delete(`/v1/organizations/${organizationId}/orbits/${orbitId}/agents/${agentId}`)
+  }
+
+  async getMemory(organizationId: string, agentId: string): Promise<AgentMemory> {
+    const { data } = await this.api.get<AgentMemory>(
+      `/v1/organizations/${organizationId}/agents/${agentId}/memory`,
+    )
+    return data
+  }
+
+  async setBackup(
+    organizationId: string,
+    agentId: string,
+    schedule: BackupSchedule | null,
+  ): Promise<void> {
+    await this.api.put(`/v1/organizations/${organizationId}/agents/${agentId}/memory`, { schedule })
+  }
+
+  async retryBackup(organizationId: string, agentId: string): Promise<void> {
+    await this.api.post(`/v1/organizations/${organizationId}/agents/${agentId}/memory/backup`)
+  }
+
+  async restoreCheckpoint(
+    organizationId: string,
+    agentId: string,
+    checkpointId: string,
+    confirmedHarness: string | null,
+  ): Promise<void> {
+    await this.api.post(
+      `/v1/organizations/${organizationId}/agents/${agentId}/memory/${checkpointId}/restore`,
+      { confirmed_harness: confirmedHarness },
+    )
   }
 
   async getRole(organizationId: string, agentId: string): Promise<string> {

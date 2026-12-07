@@ -38,7 +38,7 @@ import OrganizationOrbits from '@/components/organizations/OrganizationOrbits.vu
 import { orbitStoryMocks } from './orbitMocks'
 import OrganizationTabs from '@/components/organizations/OrganizationTabs.vue'
 import type { AgentPairingResponse } from '@/lib/api/agents'
-import type { AgentOrbit, OrganizationAgent } from '@/lib/api/agents/interfaces'
+import type { AgentMemory, AgentOrbit, OrganizationAgent } from '@/lib/api/agents/interfaces'
 import { useOrganizationStore } from '@/stores/organization'
 import { useOrbitsStore } from '@/stores/orbits'
 import { api } from '@/lib/api'
@@ -74,6 +74,20 @@ function findAgent(organizationId: string, agentId: string): OrganizationAgent {
   )
   if (!agent) throw new Error('Agent not found')
   return agent
+}
+const memory: AgentMemory = {
+  bucket: 'acme-ml-store',
+  schedule: props.scene.profile === 'retired' ? null : 'daily',
+  pending: false,
+  error: null,
+  checkpoints: [18.4, 18.1, 17.6].map((size, index) => ({
+    id: `checkpoint-${index}`,
+    size: size * 1000000,
+    harness: 'Claude Code',
+    possibly_incompatible: false,
+    taken_at: new Date(2026, 10, 9 - index, 3).toISOString(),
+  })),
+  ...props.scene.memory,
 }
 const roles = new Map(
   agents.map((agent) => [
@@ -122,6 +136,17 @@ const mocks = [
   spyOn(toast, 'add').mockImplementation((message) =>
     showToast(message.group === 'agent-role' ? { ...message, life: undefined } : message),
   ),
+  spyOn(api.agents, 'getMemory').mockImplementation(async () => ({ ...memory })),
+  spyOn(api.agents, 'setBackup').mockImplementation(async (_, __, schedule) => {
+    memory.schedule = schedule
+  }),
+  spyOn(api.agents, 'retryBackup').mockImplementation(async () => {
+    memory.error = null
+    memory.pending = true
+  }),
+  spyOn(api.agents, 'restoreCheckpoint').mockImplementation(async () => {
+    memory.pending = true
+  }),
   spyOn(api.agents, 'getRole').mockImplementation(
     async (org, id) => roles.get(findAgent(org, id).id) ?? '',
   ),

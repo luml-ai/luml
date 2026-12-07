@@ -13,6 +13,7 @@ import httpx2
 
 from luml_prisma._launch import diagnostic
 from luml_prisma.harness import MockHarness
+from luml_prisma.memory import transfer_memory
 from luml_prisma.updates import update_client
 
 OFFLINE_AFTER_SECONDS = 120
@@ -93,12 +94,32 @@ class MessageQueue:
         self.handlers: dict[str, MessageHandler] = {"setup changed": self.setup_changed}
         if harness.capabilities.get("update", {}).get("version") == 1:
             self.handlers["update"] = self.update
+        if harness.capabilities.get("memory", {}).get("version") == 1:
+            self.handlers["memory backup"] = self.memory_operation
+            self.handlers["memory restore"] = self.memory_operation
         for entry in entry_points(group="luml_prisma.message_handlers"):
-            if entry.name in self.handlers or entry.name == "update":
+            if entry.name in self.handlers or entry.name in {
+                "update",
+                "memory backup",
+                "memory restore",
+            }:
                 raise ValueError(f"Duplicate Prisma message handler: {entry.name}")
             self.handlers[entry.name] = entry.load()
         self.processing: set[UUID] = set()
         self.by_key: dict[str | UUID, OrderedDict[UUID, Message]] = {}
+
+    async def memory_operation(self, harness: MockHarness, message: Message) -> None:
+        await retry(
+            partial(
+                transfer_memory,
+                self.client,
+                harness.memory,
+                message.id,
+                harness.work.memory,
+                restore=message.type == "memory restore",
+            ),
+            self.interval,
+        )
 
     async def fetch_setup(self) -> None:
         async with self.setup_lock:
@@ -166,7 +187,9 @@ class MessageQueue:
             admission = (
                 nullcontext()
                 if message.type == "update"
-                else self.harness.work.running()
+                else self.harness.work.running(
+                    uses_memory=message.type not in {"memory backup", "memory restore"}
+                )
             )
             async with admission:
                 if pending.pop(message.id, None) is not None:

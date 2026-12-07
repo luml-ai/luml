@@ -34,6 +34,9 @@
         <TabList :pt="{ tabList: { style: 'border-width: 0 0 1px' } }">
           <Tab value="overview" class="tab"><LayoutDashboard :size="14" /> Overview</Tab>
           <Tab v-if="canUpdate" value="role" class="tab"><FileUser :size="14" /> Role</Tab>
+          <Tab v-if="canUpdate" value="memory" class="tab"
+            ><DatabaseBackup :size="14" /> Memory</Tab
+          >
           <Tab v-if="canManageOrbits" value="orbits" class="tab"><Orbit :size="14" /> Orbits</Tab>
         </TabList>
         <TabPanels class="views">
@@ -183,6 +186,9 @@
               <AgentRole v-if="tab === 'role'" :agent="agent" :read-only="!active" />
             </KeepAlive>
           </TabPanel>
+          <TabPanel v-if="canUpdate" value="memory">
+            <AgentMemory v-if="tab === 'memory'" :key="agent.id" :agent="agent" />
+          </TabPanel>
           <TabPanel v-if="canManageOrbits" value="orbits">
             <AgentOrbits
               v-if="tab === 'orbits'"
@@ -214,7 +220,7 @@ import { computed, ref, watch } from 'vue'
 import { isAxiosError } from 'axios'
 import { useRouter } from 'vue-router'
 import { Breadcrumb, Button, Message, Tab, TabList, TabPanel, TabPanels, Tabs } from 'primevue'
-import { FileUser, LayoutDashboard, Orbit, PenLine } from '@lucide/vue'
+import { DatabaseBackup, FileUser, LayoutDashboard, Orbit, PenLine } from '@lucide/vue'
 import { api } from '@/lib/api'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
@@ -225,6 +231,7 @@ import { OrbitRoleEnum } from '@/components/orbits/orbits.interfaces'
 import { getErrorMessage } from '@/helpers/helpers'
 import AgentAvatar from '@/components/agents/AgentAvatar.vue'
 import AgentStatus from '@/components/agents/AgentStatus.vue'
+import AgentMemory from '@/components/agents/AgentMemory.vue'
 import AgentRole from '@/components/agents/AgentRole.vue'
 import AgentOrbits from '@/components/agents/AgentOrbits.vue'
 import AgentProfileDialog, {
@@ -304,7 +311,7 @@ watch(requestableVersion, () => {
 
 watch([canUpdate, canDelete, canManageOrbits, () => agent.value?.status], () => {
   if (
-    (tab.value === 'role' && !canUpdate.value) ||
+    (['role', 'memory'].includes(tab.value) && !canUpdate.value) ||
     (tab.value === 'orbits' && !canManageOrbits.value)
   )
     tab.value = 'overview'

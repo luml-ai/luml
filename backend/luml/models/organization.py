@@ -21,6 +21,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from luml.models import BucketSecretOrm
 from luml.models.base import Base, TimestampMixin
 from luml.schemas.agent import AgentCapabilities, AgentClientUpdate, AgentStatus
+from luml.schemas.agent_memory import BackupSchedule, MemoryErrorState
 from luml.schemas.organization import (
     Organization,
     OrganizationDetails,
@@ -104,6 +105,13 @@ class AgentOrm(TimestampMixin, Base):
     harness: Mapped[str | None] = mapped_column(String)
     llm: Mapped[str | None] = mapped_column(String)
     client_version: Mapped[str | None] = mapped_column(String)
+    backup_schedule: Mapped[BackupSchedule | None] = mapped_column(
+        String, server_default="daily"
+    )
+    next_backup_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    memory_message_id: Mapped[uuid.UUID | None] = mapped_column()
+    memory_error: Mapped[MemoryErrorState | None] = mapped_column(String)
+    memory_error_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     update_message_id: Mapped[uuid.UUID | None] = mapped_column()
     update_version: Mapped[str | None] = mapped_column(String)
     update_failure: Mapped[str | None] = mapped_column(String)
@@ -111,6 +119,17 @@ class AgentOrm(TimestampMixin, Base):
     paired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def supports_memory(self) -> bool:
+        return self.capabilities.get("memory", {}).get("version") == 1
+
+    def advance_backup_schedule(self, now: datetime) -> None:
+        self.next_backup_at = (
+            now + timedelta(days=1 if self.backup_schedule == "daily" else 7)
+            if self.backup_schedule and self.supports_memory
+            else None
+        )
 
     def installed_version(self) -> Version | None:
         try:

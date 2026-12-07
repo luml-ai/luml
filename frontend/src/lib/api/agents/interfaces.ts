@@ -32,3 +32,21 @@ export interface OrganizationAgent {
   last_seen_at: string | null
   created_at: string
 }
+
+export type BackupSchedule = 'daily' | 'weekly'
+
+export interface MemoryCheckpoint {
+  id: string
+  harness: string
+  possibly_incompatible: boolean
+  taken_at: string
+  size: number
+}
+
+export interface AgentMemory {
+  bucket: string | null
+  schedule: BackupSchedule | null
+  checkpoints: MemoryCheckpoint[]
+  error: 'backup_failed' | 'bucket_unavailable' | 'restore_failed' | null
+  pending: boolean
+}

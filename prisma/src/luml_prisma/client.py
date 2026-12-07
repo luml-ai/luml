@@ -17,6 +17,7 @@ import httpx2
 
 from luml_prisma.gateway import listen
 from luml_prisma.harness import MockHarness
+from luml_prisma.memory import recover_restore
 from luml_prisma.messages import MessageQueue, check_response
 from luml_prisma.updates import remember_release, resume_release
 
@@ -102,6 +103,7 @@ async def run(
 ) -> None:
     if not math.isfinite(poll_interval) or poll_interval <= 0:
         raise ValueError("Poll interval must be positive and finite")
+    recover_restore(harness.memory)
     harness.memory.mkdir(mode=0o700, parents=True, exist_ok=True)
     queue = MessageQueue(client, harness, poll_interval)
     wake = asyncio.Event()
@@ -170,7 +172,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--capabilities",
-        default='{"update": {"version": 1}}',
+        default='{"update": {"version": 1}, "memory": {"version": 1}}',
         help="JSON object of versioned capabilities",
     )
     parser.add_argument(
@@ -178,6 +180,8 @@ def main() -> None:
     )
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
+    # HTTP request logs would expose signed bucket URLs.
+    logging.getLogger("httpx2").setLevel(logging.WARNING)
     try:
         resume_release(args.data_dir)
         capabilities = json.loads(args.capabilities)

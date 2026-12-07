@@ -1,0 +1,285 @@
+import asyncio
+import logging
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
+
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from luml.clients.azure_storage_client import AzureBlobClient
+from luml.clients.base_storage_client import BaseStorageClient
+from luml.clients.storage_factory import create_storage_client
+from luml.infra import agent_gateway
+from luml.infra.exceptions import ApplicationError, BucketConnectionError, NotFoundError
+from luml.models import AgentCheckpointOrm, AgentMessageOrm, AgentOrm, BucketSecretOrm
+from luml.repositories.agent_access import (
+    agent_for_key,
+    organization_agent,
+    require_active,
+)
+from luml.repositories.agent_messages import (
+    cancel_memory_operation,
+    stage_memory_operation,
+)
+from luml.repositories.base import RepositoryBase
+from luml.schemas.agent_memory import (
+    AgentMemory,
+    BackupSchedule,
+    CheckpointReceipt,
+    MemoryCheckpoint,
+    MemoryErrorState,
+    MemoryTransfer,
+)
+
+logger = logging.getLogger(__name__)
+
+
+def require_memory(agent: AgentOrm) -> None:
+    require_active(agent)
+    if not agent.supports_memory:
+        raise ApplicationError("Agent does not support memory checkpoints", 409)
+
+
+def current_error(agent: AgentOrm) -> MemoryErrorState | None:
+    if agent.bucket_secret_id is None:
+        return "bucket_unavailable"
+    if (
+        agent.memory_error == "bucket_unavailable"
+        and agent.memory_error_at
+        and datetime.now(UTC) - agent.memory_error_at >= timedelta(minutes=1)
+    ):
+        return None
+    return agent.memory_error
+
+
+async def get_checkpoint(
+    session: AsyncSession, agent: AgentOrm, checkpoint_id: UUID
+) -> AgentCheckpointOrm:
+    checkpoint = await session.get(AgentCheckpointOrm, checkpoint_id)
+    if checkpoint is None or checkpoint.agent_id != agent.id:
+        raise NotFoundError("Checkpoint not found")
+    return checkpoint
+
+
+def checkpoint_keys(
+    agent_id: UUID, checkpoint_id: UUID, digest: str
+) -> tuple[str, str]:
+    archive = f"agent-memory/{agent_id}/{checkpoint_id}/{digest}"
+    return archive, f"{archive}.upload"
+
+
+async def checkpoint_storage(
+    session: AsyncSession, agent: AgentOrm
+) -> BaseStorageClient:
+    bucket = await session.scalar(
+        select(BucketSecretOrm).where(
+            BucketSecretOrm.id == agent.bucket_secret_id,
+            BucketSecretOrm.organization_id == agent.organization_id,
+        )
+    )
+    if bucket is None:
+        raise ApplicationError("Bucket unavailable", 503)
+    try:
+        secret = bucket.to_bucket_secret()
+        return create_storage_client(secret.type)(secret)  # ty: ignore[invalid-argument-type]
+    except (BucketConnectionError, ValueError) as exc:
+        raise ApplicationError("Bucket unavailable", 503) from exc
+
+
+async def discard_object(storage: BaseStorageClient, key: str) -> None:
+    try:
+        await asyncio.to_thread(storage.delete_object, key)
+    except Exception:
+        logger.warning("Could not remove temporary checkpoint object %s", key)
+
+
+async def pending_operation(
+    session: AsyncSession, key_hash: str, message_id: UUID, *, lock: bool = True
+) -> tuple[AgentOrm, AgentMessageOrm]:
+    agent = await agent_for_key(session, key_hash, lock=lock)
+    require_memory(agent)
+    message = (
+        await session.get(AgentMessageOrm, message_id)
+        if agent.memory_message_id == message_id
+        else None
+    )
+    if (
+        message is None
+        or message.agent_id != agent.id
+        or message.confirmed_at is not None
+        or message.expires_at is None
+        or message.expires_at <= datetime.now(UTC)
+    ):
+        raise NotFoundError("Memory operation is no longer pending")
+    return agent, message
+
+
+class AgentMemoryRepository(RepositoryBase):
+    async def profile(self, org_id: UUID, agent_id: UUID) -> AgentMemory:
+        async with self._get_session() as session:
+            agent = await organization_agent(session, org_id, agent_id)
+            bucket_name = await session.scalar(
+                select(BucketSecretOrm.bucket_name).where(
+                    BucketSecretOrm.id == agent.bucket_secret_id,
+                    BucketSecretOrm.organization_id == org_id,
+                )
+            )
+            rows = await session.scalars(
+                select(AgentCheckpointOrm)
+                .where(AgentCheckpointOrm.agent_id == agent_id)
+                .order_by(
+                    AgentCheckpointOrm.taken_at.desc(), AgentCheckpointOrm.id.desc()
+                )
+            )
+            return AgentMemory(
+                schedule=agent.backup_schedule
+                if agent.supports_memory
+                and agent.paired_at
+                and agent.retired_at is None
+                else None,
+                bucket=bucket_name,
+                pending=agent.memory_message_id is not None,
+                error=current_error(agent),
+                checkpoints=[
+                    MemoryCheckpoint(
+                        id=r.id,
+                        taken_at=r.taken_at,
+                        size=r.size,
+                        harness=r.harness,
+                        possibly_incompatible=r.harness != agent.harness,
+                    )
+                    for r in rows
+                ],
+            )
+
+    async def configure(
+        self, org_id: UUID, agent_id: UUID, schedule: BackupSchedule | None
+    ) -> None:
+        async with self._get_session() as session, session.begin():
+            agent = await organization_agent(session, org_id, agent_id, lock=True)
+            require_memory(agent)
+            if schedule == agent.backup_schedule:
+                return
+            agent.backup_schedule = schedule
+            agent.advance_backup_schedule(datetime.now(UTC))
+            if schedule is None and agent.memory_message_id is not None:
+                pending = await session.get(AgentMessageOrm, agent.memory_message_id)
+                if pending and pending.type == "memory backup":
+                    await cancel_memory_operation(session, agent)
+
+    async def request_operation(
+        self,
+        org_id: UUID,
+        agent_id: UUID,
+        checkpoint_id: UUID | None = None,
+        confirmed_harness: str | None = None,
+    ) -> None:
+        async with self._get_session() as session, session.begin():
+            agent = await organization_agent(session, org_id, agent_id, lock=True)
+            require_memory(agent)
+            if checkpoint_id is not None:
+                checkpoint = await get_checkpoint(session, agent, checkpoint_id)
+                if (
+                    agent.status != "online"
+                    and not await agent_gateway.connected_agents([agent_id])
+                ):
+                    raise ApplicationError("Agent is offline", 409)
+                if current_error(agent) == "bucket_unavailable":
+                    raise ApplicationError("Bucket unavailable", 409)
+                if (
+                    checkpoint.harness != agent.harness
+                    and confirmed_harness != agent.harness
+                ):
+                    raise ApplicationError(
+                        "Confirm restoring memory from a different harness", 409
+                    )
+            elif agent.backup_schedule is None or agent.memory_error != "backup_failed":
+                raise ApplicationError("No failed backup to retry", 409)
+            await stage_memory_operation(session, agent, checkpoint_id)
+            key_hash = agent.api_key_hash
+        if key_hash:
+            await agent_gateway.wake_agent(agent_id, key_hash)
+
+    async def transfer(
+        self, key_hash: str, message_id: UUID, upload: CheckpointReceipt | None
+    ) -> MemoryTransfer | None:
+        async with self._get_session() as session, session.begin():
+            agent, message = await pending_operation(session, key_hash, message_id)
+            checkpoint_id = message_id
+            restore = message.type == "memory restore"
+            if restore:
+                checkpoint_id = UUID(str(message.content["checkpoint_id"]))
+                checkpoint = await get_checkpoint(session, agent, checkpoint_id)
+                archive = CheckpointReceipt(
+                    size=checkpoint.size, sha256=checkpoint.sha256
+                )
+            elif await session.get(AgentCheckpointOrm, message_id) is not None:
+                return None
+            elif upload is None:
+                raise ApplicationError(
+                    "A backup needs its archive size and checksum", 422
+                )
+            else:
+                archive = upload
+            storage = await checkpoint_storage(session, agent)
+            archive_key, upload_key = checkpoint_keys(
+                agent.id, checkpoint_id, archive.sha256
+            )
+            try:
+                url = await (
+                    storage.get_download_url(archive_key)
+                    if restore
+                    else storage.get_upload_url(upload_key)
+                )
+            except (BucketConnectionError, ValueError) as exc:
+                raise ApplicationError("Bucket unavailable", 503) from exc
+            return MemoryTransfer(
+                url=url,
+                azure=isinstance(storage, AzureBlobClient),
+                receipt=archive if restore else None,
+            )
+
+    async def record(
+        self, key_hash: str, message_id: UUID, receipt: CheckpointReceipt
+    ) -> None:
+        async with self._get_session() as session, session.begin():
+            # Serialize publishers of this object while allowing other agent requests.
+            await session.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:operation, 0))"),
+                {"operation": f"agent-memory/{message_id}"},
+            )
+            agent, message = await pending_operation(
+                session, key_hash, message_id, lock=False
+            )
+            if message.type != "memory backup":
+                raise ApplicationError("A backup operation is required", 409)
+            existing = await session.get(AgentCheckpointOrm, message_id)
+            if existing is not None:
+                if (existing.size, existing.sha256) != (receipt.size, receipt.sha256):
+                    raise ApplicationError("Checkpoint already recorded", 409)
+                return
+            storage = await checkpoint_storage(session, agent)
+            archive_key, upload_key = checkpoint_keys(
+                agent.id, message_id, receipt.sha256
+            )
+            try:
+                await asyncio.to_thread(storage.copy_object, upload_key, archive_key)
+            except Exception as exc:
+                raise ApplicationError("Bucket unavailable", 503) from exc
+            session.expire_all()
+            try:
+                agent, _ = await pending_operation(session, key_hash, message_id)
+            except ApplicationError:
+                await session.rollback()
+                await discard_object(storage, archive_key)
+                await discard_object(storage, upload_key)
+                raise
+            session.add(
+                AgentCheckpointOrm(
+                    id=message_id,
+                    agent_id=agent.id,
+                    harness=agent.harness,
+                    **receipt.model_dump(),
+                )
+            )
+        await discard_object(storage, upload_key)
