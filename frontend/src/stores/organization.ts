@@ -154,6 +154,19 @@ export const useOrganizationStore = defineStore('organization', () => {
     }
   }
 
+  async function refreshOrganizationDetails(id: string) {
+    const requestId = detailsRequestId
+    const organizationId = organizationRequestId
+    const details = await api.getOrganization(id)
+    if (
+      organizationId !== organizationRequestId ||
+      requestId !== detailsRequestId ||
+      id !== currentOrganizationId.value
+    )
+      return
+    organizationDetails.value = details
+  }
+
   async function setInitialOrganization() {
     if (currentOrganization.value) return
 
@@ -254,6 +267,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     setCurrentOrganizationId,
     setLoading,
     getOrganizationDetails,
+    refreshOrganizationDetails,
     readOnlyReason,
     setReadOnly,
     clearReadOnly,
