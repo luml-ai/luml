@@ -14,7 +14,11 @@ from luml.handlers.platform_admin_auth import (
     PlatformAdminAuthHandler,
     PlatformAdminConfig,
 )
-from luml.infra.exceptions import NotFoundError, OrganizationLimitReachedError
+from luml.infra.exceptions import (
+    ApplicationError,
+    NotFoundError,
+    OrganizationLimitReachedError,
+)
 from luml.models import AgentOrm, OrganizationOrm
 from luml.repositories import limits
 from luml.repositories.platform_admin import PlatformAdminRepository
@@ -192,3 +196,68 @@ async def test_agents_use_a_slot_until_retired(
         ).one()
         agent.retired_at = datetime.now(UTC)
     assert await add_agent()
+
+
+@pytest.fixture
+def broken_packages(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    metadata = tmp_path / "broken-1.0.dist-info"
+    metadata.mkdir()
+    (metadata / "METADATA").write_text("Name: broken\nVersion: 1.0\n")
+    (metadata / "entry_points.txt").write_text(
+        "[luml.organization_limits]\n"
+        "missing = tests.support.missing_limits:reports\n"
+        "agents = tests.support.report_limits:reports\n"
+        "failing = tests.support.report_limits:failing\n"
+        "reports = tests.support.report_limits:reports\n"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    limits.registered_limits.cache_clear()
+    yield
+    limits.registered_limits.cache_clear()
+
+
+async def test_broken_package_limits_do_not_break_pages_or_other_limits(
+    seeded_organization: OrganizationFixtureData,
+    broken_packages: None,
+    client: AsyncClient,
+) -> None:
+    data = seeded_organization
+    org_id = data.organization.id
+    assert set(limits.registered_limits()) == {"agents", "failing", "reports"}
+    assert limits.registered_limits()["agents"].label == "agents limit per organization"
+    details = await client.get(f"/v1/organizations/{org_id}")
+    assert details.status_code == 200
+    rows = {row["name"]: row for row in details.json()["usage_limits"]}
+    assert rows["failing"] == {
+        "name": "failing",
+        "label": "failing reports",
+        "used": None,
+        "limit": 5,
+    }
+    assert rows["reports"]["used"] == 5
+    assert rows["agents"]["used"] == 0
+    login = await client.post(
+        "/v1/platform-admin/auth/token",
+        json={
+            "grant_type": "password",
+            "email": data.user.email,
+            "password": TEST_PASSWORD,
+        },
+    )
+    admin = await client.get(
+        f"/v1/platform-admin/organizations/{org_id}",
+        headers={"Authorization": f"Bearer {login.json()['access_token']}"},
+    )
+    assert admin.status_code == 200
+    assert {row["name"] for row in admin.json()["registered_limits"]} == {
+        "agents",
+        "failing",
+        "reports",
+    }
+    async with AsyncSession(data.engine) as session, session.begin():
+        with pytest.raises(ApplicationError, match="failing reports") as refused:
+            await limits.reserve_registered_organization_slot(
+                session, org_id, "failing"
+            )
+        assert refused.value.status_code == 503
+        await limits.reserve_registered_organization_slot(session, org_id, "agents")

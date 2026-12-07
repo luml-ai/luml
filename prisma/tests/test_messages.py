@@ -13,7 +13,12 @@ import pytest
 
 from luml_prisma.client import Identity, run
 from luml_prisma.harness import MockHarness
-from luml_prisma.messages import Message, MessageQueue
+from luml_prisma.messages import (
+    Message,
+    MessageQueue,
+    PlatformRefusedError,
+    check_response,
+)
 
 
 def delivery(number: int, key: str | None, kind: str = "probe") -> dict[str, object]:
@@ -378,7 +383,7 @@ async def test_malformed_platform_data_is_retried_before_dispatch(
             if batch is not None:
                 return httpx2.Response(200, content=batch)
             if confirmations:
-                return httpx2.Response(403)
+                return httpx2.Response(401, json={"detail": "Not authenticated"})
         if path.endswith("/confirm"):
             confirmations.append(path)
             assert json.loads(request.content) == {"status": "not supported"}
@@ -388,8 +393,56 @@ async def test_malformed_platform_data_is_retried_before_dispatch(
     async with httpx2.AsyncClient(
         base_url=identity.platform_url, transport=httpx2.MockTransport(respond)
     ) as client:
-        with pytest.raises(ValueError, match="HTTP 403"):
+        with pytest.raises(ValueError, match="HTTP 401"):
             await asyncio.wait_for(
                 run(client, harness, identity, tmp_path / "identity.json", 0.001), 2
             )
     assert confirmations == [f"/messages/{UUID(int=3)}/confirm"]
+
+
+async def test_refusal_inside_a_handler_fails_only_that_message(
+    tmp_path: Path,
+) -> None:
+    outcomes: list[dict[str, str]] = []
+
+    async def refused(harness: MockHarness, message: Message) -> None:
+        raise PlatformRefusedError("Platform refused the agent request (HTTP 401)")
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/poll":
+            return httpx2.Response(200, json=[delivery(1, None)])
+        outcomes.append(json.loads(request.content))
+        return httpx2.Response(204)
+
+    async with (
+        httpx2.AsyncClient(
+            base_url="https://platform.example", transport=httpx2.MockTransport(respond)
+        ) as client,
+        asyncio.TaskGroup() as tasks,
+    ):
+        queue = MessageQueue(client, MockHarness("mock", {}, tmp_path), 0.001)
+        queue.handlers["probe"] = refused
+        await queue.poll(tasks)
+    assert outcomes == [
+        {"status": "failed", "reason": "Platform refused the agent request (HTTP 401)"}
+    ]
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx2.Response(401, json={"detail": "Not authenticated"}),
+        httpx2.Response(401, text="Unauthorized"),
+        httpx2.Response(403, json={"detail": "Not authenticated"}),
+        httpx2.Response(404),
+        httpx2.Response(308, headers={"Location": "https://other.example"}),
+    ],
+    ids=["platform-refusal", "ingress-401", "403", "404", "redirect"],
+)
+def test_only_the_platform_refusal_of_the_key_is_final(
+    response: httpx2.Response,
+) -> None:
+    response.request = httpx2.Request("POST", "https://platform.example/poll")
+    final = response.status_code == 401 and response.text.startswith("{")
+    with pytest.raises(PlatformRefusedError if final else httpx2.HTTPStatusError):
+        check_response(response)

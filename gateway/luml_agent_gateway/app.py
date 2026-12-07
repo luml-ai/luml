@@ -30,7 +30,8 @@ async def _send_wakes(socket: WebSocket, pending: asyncio.Event) -> None:
             return
 
 
-async def _identity_active(issuer: str, agent_id: UUID, pairing: str, key: str) -> bool:
+async def _identity_active(issuer: str, agent_id: UUID, pairing: str, key: str) -> bool | None:
+    """True if active, False if the platform says it is not, None if the platform gave no answer."""
     try:
         url = httpx2.URL(issuer)
         local = url.host in {"localhost", "127.0.0.1", "::1"}
@@ -48,17 +49,21 @@ async def _identity_active(issuer: str, agent_id: UUID, pairing: str, key: str) 
                 params={"pairing": pairing},
                 headers={"X-Agent-Gateway-Secret": key},
             )
-            return response.status_code == 204
-    except (httpx2.HTTPError, httpx2.InvalidURL):
+    except httpx2.InvalidURL:
         return False
+    except httpx2.HTTPError:
+        return None
+    if response.status_code == 204:
+        return True
+    return False if response.status_code == 404 else None
 
 
 async def _recheck_identity(
-    active: Callable[[], Awaitable[bool]], scope: anyio.CancelScope
+    active: Callable[[], Awaitable[bool | None]], scope: anyio.CancelScope
 ) -> None:
     while True:
         await asyncio.sleep(IDENTITY_RECHECK_SECONDS)
-        if not await active():
+        if await active() is False:
             scope.cancel()
             return
 
@@ -116,13 +121,15 @@ def create_app() -> FastAPI:
             return
 
         active = partial(_identity_active, issuer, agent_id, pairing, key)
+        identity: bool | None = False
         async with anyio.create_task_group() as tasks:
             # Register before checking the platform so deletion also cancels a handshake in flight.
             with (
                 _registered(organizations, organization_id, tasks.cancel_scope),
                 _registered(agents, agent_id, (pairing, tasks.cancel_scope)),
             ):
-                if await active():
+                identity = await active()
+                if identity:
                     await socket.accept()
                     pending = asyncio.Event()
                     with _registered(connections, agent_id, (pairing, pending)):
@@ -132,7 +139,8 @@ def create_app() -> FastAPI:
                             pass
                         tasks.cancel_scope.cancel()
                         return
-        await socket.close(code=1008)
+        # 1013 "try again later": the platform gave no answer, so the identity may still be active.
+        await socket.close(code=1013 if identity is None else 1008)
 
     @app.post(
         "/organizations/{organization_id}/disconnect",

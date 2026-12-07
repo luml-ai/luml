@@ -93,6 +93,27 @@ def _launch(release: Path, version: str, message: str) -> Never:
     os.execv(sys.executable, _launch_args(release, version, message, sys.argv[1:]))
 
 
+def _private_group(gid: int) -> bool:
+    # With user private groups (Debian, Ubuntu, Fedora) the default umask 002 makes
+    # directories group-writable, but the group holds only its user.
+    import grp
+    import pwd
+
+    try:
+        group = grp.getgrgid(gid)
+        user = pwd.getpwuid(os.geteuid()).pw_name
+    except KeyError:
+        return False
+    return gid == os.getegid() and group.gr_name == user and set(group.gr_mem) <= {user}
+
+
+def _writable_by_others(info: os.stat_result) -> bool:
+    return bool(
+        info.st_mode & 0o002
+        or (info.st_mode & 0o020 and not _private_group(info.st_gid))
+    )
+
+
 def _release_store(data_dir: Path, *, create: bool = False) -> Path:
     releases = data_dir.absolute() / "releases"
     if not hasattr(os, "geteuid"):
@@ -104,7 +125,7 @@ def _release_store(data_dir: Path, *, create: bool = False) -> Path:
         if (
             not stat.S_ISDIR(info.st_mode)
             or info.st_uid not in (0, uid)
-            or (info.st_mode & 0o022 and not sticky_ancestor)
+            or (_writable_by_others(info) and not sticky_ancestor)
         ):
             raise PermissionError(f"Unsafe client release directory: {parent}")
     if create:
@@ -125,6 +146,9 @@ def resume_release(data_dir: Path) -> None:
         if Path(__file__).resolve().parents[2] == releases:
             return
         version = release_version((releases / "active").read_text())
+        # A newer manual install of the package replaces an older staged release.
+        if Version(version) <= Version(__version__):
+            return
         release = releases / version
         if release.is_symlink():
             raise PermissionError("The selected client release is a symbolic link")

@@ -4,8 +4,12 @@ import logging
 import os
 import re
 import sys
+import threading
 from importlib.metadata import distribution
 from pathlib import Path
+from typing import Never
+
+STARTUP_DEADLINE_SECONDS = 300
 
 
 def diagnostic(detail: str, *, limit: int = 1500) -> str:
@@ -22,6 +26,32 @@ def diagnostic(detail: str, *, limit: int = 1500) -> str:
     return " ".join(printable.split())[-limit:]
 
 
+def _fall_back(release: Path, version: str, message: str, reason: str) -> Never:
+    logging.error("Client %s could not start: %s", version, reason)
+    if message == "resume":
+        active = release.parent / "active"
+        previous = release.parent / "previous"
+        if previous.exists() and previous.read_text() != version:
+            previous.replace(active)
+        else:
+            active.unlink(missing_ok=True)
+    else:
+        os.environ["LUML_PRISMA_FAILED_UPDATE"] = message
+        os.environ["LUML_PRISMA_UPDATE_REASON"] = reason
+    os.execv(
+        sys.executable,
+        [sys.executable, "-P", "-m", "luml_prisma.client", *sys.argv[1:]],
+    )
+
+
+def _expire(release: Path, version: str, message: str) -> None:
+    # Whoever removes the marker first decides: a client that has just started, or
+    # this deadline.
+    if os.environ.pop("LUML_PRISMA_STARTING", None):
+        reason = f"The client did not start within {STARTUP_DEADLINE_SECONDS} seconds"
+        _fall_back(release, version, message, reason)
+
+
 def main() -> None:
     release = Path(sys.argv.pop(1))
     version = sys.argv.pop(1)
@@ -29,6 +59,12 @@ def main() -> None:
     sys.argv[0] = "luml-prisma"
     sys.path.insert(0, str(release))
     os.environ["LUML_PRISMA_STARTING"] = version
+    if message and message != "resume":
+        deadline = threading.Timer(
+            STARTUP_DEADLINE_SECONDS, _expire, (release, version, message)
+        )
+        deadline.daemon = True
+        deadline.start()
     try:
         from packaging.version import Version
 
@@ -49,24 +85,21 @@ def main() -> None:
         if message and "LUML_PRISMA_STARTING" in os.environ:
             raise RuntimeError("The client exited before its first successful poll")
     except (Exception, SystemExit) as exc:
-        if not message or not os.environ.pop("LUML_PRISMA_STARTING", None):
+        # On a later restart, an exit the client chose (wrong arguments, a refused
+        # key, another agent's data directory) says nothing about the release.
+        restart_refused = message == "resume" and isinstance(exc, SystemExit)
+        if (
+            not message
+            or restart_refused
+            or not os.environ.pop("LUML_PRISMA_STARTING", None)
+        ):
             raise
         cause = exc.__context__ if isinstance(exc, SystemExit) else None
-        reason = diagnostic(str(cause or exc) or type(exc).__name__)
-        logging.error("Client %s could not start: %s", version, reason)
-        if message == "resume":
-            active = release.parent / "active"
-            previous = release.parent / "previous"
-            if previous.exists() and previous.read_text() != version:
-                previous.replace(active)
-            else:
-                active.unlink(missing_ok=True)
-        else:
-            os.environ["LUML_PRISMA_FAILED_UPDATE"] = message
-            os.environ["LUML_PRISMA_UPDATE_REASON"] = reason
-        os.execv(
-            sys.executable,
-            [sys.executable, "-P", "-m", "luml_prisma.client", *sys.argv[1:]],
+        _fall_back(
+            release,
+            version,
+            message,
+            diagnostic(str(cause or exc) or type(exc).__name__),
         )
 
 

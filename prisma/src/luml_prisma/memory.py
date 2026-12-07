@@ -323,7 +323,9 @@ async def transfer_memory(
         if details is None:
             return
         # The bucket must never receive the platform client's Authorization header.
-        async with httpx2.AsyncClient(trust_env=False) as bucket:
+        # trust_env only selects proxies and CA files: httpx2 never reads .netrc
+        # by itself, so no credentials are added to a signed URL.
+        async with httpx2.AsyncClient(trust_env=True) as bucket:
             if restore:
                 try:
                     await download(

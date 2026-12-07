@@ -60,10 +60,20 @@ class _UpdateWithdrawnError(Exception):
     pass
 
 
+def _refuses_key(response: httpx2.Response) -> bool:
+    if response.status_code != 401:
+        return False
+    try:
+        return response.json() == {"detail": "Not authenticated"}
+    except (ValueError, RecursionError):
+        return False
+
+
 def check_response(response: httpx2.Response) -> None:
-    code = response.status_code
-    if 300 <= code < 500 and code not in {408, 429}:
-        raise PlatformRefusedError(f"Platform refused the agent request (HTTP {code})")
+    # Only the platform's refusal of a revoked or unknown key is final; an ingress
+    # can answer with other 3xx or 4xx codes for a while, for example during a deploy.
+    if _refuses_key(response):
+        raise PlatformRefusedError("Platform refused the agent request (HTTP 401)")
     response.raise_for_status()
 
 
@@ -206,8 +216,6 @@ class MessageQueue:
             except _UpdateWithdrawnError:
                 self.processing.remove(message.id)
                 return
-            except PlatformRefusedError:
-                raise
             except Exception as exc:
                 reason = str(exc).replace("\x00", "").strip()
                 if message.type == "update":

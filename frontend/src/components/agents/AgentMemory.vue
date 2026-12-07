@@ -1,5 +1,5 @@
 <template>
-  <Message v-if="error" severity="error">{{ error }}</Message>
+  <Message v-if="actionError || error" severity="error">{{ actionError || error }}</Message>
   <UiPageLoader v-if="!memory && !error" />
   <template v-if="memory">
     <div class="toolbar">
@@ -16,6 +16,7 @@
       <div v-if="supported" class="backup">
         <label for="memory-backup">Back up memory</label>
         <ToggleSwitch
+          :key="controlsKey"
           input-id="memory-backup"
           :model-value="!!memory.schedule"
           :disabled="!editable || saving"
@@ -23,6 +24,7 @@
         />
         <Select
           v-if="memory.schedule"
+          :key="controlsKey"
           :model-value="memory.schedule"
           :options="schedules"
           option-label="label"
@@ -87,7 +89,7 @@
                 outlined
                 size="small"
                 :disabled="!!restoreBlocked || saving"
-                @click="selected = checkpoint"
+                @click="openRestore(checkpoint)"
               />
             </span>
           </div>
@@ -105,6 +107,7 @@
     :style="{ width: 'min(348px, calc(100vw - 32px))' }"
     @update:visible="closeDialog"
   >
+    <Message v-if="actionError" severity="error">{{ actionError }}</Message>
     <p v-if="confirmMismatch">
       This checkpoint was taken with {{ selected.harness }}. It may not fit {{ agent.harness }}.
     </p>
@@ -143,6 +146,8 @@ const selected = ref<MemoryCheckpoint | null>(null)
 const confirmMismatch = ref(false)
 const saving = ref(false)
 const error = ref('')
+const actionError = ref('')
+const controlsKey = ref(0)
 const schedules = [
   { label: 'Daily', value: 'daily' },
   { label: 'Weekly', value: 'weekly' },
@@ -194,16 +199,21 @@ async function refresh(): Promise<void> {
   }
 }
 
-async function mutate(action: () => Promise<void>): Promise<void> {
-  if (!editable.value || saving.value) return
+async function mutate(action: () => Promise<void>): Promise<boolean> {
+  if (!editable.value || saving.value) return false
   saving.value = true
+  actionError.value = ''
   ++request
   try {
     await action()
     await refresh()
+    return true
   } catch (cause) {
     await refresh()
-    error.value = getErrorMessage(cause, 'Could not change agent memory')
+    // The switch and select keep the value the user picked until they are re-created.
+    controlsKey.value++
+    actionError.value = getErrorMessage(cause, 'Could not change agent memory')
+    return false
   } finally {
     saving.value = false
   }
@@ -211,6 +221,11 @@ async function mutate(action: () => Promise<void>): Promise<void> {
 
 function setSchedule(schedule: BackupSchedule | null): void {
   void mutate(() => api.agents.setBackup(props.agent.organization_id, props.agent.id, schedule))
+}
+
+function openRestore(checkpoint: MemoryCheckpoint): void {
+  actionError.value = ''
+  selected.value = checkpoint
 }
 
 function closeDialog(): void {
@@ -225,7 +240,7 @@ async function restore(): Promise<void> {
     confirmMismatch.value = true
     return
   }
-  await mutate(() =>
+  const restored = await mutate(() =>
     api.agents.restoreCheckpoint(
       props.agent.organization_id,
       props.agent.id,
@@ -233,7 +248,7 @@ async function restore(): Promise<void> {
       confirmMismatch.value ? props.agent.harness : null,
     ),
   )
-  closeDialog()
+  if (restored) closeDialog()
 }
 
 watch(

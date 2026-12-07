@@ -189,3 +189,40 @@ async def test_archive_transfer_and_corrupt_download(
         with pytest.raises(ValueError, match="integrity"):
             await download(client, url, tmp_path / "download", receipt)
     assert (memory / "file").read_bytes() == b"memory"
+
+
+async def test_bucket_transfer_uses_proxy_settings_without_netrc_credentials(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    netrc = tmp_path / "netrc"
+    netrc.write_text("machine bucket.test login user password secret\n")
+    netrc.chmod(0o600)
+    monkeypatch.setenv("NETRC", str(netrc))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("NO_PROXY", "")
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.test:3128")
+    memory = tmp_path / "memory"
+    memory.mkdir()
+    url = "https://bucket.test/checkpoint"
+    seen: list[httpx2.Request] = []
+
+    async def fetch(
+        bucket: httpx2.AsyncClient, address: str, archive: Path, receipt: object
+    ) -> None:
+        request = bucket.build_request("GET", address)
+        auth_flow = bucket._build_request_auth(request).sync_auth_flow(request)
+        seen.append(next(auth_flow))
+        assert bucket._transport_for_url(request.url) is not bucket._transport
+        raise httpx2.ConnectError("proxy unavailable")
+
+    def platform(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, json={"url": url})
+
+    monkeypatch.setattr("luml_prisma.memory.download", fetch)
+    async with httpx2.AsyncClient(
+        base_url="https://platform.test", transport=httpx2.MockTransport(platform)
+    ) as client:
+        with pytest.raises(ValueError, match="Bucket unavailable"):
+            await transfer_memory(client, memory, uuid4(), WorkGate(), restore=True)
+    [request] = seen
+    assert "Authorization" not in request.headers

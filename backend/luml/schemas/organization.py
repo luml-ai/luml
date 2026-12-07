@@ -144,7 +144,7 @@ class OrganizationOwnerCreate(BaseModel):
 class OrganizationLimitUsage(BaseModel):
     name: str
     label: str
-    used: int = Field(ge=0, strict=True)
+    used: int | None = Field(ge=0, strict=True)
     limit: int = Field(ge=0)
 
 

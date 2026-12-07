@@ -1,5 +1,7 @@
 import asyncio
-from datetime import UTC, datetime, timedelta
+import logging
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta, tzinfo
 
 import pytest
 from luml.infra.exceptions import ApplicationError, AuthError, NotFoundError
@@ -12,6 +14,7 @@ from luml.models import (
 from luml.models.auth import AuthAgent
 from luml.repositories import agent_messages
 from luml.repositories.agent_messages import (
+    STOPPED_RESPONDING,
     AgentMessageQueue,
     MessageType,
     TransactionalOutcome,
@@ -328,4 +331,116 @@ async def test_transactional_outcome_rolls_back_partial_changes_before_retry(
             await session.scalar(select(AgentOrm.name).where(AgentOrm.id == agent.id))
             == "Updated"
         )
+        assert await session.get(AgentMessageOutcomeOrm, message.id) is None
+
+
+class Clock:
+    current = datetime.now(UTC)
+
+    @classmethod
+    def now(cls, tz: tzinfo | None = None) -> datetime:
+        return cls.current
+
+    @classmethod
+    def advance(cls, delta: timedelta) -> None:
+        cls.current += delta
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> type[Clock]:
+    monkeypatch.setattr(Clock, "current", datetime.now(UTC))
+    monkeypatch.setattr(agent_messages, "datetime", Clock)
+    return Clock
+
+
+async def test_handed_out_message_waits_for_its_confirmation_while_agent_polls(
+    engine: AsyncEngine,
+    agents: tuple[AuthAgent, AuthAgent],
+    outcomes: list[MessageOutcome],
+    clock: type[Clock],
+) -> None:
+    auth, _ = agents
+    queue = AgentMessageQueue(engine)
+    message = await queue.enqueue(auth.id, "test", {})
+    for _ in range(3):
+        assert await queue.poll(auth) == [message]
+        clock.advance(timedelta(days=6))
+        await queue.maintain()
+    assert not outcomes
+    failure = MessageConfirmation(status="failed", reason="disk full")
+    await queue.confirm(auth, message.id, failure)
+    assert [(o.id, o.status, o.reason) for o in outcomes] == [
+        (message.id, "failed", "disk full")
+    ]
+
+
+@pytest.mark.parametrize("cleanup", ["maintain", "poll"])
+async def test_message_handed_out_to_an_agent_that_stopped_polling_fails(
+    cleanup: str,
+    engine: AsyncEngine,
+    agents: tuple[AuthAgent, AuthAgent],
+    outcomes: list[MessageOutcome],
+    clock: type[Clock],
+) -> None:
+    auth, _ = agents
+    queue = AgentMessageQueue(engine)
+    handed_out = await queue.enqueue(auth.id, "test", {})
+    assert await queue.poll(auth) == [handed_out]
+    clock.advance(timedelta(days=6))
+    waiting = await queue.enqueue(auth.id, "test", {})
+    clock.advance(timedelta(days=2))
+    if cleanup == "maintain":
+        await queue.maintain()
+    else:
+        assert await queue.poll(auth) == [waiting]
+    assert [(o.id, o.status, o.reason) for o in outcomes] == [
+        (handed_out.id, "failed", STOPPED_RESPONDING)
+    ]
+    with pytest.raises(NotFoundError):
+        await queue.confirm(auth, handed_out.id, MessageConfirmation(status="done"))
+
+
+async def test_newer_message_does_not_replace_a_handed_out_one(
+    engine: AsyncEngine,
+    agents: tuple[AuthAgent, AuthAgent],
+    outcomes: list[MessageOutcome],
+) -> None:
+    auth, _ = agents
+    queue = AgentMessageQueue(engine)
+    running = await queue.enqueue(auth.id, "replaceable", {"step": 1}, "A")
+    assert await queue.poll(auth) == [running]
+    replaced = await queue.enqueue(auth.id, "replaceable", {"step": 2}, "A")
+    latest = await queue.enqueue(auth.id, "replaceable", {"step": 3}, "A")
+    assert await queue.poll(auth) == [running, latest]
+    assert [(o.id, o.status) for o in outcomes] == [(replaced.id, "not delivered")]
+    await queue.confirm(auth, running.id, MessageConfirmation(status="done"))
+    assert [(o.id, o.status) for o in outcomes[1:]] == [(running.id, "done")]
+
+
+@pytest.mark.parametrize("registered", [None, "renamed"])
+async def test_outcome_of_an_unregistered_type_is_dropped_once(
+    registered: str | None,
+    engine: AsyncEngine,
+    agents: tuple[AuthAgent, AuthAgent],
+    outcomes: list[MessageOutcome],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    auth, _ = agents
+    queue = AgentMessageQueue(engine)
+    message = await queue.enqueue(auth.id, "test", {})
+    definitions = dict(agent_messages.registered_message_types())
+    if registered is None:
+        del definitions["test"]
+    else:
+        definitions["test"] = replace(definitions["test"], package=registered)
+    monkeypatch.setattr(agent_messages, "registered_message_types", lambda: definitions)
+    with caplog.at_level(logging.WARNING, logger=agent_messages.__name__):
+        await queue.confirm(auth, message.id, MessageConfirmation(status="done"))
+        await queue.maintain()
+        await queue.maintain()
+    assert not outcomes
+    assert [r.levelno for r in caplog.records] == [logging.WARNING]
+    assert caplog.records[0].exc_info is None
+    async with AsyncSession(engine) as session:
         assert await session.get(AgentMessageOutcomeOrm, message.id) is None

@@ -44,13 +44,15 @@ def require_memory(agent: AgentOrm) -> None:
 def current_error(agent: AgentOrm) -> MemoryErrorState | None:
     if agent.bucket_secret_id is None:
         return "bucket_unavailable"
-    if (
-        agent.memory_error == "bucket_unavailable"
-        and agent.memory_error_at
-        and datetime.now(UTC) - agent.memory_error_at >= timedelta(minutes=1)
-    ):
-        return None
     return agent.memory_error
+
+
+def bucket_recently_unavailable(agent: AgentOrm) -> bool:
+    return agent.bucket_secret_id is None or (
+        agent.memory_error == "bucket_unavailable"
+        and agent.memory_error_at is not None
+        and datetime.now(UTC) - agent.memory_error_at < timedelta(minutes=1)
+    )
 
 
 async def get_checkpoint(
@@ -128,8 +130,7 @@ async def pending_operation(
         message is None
         or message.agent_id != agent.id
         or message.confirmed_at is not None
-        or message.expires_at is None
-        or message.expires_at <= datetime.now(UTC)
+        or (message.handed_out_at is None and message.expires_at <= datetime.now(UTC))
     ):
         raise NotFoundError("Memory operation is no longer pending")
     return agent, message
@@ -213,6 +214,9 @@ class AgentMemoryRepository(RepositoryBase):
                 return
             agent.backup_schedule = schedule
             agent.advance_backup_schedule(datetime.now(UTC))
+            if agent.memory_error == "bucket_unavailable":
+                agent.memory_error = None
+                agent.memory_error_at = None
             if schedule is None and agent.memory_message_id is not None:
                 pending = await session.get(AgentMessageOrm, agent.memory_message_id)
                 if pending and pending.type == "memory backup":
@@ -235,7 +239,7 @@ class AgentMemoryRepository(RepositoryBase):
                     and not await agent_gateway.connected_agents([agent_id])
                 ):
                     raise ApplicationError("Agent is offline", 409)
-                if current_error(agent) == "bucket_unavailable":
+                if bucket_recently_unavailable(agent):
                     raise ApplicationError("Bucket unavailable", 409)
                 if (
                     checkpoint.harness != agent.harness

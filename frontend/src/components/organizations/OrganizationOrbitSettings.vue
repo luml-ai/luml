@@ -10,13 +10,17 @@
   >
     <div class="dialog-content">
       <p class="text">
-        Click Add members to add selected users and agents immediately. Role changes require Save
-        changes.
+        Click Add members to add selected {{ offersPeople ? 'users and agents' : 'agents' }}
+        immediately. Role changes require Save changes.
       </p>
       <div class="form">
         <AutoComplete
           v-model="searchModel"
-          placeholder="Search users and agents in organization"
+          :placeholder="
+            offersPeople
+              ? 'Search users and agents in organization'
+              : 'Search agents in organization'
+          "
           inputId="multiple-ac-1"
           multiple
           fluid
@@ -152,6 +156,7 @@ import { useOrbitAgentOptions } from '@/components/orbits/useOrbitAgentOptions'
 import { Dialog, AutoComplete, Button, useToast, Avatar, Select, useConfirm } from 'primevue'
 import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
 import { OrbitRoleEnum } from '../orbits/orbits.interfaces'
+import { OrganizationRoleEnum } from './organization.interfaces'
 import { deleteUserConfirmOptions } from '@/lib/primevue/data/confirm'
 import { useUserStore } from '@/stores/user'
 import { getErrorMessage } from '@/helpers/helpers'
@@ -201,6 +206,10 @@ const orbitName = ref('')
 const loading = ref(false)
 const initialOrbitMembers = ref<OrbitMember[]>([])
 const orbitMembers = ref<OrbitMember[]>([])
+// The organization's people list is admin-only; an orbit admin who is a plain member can add agents only.
+const offersPeople = computed(
+  () => organizationsStore.currentOrganization?.role !== OrganizationRoleEnum.member,
+)
 type MemberOption = Member | OrganizationAgent
 const searchModel = ref<MemberOption[]>([])
 const searchedMembers = ref<MemberOption[]>([])

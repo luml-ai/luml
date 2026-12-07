@@ -149,7 +149,7 @@ const hint = computed(() => {
   if (bucketError.value) return bucketError.value
   if (bucketsLoaded.value && !buckets.value.length)
     return 'Prisma needs a bucket. Add one in the Buckets tab.'
-  if (limit.value && limit.value.used >= limit.value.limit)
+  if (limit.value && (limit.value.used ?? 0) >= limit.value.limit)
     return 'This organization has reached its agent limit. Contact support to raise it.'
   return ''
 })

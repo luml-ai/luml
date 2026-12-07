@@ -5,6 +5,7 @@ import httpx2
 import pytest
 from websockets.asyncio.server import ServerConnection, serve
 
+from luml_prisma import gateway
 from luml_prisma.client import Identity, run
 from luml_prisma.gateway import gateway_grant
 from luml_prisma.harness import MockHarness
@@ -41,7 +42,7 @@ async def test_gateway_refreshes_setup_and_wakes_immediately(tmp_path: Path) -> 
                 return httpx2.Response(200, json={"name": next(setups)})
             if path == "/poll":
                 if refreshed_poll.is_set():
-                    return httpx2.Response(401)
+                    return httpx2.Response(401, json={"detail": "Not authenticated"})
                 if harness.setup == {"name": "current"}:
                     refreshed_poll.set()
                 initial_poll.set()
@@ -77,7 +78,7 @@ async def test_fallback_poll_continues_during_stalled_discovery(tmp_path: Path) 
             discovering.set()
             await never.wait()
         if request.url.path == "/poll" and discovering.is_set():
-            return httpx2.Response(403)
+            return httpx2.Response(401, json={"detail": "Not authenticated"})
         if request.url.path == "/setup":
             return httpx2.Response(200, json={})
         return httpx2.Response(204)
@@ -86,7 +87,7 @@ async def test_fallback_poll_continues_during_stalled_discovery(tmp_path: Path) 
     async with httpx2.AsyncClient(
         base_url=identity.platform_url, transport=httpx2.MockTransport(respond)
     ) as client:
-        with pytest.raises(ValueError, match="HTTP 403"):
+        with pytest.raises(ValueError, match="HTTP 401"):
             await asyncio.wait_for(
                 run(
                     client,
@@ -114,3 +115,31 @@ async def test_fallback_poll_continues_during_stalled_discovery(tmp_path: Path) 
 def test_invalid_or_insecure_gateway_grants_are_rejected(grant: object) -> None:
     with pytest.raises(ValueError, match="gateway"):
         gateway_grant(grant, "Bearer pair_forever")
+
+
+async def test_gateway_reconnects_with_jittered_backoff_independent_of_polling(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    jitter_ranges: list[tuple[float, float]] = []
+    delays: list[float] = []
+
+    def uniform(low: float, high: float) -> float:
+        jitter_ranges.append((low, high))
+        return high / 2
+
+    async def sleep(seconds: float) -> None:
+        delays.append(seconds)
+        if len(delays) == 9:
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(gateway.random, "uniform", uniform)
+    monkeypatch.setattr(gateway.asyncio, "sleep", sleep)
+    async with httpx2.AsyncClient(
+        base_url="https://platform.example",
+        transport=httpx2.MockTransport(lambda _: httpx2.Response(503)),
+    ) as client:
+        with pytest.raises(asyncio.CancelledError):
+            await gateway.listen(client, asyncio.Event(), asyncio.Event())
+    ceilings = [1, 2, 4, 8, 16, 32, 60, 60, 60]
+    assert jitter_ranges == [(0, ceiling) for ceiling in ceilings]
+    assert delays == [ceiling / 2 for ceiling in ceilings]

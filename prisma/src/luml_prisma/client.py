@@ -7,7 +7,7 @@ import math
 import os
 import re
 from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Self
@@ -22,12 +22,17 @@ from luml_prisma.messages import MessageQueue, check_response
 from luml_prisma.updates import remember_release, resume_release
 
 logger = logging.getLogger(__name__)
+ANOTHER_AGENT = (
+    "This data directory holds another agent. "
+    "Use a separate data directory for each agent and platform"
+)
 
 
 @dataclass(frozen=True)
 class Identity:
     platform_url: str
     key: str = field(repr=False)
+    agent_id: UUID | None = None
 
     def __post_init__(self) -> None:
         url = httpx2.URL(self.platform_url)
@@ -76,22 +81,69 @@ class Identity:
             isinstance(data.get(name), str) for name in ("platform_url", "key")
         ):
             raise ValueError("Invalid stored agent identity")
-        return cls(data["platform_url"], data["key"])
+        agent_id = data.get("agent_id")
+        if agent_id is not None and not isinstance(agent_id, str):
+            raise ValueError("Invalid stored agent identity")
+        return cls(
+            data["platform_url"],
+            data["key"],
+            None if agent_id is None else UUID(agent_id),
+        )
+
+    def same_agent(self, other: "Identity") -> bool:
+        return self.platform_url == other.platform_url and (
+            self.key == other.key
+            or (self.agent_id is not None and self.agent_id == other.agent_id)
+        )
 
     def save(self, path: Path) -> None:
-        if self.load(path) == self:
+        saved = self.load(path)
+        if saved == self:
             return
-        # Publish a complete, owner-only file without replacing another agent's key.
+        # Publish a complete, owner-only file and replace only this agent's own key.
         with NamedTemporaryFile(mode="w", dir=path.parent, delete_on_close=False) as f:
-            json.dump({"platform_url": self.platform_url, "key": self.key}, f)
+            json.dump(
+                {
+                    "platform_url": self.platform_url,
+                    "key": self.key,
+                    "agent_id": None if self.agent_id is None else str(self.agent_id),
+                },
+                f,
+            )
             f.close()
-            try:
-                os.link(f.name, path)
-            except FileExistsError:
-                if self.load(path) != self:
-                    raise ValueError(
-                        "This directory already holds another agent"
-                    ) from None
+            if saved is None:
+                try:
+                    os.link(f.name, path)
+                    return
+                except FileExistsError:
+                    saved = self.load(path)
+            if saved is None or not saved.same_agent(self):
+                raise ValueError(ANOTHER_AGENT)
+            os.replace(f.name, path)
+
+
+def _agent_id(response: httpx2.Response) -> UUID | None:
+    try:
+        return UUID(response.json()["id"])
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+        return None
+
+
+async def pair(
+    client: httpx2.AsyncClient, harness: MockHarness, identity: Identity, path: Path
+) -> Identity:
+    saved = Identity.load(path)
+    if saved and saved.agent_id and saved.key != identity.key:
+        # A key of another agent that is already paired is refused before the pair
+        # call would overwrite that agent's declaration.
+        current = await client.get("setup")
+        if current.status_code == 200 and _agent_id(current) != saved.agent_id:
+            raise ValueError(ANOTHER_AGENT)
+    response = await client.post("pair", json=harness.declaration())
+    check_response(response)
+    paired = replace(identity, agent_id=_agent_id(response))
+    paired.save(path)
+    return paired
 
 
 async def run(
@@ -116,16 +168,12 @@ async def run(
                 wake.clear()
                 try:
                     if not paired:
-                        response = await client.post("pair", json=harness.declaration())
-                        check_response(response)
-                        identity.save(path)
+                        identity = await pair(client, harness, identity, path)
                         harness.identity = identity
                         refresh.set()
                         logger.info("Paired with the platform")
                     if gateway is None:
-                        gateway = tasks.create_task(
-                            listen(client, wake, refresh, poll_interval)
-                        )
+                        gateway = tasks.create_task(listen(client, wake, refresh))
                     if refresh.is_set():
                         refresh.clear()
                         await queue.fetch_setup()
@@ -200,10 +248,12 @@ def main() -> None:
         identity = Identity(
             platform.rstrip("/"), key or getpass.getpass("Pairing key: ")
         )
-        if saved and saved != identity:
-            raise ValueError(
-                "Use a separate data directory for each agent and platform"
-            )
+        # A new key for the saved agent (after Re-pair) is checked when it pairs.
+        if saved and (
+            saved.platform_url != identity.platform_url
+            or (saved.key != identity.key and saved.agent_id is None)
+        ):
+            raise ValueError(ANOTHER_AGENT)
         args.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         harness = MockHarness(args.harness_name, capabilities, args.data_dir / "memory")
         asyncio.run(start(identity, path, harness, args.poll_interval))

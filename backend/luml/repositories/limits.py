@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -9,7 +10,11 @@ from uuid import UUID
 from sqlalchemy import Select, SQLColumnExpression, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from luml.infra.exceptions import NotFoundError, OrganizationLimitReachedError
+from luml.infra.exceptions import (
+    ApplicationError,
+    NotFoundError,
+    OrganizationLimitReachedError,
+)
 from luml.models import (
     AgentOrm,
     ArtifactOrm,
@@ -25,6 +30,8 @@ from luml.models import (
 )
 from luml.models.live_session import live_session_unended
 from luml.schemas.organization import OrganizationLimitUsage
+
+logger = logging.getLogger(__name__)
 
 
 class OrganizationResource(StrEnum):
@@ -56,10 +63,18 @@ class RegisteredLimit:
         organization_id: UUID,
         overrides: dict[str, int],
     ) -> OrganizationLimitUsage:
+        try:
+            async with session.begin_nested():
+                used = await self.count_used(session, organization_id)
+            if type(used) is not int or used < 0:
+                raise TypeError(f"Usage must be a nonnegative integer, not {used!r}")
+        except Exception:
+            logger.exception("Could not count usage of organization limit %r", name)
+            used = None
         return OrganizationLimitUsage(
             name=name,
             label=self.label,
-            used=await self.count_used(session, organization_id),
+            used=used,
             limit=overrides.get(name, self.default),
         )
 
@@ -71,19 +86,19 @@ def registered_limits() -> Mapping[str, RegisteredLimit]:
         "agents": RegisteredLimit("agents limit per organization", 1, _count_agents)
     }
     for entry in entry_points(group="luml.organization_limits"):
-        if (
-            not entry.name.strip()
-            or entry.name in definitions
-            or entry.name in OrganizationResource
-        ):
-            raise ValueError(
-                f"Invalid or duplicate organization limit name: {entry.name!r}"
-            )
-        definition = entry.load()
-        if not isinstance(definition, RegisteredLimit):
-            raise TypeError(
-                f"Organization limit {entry.name!r} must be a RegisteredLimit"
-            )
+        try:
+            if (
+                not entry.name.strip()
+                or entry.name in definitions
+                or entry.name in OrganizationResource
+            ):
+                raise ValueError("invalid or duplicate name")
+            definition = entry.load()
+            if not isinstance(definition, RegisteredLimit):
+                raise TypeError("not a RegisteredLimit")
+        except Exception:
+            logger.exception("Skipped organization limit %r", entry.name)
+            continue
         definitions[entry.name] = definition
     return definitions
 
@@ -112,6 +127,8 @@ async def reserve_registered_organization_slot(
     if overrides is None:
         raise NotFoundError("Organization not found")
     usage = await definition.usage(name, session, organization_id, overrides)
+    if usage.used is None:
+        raise ApplicationError(f"Could not check the limit: {usage.label}", 503)
     if usage.used >= usage.limit:
         raise OrganizationLimitReachedError(
             f"Organization limit reached: {usage.label}"

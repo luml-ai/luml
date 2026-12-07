@@ -3,10 +3,9 @@ import hashlib
 import hmac
 import logging
 import os
-import shutil
 import socket
-import subprocess
 import sys
+from base64 import urlsafe_b64encode
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import replace
@@ -14,6 +13,7 @@ from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock
 from uuid import UUID, uuid7
+from zipfile import ZipFile
 
 import pytest
 import uvicorn
@@ -1108,46 +1108,51 @@ async def test_package_message_reaches_live_client_and_is_confirmed(
 
 
 def build_release_wheel(tmp_path: Path, version: str, release_state: str) -> Path:
-    project = tmp_path / f"release-{version}"
-    source = Path(__file__).resolve().parents[4] / "prisma" / "src"
-    shutil.copytree(
-        source, project / "src", ignore=shutil.ignore_patterns("__pycache__")
-    )
-    package = project / "src/luml_prisma"
-    (package / "version.py").write_text(f'__version__ = "{version}"\n')
+    # Written directly so that no build backend has to be cached or downloaded.
+    source = Path(__file__).resolve().parents[4] / "prisma/src/luml_prisma"
+    files = {
+        f"luml_prisma/{path.relative_to(source)}": path.read_bytes()
+        for path in sorted(source.rglob("*"))
+        if path.is_file() and "__pycache__" not in path.parts
+    }
+    files["luml_prisma/version.py"] = f'__version__ = "{version}"\n'.encode()
     if release_state == "broken-import":
-        (package / "client.py").write_text(
-            'raise ImportError("Invalid test release")\n'
-        )
+        files["luml_prisma/client.py"] = b'raise ImportError("Invalid test release")\n'
     elif release_state == "broken-start":
-        (package / "client.py").write_text(
-            "import argparse\n\n"
-            "def main() -> None:\n"
-            "    argparse.ArgumentParser().parse_known_args()\n"
-            '    raise RuntimeError("The test release could not start: '
-            'pair_sensitive")\n'
+        files["luml_prisma/client.py"] = (
+            b"import argparse\n\n"
+            b"def main() -> None:\n"
+            b"    argparse.ArgumentParser().parse_known_args()\n"
+            b'    raise RuntimeError("The test release could not start: '
+            b'pair_sensitive")\n'
         )
     elif release_state == "early-return":
-        (package / "client.py").write_text("def main() -> None:\n    return\n")
-    (project / "pyproject.toml").write_text(
-        f'[project]\nname = "luml-prisma"\nversion = "{version}"\n'
-        '[project.scripts]\nluml-prisma = "luml_prisma.client:main"\n'
-        '[build-system]\nrequires = ["uv_build"]\nbuild-backend = "uv_build"\n'
+        files["luml_prisma/client.py"] = b"def main() -> None:\n    return\n"
+    dist_info = f"luml_prisma-{version}.dist-info"
+    files[f"{dist_info}/METADATA"] = (
+        f"Metadata-Version: 2.1\nName: luml-prisma\nVersion: {version}\n".encode()
     )
+    files[f"{dist_info}/WHEEL"] = (
+        b"Wheel-Version: 1.0\nGenerator: luml-tests\n"
+        b"Root-Is-Purelib: true\nTag: py3-none-any\n"
+    )
+    files[f"{dist_info}/entry_points.txt"] = (
+        b"[console_scripts]\nluml-prisma = luml_prisma.client:main\n"
+    )
+    record = [
+        f"{name},sha256="
+        f"{urlsafe_b64encode(hashlib.sha256(data).digest()).decode().rstrip('=')},"
+        f"{len(data)}\n"
+        for name, data in files.items()
+    ]
+    files[f"{dist_info}/RECORD"] = "".join(
+        [*record, f"{dist_info}/RECORD,,\n"]
+    ).encode()
     wheels = tmp_path / "wheels"
-    subprocess.run(
-        [
-            "uv",
-            "build",
-            "--no-config",
-            "--offline",
-            "--wheel",
-            "--out-dir",
-            str(wheels),
-        ],
-        cwd=project,
-        check=True,
-    )
+    wheels.mkdir(exist_ok=True)
+    with ZipFile(wheels / f"luml_prisma-{version}-py3-none-any.whl", "w") as wheel:
+        for name, data in files.items():
+            wheel.writestr(name, data)
     # The project from which Prisma runs does not configure the client's installer.
     (tmp_path / "uv.toml").write_text('required-version = "<0.0.1"\n')
     return wheels

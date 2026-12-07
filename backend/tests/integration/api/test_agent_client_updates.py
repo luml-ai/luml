@@ -246,7 +246,7 @@ async def test_busy_agent_can_finish_a_picked_up_update_after_its_original_deadl
     await client.post(path + "/update-client", json=RELEASE)
     poll = "/agents/v1/poll"
     [message] = (await client.post(poll, headers=worker)).json()
-    future = datetime.now(UTC) + timedelta(days=2)
+    future = datetime.now(UTC)
 
     class Later:
         @staticmethod
@@ -254,8 +254,10 @@ async def test_busy_agent_can_finish_a_picked_up_update_after_its_original_deadl
             return future
 
     monkeypatch.setattr(agent_messages, "datetime", Later)
-    await AgentMessageQueue(engine).maintain()
-    assert (await client.post(poll, headers=worker)).json() == [message]
+    for _ in range(3):
+        future += timedelta(hours=20)
+        await AgentMessageQueue(engine).maintain()
+        assert (await client.post(poll, headers=worker)).json() == [message]
     assert (await client.get(path)).json()["client_update"]["status"] == "updating"
     await pair(client, worker, RELEASE["version"])
     response = await client.post(
@@ -265,3 +267,36 @@ async def test_busy_agent_can_finish_a_picked_up_update_after_its_original_deadl
     )
     assert response.status_code == 204
     assert (await client.get(path)).json()["client_update"] is None
+
+
+async def test_update_fails_when_the_agent_stops_polling_after_picking_it_up(
+    client: AsyncClient,
+    agent: UpdateAgent,
+    engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path, worker = agent
+    await pair(client, worker)
+    await client.post(path + "/update-client", json=RELEASE)
+    [message] = (await client.post("/agents/v1/poll", headers=worker)).json()
+    future = datetime.now(UTC) + timedelta(days=2)
+
+    class Later:
+        @staticmethod
+        def now(tz: tzinfo | None = None) -> datetime:
+            return future
+
+    monkeypatch.setattr(agent_messages, "datetime", Later)
+    await AgentMessageQueue(engine).maintain()
+    assert (await client.get(path)).json()["client_update"] == {
+        "status": "failed",
+        "version": RELEASE["version"],
+        "reason": agent_messages.STOPPED_RESPONDING,
+    }
+    assert (
+        await client.post(
+            f"/agents/v1/messages/{message['id']}/confirm",
+            headers=worker,
+            json={"status": "done"},
+        )
+    ).status_code == 404

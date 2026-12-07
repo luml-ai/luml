@@ -114,6 +114,24 @@ describe('OrganizationPage', () => {
     expect(card.findAllComponents(UiCircleProgress)[0].props('progress')).toBeCloseTo(200 / 3)
   })
 
+  it('shows a package row whose usage is unknown without a number', async () => {
+    const store = useOrganizationStore()
+    vi.mocked(api.getOrganization).mockResolvedValue({
+      id: organizationB.id,
+      members: [],
+      invites: [],
+      orbits: [],
+      usage_limits: [{ name: 'reports', label: 'reports per month', used: null, limit: 5 }],
+    } as never)
+    vi.mocked(api.getOrganizations).mockResolvedValue([organizationB])
+    await store.getAvailableOrganizations()
+    wrapper = mountPage(true)
+    await flushPromises()
+    const card = wrapper.getComponent(OrganizationLimits)
+    expect(card.text()).toContain('–/5')
+    expect(card.getComponent(UiCircleProgress).props('progress')).toBe(0)
+  })
+
   it('loads the URL organization orbits when reloaded before the organization list resolves', async () => {
     LocalStorageService.set('currentOrganizationId', organizationA.id)
     let resolveOrganizations!: (value: Organization[]) => void

@@ -7,11 +7,13 @@
     <div class="items">
       <div v-for="row in rows" :key="row.name" class="item">
         <UiCircleProgress
-          :progress="row.limit ? Math.min(100, (row.used / row.limit) * 100) : row.used ? 100 : 0"
+          :progress="
+            row.limit ? Math.min(100, ((row.used ?? 0) / row.limit) * 100) : row.used ? 100 : 0
+          "
           class="progress"
         />
         <div class="item-content">
-          <div class="item-values">{{ row.used }}/{{ row.limit }}</div>
+          <div class="item-values">{{ row.used ?? '–' }}/{{ row.limit }}</div>
           <div class="item-label">{{ row.label }}</div>
           <div v-if="row.name === 'members' && pendingInvites" class="item-label">
             Includes {{ pendingInvites }} pending {{ pendingInvites === 1 ? 'invite' : 'invites' }}

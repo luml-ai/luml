@@ -136,7 +136,7 @@ export interface CreateOrganizationResponse {
 export interface OrganizationLimitUsage {
   name: string
   label: string
-  used: number
+  used: number | null
   limit: number
 }
 

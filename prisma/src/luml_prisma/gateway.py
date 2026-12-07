@@ -1,10 +1,13 @@
 import asyncio
 import logging
+import random
 
 import httpx2
 from websockets.asyncio.client import connect
 
 logger = logging.getLogger(__name__)
+FIRST_RECONNECT_SECONDS = 1.0
+MAX_RECONNECT_SECONDS = 60.0
 
 
 def gateway_grant(data: object, platform_authorization: str | None) -> tuple[str, str]:
@@ -38,8 +41,8 @@ async def listen(
     client: httpx2.AsyncClient,
     wake: asyncio.Event,
     reconnect: asyncio.Event,
-    interval: float,
 ) -> None:
+    delay = FIRST_RECONNECT_SECONDS
     while True:
         try:
             response = await client.get("gateway")
@@ -55,9 +58,12 @@ async def listen(
                 ) as socket:
                     reconnect.set()
                     wake.set()
+                    delay = FIRST_RECONNECT_SECONDS
                     async for frame in socket:
                         if frame == "wake":
                             wake.set()
         except Exception:
             logger.warning("Wake-up gateway unavailable. Continuing to poll.")
-        await asyncio.sleep(interval)
+        # Full jitter spreads the reconnects of all clients after a gateway restart.
+        await asyncio.sleep(random.uniform(0, delay))
+        delay = min(delay * 2, MAX_RECONNECT_SECONDS)

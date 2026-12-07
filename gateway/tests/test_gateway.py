@@ -1,15 +1,18 @@
-from collections.abc import Iterator
+import asyncio
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from unittest.mock import AsyncMock
 from uuid import UUID
 
+import httpx2
 import jwt
 import pytest
 from fastapi import WebSocket
 from fastapi.testclient import TestClient
 from fastapi.websockets import WebSocketDisconnect
 
-from luml_agent_gateway.app import create_app
+from luml_agent_gateway.app import _identity_active, create_app
 
 SECRET = "shared-platform-secret-for-gateway-tests"
 PLATFORM = {"Authorization": f"Bearer {SECRET}"}
@@ -217,3 +220,89 @@ def test_reconnect_keeps_both_sockets_until_each_disconnects(client: TestClient)
 @pytest.mark.parametrize("body", [["bad-uuid"], {"ids": []}, None])
 def test_presence_requires_an_array_of_agent_ids(client: TestClient, body: object) -> None:
     assert client.post("/presence", json=body, headers=PLATFORM).status_code == 422
+
+
+PlatformAnswer = Callable[[httpx2.Request], httpx2.Response]
+
+
+def answer(status: int) -> PlatformAnswer:
+    return lambda request: httpx2.Response(status)
+
+
+def too_slow(request: httpx2.Request) -> httpx2.Response:
+    raise httpx2.ReadTimeout("platform too slow", request=request)
+
+
+def unreachable(request: httpx2.Request) -> httpx2.Response:
+    raise httpx2.ConnectError("platform restarting", request=request)
+
+
+def stand_in_platform(monkeypatch: pytest.MonkeyPatch, answers: list[PlatformAnswer]) -> list[str]:
+    """Answer the gateway's identity checks in order; returns the requested paths."""
+    requested: list[str] = []
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        requested.append(request.url.path)
+        return answers[min(len(requested), len(answers)) - 1](request)
+
+    client = partial(httpx2.AsyncClient, transport=httpx2.MockTransport(handle))
+    monkeypatch.setattr("luml_agent_gateway.app.httpx2.AsyncClient", client)
+    return requested
+
+
+@pytest.fixture
+def platform_client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+    monkeypatch.setenv("AGENT_GATEWAY_SECRET", SECRET)
+    with TestClient(create_app()) as api:
+        yield api
+
+
+@pytest.mark.parametrize(
+    ("platform", "expected"),
+    [
+        (answer(204), True),
+        (answer(404), False),
+        (answer(500), None),
+        (answer(503), None),
+        (too_slow, None),
+        (unreachable, None),
+    ],
+)
+def test_identity_check_tells_revoked_from_no_answer(
+    monkeypatch: pytest.MonkeyPatch, platform: PlatformAnswer, expected: bool | None
+) -> None:
+    requested = stand_in_platform(monkeypatch, [platform])
+    check = _identity_active("https://platform.example", AGENT, PAIRING, SECRET)
+    assert asyncio.run(check) is expected
+    assert requested == [f"/agents/v1/gateway/identities/{AGENT}"]
+
+
+def test_socket_survives_platform_outage_until_identity_is_revoked(
+    platform_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    platform = [answer(204), answer(503), too_slow, unreachable, answer(500), answer(404)]
+    requested = stand_in_platform(monkeypatch, platform)
+    monkeypatch.setattr("luml_agent_gateway.app.IDENTITY_RECHECK_SECONDS", 0)
+    with platform_client.websocket_connect("/connect", headers=agent_headers()) as socket:
+        with pytest.raises(WebSocketDisconnect) as closed:
+            socket.receive_text()
+        assert closed.value.code == 1008
+    assert len(requested) == len(platform)
+
+
+@pytest.mark.parametrize(
+    ("platform", "code"), [(answer(404), 1008), (answer(503), 1013), (too_slow, 1013)]
+)
+def test_handshake_close_code_tells_revoked_from_no_answer(
+    platform_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    platform: PlatformAnswer,
+    code: int,
+) -> None:
+    stand_in_platform(monkeypatch, [platform])
+    with (
+        pytest.raises(WebSocketDisconnect) as closed,
+        platform_client.websocket_connect("/connect", headers=agent_headers()),
+    ):
+        pytest.fail("an unconfirmed identity was admitted")
+    assert closed.value.code == code

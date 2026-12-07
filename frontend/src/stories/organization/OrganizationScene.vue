@@ -58,7 +58,7 @@ const profileId = computed(() =>
 )
 const ready = ref(false)
 const memberLimitReached = computed(() =>
-  orgStore.usageLimits.some((row) => row.name === 'members' && row.used >= row.limit),
+  orgStore.usageLimits.some((row) => row.name === 'members' && (row.used ?? 0) >= row.limit),
 )
 let keyNumber = 0
 function pairingKey(agent: OrganizationAgent): AgentPairingResponse {

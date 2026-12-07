@@ -97,6 +97,23 @@ it('allows orbit admins to select a paired agent by identity with no organizatio
   expect(picker.props('modelValue')).toEqual([])
 })
 
+it.each([
+  [true, 'Search agents in organization', 'add selected agents immediately'],
+  [false, 'Search users and agents in organization', 'add selected users and agents immediately'],
+])(
+  'offers people in the search only to organization admins (orbit admin: %s)',
+  async (orbitAdmin, placeholder, intro) => {
+    const { global } = setup(orbitAdmin)
+    const wrapper = mount(OrganizationOrbitSettings, {
+      props: { visible: true, orbitId: orbit.id },
+      global,
+    })
+    await flushPromises()
+    expect(wrapper.getComponent(AutoComplete).attributes('placeholder')).toBe(placeholder)
+    expect(wrapper.get('.text').text().replace(/\s+/g, ' ')).toContain(intro)
+  },
+)
+
 it('renders people without a display name and finds agents alongside them', async () => {
   const { orgStore, store, global } = setup()
   const member = structuredClone(existingMember)

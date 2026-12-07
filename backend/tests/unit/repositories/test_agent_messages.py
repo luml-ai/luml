@@ -1,3 +1,4 @@
+import logging
 from datetime import timedelta
 from importlib.metadata import EntryPoint
 from uuid import uuid7
@@ -33,22 +34,27 @@ def test_installed_package_registers_message_type(
     assert definitions["setup changed"].replace
 
 
-@pytest.mark.parametrize(
-    ("name", "export", "error"),
-    [
-        ("setup changed", "extension", ValueError),
-        ("test", "record", TypeError),
-    ],
-)
-def test_registration_rejects_duplicate_or_invalid_definitions(
-    monkeypatch: pytest.MonkeyPatch, name: str, export: str, error: type[Exception]
+def test_broken_message_types_are_skipped(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     def entries(group: str) -> list[EntryPoint]:
-        return [EntryPoint(name=name, value=f"{__name__}:{export}", group=group)]
+        exports = [
+            ("setup changed", f"{__name__}:extension"),
+            ("invalid", f"{__name__}:record"),
+            ("missing", "tests.missing_package:extension"),
+            ("test extension", f"{__name__}:extension"),
+        ]
+        return [EntryPoint(name=n, value=v, group=group) for n, v in exports]
 
     monkeypatch.setattr(agent_messages, "entry_points", entries)
-    with pytest.raises(error, match=name):
-        agent_messages.registered_message_types.__wrapped__()
+    with caplog.at_level(logging.ERROR, logger=agent_messages.__name__):
+        definitions = agent_messages.registered_message_types.__wrapped__()
+    assert definitions["test extension"] is extension
+    assert definitions["setup changed"].package == "luml"
+    assert {"update", "memory backup", "memory restore"} <= definitions.keys()
+    assert not {"invalid", "missing"} & definitions.keys()
+    skipped = [record.args for record in caplog.records]
+    assert skipped == [("setup changed",), ("invalid",), ("missing",)]
 
 
 @pytest.mark.parametrize(("package", "lifetime"), [("", 1), ("test", 0), ("test", -1)])

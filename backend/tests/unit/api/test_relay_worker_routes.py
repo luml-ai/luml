@@ -96,8 +96,9 @@ class TestRelayWorkerRoutes:
         response = client.post(GRANTS_PATH, json={"grant_id": str(GRANT_ID)})
 
         assert response.status_code == 200
-        assert mock_check.await_args is not None
-        assert mock_check.await_args.args == (RELAY_ID, GRANT_ID)
+        mock_check.assert_awaited_once_with(
+            RELAY_ID, GRANT_ID, supports_work_sessions=False
+        )
 
     @patch(f"{HANDLER}.report", new_callable=AsyncMock)
     def test_report_records_the_connected_agents_of_the_calling_relay(

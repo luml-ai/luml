@@ -223,7 +223,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     const response = await api.agents.create(organizationId, payload)
     if (organizationDetails.value?.id === organizationId) {
       const row = organizationDetails.value.usage_limits.find((row) => row.name === 'agents')
-      if (row) row.used++
+      if (row && row.used !== null) row.used++
     }
     return response
   }

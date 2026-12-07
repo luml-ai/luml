@@ -1,9 +1,13 @@
 import asyncio
+import grp
 import json
 import os
+import pwd
+import stat
 import sys
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 from uuid import UUID
 
@@ -260,7 +264,7 @@ def test_only_running_agent_release_is_selected_for_subsequent_starts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     first, second = tmp_path / "first", tmp_path / "second"
-    version = f"{updates.__version__}.0"
+    version = f"{updates.__version__}.1"
     release = first / "releases" / version
     release.parent.mkdir(mode=0o700, parents=True)
     release.mkdir()
@@ -331,19 +335,53 @@ async def test_failed_first_poll_preserves_previously_active_release(
     def respond(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/setup":
             return httpx2.Response(200, json={"role": "Current"})
-        return httpx2.Response(403 if request.url.path == "/poll" else 204)
+        if request.url.path == "/poll":
+            return httpx2.Response(401, json={"detail": "Not authenticated"})
+        return httpx2.Response(204)
 
     async with httpx2.AsyncClient(
         base_url=identity.platform_url, transport=httpx2.MockTransport(respond)
     ) as client:
-        with pytest.raises(ValueError, match="HTTP 403"):
+        with pytest.raises(ValueError, match="HTTP 401"):
             await run(client, harness, identity, tmp_path / "identity.json")
     assert harness.setup == {"role": "Current"}
     assert (releases / "active").read_text() == "1.0"
 
 
+def use_group(
+    monkeypatch: pytest.MonkeyPatch, members: list[str], *, own: bool = True
+) -> None:
+    monkeypatch.setattr(
+        grp, "getgrgid", lambda gid: SimpleNamespace(gr_name="agent", gr_mem=members)
+    )
+    monkeypatch.setattr(pwd, "getpwuid", lambda uid: SimpleNamespace(pw_name="agent"))
+    if not own:
+        monkeypatch.setattr(os, "getegid", lambda: -1)
+
+
+def test_update_accepts_group_writable_directories_of_a_private_group(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_group(monkeypatch, ["agent"])
+    data = tmp_path / "home/.luml/prisma/client"
+    data.mkdir(parents=True)
+    for directory in (tmp_path / "home", tmp_path / "home/.luml", data):
+        directory.chmod(0o775)
+    assert updates._release_store(data, create=True) == data / "releases"
+    assert stat.S_IMODE((data / "releases").stat().st_mode) == 0o700
+
+
 @pytest.mark.parametrize(
-    "unsafe", ["ancestor", "data", "releases", "store-link", "release-link"]
+    "unsafe",
+    [
+        "ancestor",
+        "data",
+        "shared-group",
+        "foreign-group",
+        "releases",
+        "store-link",
+        "release-link",
+    ],
 )
 def test_restart_refuses_a_release_replaceable_by_other_users(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unsafe: str
@@ -354,13 +392,22 @@ def test_restart_refuses_a_release_replaceable_by_other_users(
     releases.mkdir(mode=0o700)
     version = "1.0"
     (releases / "active").write_text(version)
+    use_group(
+        monkeypatch,
+        ["agent", "other"] if unsafe == "shared-group" else [],
+        own=unsafe != "foreign-group",
+    )
     if unsafe == "store-link":
         releases.rename(tmp_path / "shared")
         releases.symlink_to(tmp_path / "shared", target_is_directory=True)
     elif unsafe == "release-link":
         (releases / version).symlink_to(tmp_path, target_is_directory=True)
+    elif unsafe in {"ancestor", "data"}:
+        {"ancestor": tmp_path, "data": data}[unsafe].chmod(0o777)
+    elif unsafe == "releases":
+        releases.chmod(0o770)
     else:
-        {"ancestor": tmp_path, "data": data, "releases": releases}[unsafe].chmod(0o770)
+        data.chmod(0o770)
     launch = Mock()
     monkeypatch.setattr(updates, "_launch", launch)
     updates.resume_release(data)
@@ -408,3 +455,102 @@ async def test_installer_failure_confirms_a_bounded_reason_without_credentials(
     assert len(reason) <= 2048
     for secret in ("user:private", "token=secret", "pair_sensitive"):
         assert secret not in reason
+
+
+@pytest.mark.parametrize(("active", "launched"), [("0.1", False), ("99.0", True)])
+def test_staged_release_is_resumed_only_when_newer_than_the_installed_client(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, active: str, launched: bool
+) -> None:
+    releases = tmp_path / "releases"
+    releases.mkdir(mode=0o700)
+    (releases / "active").write_text(active)
+    (releases / updates.__version__).mkdir()
+    (releases / "previous").write_text(updates.__version__)
+    launch = Mock()
+    monkeypatch.setattr(updates, "_launch", launch)
+    updates.resume_release(tmp_path)
+    assert launch.called == launched
+
+
+def staged_release(tmp_path: Path, version: str, client_source: str) -> Path:
+    release = tmp_path / "releases" / version
+    package = release / "luml_prisma"
+    package.mkdir(parents=True)
+    (package / "__init__.py").touch()
+    (package / "client.py").write_text(client_source)
+    (package / "version.py").write_text(f"__version__ = '{version}'")
+    metadata = release / f"luml_prisma-{version}.dist-info"
+    metadata.mkdir()
+    (metadata / "METADATA").write_text(f"Name: luml-prisma\nVersion: {version}\n")
+    original = tmp_path / "base/luml_prisma"
+    original.mkdir(parents=True)
+    (original / "__init__.py").touch()
+    (original / "client.py").write_text(
+        "import os, sys\n"
+        "from pathlib import Path\n"
+        "Path(sys.argv[1]).write_text("
+        "os.environ.get('LUML_PRISMA_UPDATE_REASON', 'restarted'))"
+    )
+    return release
+
+
+@pytest.mark.parametrize(
+    ("client_source", "rolled_back"),
+    [
+        (
+            "import argparse\n"
+            "def main():\n"
+            "    argparse.ArgumentParser().exit(1, 'Platform refused the key\\n')\n",
+            False,
+        ),
+        ("def main():\n    raise RuntimeError('broken')\n", True),
+    ],
+    ids=["client-exit", "crash"],
+)
+async def test_restart_keeps_the_release_unless_the_release_itself_fails(
+    tmp_path: Path, client_source: str, rolled_back: bool
+) -> None:
+    release = staged_release(tmp_path, "2.0", client_source)
+    releases = release.parent
+    (releases / "active").write_text("2.0")
+    (releases / "previous").write_text("1.0")
+    receipt = tmp_path / "receipt"
+    process = await asyncio.create_subprocess_exec(
+        *updates._launch_args(release, "2.0", "resume", [str(receipt)]),
+        env={**os.environ, "PYTHONPATH": str(tmp_path / "base")},
+    )
+    assert await process.wait() == (0 if rolled_back else 1)
+    assert (releases / "active").read_text() == ("1.0" if rolled_back else "2.0")
+    assert receipt.exists() == rolled_back
+
+
+async def test_update_that_does_not_start_in_time_falls_back(tmp_path: Path) -> None:
+    release = staged_release(
+        tmp_path,
+        "2.0",
+        "import threading\ndef main():\n    threading.Event().wait()\n",
+    )
+    launcher = Path(updates.__file__).with_name("_launch.py")
+    deadline_zero = (
+        "import importlib.util\n"
+        f"spec = importlib.util.spec_from_file_location('launch', {str(launcher)!r})\n"
+        "launch = importlib.util.module_from_spec(spec)\n"
+        "spec.loader.exec_module(launch)\n"
+        "launch.STARTUP_DEADLINE_SECONDS = 0\n"
+        "launch.main()\n"
+    )
+    receipt = tmp_path / "receipt"
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-P",
+        "-c",
+        deadline_zero,
+        str(release),
+        "2.0",
+        str(UUID(int=77)),
+        str(receipt),
+        env={**os.environ, "PYTHONPATH": str(tmp_path / "base")},
+    )
+    async with asyncio.timeout(20):
+        assert await process.wait() == 0
+    assert "did not start within 0 seconds" in receipt.read_text()

@@ -517,3 +517,144 @@ async def test_scheduled_backup_and_restore_transfer_only_between_client_and_buc
         assert downloads[0] != uploads[0]
         assert downloads[0] not in objects
         assert any(len(content) == checkpoint["size"] for content in objects.values())
+
+
+@pytest.mark.parametrize("action", ["confirm", "re-pair", "retire", "delete"])
+async def test_granted_restore_cleanup_does_not_need_the_bucket(
+    action: str,
+    client: AsyncClient,
+    memory_agent: MemoryAgent,
+    engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    profile, _, worker = memory_agent
+    await client.post(
+        "/agents/v1/pair", headers=worker, json=test_agents.MOCK_DECLARATION
+    )
+    agent_id = UUID(profile.rsplit("/", 1)[1])
+    checkpoint_id = uuid4()
+    async with AsyncSession(engine) as session, session.begin():
+        session.add(
+            AgentCheckpointOrm(
+                id=checkpoint_id,
+                agent_id=agent_id,
+                size=1,
+                sha256="a" * 64,
+                harness="mock",
+            )
+        )
+    monkeypatch.setattr(S3Client, "copy_object", Mock())
+    restore = f"{profile}/memory/{checkpoint_id}/restore"
+    assert (await client.post(restore, json={})).is_success
+    [message] = (await client.post("/agents/v1/poll", headers=worker)).json()
+    assert (
+        await client.post(f"/agents/v1/memory/{message['id']}/transfer", headers=worker)
+    ).is_success
+    monkeypatch.setattr(
+        S3Client, "delete_object", Mock(side_effect=OSError("Access denied"))
+    )
+    if action == "confirm":
+        assert (
+            await client.post(
+                f"/agents/v1/messages/{message['id']}/confirm",
+                headers=worker,
+                json={"status": "done"},
+            )
+        ).is_success
+        assert (await client.get(profile + "/memory")).json()["pending"] is False
+        assert (await client.post(restore, json={})).is_success
+        return
+    if action == "delete":
+        assert (await client.delete(profile)).status_code == 204
+    else:
+        assert (await client.post(f"{profile}/{action}")).is_success
+    assert (await client.post("/agents/v1/poll", headers=worker)).status_code == 401
+    async with AsyncSession(engine) as session:
+        agent = await session.get(AgentOrm, agent_id)
+        assert agent is None or agent.memory_message_id is None
+
+
+async def test_bucket_outage_stays_visible_and_backup_is_retried_soon(
+    client: AsyncClient,
+    memory_agent: MemoryAgent,
+    engine: AsyncEngine,
+) -> None:
+    profile, _, worker = memory_agent
+    memory = profile + "/memory"
+    agent_id = UUID(profile.rsplit("/", 1)[1])
+    await client.post(
+        "/agents/v1/pair", headers=worker, json=test_agents.MOCK_DECLARATION
+    )
+    assert (await client.put(memory, json={"schedule": "weekly"})).is_success
+    await make_backup_due(engine, agent_id)
+    [failed] = (await client.post("/agents/v1/poll", headers=worker)).json()
+    await client.post(
+        f"/agents/v1/messages/{failed['id']}/confirm",
+        headers=worker,
+        json={"status": "failed", "reason": "Bucket unavailable"},
+    )
+    async with AsyncSession(engine) as session, session.begin():
+        agent = await session.get(AgentOrm, agent_id)
+        assert agent is not None
+        assert agent.next_backup_at is not None
+        assert agent.next_backup_at - datetime.now(UTC) <= timedelta(minutes=15)
+        agent.memory_error_at = datetime.now(UTC) - timedelta(hours=1)
+    assert (await client.get(memory)).json()["error"] == "bucket_unavailable"
+    assert (await client.post(memory + "/backup")).status_code == 409
+    await make_backup_due(engine, agent_id)
+    [retry] = (await client.post("/agents/v1/poll", headers=worker)).json()
+    state = (await client.get(memory)).json()
+    assert (state["pending"], state["error"]) == (True, "bucket_unavailable")
+    async with AsyncSession(engine) as session, session.begin():
+        session.add(
+            AgentCheckpointOrm(
+                id=UUID(retry["id"]),
+                agent_id=agent_id,
+                size=1,
+                sha256="a" * 64,
+                harness="mock",
+            )
+        )
+    await client.post(
+        f"/agents/v1/messages/{retry['id']}/confirm",
+        headers=worker,
+        json={"status": "done"},
+    )
+    assert (await client.get(memory)).json()["error"] is None
+
+
+async def test_changing_the_backup_setting_clears_a_bucket_outage(
+    client: AsyncClient,
+    memory_agent: MemoryAgent,
+    engine: AsyncEngine,
+) -> None:
+    profile, _, worker = memory_agent
+    memory = profile + "/memory"
+    agent_id = UUID(profile.rsplit("/", 1)[1])
+    await client.post(
+        "/agents/v1/pair", headers=worker, json=test_agents.MOCK_DECLARATION
+    )
+    checkpoint_id = uuid4()
+    async with AsyncSession(engine) as session, session.begin():
+        session.add(
+            AgentCheckpointOrm(
+                id=checkpoint_id,
+                agent_id=agent_id,
+                size=1,
+                sha256="a" * 64,
+                harness="mock",
+            )
+        )
+        await session.execute(
+            update(AgentOrm)
+            .where(AgentOrm.id == agent_id)
+            .values(
+                memory_error="bucket_unavailable",
+                memory_error_at=datetime.now(UTC) - timedelta(minutes=2),
+            )
+        )
+    restore = f"{memory}/{checkpoint_id}/restore"
+    assert (await client.post(restore, json={})).status_code == 202
+    assert (await client.get(memory)).json()["error"] == "bucket_unavailable"
+    assert (await client.put(memory, json={"schedule": "weekly"})).is_success
+    assert (await client.get(memory)).json()["error"] is None
