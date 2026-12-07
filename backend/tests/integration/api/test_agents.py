@@ -2,7 +2,9 @@ import asyncio
 import hashlib
 import hmac
 import os
+import shutil
 import socket
+import subprocess
 import sys
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
@@ -189,6 +191,7 @@ async def test_admin_creates_and_rotates_one_time_pairing_key(
         "harness": None,
         "llm": None,
         "client_version": None,
+        "client_update": None,
         "capabilities": {},
         "paired_at": None,
         "last_seen_at": None,
@@ -787,6 +790,7 @@ def probe_package(
         "unknown probe": definition,
         "read role": definition,
         "create artifact": definition,
+        "hold work": definition,
     }
     monkeypatch.setattr(agent_messages, "registered_message_types", lambda: types)
 
@@ -797,6 +801,7 @@ def probe_package(
         "[luml_prisma.message_handlers]\n"
         "probe = probe:handle\nread role = probe:read_role\n"
         "create artifact = probe:create_artifact\n"
+        "hold work = probe:hold_work\n"
     )
     return outcomes
 
@@ -990,7 +995,12 @@ async def test_replacement_receives_wakes_across_a_delayed_disconnect(
 
 @asynccontextmanager
 async def live_mock_agent(
-    platform: str, data_dir: Path, pairing_key: str, interval: str
+    platform: str,
+    data_dir: Path,
+    pairing_key: str,
+    interval: str,
+    *,
+    release_dir: Path | None = None,
 ) -> AsyncGenerator[None]:
     root = Path(__file__).resolve().parents[4]
     env = {
@@ -999,6 +1009,14 @@ async def live_mock_agent(
         ),
         "LUML_PRISMA_PAIRING_KEY": pairing_key,
     }
+    if release_dir is not None:
+        env.update(
+            PATH=os.environ["PATH"],
+            UV_FIND_LINKS=str(release_dir),
+            UV_NO_INDEX="1",
+            UV_OFFLINE="1",
+            UV_NO_CACHE="1",
+        )
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
@@ -1009,6 +1027,7 @@ async def live_mock_agent(
         platform,
         "--poll-interval",
         interval,
+        cwd=data_dir if release_dir else None,
         env=env,
         stdin=asyncio.subprocess.DEVNULL,
     )
@@ -1075,6 +1094,219 @@ async def test_package_message_reaches_live_client_and_is_confirmed(
             unknown.id,
             "not supported",
         )
+
+
+def build_release_wheel(tmp_path: Path, version: str, release_state: str) -> Path:
+    project = tmp_path / f"release-{version}"
+    source = Path(__file__).resolve().parents[4] / "prisma" / "src"
+    shutil.copytree(
+        source, project / "src", ignore=shutil.ignore_patterns("__pycache__")
+    )
+    package = project / "src/luml_prisma"
+    (package / "version.py").write_text(f'__version__ = "{version}"\n')
+    if release_state == "broken-import":
+        (package / "client.py").write_text(
+            'raise ImportError("Invalid test release")\n'
+        )
+    elif release_state == "broken-start":
+        (package / "client.py").write_text(
+            "import argparse\n\n"
+            "def main() -> None:\n"
+            "    argparse.ArgumentParser().parse_known_args()\n"
+            '    raise RuntimeError("The test release could not start: '
+            'pair_sensitive")\n'
+        )
+    elif release_state == "early-return":
+        (package / "client.py").write_text("def main() -> None:\n    return\n")
+    (project / "pyproject.toml").write_text(
+        f'[project]\nname = "luml-prisma"\nversion = "{version}"\n'
+        '[project.scripts]\nluml-prisma = "luml_prisma.client:main"\n'
+        '[build-system]\nrequires = ["uv_build"]\nbuild-backend = "uv_build"\n'
+    )
+    wheels = tmp_path / "wheels"
+    subprocess.run(
+        [
+            "uv",
+            "build",
+            "--no-config",
+            "--offline",
+            "--wheel",
+            "--out-dir",
+            str(wheels),
+        ],
+        cwd=project,
+        check=True,
+    )
+    # The project from which Prisma runs does not configure the client's installer.
+    (tmp_path / "uv.toml").write_text('required-version = "<0.0.1"\n')
+    return wheels
+
+
+@pytest.fixture
+def release_wheels(
+    release_state: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Path:
+    monkeypatch.setattr(config, "PRISMA_CLIENT_VERSION", "1.7.1.0")
+    return build_release_wheel(tmp_path, "1.7.1", release_state)
+
+
+@pytest.mark.parametrize(
+    "release_state", ["working", "broken-import", "broken-start", "early-return"]
+)
+async def test_live_client_update(
+    release_state: str,
+    release_wheels: Path,
+    live_platform: tuple[str, asyncio.Event],
+    client: AsyncClient,
+    seeded_organization: OrganizationFixtureData,
+    payload: dict[str, str],
+    probe_package: asyncio.Queue[MessageOutcome],
+    tmp_path: Path,
+) -> None:
+    target = config.PRISMA_CLIENT_VERSION
+    platform, polled = live_platform
+    members = f"/v1/organizations/{seeded_organization.organization.id}/agents"
+    created = (await client.post(members, json=payload)).json()
+    agent_id = UUID(created["agent"]["id"])
+    profile = f"{members}/{agent_id}"
+    memory = tmp_path / "memory"
+    async with (
+        live_mock_agent(
+            platform,
+            tmp_path,
+            created["pairing_key"],
+            "0.05",
+            release_dir=release_wheels,
+        ),
+        asyncio.timeout(30),
+    ):
+        await polled.wait()
+        original = (await client.get(profile)).json()
+        available = {"status": "available", "version": target, "reason": None}
+        assert original["client_update"] == available
+        initial_version = original["client_version"]
+        work = await agent_api.message_queue.enqueue(agent_id, "hold work", {})
+        while not (memory / "started").exists():
+            await asyncio.sleep(0.02)
+        requested = await client.post(
+            f"{profile}/update-client", json={"version": target}
+        )
+        assert requested.status_code == 200
+        updating = {**available, "status": "updating"}
+        assert requested.json()["client_update"] == updating
+        busy = (await client.get(profile)).json()
+        while busy["last_seen_at"] == requested.json()["last_seen_at"]:
+            await asyncio.sleep(0.02)
+            busy = (await client.get(profile)).json()
+        assert (busy["client_update"], busy["client_version"]) == (
+            updating,
+            initial_version,
+        )
+        (memory / "release").touch()
+        finished = await probe_package.get()
+        assert (finished.id, finished.status) == (work.id, "done")
+        assert (memory / str(work.id)).read_text() == initial_version
+
+        while True:
+            result = (await client.get(profile)).json()
+            if result["client_update"] != updating:
+                break
+            await asyncio.sleep(0.02)
+        if release_state != "working":
+            assert result["client_update"]["status"] == "failed"
+            cause = {
+                "broken-import": "Invalid test release",
+                "broken-start": "The test release could not start",
+                "early-return": "before its first successful poll",
+            }[release_state]
+            assert cause in result["client_update"]["reason"]
+            assert "pair_sensitive" not in result["client_update"]["reason"]
+            expected_version = initial_version
+        else:
+            assert result["client_update"] is None
+            expected_version = "1.7.1"
+        assert result["client_version"] == expected_version
+        probe = await agent_api.message_queue.enqueue(agent_id, "hold work", {})
+        receipt = await probe_package.get()
+        assert (receipt.id, receipt.status) == (probe.id, "done")
+        assert (memory / str(probe.id)).read_text() == expected_version
+
+    polled.clear()
+    async with live_mock_agent(
+        platform, tmp_path, "", "0.05", release_dir=release_wheels
+    ):
+        await asyncio.wait_for(polled.wait(), timeout=10)
+        restarted = (await client.get(profile)).json()
+        assert (restarted["id"], restarted["client_version"]) == (
+            original["id"],
+            expected_version,
+        )
+    async with AsyncSession(seeded_organization.engine) as session:
+        confirmation = await session.scalar(
+            select(AgentMessageOrm.status).where(
+                AgentMessageOrm.agent_id == agent_id, AgentMessageOrm.type == "update"
+            )
+        )
+        assert confirmation == ("done" if release_state == "working" else "failed")
+
+
+async def test_damaged_active_release_falls_back_and_can_be_reinstalled(
+    live_platform: tuple[str, asyncio.Event],
+    client: AsyncClient,
+    seeded_organization: OrganizationFixtureData,
+    payload: dict[str, str],
+    probe_package: asyncio.Queue[MessageOutcome],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    platform, polled = live_platform
+    members = f"/v1/organizations/{seeded_organization.organization.id}/agents"
+    created = (await client.post(members, json=payload)).json()
+    agent_id = UUID(created["agent"]["id"])
+    profile = f"{members}/{agent_id}"
+    versions = ["2.0", "2.1", "2.2"]
+    for version in versions:
+        build_release_wheel(tmp_path, version, "working")
+    wheels = tmp_path / "wheels"
+    releases = tmp_path / "releases"
+
+    async def install(version: str) -> None:
+        monkeypatch.setattr(config, "PRISMA_CLIENT_VERSION", version)
+        response = await client.post(
+            f"{profile}/update-client", json={"version": version}
+        )
+        assert response.status_code == 200
+        while (await client.get(profile)).json()["client_version"] != version:
+            await asyncio.sleep(0.02)
+        message = await agent_api.message_queue.enqueue(
+            agent_id, "hold work", {}, key="client"
+        )
+        receipt = await probe_package.get()
+        assert (receipt.id, receipt.status) == (message.id, "done")
+        assert (tmp_path / "memory" / str(message.id)).read_text() == version
+
+    async with (
+        asyncio.timeout(30),
+        live_mock_agent(
+            platform, tmp_path, created["pairing_key"], "0.05", release_dir=wheels
+        ),
+    ):
+        await polled.wait()
+        (tmp_path / "memory/release").touch()
+        for version in versions:
+            await install(version)
+        assert not (releases / versions[0]).exists()
+
+    (releases / "2.2/luml_prisma/client.py").unlink()
+    polled.clear()
+    async with (
+        asyncio.timeout(30),
+        live_mock_agent(platform, tmp_path, "", "0.05", release_dir=wheels),
+    ):
+        await polled.wait()
+        while (await client.get(profile)).json()["client_version"] != "2.1":
+            await asyncio.sleep(0.02)
+        await install("2.2")
 
 
 async def test_role_reaches_harness_by_poll_and_after_offline_notification_expires(

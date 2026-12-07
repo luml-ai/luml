@@ -21,6 +21,7 @@ export interface OrganizationScene {
   retired?: boolean
   pairing?: 'empty' | 'created'
   profile?: AgentStatusValue | 'new'
+  clientUpdate?: NonNullable<OrganizationAgent['client_update']>['status']
 }
 
 const id = 'b81f0a31-9df5-4da9-b900-79ada8247c2d'
@@ -133,7 +134,18 @@ export function sceneData(scene: OrganizationScene) {
             ...base,
             status: scene.profile === 'new' ? 'online' : scene.profile,
             llm: 'Claude Sonnet',
-            client_version: '1.5.0',
+            client_version: scene.clientUpdate ? '1.4.2' : '1.5.0',
+            client_update: scene.clientUpdate
+              ? {
+                  version: '1.5.0',
+                  status: scene.clientUpdate,
+                  reason:
+                    scene.clientUpdate === 'failed'
+                      ? 'the Prisma client could not write to its install folder.'
+                      : null,
+                }
+              : null,
+            capabilities: scene.clientUpdate ? { update: { version: 1 } } : {},
             paired_at: justPaired ? '2026-11-12T12:00:00Z' : '2026-11-03T12:00:00Z',
             last_seen_at: justPaired ? '2026-11-12T12:00:00Z' : '2026-11-08T18:42:00Z',
           }

@@ -30,17 +30,30 @@ OUTCOME_TIMEOUT_SECONDS = 5
 
 
 @dataclass(frozen=True)
+class TransactionalOutcome:
+    """Apply a database change in the queue's outcome-delivery transaction."""
+
+    apply: Callable[[AsyncSession, MessageOutcome], Awaitable[None]]
+
+
+@dataclass(frozen=True)
 class MessageType:
     """Outcome callbacks may be retried. Deduplicate using the message ID."""
 
     package: str
     lifetime: timedelta
     replace: bool
-    on_outcome: Callable[[MessageOutcome], Awaitable[None]]
+    on_outcome: Callable[[MessageOutcome], Awaitable[None]] | TransactionalOutcome
 
     def __post_init__(self) -> None:
         if not self.package.strip() or self.lifetime <= timedelta(0):
             raise ValueError("A message type needs a package and positive lifetime")
+
+    async def notify(self, session: AsyncSession, outcome: MessageOutcome) -> None:
+        if isinstance(self.on_outcome, TransactionalOutcome):
+            await self.on_outcome.apply(session, outcome)
+        else:
+            await self.on_outcome(outcome)
 
 
 async def _setup_changed_outcome(outcome: MessageOutcome) -> None:
@@ -49,13 +62,46 @@ async def _setup_changed_outcome(outcome: MessageOutcome) -> None:
     )
 
 
+async def _client_update_outcome(
+    session: AsyncSession, outcome: MessageOutcome
+) -> None:
+    agent = await session.scalar(
+        select(AgentOrm)
+        .where(
+            AgentOrm.id == outcome.agent_id, AgentOrm.update_message_id == outcome.id
+        )
+        .with_for_update()
+    )
+    if agent is None:
+        return
+    if outcome.status == "done":
+        if agent.installed_update:
+            agent.clear_client_update()
+        else:
+            agent.update_failure = (
+                "The client confirmed the update without declaring the new version."
+            )
+    elif outcome.status == "not delivered":
+        agent.update_failure = "The update request was not delivered."
+    else:
+        agent.update_failure = (
+            outcome.reason or "The client does not support this update."
+        )
+
+
 @cache
 def registered_message_types() -> Mapping[str, MessageType]:
     """Load MessageType definitions from the luml.agent_message_types entry points."""
     types = {
         "setup changed": MessageType(
             "luml", timedelta(days=1), True, _setup_changed_outcome
-        )
+        ),
+        "update": MessageType(
+            "luml",
+            timedelta(days=1),
+            False,
+            TransactionalOutcome(_client_update_outcome),
+        ),
     }
     for entry in entry_points(group="luml.agent_message_types"):
         if not entry.name.strip() or entry.name in types:
@@ -156,8 +202,13 @@ class AgentMessageQueue(RepositoryBase):
                     AgentMessageOrm.confirmed_at.is_(None),
                 )
                 .order_by(AgentMessageOrm.position)
+                .with_for_update()
             )
-            messages = [AgentMessage.model_validate(row) for row in rows]
+            messages = []
+            for row in rows:
+                if row.type == "update":
+                    row.expires_at = None
+                messages.append(AgentMessage.model_validate(row))
         await self._notify(expired)
         return messages
 
@@ -175,7 +226,7 @@ class AgentMessageQueue(RepositoryBase):
                 .with_for_update()
             )
             now = datetime.now(UTC)
-            if row is None or row.expires_at <= now:
+            if row is None or (row.expires_at is not None and row.expires_at <= now):
                 raise NotFoundError("Agent message not found")
             if row.confirmed_at is None:
                 row.confirmed_at = now
@@ -230,27 +281,26 @@ class AgentMessageQueue(RepositoryBase):
 
     async def _notify(self, message_ids: Iterable[UUID]) -> None:
         for message_id in message_ids:
-            async with self._get_session() as session, session.begin():
-                outcome = await session.scalar(
-                    select(AgentMessageOutcomeOrm)
-                    .where(AgentMessageOutcomeOrm.id == message_id)
-                    .with_for_update(skip_locked=True)
-                )
-                if outcome is None:
-                    continue
-                try:
+            try:
+                async with self._get_session() as session, session.begin():
+                    outcome = await session.scalar(
+                        select(AgentMessageOutcomeOrm)
+                        .where(AgentMessageOutcomeOrm.id == message_id)
+                        .with_for_update(skip_locked=True)
+                    )
+                    if outcome is None:
+                        continue
                     definition = registered_message_types()[outcome.type]
                     if definition.package != outcome.package:
                         raise ValueError(
                             "The package that sent the message is unavailable"
                         )
                     async with asyncio.timeout(OUTCOME_TIMEOUT_SECONDS):
-                        await definition.on_outcome(
-                            MessageOutcome.model_validate(outcome)
+                        await definition.notify(
+                            session, MessageOutcome.model_validate(outcome)
                         )
-                except Exception:
-                    logger.exception(
-                        "Could not notify package for agent message %s", message_id
-                    )
-                else:
                     await session.delete(outcome)
+            except Exception:
+                logger.exception(
+                    "Could not notify package for agent message %s", message_id
+                )

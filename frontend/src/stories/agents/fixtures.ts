@@ -27,6 +27,7 @@ function agent(
     status,
     llm: null,
     client_version: harness ? '0.2.0' : null,
+    client_update: null,
     capabilities: {},
     paired_at: harness ? created : null,
     last_seen_at: harness ? created : null,

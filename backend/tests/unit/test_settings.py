@@ -4,6 +4,16 @@ from pydantic import SecretStr, ValidationError
 
 
 class TestSettings:
+    def test_normalizes_prisma_release_for_the_client(self) -> None:
+        assert (
+            Settings(PRISMA_CLIENT_VERSION="v1.2RC01").PRISMA_CLIENT_VERSION == "1.2rc1"
+        )
+
+    @pytest.mark.parametrize("version", ["not a release", "1+" + "a" * 63])
+    def test_rejects_unusable_prisma_releases(self, version: str) -> None:
+        with pytest.raises(ValidationError, match="PRISMA_CLIENT_VERSION"):
+            Settings(PRISMA_CLIENT_VERSION=version)
+
     def test_public_urls_drop_trailing_slash(self) -> None:
         settings = Settings(
             APP_URL="https://app.example.com/", API_URL="https://api.example.com/"

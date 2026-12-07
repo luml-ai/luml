@@ -170,6 +170,13 @@ const mocks = [
     Object.assign(agent, identity)
     return { ...agent }
   }),
+  spyOn(api.agents, 'updateClient').mockImplementation(async (org, id, version) => {
+    const agent = findAgent(org, id)
+    if (agent.client_update?.version !== version)
+      throw new Error('This update is no longer available')
+    agent.client_update = { ...agent.client_update, status: 'updating', reason: null }
+    return { ...agent }
+  }),
   spyOn(api.agents, 'rePair').mockImplementation(async (org, id) => {
     const agent = findAgent(org, id)
     agent.status = 'not_paired'

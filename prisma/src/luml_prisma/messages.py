@@ -2,6 +2,7 @@ import asyncio
 import time
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from functools import partial
 from importlib.metadata import entry_points
@@ -10,7 +11,9 @@ from uuid import UUID
 
 import httpx2
 
+from luml_prisma._launch import diagnostic
 from luml_prisma.harness import MockHarness
+from luml_prisma.updates import update_client
 
 OFFLINE_AFTER_SECONDS = 120
 
@@ -52,6 +55,10 @@ class PlatformRefusedError(ValueError):
     pass
 
 
+class _UpdateWithdrawnError(Exception):
+    pass
+
+
 def check_response(response: httpx2.Response) -> None:
     code = response.status_code
     if 300 <= code < 500 and code not in {408, 429}:
@@ -66,11 +73,10 @@ def json_payload(response: httpx2.Response) -> object:
         raise httpx2.RemoteProtocolError("Platform returned malformed JSON") from exc
 
 
-async def retry(operation: Callable[[], Awaitable[None]], interval: float) -> None:
+async def retry[T](operation: Callable[[], Awaitable[T]], interval: float) -> T:
     while True:
         try:
-            await operation()
-            return
+            return await operation()
         except (httpx2.HTTPStatusError, httpx2.TransportError):
             await asyncio.sleep(interval)
 
@@ -85,12 +91,14 @@ class MessageQueue:
         self.last_contact: float = time.time()
         self.setup_lock = asyncio.Lock()
         self.handlers: dict[str, MessageHandler] = {"setup changed": self.setup_changed}
+        if harness.capabilities.get("update", {}).get("version") == 1:
+            self.handlers["update"] = self.update
         for entry in entry_points(group="luml_prisma.message_handlers"):
-            if entry.name in self.handlers:
+            if entry.name in self.handlers or entry.name == "update":
                 raise ValueError(f"Duplicate Prisma message handler: {entry.name}")
             self.handlers[entry.name] = entry.load()
         self.processing: set[UUID] = set()
-        self.by_key: dict[str, OrderedDict[UUID, Message]] = {}
+        self.by_key: dict[str | UUID, OrderedDict[UUID, Message]] = {}
 
     async def fetch_setup(self) -> None:
         async with self.setup_lock:
@@ -106,9 +114,18 @@ class MessageQueue:
     async def setup_changed(self, harness: MockHarness, message: Message) -> None:
         await retry(self.fetch_setup, self.interval)
 
-    async def poll(self, tasks: asyncio.TaskGroup) -> None:
-        # A concurrent confirmation can finish while this snapshot is in transit.
-        already_processing = self.processing.copy()
+    async def update(self, harness: MockHarness, message: Message) -> None:
+        async def require_pending() -> None:
+            if message not in await retry(self.fetch_messages, self.interval):
+                raise _UpdateWithdrawnError
+
+        async with harness.work.updating():
+            await require_pending()
+            await update_client(
+                harness.memory.parent, message.id, message.content, require_pending
+            )
+
+    async def fetch_messages(self) -> list[Message]:
         response = await self.client.post("poll")
         check_response(response)
         # Wall time includes machine suspension even when the monotonic clock pauses.
@@ -120,7 +137,12 @@ class MessageQueue:
         rows = [] if response.status_code == 204 else json_payload(response)
         if not isinstance(rows, list):
             raise httpx2.RemoteProtocolError("Expected a list of messages")
-        messages = [Message.from_json(row) for row in rows]
+        return [Message.from_json(row) for row in rows]
+
+    async def poll(self, tasks: asyncio.TaskGroup) -> None:
+        # A concurrent confirmation can finish while this snapshot is in transit.
+        already_processing = self.processing.copy()
+        messages = await self.fetch_messages()
         waiting = {message.id for message in messages}
         for pending in self.by_key.values():
             for withdrawn in pending.keys() - waiting:
@@ -130,33 +152,43 @@ class MessageQueue:
             if message.id in already_processing or message.id in self.processing:
                 continue
             self.processing.add(message.id)
-            key = message.key
-            if key is None:
-                tasks.create_task(self.deliver(message))
-            elif key in self.by_key:
+            key = message.id if message.key is None else message.key
+            if key in self.by_key:
                 self.by_key[key][message.id] = message
             else:
                 self.by_key[key] = OrderedDict([(message.id, message)])
                 tasks.create_task(self.deliver_key(key))
 
-    async def deliver_key(self, key: str) -> None:
+    async def deliver_key(self, key: str | UUID) -> None:
         pending = self.by_key[key]
         while pending:
-            _, message = pending.popitem(last=False)
-            await self.deliver(message)
+            message = next(iter(pending.values()))
+            admission = (
+                nullcontext()
+                if message.type == "update"
+                else self.harness.work.running()
+            )
+            async with admission:
+                if pending.pop(message.id, None) is not None:
+                    await self.handle_and_confirm(message)
         del self.by_key[key]
 
-    async def deliver(self, message: Message) -> None:
+    async def handle_and_confirm(self, message: Message) -> None:
         handler = self.handlers.get(message.type)
         outcome = {"status": "not supported"}
         if handler is not None:
             try:
                 await handler(self.harness, message)
                 outcome = {"status": "done"}
+            except _UpdateWithdrawnError:
+                self.processing.remove(message.id)
+                return
             except PlatformRefusedError:
                 raise
             except Exception as exc:
                 reason = str(exc).replace("\x00", "").strip()
+                if message.type == "update":
+                    reason = diagnostic(reason, limit=2048)
                 outcome = {
                     "status": "failed",
                     "reason": (reason or type(exc).__name__)[:2048],

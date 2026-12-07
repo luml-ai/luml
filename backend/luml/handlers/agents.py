@@ -108,6 +108,14 @@ class AgentHandler:
         await disconnect_agent(agent_id)
         return agent
 
+    async def update_client(
+        self, user_id: UUID, organization_id: UUID, agent_id: UUID, version: str
+    ) -> Agent:
+        await self._permissions.check_permissions(
+            organization_id, user_id, Resource.AGENT, Action.UPDATE
+        )
+        return await self._repository.update_client(organization_id, agent_id, version)
+
     async def delete(
         self, user_id: UUID, organization_id: UUID, agent_id: UUID
     ) -> None:

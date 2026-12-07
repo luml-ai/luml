@@ -17,6 +17,7 @@ vi.mock('@/lib/api', () => ({
     bucketSecrets: { getBucketSecret: vi.fn() },
     agents: {
       update: vi.fn(),
+      updateClient: vi.fn(),
       rePair: vi.fn(),
       regenerateKey: vi.fn(),
       retire: vi.fn(),
@@ -36,6 +37,7 @@ const agent: OrganizationAgent = {
   harness: 'mock',
   llm: null,
   client_version: '1.0',
+  client_update: null,
   capabilities: {},
   paired_at: '2026-11-02T00:00:00Z',
   last_seen_at: '2026-11-02T00:00:00Z',
@@ -177,6 +179,28 @@ it('prevents a second retirement request while saving and returns the retired ag
   expect(api.agents.retire).toHaveBeenCalledExactlyOnceWith('org', 'one')
   finish(retired)
   await waitFor(() => expect(dialog.emitted().updated).toEqual([[retired]]))
+})
+
+it('submits the version shown in the confirmation and reports a stale release', async () => {
+  const current: OrganizationAgent = {
+    ...agent,
+    status: 'online',
+    client_update: { status: 'available', version: '2.0', reason: null },
+    capabilities: { update: { version: 1 } },
+  }
+  const reason = 'This update is no longer available'
+  vi.mocked(api.agents.updateClient).mockRejectedValueOnce({
+    isAxiosError: true,
+    response: { status: 409, data: { detail: reason } },
+  })
+  const dialog = openDialog('update-client', current)
+  await screen.findByRole('dialog', { name: 'Update the Prisma client to v2.0?' })
+  await fireEvent.click(screen.getByRole('button', { name: 'Update' }))
+  expect(api.agents.updateClient).toHaveBeenCalledExactlyOnceWith('org', 'one', '2.0')
+  await waitFor(() =>
+    expect(toast.add).toHaveBeenCalledWith(expect.objectContaining({ detail: reason })),
+  )
+  expect(dialog.emitted().updated).toBeUndefined()
 })
 
 it.each([

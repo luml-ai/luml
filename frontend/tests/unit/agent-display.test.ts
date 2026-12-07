@@ -19,6 +19,7 @@ const agent: OrganizationAgent = {
   harness: 'Claude Code',
   llm: null,
   client_version: '0.2.0',
+  client_update: null,
   capabilities: {},
   paired_at: '2026-11-02T00:00:00Z',
   last_seen_at: '2026-11-02T00:00:00Z',

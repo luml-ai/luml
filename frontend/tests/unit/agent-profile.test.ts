@@ -2,6 +2,8 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/vue
 import { flushPromises } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import PrimeVue from 'primevue/config'
+import ToastService from 'primevue/toastservice'
+import Tooltip from 'primevue/tooltip'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, type Component } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -17,6 +19,11 @@ import { useOrganizationStore } from '@/stores/organization'
 
 const { organization } = sceneData({})
 const agent = { ...orbie, organization_id: organization.id }
+const updatableAgent: OrganizationAgent = {
+  ...agent,
+  client_update: { version: '2.0', status: 'available', reason: null },
+  capabilities: { update: { version: 1 } },
+}
 const overviewExtension = defineComponent(
   (props: { agent: OrganizationAgent; readOnly: boolean }) => () =>
     h('p', `${props.agent.name}: ${props.readOnly ? 'read-only' : 'active'}`),
@@ -54,7 +61,8 @@ function renderProfile() {
   return render(AgentProfilePage, {
     props: { organizationId: organization.id, agentId: agent.id },
     global: {
-      plugins: [pinia, router, [PrimeVue, { unstyled: true }]],
+      plugins: [pinia, router, [PrimeVue, { unstyled: true }], ToastService],
+      directives: { tooltip: Tooltip },
       stubs: {
         UiPageLoader: true,
         UiId: true,
@@ -120,11 +128,13 @@ it('shows a read-only Overview after an admin is demoted while viewing the profi
   vi.mocked(api.getOrganizations).mockResolvedValue([
     { ...organization, role: OrganizationRoleEnum.admin },
   ])
-  vi.spyOn(api.agents, 'get').mockResolvedValue(agent)
+  vi.spyOn(api.agents, 'get').mockResolvedValue(updatableAgent)
   renderProfile()
   await flushPromises()
-  const actions = ['Edit agent', 'Re-pair', 'Retire agent', 'Delete agent']
+  const actions = ['Edit agent', 'Re-pair', 'Retire agent', 'Delete agent', 'Update to v2.0']
   for (const name of actions) expect(screen.getByRole('button', { name })).toBeTruthy()
+  await fireEvent.click(screen.getByRole('button', { name: 'Update to v2.0' }))
+  expect(screen.getByRole('dialog')).toBeTruthy()
 
   vi.mocked(api.getOrganizations).mockResolvedValue([
     {
@@ -140,7 +150,58 @@ it('shows a read-only Overview after an admin is demoted while viewing the profi
   expect(screen.getByRole('heading', { name: agent.name })).toBeTruthy()
   expect(screen.getByText(`${agent.name}: read-only`)).toBeTruthy()
   expect(screen.queryByRole('tab', { name: 'Orbits' })).toBeNull()
+  expect(screen.queryByRole('dialog')).toBeNull()
   for (const name of actions) expect(screen.queryByRole('button', { name })).toBeNull()
+})
+
+it('shows update progress on the read-only Overview', async () => {
+  vi.mocked(api.getOrganizations).mockResolvedValue([
+    {
+      ...organization,
+      role: OrganizationRoleEnum.member,
+      permissions: { ...organization.permissions, agent: [PermissionEnum.read] },
+    },
+  ])
+  vi.spyOn(api.agents, 'get').mockResolvedValue({
+    ...updatableAgent,
+    client_update: { version: '2.0', status: 'updating', reason: null },
+  })
+  renderProfile()
+  const progress = await screen.findByRole<HTMLButtonElement>('button', {
+    name: 'Updating to v2.0',
+  })
+  expect(progress.disabled).toBe(true)
+  expect(screen.queryByRole('button', { name: /Retry update|^Update to/ })).toBeNull()
+})
+
+it('allows confirmation only while online with the update capability and the same release', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(api.agents, 'get')
+    .mockResolvedValueOnce({ ...updatableAgent, status: 'offline' })
+    .mockResolvedValueOnce(updatableAgent)
+    .mockResolvedValueOnce({
+      ...updatableAgent,
+      client_update: { version: '3.0', status: 'available', reason: null },
+    })
+    .mockResolvedValueOnce({ ...updatableAgent, capabilities: {} })
+    .mockResolvedValueOnce({ ...updatableAgent, status: 'retired' })
+  renderProfile()
+  await flushPromises()
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Update to v2.0' }).disabled).toBe(
+    true,
+  )
+  await vi.advanceTimersByTimeAsync(10_000)
+  await fireEvent.click(screen.getByRole('button', { name: 'Update to v2.0' }))
+  expect(screen.getByRole('dialog', { name: 'Update the Prisma client to v2.0?' })).toBeTruthy()
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(screen.queryByRole('dialog')).toBeNull()
+  await fireEvent.click(screen.getByRole('button', { name: 'Update to v3.0' }))
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.queryByRole('button', { name: /Update to/ })).toBeNull()
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(screen.getByText('Retired')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /Update to/ })).toBeNull()
 })
 
 it('closes the orbit confirmation and reloads memberships when the agent retires', async () => {

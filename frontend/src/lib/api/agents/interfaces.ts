@@ -22,6 +22,11 @@ export interface OrganizationAgent {
   harness: string | null
   llm: string | null
   client_version: string | null
+  client_update: {
+    status: 'available' | 'updating' | 'failed'
+    version: string
+    reason: string | null
+  } | null
   capabilities: Record<string, { version: number; [field: string]: unknown }>
   paired_at: string | null
   last_seen_at: string | null

@@ -11,7 +11,11 @@ from luml.models import (
 )
 from luml.models.auth import AuthAgent
 from luml.repositories import agent_messages
-from luml.repositories.agent_messages import AgentMessageQueue, MessageType
+from luml.repositories.agent_messages import (
+    AgentMessageQueue,
+    MessageType,
+    TransactionalOutcome,
+)
 from luml.schemas.agent_message import MessageConfirmation, MessageOutcome
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
@@ -283,3 +287,45 @@ async def test_stalled_callback_allows_later_offline_expiry_and_can_retry(
     assert [(o.agent_id, o.status) for o in received[1:]] == [
         (first.id, "not delivered")
     ]
+
+
+async def test_transactional_outcome_rolls_back_partial_changes_before_retry(
+    engine: AsyncEngine,
+    agents: tuple[AuthAgent, AuthAgent],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    agent, _ = agents
+    failing = True
+
+    async def receive(session: AsyncSession, outcome: MessageOutcome) -> None:
+        await session.execute(
+            update(AgentOrm)
+            .where(AgentOrm.id == outcome.agent_id)
+            .values(name="Updated")
+        )
+        if failing:
+            raise RuntimeError("Interrupted")
+
+    definition = MessageType(
+        "test", timedelta(days=1), False, TransactionalOutcome(receive)
+    )
+    monkeypatch.setattr(
+        agent_messages, "registered_message_types", lambda: {"test": definition}
+    )
+    queue = AgentMessageQueue(engine)
+    message = await queue.enqueue(agent.id, "test", {})
+    await queue.confirm(agent, message.id, MessageConfirmation(status="done"))
+    async with AsyncSession(engine) as session:
+        assert (
+            await session.scalar(select(AgentOrm.name).where(AgentOrm.id == agent.id))
+            == "Agent"
+        )
+        assert await session.get(AgentMessageOutcomeOrm, message.id) is not None
+    failing = False
+    await queue.maintain()
+    async with AsyncSession(engine) as session:
+        assert (
+            await session.scalar(select(AgentOrm.name).where(AgentOrm.id == agent.id))
+            == "Updated"
+        )
+        assert await session.get(AgentMessageOutcomeOrm, message.id) is None

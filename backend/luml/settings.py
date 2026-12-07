@@ -3,6 +3,7 @@ from functools import lru_cache
 from typing import Annotated, Literal, Self
 
 import httpx2
+from packaging.version import Version
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -35,6 +36,7 @@ class Settings(BaseSettings):
 
     AGENT_GATEWAY_URL: str | None = None
     AGENT_GATEWAY_SECRET: SecretStr | None = None
+    PRISMA_CLIENT_VERSION: str = "0.2.0"
 
     SENDGRID_API_KEY: str
     SENDER_EMAIL: str
@@ -66,6 +68,14 @@ class Settings(BaseSettings):
     @classmethod
     def strip_trailing_slash(cls, url: str) -> str:
         return url.rstrip("/")
+
+    @field_validator("PRISMA_CLIENT_VERSION")
+    @classmethod
+    def normalize_client_version(cls, version: str) -> str:
+        normalized = str(Version(version))
+        if len(normalized) > 64:
+            raise ValueError("The Prisma client version must fit in 64 characters")
+        return normalized
 
     @model_validator(mode="after")
     def validate_agent_gateway(self) -> Self:

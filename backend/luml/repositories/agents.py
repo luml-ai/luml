@@ -10,7 +10,13 @@ from luml.infra.exceptions import (
     ApplicationError,
     BucketSecretNotFoundError,
 )
-from luml.models import AgentOrm, AgentWorkOrm, BucketSecretOrm, OrbitAgentOrm
+from luml.models import (
+    AgentMessageOrm,
+    AgentOrm,
+    AgentWorkOrm,
+    BucketSecretOrm,
+    OrbitAgentOrm,
+)
 from luml.repositories.agent_access import (
     agent_for_key,
     organization_agent,
@@ -58,6 +64,46 @@ class AgentRepository(RepositoryBase):
         async with self._get_session() as session:
             return (await organization_agent(session, organization_id, agent_id)).role
 
+    async def update_client(
+        self, organization_id: UUID, agent_id: UUID, version: str
+    ) -> Agent:
+        async with self._get_session() as session, session.begin():
+            agent = await organization_agent(
+                session, organization_id, agent_id, lock=True
+            )
+            require_active(agent)
+            if not agent.supports_client_update:
+                raise ApplicationError(
+                    "Agent does not support updates", status.HTTP_409_CONFLICT
+                )
+            if agent.status != "online" and not await agent_gateway.connected_agents(
+                [agent_id]
+            ):
+                raise ApplicationError("Agent is offline", status.HTTP_409_CONFLICT)
+            requested = agent.client_update
+            if requested is None or requested.version != version:
+                raise ApplicationError(
+                    "The requested client update is unavailable",
+                    status.HTTP_409_CONFLICT,
+                )
+            if requested.status != "updating":
+                message, _ = await stage_message(
+                    session,
+                    agent.id,
+                    "update",
+                    {"target": "client", "version": requested.version},
+                    key="client",
+                )
+                agent.update_message_id = message.id
+                agent.update_version = requested.version
+                agent.update_failure = None
+            key_hash = agent.api_key_hash
+            result = Agent.model_validate(agent)
+            result.status = "online"
+        if requested.status != "updating" and key_hash is not None:
+            await agent_gateway.wake_agent(agent_id, key_hash)
+        return result
+
     async def re_pair(
         self, organization_id: UUID, agent_id: UUID, key_hash: str
     ) -> Agent:
@@ -70,6 +116,14 @@ class AgentRepository(RepositoryBase):
                 delete(AgentWorkOrm).where(AgentWorkOrm.agent_id == agent_id)
             )
             previous_key_hash = agent.api_key_hash
+            await session.execute(
+                delete(AgentMessageOrm).where(
+                    AgentMessageOrm.agent_id == agent_id,
+                    AgentMessageOrm.type == "update",
+                    AgentMessageOrm.key == "client",
+                )
+            )
+            agent.clear_client_update()
             agent.api_key_hash = key_hash
             agent.paired_at = None
             result = Agent.model_validate(agent)
@@ -183,4 +237,6 @@ class AgentRepository(RepositoryBase):
             agent.client_version = declaration.client_version
             agent.capabilities = declaration.capabilities
             agent.last_seen_at = now
+            if agent.update_failure and agent.installed_update:
+                agent.clear_client_update()
             return Agent.model_validate(agent)

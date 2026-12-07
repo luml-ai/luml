@@ -20,7 +20,7 @@
     :visible="true"
     modal
     :draggable="false"
-    :header="`${confirmation.accept} ${agent.name}?`"
+    :header="confirmation.header ?? `${confirmation.accept} ${agent.name}?`"
     :style="{ width: 'min(348px, calc(100vw - 32px))' }"
     :closable="!saving"
     :close-on-escape="!saving"
@@ -47,6 +47,7 @@ export type AgentProfileAction =
   | 're-pair-confirm'
   | 're-pair'
   | 'continue-pairing'
+  | 'update-client'
   | 'retire'
   | 'delete'
 </script>
@@ -75,9 +76,17 @@ const emit = defineEmits<{
 }>()
 const toast = useToast()
 const saving = ref(false)
+const updateVersionAtOpen = props.agent.client_update?.version
 const confirmation = computed(() => {
   const { name, status } = props.agent
   switch (props.action) {
+    case 'update-client':
+      if (!updateVersionAtOpen) return null
+      return {
+        header: `Update the Prisma client to v${updateVersionAtOpen}?`,
+        accept: 'Update',
+        message: 'Active sessions finish on the current version.',
+      }
     case 're-pair-confirm':
       return {
         accept: 'Re-pair',
@@ -112,6 +121,11 @@ async function submit(payload?: UpdateAgentPayload): Promise<void> {
         break
       case 're-pair-confirm':
         emit('rePaired', await api.agents.rePair(organization_id, id))
+        break
+      case 'update-client':
+        if (updateVersionAtOpen) {
+          emit('updated', await api.agents.updateClient(organization_id, id, updateVersionAtOpen))
+        }
         break
       case 'retire':
         emit('updated', await api.agents.retire(organization_id, id))

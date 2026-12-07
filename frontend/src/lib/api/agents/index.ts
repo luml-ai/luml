@@ -90,6 +90,18 @@ export class AgentsApi {
     return data
   }
 
+  async updateClient(
+    organizationId: string,
+    agentId: string,
+    version: string,
+  ): Promise<OrganizationAgent> {
+    const { data } = await this.api.post<OrganizationAgent>(
+      `/v1/organizations/${organizationId}/agents/${agentId}/update-client`,
+      { version },
+    )
+    return data
+  }
+
   async retire(organizationId: string, agentId: string): Promise<OrganizationAgent> {
     const { data } = await this.api.post<OrganizationAgent>(
       `/v1/organizations/${organizationId}/agents/${agentId}/retire`,

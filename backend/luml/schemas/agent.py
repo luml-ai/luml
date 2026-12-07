@@ -90,6 +90,12 @@ class AgentUpdateIn(BaseModel):
         return value
 
 
+class AgentClientUpdate(BaseModel):
+    status: Literal["available", "updating", "failed"]
+    version: str
+    reason: str | None = None
+
+
 class Agent(BaseModel, BaseOrmConfig):
     id: UUID
     organization_id: UUID
@@ -101,6 +107,7 @@ class Agent(BaseModel, BaseOrmConfig):
     harness: str | None
     llm: str | None
     client_version: str | None
+    client_update: AgentClientUpdate | None
     capabilities: AgentCapabilities
     paired_at: datetime | None
     last_seen_at: datetime | None

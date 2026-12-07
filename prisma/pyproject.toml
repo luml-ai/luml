@@ -5,6 +5,7 @@ description = "Prisma client for organization agents"
 requires-python = ">=3.12"
 dependencies = [
     "httpx2>=2.16.0,<3.0.0",
+    "packaging>=24.0",
     "websockets>=15.0.1,<18",
 ]
 

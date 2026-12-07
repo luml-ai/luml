@@ -100,6 +100,7 @@ version = "0.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "httpx2" },
+    { name = "packaging" },
     { name = "websockets" },
 ]
 
@@ -114,6 +115,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "httpx2", specifier = ">=2.16.0,<3.0.0" },
+    { name = "packaging", specifier = ">=24.0" },
     { name = "websockets", specifier = ">=15.0.1,<18" },
 ]
 

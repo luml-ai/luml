@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.14"
 
 [[package]]
@@ -306,6 +306,7 @@ dependencies = [
     { name = "opentelemetry-api" },
     { name = "opentelemetry-exporter-otlp-proto-http" },
     { name = "opentelemetry-sdk" },
+    { name = "packaging" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "pyjwt" },
@@ -340,6 +341,7 @@ requires-dist = [
     { name = "opentelemetry-api", specifier = ">=1.45.1,<2.0.0" },
     { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.45.1,<2.0.0" },
     { name = "opentelemetry-sdk", specifier = ">=1.45.1,<2.0.0" },
+    { name = "packaging", specifier = "==25.0" },
     { name = "pydantic", specifier = ">=2.12.4,<3.0.0" },
     { name = "pydantic-settings", specifier = ">=2.16.2,<3.0.0" },
     { name = "pyjwt", specifier = "==2.15.0" },

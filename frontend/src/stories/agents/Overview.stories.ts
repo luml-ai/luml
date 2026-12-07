@@ -28,3 +28,27 @@ export const ContinuePairing: Story = {
     await within(canvasElement.ownerDocument.body).findByRole('dialog', { name: 'Pair agent' })
   },
 }
+export const UpdateAvailable: Story = {
+  name: 'UpdateAvailable',
+  args: { scene: { profile: 'online', clientUpdate: 'available' } },
+}
+export const UpdateConfirm: Story = {
+  ...UpdateAvailable,
+  name: 'UpdateConfirm',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      await within(canvasElement).findByRole('button', { name: 'Update to v1.5.0' }),
+    )
+    await within(canvasElement.ownerDocument.body).findByRole('dialog', {
+      name: 'Update the Prisma client to v1.5.0?',
+    })
+  },
+}
+export const Updating: Story = {
+  name: 'Updating',
+  args: { scene: { profile: 'online', clientUpdate: 'updating' } },
+}
+export const UpdateFailed: Story = {
+  name: 'UpdateFailed',
+  args: { scene: { profile: 'online', clientUpdate: 'failed' } },
+}

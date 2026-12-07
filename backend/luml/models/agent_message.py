@@ -24,7 +24,9 @@ class AgentMessageOrm(MessageFields, Base):
     agent_id: Mapped[UUID] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"))
     package: Mapped[str] = mapped_column(String)
     position: Mapped[int] = mapped_column(BigInteger, Identity())
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), index=True
+    )
     confirmed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), index=True
     )

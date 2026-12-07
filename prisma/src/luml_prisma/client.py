@@ -18,6 +18,7 @@ import httpx2
 from luml_prisma.gateway import listen
 from luml_prisma.harness import MockHarness
 from luml_prisma.messages import MessageQueue, check_response
+from luml_prisma.updates import remember_release, resume_release
 
 logger = logging.getLogger(__name__)
 
@@ -117,7 +118,6 @@ async def run(
                         check_response(response)
                         identity.save(path)
                         harness.identity = identity
-                        paired = True
                         refresh.set()
                         logger.info("Paired with the platform")
                     if gateway is None:
@@ -128,6 +128,9 @@ async def run(
                         refresh.clear()
                         await queue.fetch_setup()
                     await queue.poll(tasks)
+                    if not paired:
+                        remember_release(path.parent)
+                        paired = True
                 except (httpx2.HTTPStatusError, httpx2.TransportError):
                     paired = False
                     logger.warning("Platform unavailable. Retrying.")
@@ -166,7 +169,9 @@ def main() -> None:
         "--harness-name", default="mock", help="Reported mock harness name"
     )
     parser.add_argument(
-        "--capabilities", default="{}", help="JSON object of versioned capabilities"
+        "--capabilities",
+        default='{"update": {"version": 1}}',
+        help="JSON object of versioned capabilities",
     )
     parser.add_argument(
         "--poll-interval", type=float, default=30, help="Seconds between fallback polls"
@@ -174,6 +179,7 @@ def main() -> None:
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     try:
+        resume_release(args.data_dir)
         capabilities = json.loads(args.capabilities)
         if not isinstance(capabilities, dict) or not all(
             isinstance(details, dict) for details in capabilities.values()
@@ -198,6 +204,8 @@ def main() -> None:
         harness = MockHarness(args.harness_name, capabilities, args.data_dir / "memory")
         asyncio.run(start(identity, path, harness, args.poll_interval))
     except KeyboardInterrupt:
+        # An operator interrupt should exit even before the first poll.
+        os.environ.pop("LUML_PRISMA_STARTING", None)
         return
     except (ValueError, EOFError, OSError, httpx2.InvalidURL) as exc:
         parser.exit(1, f"{exc}\n")

@@ -96,7 +96,51 @@
               />
               <template v-if="agent.status !== 'not_paired'">
                 <dt>Prisma client</dt>
-                <dd>{{ agent.client_version ? `v${agent.client_version}` : '—' }}</dd>
+                <dd>
+                  <div class="inline">
+                    <span>{{ agent.client_version ? `v${agent.client_version}` : '—' }}</span>
+                    <Button
+                      v-if="clientUpdate?.status === 'updating'"
+                      :label="`Update to v${clientUpdate.version}`"
+                      :aria-label="`Updating to v${clientUpdate.version}`"
+                      loading
+                      disabled
+                      size="small"
+                      text
+                    />
+                    <span
+                      v-else-if="clientUpdate && canUpdate"
+                      v-tooltip.top="
+                        agent.status === 'offline' ? `Available when ${agent.name} is online` : null
+                      "
+                    >
+                      <Button
+                        :label="
+                          clientUpdate.status === 'failed'
+                            ? 'Retry update'
+                            : `Update to v${clientUpdate.version}`
+                        "
+                        :disabled="!requestableVersion"
+                        size="small"
+                        text
+                        @click="action = 'update-client'"
+                      />
+                    </span>
+                  </div>
+                  <Message
+                    v-if="clientUpdate?.status === 'failed'"
+                    class="update-error"
+                    severity="error"
+                    variant="simple"
+                    size="small"
+                  >
+                    {{
+                      clientUpdate.reason
+                        ? `Update failed: ${clientUpdate.reason}`
+                        : 'Update failed'
+                    }}
+                  </Message>
+                </dd>
               </template>
             </dl>
             <ExtensionOutlet
@@ -169,7 +213,7 @@
 import { computed, ref, watch } from 'vue'
 import { isAxiosError } from 'axios'
 import { useRouter } from 'vue-router'
-import { Breadcrumb, Button, Tab, TabList, TabPanel, TabPanels, Tabs } from 'primevue'
+import { Breadcrumb, Button, Message, Tab, TabList, TabPanel, TabPanels, Tabs } from 'primevue'
 import { FileUser, LayoutDashboard, Orbit, PenLine } from '@lucide/vue'
 import { api } from '@/lib/api'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
@@ -206,6 +250,14 @@ const permissions = computed(() =>
     : [],
 )
 const canUpdate = computed(() => permissions.value.includes(PermissionEnum.update))
+const clientUpdate = computed(() =>
+  active.value && agent.value?.capabilities.update ? agent.value.client_update : null,
+)
+const requestableVersion = computed(() =>
+  canUpdate.value && agent.value?.status === 'online' && clientUpdate.value?.status !== 'updating'
+    ? clientUpdate.value?.version
+    : undefined,
+)
 const canDelete = computed(() => permissions.value.includes(PermissionEnum.delete))
 const manageableOrbits = computed(() =>
   orbitsStore.orbitsList.filter(
@@ -245,6 +297,10 @@ function rePaired(response: AgentPairingResponse): void {
   pairingKey.value = response.pairing_key
   action.value = 're-pair'
 }
+
+watch(requestableVersion, () => {
+  if (action.value === 'update-client') closeDialog()
+})
 
 watch([canUpdate, canDelete, canManageOrbits, () => agent.value?.status], () => {
   if (
@@ -378,6 +434,9 @@ watch(
 }
 .inline .first {
   margin-left: -12px;
+}
+.update-error {
+  margin-top: 8px;
 }
 .danger-zone {
   padding-top: 68px;

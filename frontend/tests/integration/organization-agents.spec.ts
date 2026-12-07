@@ -1,6 +1,7 @@
 import type { Locator, Page, Request } from '@playwright/test'
 import { test, expect } from './fixtures/test'
 import type { ApiMocks } from './fixtures/api-mocks'
+import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
 import {
   ORG_ID,
   ORBIT_ID,
@@ -208,6 +209,70 @@ test('member can reach the read-only agent list without reading restricted data'
   await expect(
     page.getByRole('heading', { name: 'Settings unavailable for your role' }),
   ).toBeVisible()
+})
+
+test('confirms a client update, shows its failure reason, and retries until the new version is declared', async ({
+  page,
+  apiMocks,
+}) => {
+  await setupOrganization(apiMocks, 'admin')
+  const path = agentsPath + '/' + agent.id
+  const target = '1.5.0'
+  let version = '1.4.2'
+  let update: OrganizationAgent['client_update'] = {
+    status: 'available',
+    version: target,
+    reason: null,
+  }
+  const profile = () => ({
+    ...agent,
+    status: 'online',
+    harness: 'mock',
+    llm: null,
+    paired_at: agent.created_at,
+    last_seen_at: agent.created_at,
+    capabilities: { update: { version: 1 } },
+    client_version: version,
+    client_update: update,
+  })
+  let requests = 0
+  await apiMocks.get(path, profile)
+  await apiMocks.post(path + '/update-client', (request: Request) => {
+    expect(request.postDataJSON()).toEqual({ version: target })
+    requests++
+    update = { status: 'updating', version: target, reason: null }
+    return profile()
+  })
+  await page.clock.install()
+  await page.goto(`/organization/${ORG_ID}/agent/${agent.id}`)
+  const available = page.getByRole('button', { name: 'Update to v1.5.0' })
+  const dialog = page.getByRole('dialog', { name: 'Update the Prisma client to v1.5.0?' })
+  const confirm = dialog.getByRole('button', { name: 'Update', exact: true })
+  const updating = page.getByRole('button', { name: 'Updating to v1.5.0' })
+  await available.click()
+  await expect(dialog.getByText('Active sessions finish on the current version.')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  expect(requests).toBe(0)
+  await available.click()
+  await confirm.click()
+  await expect(updating).toBeDisabled()
+  expect(requests).toBe(1)
+
+  const reason = 'the Prisma client could not write to its install folder.'
+  update = { status: 'failed', version: target, reason }
+  await page.clock.fastForward(10_000)
+  await expect(page.getByText('Update failed: ' + reason)).toBeVisible()
+  await expect(page.getByText('v1.4.2', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Retry update' }).click()
+  await confirm.click()
+  await expect(updating).toBeDisabled()
+  expect(requests).toBe(2)
+  version = target
+  update = null
+  await page.clock.fastForward(10_000)
+  await expect(page.getByText('v1.5.0', { exact: true })).toBeVisible()
+  await expect(updating).toHaveCount(0)
+  await expect(available).toHaveCount(0)
 })
 
 test('admin manages the agent from its profile and returns to Members after deletion', async ({

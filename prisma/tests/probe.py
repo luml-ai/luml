@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import io
 import json
@@ -8,6 +9,7 @@ import httpx2
 
 from luml_prisma.harness import MockHarness
 from luml_prisma.messages import Message
+from luml_prisma.version import __version__
 
 
 async def handle(harness: MockHarness, message: Message) -> None:
@@ -19,6 +21,13 @@ async def read_role(harness: MockHarness, message: Message) -> None:
     role = harness.setup["role"]
     assert isinstance(role, str)
     (harness.memory / str(message.id)).write_text(role, encoding="utf-8")
+
+
+async def hold_work(harness: MockHarness, message: Message) -> None:
+    (harness.memory / "started").touch()
+    while not (harness.memory / "release").exists():
+        await asyncio.sleep(0.02)
+    (harness.memory / str(message.id)).write_text(__version__, encoding="utf-8")
 
 
 async def create_artifact(harness: MockHarness, message: Message) -> None:

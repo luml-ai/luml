@@ -1,6 +1,7 @@
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, Body, Depends, Request, Response, status
 
 from luml.handlers.agents import AgentHandler
 from luml.handlers.orbits import OrbitHandler
@@ -59,6 +60,18 @@ async def update_agent(
 @agents_router.get("/{agent_id}/role")
 async def get_role(request: Request, organization_id: UUID, agent_id: UUID) -> str:
     return await agent_handler.get_role(request.user.id, organization_id, agent_id)
+
+
+@agents_router.post("/{agent_id}/update-client")
+async def update_client(
+    request: Request,
+    organization_id: UUID,
+    agent_id: UUID,
+    version: Annotated[str, Body(embed=True, min_length=1, max_length=64)],
+) -> Agent:
+    return await agent_handler.update_client(
+        request.user.id, organization_id, agent_id, version
+    )
 
 
 @agents_router.get("/{agent_id}/orbits")

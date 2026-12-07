@@ -3,6 +3,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
+from packaging.version import InvalidVersion, Version
 from pydantic import EmailStr
 from sqlalchemy import (
     JSON,
@@ -19,7 +20,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from luml.models import BucketSecretOrm
 from luml.models.base import Base, TimestampMixin
-from luml.schemas.agent import AgentCapabilities, AgentStatus
+from luml.schemas.agent import AgentCapabilities, AgentClientUpdate, AgentStatus
 from luml.schemas.organization import (
     Organization,
     OrganizationDetails,
@@ -28,6 +29,7 @@ from luml.schemas.organization import (
     OrganizationMember,
     UserInvite,
 )
+from luml.settings import config
 
 
 class OrganizationOrm(TimestampMixin, Base):
@@ -102,10 +104,65 @@ class AgentOrm(TimestampMixin, Base):
     harness: Mapped[str | None] = mapped_column(String)
     llm: Mapped[str | None] = mapped_column(String)
     client_version: Mapped[str | None] = mapped_column(String)
+    update_message_id: Mapped[uuid.UUID | None] = mapped_column()
+    update_version: Mapped[str | None] = mapped_column(String)
+    update_failure: Mapped[str | None] = mapped_column(String)
     capabilities: Mapped[AgentCapabilities] = mapped_column(JSON, server_default="{}")
     paired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    def installed_version(self) -> Version | None:
+        try:
+            return Version(self.client_version) if self.client_version else None
+        except InvalidVersion:
+            return None
+
+    @property
+    def supports_client_update(self) -> bool:
+        return self.capabilities.get("update", {}).get("version") == 1
+
+    @property
+    def installed_update(self) -> bool:
+        installed = self.installed_version()
+        return (
+            self.update_version is not None
+            and installed is not None
+            and installed >= Version(self.update_version)
+        )
+
+    @property
+    def client_update(self) -> AgentClientUpdate | None:
+        if (
+            self.paired_at is None
+            or self.retired_at is not None
+            or not self.supports_client_update
+        ):
+            return None
+        if (
+            self.update_version
+            and not self.installed_update
+            and not self.update_failure
+        ):
+            return AgentClientUpdate(status="updating", version=self.update_version)
+        latest = config.PRISMA_CLIENT_VERSION
+        installed = self.installed_version()
+        if installed is None or installed >= Version(latest):
+            return None
+        if (
+            self.update_failure
+            and self.update_version
+            and Version(self.update_version) == Version(latest)
+        ):
+            return AgentClientUpdate(
+                status="failed", version=latest, reason=self.update_failure
+            )
+        return AgentClientUpdate(status="available", version=latest)
+
+    def clear_client_update(self) -> None:
+        self.update_message_id = None
+        self.update_version = None
+        self.update_failure = None
 
     @property
     def status(self) -> AgentStatus:
