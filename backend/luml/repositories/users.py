@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
-from luml.infra.agent_gateway import disconnect_organization
+from luml.infra.agent_gateway import disconnect_agent, disconnect_organization
 from luml.infra.exceptions import (
     AccountDeleteError,
     AuthError,
@@ -19,6 +19,7 @@ from luml.infra.exceptions import (
     OrganizationDeleteError,
 )
 from luml.models import (
+    AgentOrm,
     OrbitMembersOrm,
     OrbitOrm,
     OrganizationInviteOrm,
@@ -27,6 +28,7 @@ from luml.models import (
     TokenBlackListOrm,
     UserOrm,
 )
+from luml.repositories.agents import retire_agents
 from luml.repositories.base import (
     CrudMixin,
     RepositoryBase,
@@ -143,6 +145,7 @@ class UserRepository(RepositoryBase, CrudMixin):
 
     async def delete_user(self, user_id: UUID) -> None:
         deleted_organizations: list[UUID] = []
+        retired: list[UUID] = []
         async with self._get_session() as session, session.begin():
             if (
                 await session.scalar(select(UserOrm.id).where(UserOrm.id == user_id))
@@ -196,9 +199,12 @@ class UserRepository(RepositoryBase, CrudMixin):
                     await session.delete(organization)
 
             await session.flush()
+            retired = await retire_agents(session, AgentOrm.user_id == user_id)
             await session.execute(delete(UserOrm).where(UserOrm.id == user_id))
         for organization_id in deleted_organizations:
             await disconnect_organization(organization_id)
+        for agent_id in retired:
+            await disconnect_agent(agent_id)
 
     async def delete_signup(self, user_id: UUID) -> None:
         async with self._get_session() as session, session.begin():
@@ -617,6 +623,7 @@ class UserRepository(RepositoryBase, CrudMixin):
         )
 
     async def delete_organization_member_where(self, *where_conditions: Any) -> None:  # noqa: ANN401
+        retired: list[UUID] = []
         async with self._get_session() as session:
             result = await session.execute(
                 select(OrganizationMemberOrm).where(*where_conditions)
@@ -644,8 +651,18 @@ class UserRepository(RepositoryBase, CrudMixin):
                         ),
                     )
                 )
+                personal_agents = (
+                    AgentOrm.organization_id == member.organization_id,
+                    AgentOrm.user_id == member.user_id,
+                )
+                retired = await retire_agents(session, *personal_agents)
+                await session.execute(
+                    update(AgentOrm).where(*personal_agents).values(user_id=None)
+                )
                 await session.delete(member)
                 await session.commit()
+        for agent_id in retired:
+            await disconnect_agent(agent_id)
 
     async def delete_organization_member_by_user_id(
         self, user_id: UUID, organization_id: UUID

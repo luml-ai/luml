@@ -271,3 +271,40 @@ it('keeps a pending creation in its original organization if the user switches a
   expect(wrapper.emitted('created')).toBeUndefined()
   expect(wrapper.emitted('update:visible')).toBeUndefined()
 })
+
+it('offers no orbit-level agent of another orbit and lists the own one without Remove', async () => {
+  const { global, store } = setup(true)
+  const own = { ...lumen, level: 'orbit' as const, owner_id: orbit.id, owner_name: orbit.name }
+  const foreign = { ...codie, level: 'orbit' as const, owner_id: 'fraud', owner_name: 'Fraud' }
+  vi.mocked(api.agents.list).mockResolvedValue([orbie, own, foreign])
+  vi.mocked(store.getOrbitDetails).mockResolvedValue({
+    ...orbit,
+    members: [existingMember],
+    agents: [own],
+  })
+  const wrapper = mount(OrganizationOrbitSettings, {
+    props: { visible: true, orbitId: orbit.id },
+    global,
+  })
+  await flushPromises()
+  const picker = wrapper.getComponent(AutoComplete)
+  picker.vm.$emit('complete', { query: '' })
+  await flushPromises()
+  expect(picker.props('suggestions')).toEqual([orbie])
+  expect(wrapper.findAll('.agent-row')).toHaveLength(1)
+  expect(wrapper.get('.agent-row').text()).toContain(own.name)
+  expect(wrapper.find(`[aria-label="Remove ${own.name} from orbit"]`).exists()).toBe(false)
+})
+
+it('offers no orbit-level agent in New Orbit', async () => {
+  const { global } = setup()
+  const orbitLevel = { ...codie, level: 'orbit' as const, owner_id: orbit.id, owner_name: 'X' }
+  vi.mocked(api.agents.list).mockResolvedValue([orbie, orbitLevel])
+  const wrapper = mount(OrbitCreator, {
+    props: { visible: true, organizationId: organization.id },
+    global,
+  })
+  await flushPromises()
+  expect(wrapper.getComponent(MultiSelect).props('options')).toContainEqual(orbie)
+  expect(wrapper.getComponent(MultiSelect).props('options')).not.toContainEqual(orbitLevel)
+})

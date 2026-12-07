@@ -18,11 +18,18 @@ def require_active(agent: AgentOrm) -> None:
 
 async def lock_active_agents(
     session: AsyncSession, organization_id: UUID, agent_ids: set[UUID]
-) -> None:
+) -> list[AgentOrm]:
     agents = (
         await session.scalars(
             select(AgentOrm)
-            .options(load_only(AgentOrm.paired_at, AgentOrm.retired_at))
+            .options(
+                load_only(
+                    AgentOrm.paired_at,
+                    AgentOrm.retired_at,
+                    AgentOrm.level,
+                    AgentOrm.orbit_id,
+                )
+            )
             .where(
                 AgentOrm.organization_id == organization_id, AgentOrm.id.in_(agent_ids)
             )
@@ -34,6 +41,7 @@ async def lock_active_agents(
         raise NotFoundError("Agent not found")
     for agent in agents:
         require_active(agent)
+    return list(agents)
 
 
 async def agent_for_key(

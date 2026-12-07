@@ -36,7 +36,7 @@
       </fieldset>
       <fieldset>
         <legend>Color</legend>
-        <div class="colors">
+        <div class="segments">
           <button
             v-for="option in AGENT_COLORS"
             :key="option"
@@ -48,6 +48,49 @@
           </button>
         </div>
       </fieldset>
+      <template v-if="!agent">
+        <fieldset>
+          <legend>Level <span>*</span></legend>
+          <div class="segments">
+            <button
+              v-for="option in AGENT_LEVELS"
+              :key="option"
+              type="button"
+              :aria-pressed="level === option"
+              @click="level = option"
+            >
+              {{ AGENT_LEVEL_LABELS[option] }}
+            </button>
+          </div>
+          <p class="level-hint">{{ LEVEL_HINTS[level] }}</p>
+        </fieldset>
+        <template v-if="level === 'orbit'">
+          <label id="agent-orbit-label" for="agent-orbit">Orbit <span>*</span></label>
+          <Select
+            input-id="agent-orbit"
+            aria-labelledby="agent-orbit-label"
+            v-model="orbitId"
+            :options="orbits"
+            option-label="name"
+            option-value="id"
+            placeholder="Select an orbit"
+            aria-required="true"
+          />
+        </template>
+        <template v-else-if="level === 'personal'">
+          <label id="agent-user-label" for="agent-user">User <span>*</span></label>
+          <Select
+            input-id="agent-user"
+            aria-labelledby="agent-user-label"
+            v-model="userId"
+            :options="users"
+            option-label="name"
+            option-value="id"
+            placeholder="Select a user"
+            aria-required="true"
+          />
+        </template>
+      </template>
       <label id="agent-bucket-label" for="agent-bucket"
         >Bucket for memory checkpoints <span>*</span></label
       >
@@ -92,19 +135,29 @@ import type { CreateAgentPayload, UpdateAgentPayload } from '@/lib/api/agents'
 import {
   AGENT_CHARACTERS,
   AGENT_COLORS,
+  AGENT_LEVEL_LABELS,
+  AGENT_LEVELS,
   type AgentCharacter,
   type AgentColor,
+  type AgentLevelValue,
   type OrganizationAgent,
 } from '@/lib/api/agents/interfaces'
+
+interface OwnerOption {
+  id: string
+  name: string
+}
 
 const props = withDefaults(
   defineProps<{
     buckets?: BucketSecret[]
+    orbits?: OwnerOption[]
+    users?: OwnerOption[]
     agent?: OrganizationAgent
     saving: boolean
     disabled?: boolean
   }>(),
-  { buckets: () => [] },
+  { buckets: () => [], orbits: () => [], users: () => [] },
 )
 const emit = defineEmits<{
   close: []
@@ -117,6 +170,19 @@ const bucketId = ref<string | null>(null)
 const bucketName = ref<string | null>(null)
 const character = ref<AgentCharacter>(original?.character ?? 'lumen')
 const color = ref<AgentColor>(original?.color ?? 'gold')
+const level = ref<AgentLevelValue>('organization')
+const orbitId = ref<string | null>(null)
+const userId = ref<string | null>(null)
+const LEVEL_HINTS: Record<AgentLevelValue, string> = {
+  organization: 'Configured by organization admins. Works in the orbits it is added to.',
+  orbit: 'Belongs to one orbit. Its admins can configure it too.',
+  personal: 'Belongs to one user, who configures it and supervises all its tasks.',
+}
+const ownerChosen = computed(() => {
+  if (level.value === 'orbit') return props.orbits.some((orbit) => orbit.id === orbitId.value)
+  if (level.value === 'personal') return props.users.some((user) => user.id === userId.value)
+  return true
+})
 const changes = computed<UpdateAgentPayload>(() => {
   const patch: UpdateAgentPayload = {}
   if (name.value.trim() !== original?.name) patch.name = name.value.trim()
@@ -127,7 +193,7 @@ const changes = computed<UpdateAgentPayload>(() => {
 const valid = computed(() => {
   if (props.disabled || !name.value.trim()) return false
   if (original) return Object.keys(changes.value).length > 0
-  return props.buckets.some((bucket) => bucket.id === bucketId.value)
+  return ownerChosen.value && props.buckets.some((bucket) => bucket.id === bucketId.value)
 })
 const dialogPt = {
   root: { style: 'width: min(500px, calc(100vw - 32px))' },
@@ -137,13 +203,10 @@ const dialogPt = {
 
 onMounted(async () => {
   const agent = props.agent
-  if (!agent?.bucket_secret_id) return
+  // Bucket secrets are for organization admins only; everyone with `edit` also has `memory`.
+  if (!agent?.bucket_secret_id || !agent.permissions.includes('memory')) return
   try {
-    const bucket = await api.bucketSecrets.getBucketSecret(
-      agent.organization_id,
-      agent.bucket_secret_id,
-    )
-    bucketName.value = bucket.bucket_name
+    bucketName.value = (await api.agents.getMemory(agent.organization_id, agent.id)).bucket
   } catch {
     bucketName.value = null
   }
@@ -158,6 +221,9 @@ function submit(): void {
       character: character.value,
       color: color.value,
       bucket_secret_id: bucketId.value,
+      level: level.value,
+      ...(level.value === 'orbit' && orbitId.value && { orbit_id: orbitId.value }),
+      ...(level.value === 'personal' && userId.value && { user_id: userId.value }),
     })
 }
 </script>
@@ -179,7 +245,8 @@ label {
 label:not(:first-child) {
   margin-top: 12px;
 }
-label span {
+label span,
+legend span {
   color: var(--p-red-500);
 }
 .avatars {
@@ -198,24 +265,29 @@ label span {
 .avatar[aria-pressed='true'] {
   border-color: var(--p-primary-color);
 }
-.colors {
+.segments {
   display: flex;
   gap: 4px;
   padding: 4px;
   border-radius: 8px;
   background: var(--p-selectbutton-background, var(--p-content-hover-background));
 }
-.colors button {
+.segments button {
   flex: 1;
   padding: 4px;
   border-radius: 6px;
   text-transform: capitalize;
   color: var(--p-text-muted-color);
 }
-.colors button[aria-pressed='true'] {
+.segments button[aria-pressed='true'] {
   background: var(--p-card-background);
   color: var(--p-text-color);
   box-shadow: var(--card-shadow);
+}
+.level-hint {
+  font-size: 12px;
+  color: var(--p-text-muted-color);
+  margin-top: 7px;
 }
 .hint {
   font-size: 12px;

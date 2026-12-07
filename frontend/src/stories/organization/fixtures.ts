@@ -5,9 +5,15 @@ import {
   type OrganizationDetails,
   type Orbit,
 } from '@/lib/api/api.interfaces'
-import { codie, lumen, notPairedAgent, orbie } from '@/stories/agents/fixtures'
-import type { AgentStatusValue, OrganizationAgent, AgentMemory } from '@/lib/api/agents/interfaces'
+import { allAgentPermissions, codie, lumen, notPairedAgent, orbie } from '@/stories/agents/fixtures'
+import type {
+  AgentPermission,
+  AgentStatusValue,
+  OrganizationAgent,
+  AgentMemory,
+} from '@/lib/api/agents/interfaces'
 import { OrganizationRoleEnum as Role } from '@/components/organizations/organization.interfaces'
+import { OrbitRoleEnum } from '@/components/orbits/orbits.interfaces'
 import { BucketTypeEnum, type BucketSecret } from '@/lib/api/bucket-secrets/interfaces'
 
 export interface OrganizationScene {
@@ -23,6 +29,8 @@ export interface OrganizationScene {
   pairing?: 'empty' | 'created'
   profile?: AgentStatusValue | 'new'
   clientUpdate?: NonNullable<OrganizationAgent['client_update']>['status']
+  level?: 'orbit' | 'personal'
+  viewer?: 'orbit-admin' | 'user'
 }
 
 const id = 'b81f0a31-9df5-4da9-b900-79ada8247c2d'
@@ -33,6 +41,14 @@ const people = [
   ['Priya Nair', '2026-06-18', Role.member],
   ['Tomas Weber', '2026-10-03', Role.member],
 ] as const
+const orbitLevel = { level: 'orbit', owner_id: 'churn', owner_name: 'Churn prediction' } as const
+const personalLevel = { level: 'personal', owner_id: '2', owner_name: 'Priya Nair' } as const
+// Nobody may add an orbit-level agent to orbits, and the user of a personal agent may not either.
+const allButOrbits = allAgentPermissions.filter((permission) => permission !== 'orbits')
+const viewerPermissions: Record<NonNullable<OrganizationScene['viewer']>, AgentPermission[]> = {
+  'orbit-admin': ['role', 'memory', 'pair'],
+  user: allButOrbits,
+}
 const plans = {
   scale: [10, 3, 5, 3, 10, 42, 1000, 10],
   light: [1, 1, 1, 1, 1, 12, 50, 1],
@@ -75,18 +91,20 @@ export function sceneData(scene: OrganizationScene) {
     id,
     name: 'Acme Analytics',
     logo: null,
-    role: Role.owner,
+    role: scene.viewer ? Role.member : Role.owner,
     created_at: created,
     updated_at: created,
     members_count: count,
     permissions: {
-      agent: [
-        PermissionEnum.list,
-        PermissionEnum.read,
-        PermissionEnum.create,
-        PermissionEnum.update,
-        PermissionEnum.delete,
-      ],
+      agent: scene.viewer
+        ? [PermissionEnum.list, PermissionEnum.read]
+        : [
+            PermissionEnum.list,
+            PermissionEnum.read,
+            PermissionEnum.create,
+            PermissionEnum.update,
+            PermissionEnum.delete,
+          ],
       organization: [PermissionEnum.read],
       orbit: scene.orbits ? [PermissionEnum.create] : [],
     } as unknown as Organization['permissions'],
@@ -111,14 +129,17 @@ export function sceneData(scene: OrganizationScene) {
     created_at: created,
     total_members: 3,
     bucket_secret_id: bucket.id,
+    ...(scene.viewer === 'orbit-admin' && { role: OrbitRoleEnum.admin }),
   } as Orbit
   const base = { organization_id: id, bucket_secret_id: bucket.id }
   const newAgent = { ...notPairedAgent, ...base }
-  const roster = [orbie, lumen, codie].map((agent) => ({
-    ...agent,
-    ...base,
-    status: scene.retired && agent.id === lumen.id ? ('retired' as const) : agent.status,
-  }))
+  const roster = [orbie, { ...lumen, ...orbitLevel }, { ...codie, ...personalLevel }].map(
+    (agent) => ({
+      ...agent,
+      ...base,
+      status: scene.retired && agent.id === lumen.id ? ('retired' as const) : agent.status,
+    }),
+  )
   let agents: OrganizationAgent[] =
     scene.pairing === 'created'
       ? [newAgent]
@@ -131,8 +152,13 @@ export function sceneData(scene: OrganizationScene) {
       scene.profile === 'not_paired'
         ? { ...newAgent }
         : {
-            ...orbie,
+            ...(scene.level === 'orbit'
+              ? { ...lumen, ...orbitLevel, permissions: allButOrbits }
+              : scene.level === 'personal'
+                ? { ...codie, ...personalLevel }
+                : orbie),
             ...base,
+            ...(scene.viewer && { permissions: viewerPermissions[scene.viewer] }),
             status: scene.profile === 'new' ? 'online' : scene.profile,
             llm: 'Claude Sonnet',
             client_version: scene.clientUpdate ? '1.4.2' : '1.5.0',

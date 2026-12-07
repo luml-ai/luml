@@ -1,0 +1,39 @@
+from dataclasses import dataclass
+from typing import get_args
+from uuid import UUID
+
+from luml.schemas.agent import Agent, AgentPermission
+from luml.schemas.organization import OrgRole
+
+ALL_AGENT_PERMISSIONS: tuple[AgentPermission, ...] = get_args(AgentPermission.__value__)
+ORBIT_ADMIN_PERMISSIONS: frozenset[AgentPermission] = frozenset(
+    {"role", "memory", "pair"}
+)
+
+
+@dataclass(frozen=True)
+class AgentViewer:
+    user_id: UUID
+    org_role: OrgRole | None
+    admin_orbit_ids: frozenset[UUID]
+
+    def permissions(self, agent: Agent) -> list[AgentPermission]:
+        """The rights of "Who may do what", in a fixed order."""
+        if self.org_role is None:
+            return []
+        is_org_admin = self.org_role in (OrgRole.OWNER, OrgRole.ADMIN)
+        granted: set[AgentPermission] = set()
+        if is_org_admin or (
+            agent.level == "personal" and agent.owner_id == self.user_id
+        ):
+            granted.update(ALL_AGENT_PERMISSIONS)
+            if not is_org_admin:
+                granted.discard("orbits")
+        elif agent.level == "orbit" and agent.owner_id in self.admin_orbit_ids:
+            granted.update(ORBIT_ADMIN_PERMISSIONS)
+        # Orbit admins add organization-level and personal agents to their orbits.
+        if self.admin_orbit_ids and agent.level != "orbit":
+            granted.add("orbits")
+        if agent.level == "orbit":
+            granted.discard("orbits")
+        return [name for name in ALL_AGENT_PERMISSIONS if name in granted]

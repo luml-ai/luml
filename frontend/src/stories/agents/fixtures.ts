@@ -1,5 +1,21 @@
 import type { Decorator } from '@storybook/vue3'
-import type { AgentCharacter, AgentColor, OrganizationAgent } from '@/lib/api/agents/interfaces'
+import type {
+  AgentCharacter,
+  AgentColor,
+  AgentPermission,
+  OrganizationAgent,
+} from '@/lib/api/agents/interfaces'
+
+export const allAgentPermissions: AgentPermission[] = [
+  'edit',
+  'role',
+  'memory',
+  'pair',
+  'update_client',
+  'orbits',
+  'retire',
+  'delete',
+]
 
 export const withAgentStoryPadding: Decorator = (story) => ({
   components: { story },
@@ -25,6 +41,10 @@ function agent(
     bucket_secret_id: 'acme-ml-store',
     harness,
     status,
+    level: 'organization',
+    owner_id: null,
+    owner_name: null,
+    permissions: allAgentPermissions,
     llm: null,
     client_version: harness ? '0.2.0' : null,
     client_update: null,

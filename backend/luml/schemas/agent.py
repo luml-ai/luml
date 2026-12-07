@@ -1,15 +1,17 @@
 import json
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import (
     BaseModel,
     ConfigDict,
+    Field,
     JsonValue,
     StringConstraints,
     TypeAdapter,
     field_validator,
+    model_validator,
 )
 
 from luml.schemas.base import BaseOrmConfig
@@ -18,6 +20,10 @@ from luml.schemas.satellite import CapabilityEnvelope, CapabilityVersion
 type AgentCharacter = Literal["orbie", "lumen", "codie", "glimmer"]
 type AgentColor = Literal["blue", "pink", "gold"]
 type AgentStatus = Literal["not_paired", "online", "offline", "retired"]
+type AgentLevel = Literal["organization", "orbit", "personal"]
+type AgentPermission = Literal[
+    "edit", "role", "memory", "pair", "update_client", "orbits", "retire", "delete"
+]
 type AgentName = Annotated[
     str,
     StringConstraints(
@@ -65,6 +71,17 @@ class AgentCreateIn(BaseModel):
     character: AgentCharacter
     color: AgentColor
     bucket_secret_id: UUID
+    level: AgentLevel = "organization"
+    orbit_id: UUID | None = None
+    user_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def validate_owner(self) -> Self:
+        if (self.orbit_id is not None) != (self.level == "orbit"):
+            raise ValueError("orbit_id is required exactly for an orbit-level agent")
+        if (self.user_id is not None) != (self.level == "personal"):
+            raise ValueError("user_id is required exactly for a personal agent")
+        return self
 
 
 class AgentUpdateIn(BaseModel):
@@ -112,6 +129,10 @@ class Agent(BaseModel, BaseOrmConfig):
     paired_at: datetime | None
     last_seen_at: datetime | None
     created_at: datetime
+    level: AgentLevel
+    owner_id: UUID | None
+    owner_name: str | None
+    permissions: list[AgentPermission] = Field(default_factory=list)
 
 
 class AgentSetup(Agent):

@@ -2,7 +2,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response
 
-from luml.handlers.permissions import PermissionsHandler
+from luml.handlers.agents import AgentHandler
 from luml.infra.db import engine
 from luml.repositories.agent_memory import AgentMemoryRepository
 from luml.schemas.agent_memory import (
@@ -12,20 +12,19 @@ from luml.schemas.agent_memory import (
     MemoryTransfer,
     RestoreCheckpoint,
 )
-from luml.schemas.permissions import Action, Resource
 
 memory = AgentMemoryRepository(engine)
-permissions = PermissionsHandler()
+agent_handler = AgentHandler()
 
 
-async def require_agent_management(request: Request, organization_id: UUID) -> None:
-    await permissions.check_permissions(
-        organization_id, request.user.id, Resource.AGENT, Action.UPDATE
-    )
+async def require_memory_permission(
+    request: Request, organization_id: UUID, agent_id: UUID
+) -> None:
+    await agent_handler.require(request.user.id, organization_id, agent_id, "memory")
 
 
 profile_router = APIRouter(
-    prefix="/{agent_id}/memory", dependencies=[Depends(require_agent_management)]
+    prefix="/{agent_id}/memory", dependencies=[Depends(require_memory_permission)]
 )
 worker_router = APIRouter(prefix="/memory")
 

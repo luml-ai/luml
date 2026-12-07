@@ -4,6 +4,22 @@ export const AGENT_COLORS = ['blue', 'pink', 'gold'] as const
 export type AgentCharacter = (typeof AGENT_CHARACTERS)[number]
 export type AgentColor = (typeof AGENT_COLORS)[number]
 export type AgentStatusValue = 'not_paired' | 'online' | 'offline' | 'retired'
+export const AGENT_LEVELS = ['organization', 'orbit', 'personal'] as const
+export type AgentLevelValue = (typeof AGENT_LEVELS)[number]
+export const AGENT_LEVEL_LABELS: Record<AgentLevelValue, string> = {
+  organization: 'Organization',
+  orbit: 'Orbit',
+  personal: 'Personal',
+}
+export type AgentPermission =
+  | 'edit'
+  | 'role'
+  | 'memory'
+  | 'pair'
+  | 'update_client'
+  | 'orbits'
+  | 'retire'
+  | 'delete'
 
 export interface AgentOrbit {
   id: string
@@ -19,6 +35,12 @@ export interface OrganizationAgent {
   color: AgentColor
   bucket_secret_id: string | null
   status: AgentStatusValue
+  level: AgentLevelValue
+  // The orbit (orbit level) or the user (personal level); null when the owner is gone.
+  owner_id: string | null
+  owner_name: string | null
+  // What the current user may do with this agent.
+  permissions: AgentPermission[]
   harness: string | null
   llm: string | null
   client_version: string | null

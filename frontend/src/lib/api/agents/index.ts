@@ -2,6 +2,7 @@ import type { AxiosInstance } from 'axios'
 import type {
   AgentCharacter,
   AgentColor,
+  AgentLevelValue,
   AgentOrbit,
   OrganizationAgent,
   AgentMemory,
@@ -13,9 +14,14 @@ export interface CreateAgentPayload {
   character: AgentCharacter
   color: AgentColor
   bucket_secret_id: string
+  level: AgentLevelValue
+  orbit_id?: string
+  user_id?: string
 }
 
-export type UpdateAgentPayload = Partial<Omit<CreateAgentPayload, 'bucket_secret_id'>> & {
+export type UpdateAgentPayload = Partial<
+  Omit<CreateAgentPayload, 'bucket_secret_id' | 'level' | 'orbit_id' | 'user_id'>
+> & {
   role?: string
 }
 

@@ -88,6 +88,8 @@
     <AddAgentDialog
       v-if="adding && canCreate"
       :buckets="buckets"
+      :orbits="orbitOptions"
+      :users="userOptions"
       :disabled="addDisabled"
       :saving="saving"
       @create="create"
@@ -237,6 +239,12 @@ async function create(payload: CreateAgentPayload) {
 }
 
 const members = computed(() => organizationStore.organizationDetails?.members || [])
+const orbitOptions = computed(() =>
+  (organizationStore.organizationDetails?.orbits ?? []).map(({ id, name }) => ({ id, name })),
+)
+const userOptions = computed(() =>
+  members.value.map(({ user }) => ({ id: user.id, name: user.full_name || user.email })),
+)
 const ownersCount = computed(
   () => members.value.filter((member) => member.role === OrganizationRoleEnum.owner).length,
 )

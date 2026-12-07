@@ -8,6 +8,7 @@
       <table>
         <colgroup>
           <col />
+          <col class="level" />
           <col class="status" />
           <col class="date" />
           <col class="actions" />
@@ -15,6 +16,7 @@
         <thead>
           <tr>
             <th>Agent</th>
+            <th>Level</th>
             <th>Status</th>
             <th>Date added</th>
             <th></th>
@@ -22,13 +24,14 @@
         </thead>
         <tbody>
           <tr v-if="!agents">
-            <td colspan="4" role="status">{{ error || 'Loading agents…' }}</td>
+            <td colspan="5" role="status">{{ error || 'Loading agents…' }}</td>
           </tr>
           <tr v-else-if="!active.length">
-            <td colspan="4" class="empty">No agents yet.</td>
+            <td colspan="5" class="empty">No agents yet.</td>
           </tr>
           <tr v-for="agent in active" :key="agent.id">
             <td><AgentName :agent="agent" :to="agentProfilePath(agent)" harness /></td>
+            <td class="level-cell"><AgentLevel :agent="agent" /></td>
             <td><AgentStatus :status="agent.status" /></td>
             <td>{{ new Date(agent.created_at).toLocaleDateString() }}</td>
             <td class="action">
@@ -43,7 +46,7 @@
             </td>
           </tr>
           <tr v-if="retired.length">
-            <td colspan="4">
+            <td colspan="5">
               <Button
                 variant="text"
                 severity="secondary"
@@ -59,6 +62,7 @@
           <template v-if="expanded">
             <tr v-for="agent in retired" :key="agent.id">
               <td><AgentName :agent="agent" :to="agentProfilePath(agent)" harness /></td>
+              <td class="level-cell"><AgentLevel :agent="agent" /></td>
               <td></td>
               <td>{{ new Date(agent.created_at).toLocaleDateString() }}</td>
               <td></td>
@@ -74,6 +78,7 @@
 import { computed, ref } from 'vue'
 import { Button } from 'primevue'
 import { ChevronDown, ChevronRight } from '@lucide/vue'
+import AgentLevel from '@/components/agents/AgentLevel.vue'
 import AgentName from '@/components/agents/AgentName.vue'
 import AgentStatus from '@/components/agents/AgentStatus.vue'
 import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
@@ -106,6 +111,7 @@ h3 {
   margin-top: 4px;
 }
 .card {
+  container-type: inline-size;
   overflow-x: auto;
   margin-top: 12px;
   padding: 16px;
@@ -117,8 +123,10 @@ h3 {
 table {
   border-collapse: collapse;
   table-layout: fixed;
-  width: 100%;
-  min-width: 600px;
+  width: max(100%, 640px);
+}
+.level {
+  width: 280px;
 }
 .status {
   width: 180px;
@@ -128,6 +136,21 @@ table {
 }
 .actions {
   width: 140px;
+}
+/* Narrower columns keep the Agent column readable in the narrow Members block. */
+@container (max-width: 960px) {
+  .level {
+    width: 160px;
+  }
+  .status {
+    width: 120px;
+  }
+  .date {
+    width: 110px;
+  }
+  .actions {
+    width: 130px;
+  }
 }
 th {
   font-weight: 500;
@@ -144,6 +167,9 @@ tbody tr:first-child td {
 }
 .action {
   text-align: right;
+}
+.level-cell {
+  padding-right: 12px;
 }
 .agents :deep(.agent-name) {
   vertical-align: middle;

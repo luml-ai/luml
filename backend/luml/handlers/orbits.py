@@ -1,14 +1,13 @@
 import logging
 from uuid import UUID
 
-from luml.handlers.agents import update_agent_presence
+from luml.handlers.agents import AgentHandler, update_agent_presence
 from luml.handlers.emails import EmailHandler
 from luml.handlers.permissions import PermissionsHandler
 from luml.infra.agent_work import current_agent_work
 from luml.infra.db import engine
 from luml.infra.exceptions import (
     DatabaseConstraintError,
-    InsufficientPermissionsError,
     NotFoundError,
     OrbitAccessDeniedError,
     OrbitError,
@@ -48,6 +47,7 @@ class OrbitHandler:
     __permissions_handler = PermissionsHandler()
     __secret_repository = BucketSecretRepository(engine)
     __relay_repository = RelayRepository(engine)
+    __agent_handler = AgentHandler()
 
     def _set_user_orbits_permissions(self, orbits: list[Orbit]) -> list[Orbit]:
         for orbit in orbits:
@@ -175,6 +175,9 @@ class OrbitHandler:
         if not created_orbit:
             raise OrbitError("Some errors occurred when creating the orbit.")
 
+        await self.__agent_handler.add_permissions(
+            user_id, organization_id, created_orbit.agents
+        )
         await update_agent_presence(created_orbit.agents)
         created_orbit.permissions = (
             self.__permissions_handler.get_orbit_permissions_by_role(
@@ -233,6 +236,9 @@ class OrbitHandler:
             raise OrbitNotFoundError()
 
         if org_role in (OrgRole.OWNER, OrgRole.ADMIN) or orbit_role == OrbitRole.ADMIN:
+            await self.__agent_handler.add_permissions(
+                user_id, organization_id, orbit.agents
+            )
             await update_agent_presence(orbit.agents)
         else:
             orbit.agents = []
@@ -265,15 +271,12 @@ class OrbitHandler:
     async def get_agent_orbits(
         self, user_id: UUID, organization_id: UUID, agent_id: UUID
     ) -> list[AgentOrbit]:
-        role = await self.__user_repository.get_organization_member_role(
-            organization_id, user_id
-        )
-        if not role:
-            raise InsufficientPermissionsError()
+        granted = await self.__agent_handler.require(user_id, organization_id, agent_id)
+        # Who may only add and remove sees just the orbits they administer.
         return await self.__orbits_repository.get_agent_orbits(
             organization_id,
             agent_id,
-            orbit_admin_id=None if role in (OrgRole.ADMIN, OrgRole.OWNER) else user_id,
+            orbit_admin_id=user_id if granted == ["orbits"] else None,
         )
 
     async def update_orbit(

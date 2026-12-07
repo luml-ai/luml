@@ -9,6 +9,7 @@ from luml.infra.agent_gateway import (
     pairing_fingerprint,
 )
 from luml.infra.db import engine
+from luml.infra.exceptions import InsufficientPermissionsError
 from luml.models.auth import AuthAgent
 from luml.repositories.agents import AgentRepository
 from luml.schemas.agent import (
@@ -16,9 +17,11 @@ from luml.schemas.agent import (
     AgentCreateIn,
     AgentDeclaration,
     AgentPairingKey,
+    AgentPermission,
     AgentSetup,
     AgentUpdateIn,
 )
+from luml.schemas.agent_access import AgentViewer
 from luml.schemas.permissions import Action, Resource
 from luml.settings import config
 
@@ -62,66 +65,98 @@ class AgentHandler:
         await update_agent_presence([setup])
         return setup
 
+    async def _viewer(self, user_id: UUID, organization_id: UUID) -> AgentViewer:
+        await self._permissions.check_permissions(
+            organization_id, user_id, Resource.AGENT, Action.READ
+        )
+        return await self._repository.viewer(organization_id, user_id)
+
+    async def add_permissions(
+        self, user_id: UUID, organization_id: UUID, agents: list[Agent]
+    ) -> None:
+        viewer = await self._repository.viewer(organization_id, user_id)
+        for agent in agents:
+            agent.permissions = viewer.permissions(agent)
+
+    async def require(
+        self,
+        user_id: UUID,
+        organization_id: UUID,
+        agent_id: UUID,
+        *needed: AgentPermission,
+    ) -> list[AgentPermission]:
+        """Every action on one agent passes here; none needed means any one."""
+        viewer = await self._viewer(user_id, organization_id)
+        granted = viewer.permissions(
+            await self._repository.get_agent(organization_id, agent_id)
+        )
+        if not granted or not set(needed) <= set(granted):
+            raise InsufficientPermissionsError()
+        return granted
+
     async def list_agents(self, user_id: UUID, organization_id: UUID) -> list[Agent]:
         await self._permissions.check_permissions(
             organization_id, user_id, Resource.AGENT, Action.LIST
         )
         agents = await self._repository.list_agents(organization_id)
+        await self.add_permissions(user_id, organization_id, agents)
         await update_agent_presence(agents)
         return agents
 
     async def get_agent(
         self, user_id: UUID, organization_id: UUID, agent_id: UUID
     ) -> Agent:
-        await self._permissions.check_permissions(
-            organization_id, user_id, Resource.AGENT, Action.READ
-        )
+        viewer = await self._viewer(user_id, organization_id)
         agent = await self._repository.get_agent(organization_id, agent_id)
+        agent.permissions = viewer.permissions(agent)
         await update_agent_presence([agent])
         return agent
 
     async def get_role(
         self, user_id: UUID, organization_id: UUID, agent_id: UUID
     ) -> str:
-        await self._permissions.check_permissions(
-            organization_id, user_id, Resource.AGENT, Action.UPDATE
-        )
+        await self.require(user_id, organization_id, agent_id, "role")
         return await self._repository.get_role(organization_id, agent_id)
 
     async def update_agent(
         self, user_id: UUID, organization_id: UUID, agent_id: UUID, data: AgentUpdateIn
     ) -> Agent:
-        await self._permissions.check_permissions(
-            organization_id, user_id, Resource.AGENT, Action.UPDATE
+        needed: set[AgentPermission] = set()
+        if data.model_fields_set & {"name", "character", "color"}:
+            needed.add("edit")
+        if "role" in data.model_fields_set:
+            needed.add("role")
+        granted = await self.require(
+            user_id, organization_id, agent_id, *(needed or {"edit"})
         )
         agent = await self._repository.update_agent(organization_id, agent_id, data)
+        agent.permissions = granted
         await update_agent_presence([agent])
         return agent
 
     async def retire(
         self, user_id: UUID, organization_id: UUID, agent_id: UUID
     ) -> Agent:
-        await self._permissions.check_permissions(
-            organization_id, user_id, Resource.AGENT, Action.UPDATE
-        )
+        granted = await self.require(user_id, organization_id, agent_id, "retire")
         agent = await self._repository.retire(organization_id, agent_id)
+        agent.permissions = granted
         await disconnect_agent(agent_id)
         return agent
 
     async def update_client(
         self, user_id: UUID, organization_id: UUID, agent_id: UUID, version: str
     ) -> Agent:
-        await self._permissions.check_permissions(
-            organization_id, user_id, Resource.AGENT, Action.UPDATE
+        granted = await self.require(
+            user_id, organization_id, agent_id, "update_client"
         )
-        return await self._repository.update_client(organization_id, agent_id, version)
+        agent = await self._repository.update_client(organization_id, agent_id, version)
+        agent.permissions = granted
+        return agent
 
     async def delete(
         self, user_id: UUID, organization_id: UUID, agent_id: UUID
     ) -> None:
-        await self._permissions.check_permissions(
-            organization_id, user_id, Resource.AGENT, Action.DELETE
-        )
+        await self.require(user_id, organization_id, agent_id, "delete")
         await self._repository.delete(organization_id, agent_id)
         await disconnect_agent(agent_id)
 
@@ -133,6 +168,7 @@ class AgentHandler:
         )
         key, key_hash = _new_pairing_key()
         agent = await self._repository.create_agent(organization_id, data, key_hash)
+        await self.add_permissions(user_id, organization_id, [agent])
         return AgentPairingKey(agent=agent, pairing_key=key)
 
     async def regenerate_key(
@@ -143,9 +179,7 @@ class AgentHandler:
         *,
         re_pair: bool = False,
     ) -> AgentPairingKey:
-        await self._permissions.check_permissions(
-            organization_id, user_id, Resource.AGENT, Action.UPDATE
-        )
+        granted = await self.require(user_id, organization_id, agent_id, "pair")
         key, key_hash = _new_pairing_key()
         if re_pair:
             agent = await self._repository.re_pair(organization_id, agent_id, key_hash)
@@ -153,4 +187,5 @@ class AgentHandler:
             agent = await self._repository.regenerate_key(
                 organization_id, agent_id, key_hash
             )
+        agent.permissions = granted
         return AgentPairingKey(agent=agent, pairing_key=key)

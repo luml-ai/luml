@@ -8,12 +8,13 @@ import { simpleErrorToast } from '@/lib/primevue/data/toasts'
 export function useOrbitAgentOptions(
   organizationId: () => string | undefined,
   visible: () => boolean | undefined,
+  orbitId: () => string | undefined = () => undefined,
 ) {
   const agents = ref<OrganizationAgent[]>([])
   const toast = useToast()
   watch(
-    [organizationId, visible],
-    async ([id, open], _, onCleanup) => {
+    [organizationId, visible, orbitId],
+    async ([id, open, orbit], _, onCleanup) => {
       agents.value = []
       if (!id || !open) return
       let current = true
@@ -23,8 +24,11 @@ export function useOrbitAgentOptions(
       try {
         const roster = await api.agents.list(id)
         if (current) {
+          // An orbit-level agent belongs to its one orbit and is never offered for another.
           agents.value = roster.filter(
-            (agent) => agent.status === 'online' || agent.status === 'offline',
+            (agent) =>
+              (agent.status === 'online' || agent.status === 'offline') &&
+              (agent.level !== 'orbit' || agent.owner_id === orbit),
           )
         }
       } catch (error) {

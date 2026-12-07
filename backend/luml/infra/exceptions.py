@@ -155,6 +155,17 @@ class OrbitMemberNotFoundError(ApplicationError):
         super().__init__(message, status.HTTP_404_NOT_FOUND)
 
 
+class OrbitLevelAgentMembershipError(ApplicationError):
+    def __init__(
+        self,
+        message: str = (
+            "An orbit-level agent stays in its own orbit: it cannot be added "
+            "to another orbit or removed from its own"
+        ),
+    ) -> None:
+        super().__init__(message, status.HTTP_409_CONFLICT)
+
+
 class OrbitNotFoundError(ApplicationError):
     def __init__(self, message: str = "Orbit not found") -> None:
         super().__init__(message, status.HTTP_404_NOT_FOUND)

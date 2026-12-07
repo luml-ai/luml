@@ -21,7 +21,7 @@
         <h1>{{ agent.name }}</h1>
         <UiId :id="agent.id" variant="button" />
         <Button
-          v-if="active && canUpdate"
+          v-if="active && can('edit')"
           severity="secondary"
           text
           aria-label="Edit agent"
@@ -33,11 +33,13 @@
       <Tabs v-model:value="tab">
         <TabList :pt="{ tabList: { style: 'border-width: 0 0 1px' } }">
           <Tab value="overview" class="tab"><LayoutDashboard :size="14" /> Overview</Tab>
-          <Tab v-if="canUpdate" value="role" class="tab"><FileUser :size="14" /> Role</Tab>
-          <Tab v-if="canUpdate" value="memory" class="tab"
+          <Tab v-if="can('role')" value="role" class="tab"><FileUser :size="14" /> Role</Tab>
+          <Tab v-if="can('memory')" value="memory" class="tab"
             ><DatabaseBackup :size="14" /> Memory</Tab
           >
-          <Tab v-if="canManageOrbits" value="orbits" class="tab"><Orbit :size="14" /> Orbits</Tab>
+          <Tab v-if="permissions.length" value="orbits" class="tab"
+            ><Orbit :size="14" /> Orbits</Tab
+          >
         </TabList>
         <TabPanels class="views">
           <TabPanel value="overview">
@@ -59,21 +61,23 @@
                   }}
                 </span>
               </dd>
-              <template v-if="active || (agent.status === 'not_paired' && canUpdate)">
+              <dt>Level</dt>
+              <dd><AgentLevel :agent="agent" /></dd>
+              <template v-if="active || (agent.status === 'not_paired' && can('pair'))">
                 <dt>Pairing</dt>
                 <dd class="inline">
                   <span v-if="agent.paired_at"
                     >Paired {{ new Date(agent.paired_at).toLocaleDateString() }}</span
                   >
                   <Button
-                    v-if="canUpdate && active"
+                    v-if="can('pair') && active"
                     label="Re-pair"
                     size="small"
                     text
                     @click="action = 're-pair-confirm'"
                   />
                   <Button
-                    v-else-if="canUpdate"
+                    v-else-if="can('pair')"
                     class="first"
                     label="Continue pairing"
                     size="small"
@@ -95,7 +99,7 @@
               <ExtensionOutlet
                 name="agent-profile-setup-rows"
                 :agent="agent"
-                :read-only="!active || !canUpdate"
+                :read-only="!active || !permissions.length"
               />
               <template v-if="agent.status !== 'not_paired'">
                 <dt>Prisma client</dt>
@@ -112,7 +116,7 @@
                       text
                     />
                     <span
-                      v-else-if="clientUpdate && canUpdate"
+                      v-else-if="clientUpdate && can('update_client')"
                       v-tooltip.top="
                         agent.status === 'offline' ? `Available when ${agent.name} is online` : null
                       "
@@ -149,12 +153,12 @@
             <ExtensionOutlet
               name="agent-profile-overview"
               :agent="agent"
-              :read-only="!active || !canUpdate"
+              :read-only="!active || !permissions.length"
             />
-            <section v-if="(active && canUpdate) || canDelete" class="danger-zone">
+            <section v-if="(active && can('retire')) || can('delete')" class="danger-zone">
               <h2>Danger zone</h2>
               <div class="danger-box">
-                <div v-if="active && canUpdate" class="danger-row">
+                <div v-if="active && can('retire')" class="danger-row">
                   <div>
                     <h3>Retire agent</h3>
                     <p>{{ agent.name }} leaves all orbits and can no longer be assigned tasks.</p>
@@ -166,7 +170,7 @@
                     @click="action = 'retire'"
                   />
                 </div>
-                <div v-if="canDelete" class="danger-row">
+                <div v-if="can('delete')" class="danger-row">
                   <div>
                     <h3>Delete agent</h3>
                     <p>Permanently remove {{ agent.name }} from the organization.</p>
@@ -181,21 +185,21 @@
               </div>
             </section>
           </TabPanel>
-          <TabPanel v-if="canUpdate" value="role">
+          <TabPanel v-if="can('role')" value="role">
             <KeepAlive :key="`${agent.id}-${active}`">
               <AgentRole v-if="tab === 'role'" :agent="agent" :read-only="!active" />
             </KeepAlive>
           </TabPanel>
-          <TabPanel v-if="canUpdate" value="memory">
+          <TabPanel v-if="can('memory')" value="memory">
             <AgentMemory v-if="tab === 'memory'" :key="agent.id" :agent="agent" />
           </TabPanel>
-          <TabPanel v-if="canManageOrbits" value="orbits">
+          <TabPanel v-if="permissions.length" value="orbits">
             <AgentOrbits
               v-if="tab === 'orbits'"
               :key="active ? agent.id : `${agent.id}-${agent.status}`"
               :agent="agent"
               :manageable-orbits="manageableOrbits"
-              :organization-admin="canUpdate"
+              :organization-admin="organizationAdmin || can('edit')"
             />
           </TabPanel>
         </TabPanels>
@@ -223,7 +227,7 @@ import { Breadcrumb, Button, Message, Tab, TabList, TabPanel, TabPanels, Tabs } 
 import { DatabaseBackup, FileUser, LayoutDashboard, Orbit, PenLine } from '@lucide/vue'
 import { api } from '@/lib/api'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
-import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
+import type { AgentPermission, OrganizationAgent } from '@/lib/api/agents/interfaces'
 import type { AgentPairingResponse } from '@/lib/api/agents'
 import { useOrganizationStore } from '@/stores/organization'
 import { useOrbitsStore } from '@/stores/orbits'
@@ -231,6 +235,7 @@ import { OrbitRoleEnum } from '@/components/orbits/orbits.interfaces'
 import { getErrorMessage } from '@/helpers/helpers'
 import AgentAvatar from '@/components/agents/AgentAvatar.vue'
 import AgentStatus from '@/components/agents/AgentStatus.vue'
+import AgentLevel from '@/components/agents/AgentLevel.vue'
 import AgentMemory from '@/components/agents/AgentMemory.vue'
 import AgentRole from '@/components/agents/AgentRole.vue'
 import AgentOrbits from '@/components/agents/AgentOrbits.vue'
@@ -251,33 +256,36 @@ const action = ref<AgentProfileAction | null>(null)
 const pairingKey = ref<string | null>(null)
 const error = ref('')
 const active = computed(() => agent.value?.status === 'online' || agent.value?.status === 'offline')
-const permissions = computed(() =>
-  store.currentOrganization?.id === props.organizationId && !store.readOnlyReason
-    ? (store.currentOrganization.permissions.agent ?? [])
-    : [],
+const inOrganization = computed(
+  () => store.currentOrganization?.id === props.organizationId && !store.readOnlyReason,
 )
-const canUpdate = computed(() => permissions.value.includes(PermissionEnum.update))
+const organizationAdmin = computed(
+  () =>
+    inOrganization.value &&
+    !!store.currentOrganization?.permissions.agent?.includes(PermissionEnum.update),
+)
+const permissions = computed<AgentPermission[]>(() =>
+  inOrganization.value ? (agent.value?.permissions ?? []) : [],
+)
+function can(permission: AgentPermission): boolean {
+  return permissions.value.includes(permission)
+}
 const clientUpdate = computed(() =>
   active.value && agent.value?.capabilities.update ? agent.value.client_update : null,
 )
 const requestableVersion = computed(() =>
-  canUpdate.value && agent.value?.status === 'online' && clientUpdate.value?.status !== 'updating'
+  can('update_client') &&
+  agent.value?.status === 'online' &&
+  clientUpdate.value?.status !== 'updating'
     ? clientUpdate.value?.version
     : undefined,
 )
-const canDelete = computed(() => permissions.value.includes(PermissionEnum.delete))
 const manageableOrbits = computed(() =>
   orbitsStore.orbitsList.filter(
     (orbit) =>
       orbit.organization_id === props.organizationId &&
-      (canUpdate.value || orbit.role === OrbitRoleEnum.admin),
+      (organizationAdmin.value || orbit.role === OrbitRoleEnum.admin),
   ),
-)
-const canManageOrbits = computed(
-  () =>
-    store.currentOrganization?.id === props.organizationId &&
-    !store.readOnlyReason &&
-    (canUpdate.value || manageableOrbits.value.length > 0),
 )
 const breadcrumbs = computed(() => [
   { label: store.currentOrganization?.name, route: `/organization/${props.organizationId}` },
@@ -309,18 +317,28 @@ watch(requestableVersion, () => {
   if (action.value === 'update-client') closeDialog()
 })
 
-watch([canUpdate, canDelete, canManageOrbits, () => agent.value?.status], () => {
+const actionPermissions: Record<AgentProfileAction, AgentPermission> = {
+  edit: 'edit',
+  're-pair-confirm': 'pair',
+  're-pair': 'pair',
+  'continue-pairing': 'pair',
+  'update-client': 'update_client',
+  retire: 'retire',
+  delete: 'delete',
+}
+
+watch([permissions, () => agent.value?.status], () => {
   if (
-    (['role', 'memory'].includes(tab.value) && !canUpdate.value) ||
-    (tab.value === 'orbits' && !canManageOrbits.value)
+    (tab.value === 'role' && !can('role')) ||
+    (tab.value === 'memory' && !can('memory')) ||
+    (tab.value === 'orbits' && !permissions.value.length)
   )
     tab.value = 'overview'
   if (!action.value) return
   const pairing = action.value === 're-pair' || action.value === 'continue-pairing'
   const canAct =
-    action.value === 'delete'
-      ? canDelete.value
-      : canUpdate.value && (pairing ? agent.value?.status === 'not_paired' : active.value)
+    can(actionPermissions[action.value]) &&
+    (action.value === 'delete' || (pairing ? agent.value?.status === 'not_paired' : active.value))
   if (!canAct) closeDialog()
 })
 

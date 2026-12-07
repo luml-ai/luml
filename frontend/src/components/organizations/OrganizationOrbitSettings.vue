@@ -111,6 +111,7 @@
                     <h4>{{ agent.name }}</h4>
                   </div>
                   <Button
+                    v-if="agent.level !== 'orbit'"
                     severity="secondary"
                     variant="outlined"
                     :aria-label="`Remove ${agent.name} from orbit`"
@@ -200,6 +201,7 @@ const visible = defineModel<boolean>('visible', { default: false })
 const agentOptions = useOrbitAgentOptions(
   () => organizationsStore.currentOrganization?.id,
   () => visible.value,
+  () => props.orbitId,
 )
 const orbitAgents = ref<OrganizationAgent[]>([])
 const orbitName = ref('')

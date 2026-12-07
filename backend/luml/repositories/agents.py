@@ -2,13 +2,16 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import status
-from sqlalchemy import delete, select
+from sqlalchemy import ColumnElement, delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
 from luml.infra import agent_gateway
 from luml.infra.exceptions import (
     ApplicationError,
     BucketSecretNotFoundError,
+    NotFoundError,
+    OrbitNotFoundError,
 )
 from luml.models import (
     AgentMessageOrm,
@@ -16,6 +19,9 @@ from luml.models import (
     AgentWorkOrm,
     BucketSecretOrm,
     OrbitAgentOrm,
+    OrbitMembersOrm,
+    OrbitOrm,
+    OrganizationMemberOrm,
 )
 from luml.repositories.agent_access import (
     agent_for_key,
@@ -32,9 +38,94 @@ from luml.schemas.agent import (
     AgentSetup,
     AgentUpdateIn,
 )
+from luml.schemas.agent_access import AgentViewer
+from luml.schemas.orbit import OrbitRole
+from luml.schemas.organization import OrgRole
+
+
+async def _retire(session: AsyncSession, agent: AgentOrm) -> None:
+    agent.backup_schedule = None
+    agent.next_backup_at = None
+    await cancel_memory_operation(session, agent)
+    agent.memory_error = None
+    agent.retired_at = datetime.now(UTC)
+    agent.api_key_hash = None
+    await session.execute(
+        delete(OrbitAgentOrm).where(OrbitAgentOrm.agent_id == agent.id)
+    )
+
+
+async def retire_agents(
+    session: AsyncSession, *conditions: ColumnElement[bool]
+) -> list[UUID]:
+    """Retire the active agents that lost their owner, in the caller's transaction.
+
+    The caller disconnects the returned agents from the gateway after commit.
+    """
+    agents = (
+        await session.scalars(
+            select(AgentOrm)
+            .where(AgentOrm.retired_at.is_(None), *conditions)
+            .order_by(AgentOrm.id)
+            .with_for_update()
+        )
+    ).all()
+    for agent in agents:
+        await _retire(session, agent)
+    return [agent.id for agent in agents]
+
+
+async def _lock_owner(
+    session: AsyncSession, organization_id: UUID, data: AgentCreateIn
+) -> None:
+    if data.orbit_id is not None:
+        orbit = await session.scalar(
+            select(OrbitOrm.id)
+            .where(
+                OrbitOrm.id == data.orbit_id,
+                OrbitOrm.organization_id == organization_id,
+            )
+            .with_for_update(key_share=True)
+        )
+        if orbit is None:
+            raise OrbitNotFoundError()
+    if data.user_id is not None:
+        member = await session.scalar(
+            select(OrganizationMemberOrm.id)
+            .where(
+                OrganizationMemberOrm.user_id == data.user_id,
+                OrganizationMemberOrm.organization_id == organization_id,
+            )
+            .with_for_update(key_share=True)
+        )
+        if member is None:
+            raise NotFoundError("The user is not a member of the organization")
 
 
 class AgentRepository(RepositoryBase):
+    async def viewer(self, organization_id: UUID, user_id: UUID) -> AgentViewer:
+        async with self._get_session() as session:
+            role = await session.scalar(
+                select(OrganizationMemberOrm.role).where(
+                    OrganizationMemberOrm.organization_id == organization_id,
+                    OrganizationMemberOrm.user_id == user_id,
+                )
+            )
+            admin_orbits = await session.scalars(
+                select(OrbitMembersOrm.orbit_id)
+                .join(OrbitOrm, OrbitOrm.id == OrbitMembersOrm.orbit_id)
+                .where(
+                    OrbitOrm.organization_id == organization_id,
+                    OrbitMembersOrm.user_id == user_id,
+                    OrbitMembersOrm.role == OrbitRole.ADMIN,
+                )
+            )
+            return AgentViewer(
+                user_id=user_id,
+                org_role=OrgRole(role) if role else None,
+                admin_orbit_ids=frozenset(admin_orbits),
+            )
+
     async def get_agent(self, organization_id: UUID, agent_id: UUID) -> Agent:
         async with self._get_session() as session:
             return Agent.model_validate(
@@ -143,15 +234,7 @@ class AgentRepository(RepositoryBase):
                 raise ApplicationError(
                     "Agent is already retired", status.HTTP_409_CONFLICT
                 )
-            agent.backup_schedule = None
-            agent.next_backup_at = None
-            await cancel_memory_operation(session, agent)
-            agent.memory_error = None
-            agent.retired_at = datetime.now(UTC)
-            agent.api_key_hash = None
-            await session.execute(
-                delete(OrbitAgentOrm).where(OrbitAgentOrm.agent_id == agent_id)
-            )
+            await _retire(session, agent)
             return Agent.model_validate(agent)
 
     async def delete(self, organization_id: UUID, agent_id: UUID) -> None:
@@ -189,6 +272,7 @@ class AgentRepository(RepositoryBase):
             )
             if bucket_id is None:
                 raise BucketSecretNotFoundError()
+            await _lock_owner(session, organization_id, data)
             agent = AgentOrm(
                 organization_id=organization_id,
                 api_key_hash=key_hash,
@@ -196,6 +280,10 @@ class AgentRepository(RepositoryBase):
             )
             session.add(agent)
             await session.flush()
+            if data.orbit_id is not None:
+                session.add(OrbitAgentOrm(orbit_id=data.orbit_id, agent_id=agent.id))
+                await session.flush()
+            await session.refresh(agent)
             return Agent.model_validate(agent)
 
     async def regenerate_key(

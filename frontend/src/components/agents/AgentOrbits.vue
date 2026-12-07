@@ -7,7 +7,10 @@
   <template v-else>
     <div class="toolbar">
       <h2>Orbits ({{ visibleMemberships.length }})</h2>
-      <Button v-if="active" severity="secondary" :disabled="saving" @click="adding = true">
+      <span v-if="agent.level === 'orbit' && agent.status !== 'retired'" class="muted">
+        {{ agent.name }} belongs to this orbit and cannot be added to others.
+      </span>
+      <Button v-else-if="manageable" severity="secondary" :disabled="saving" @click="adding = true">
         Add to orbit <Plus :size="14" />
       </Button>
     </div>
@@ -35,7 +38,7 @@
           <div role="cell">{{ new Date(orbit.added_at).toLocaleDateString() }}</div>
           <div role="cell">
             <Button
-              v-if="active"
+              v-if="manageable"
               severity="secondary"
               text
               aria-label="Remove from orbit"
@@ -144,6 +147,9 @@ const loadError = ref('')
 const saveError = ref('')
 let mounted = true
 const active = computed(() => props.agent.status === 'online' || props.agent.status === 'offline')
+const manageable = computed(
+  () => active.value && props.agent.level !== 'orbit' && props.agent.permissions.includes('orbits'),
+)
 const manageableIds = computed(() => new Set(props.manageableOrbits.map((orbit) => orbit.id)))
 const visibleMemberships = computed(() =>
   (memberships.value ?? []).filter(
@@ -155,7 +161,7 @@ const options = computed(() => {
   return props.manageableOrbits.filter((orbit) => !joined.has(orbit.id))
 })
 const canSubmit = computed(() => {
-  if (!active.value || !memberships.value || loadError.value) return false
+  if (!manageable.value || !memberships.value || loadError.value) return false
   if (removing.value)
     return visibleMemberships.value.some((orbit) => orbit.id === removing.value?.id)
   return (
@@ -219,9 +225,15 @@ onBeforeUnmount(() => {
 <style scoped>
 .toolbar {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
   align-items: center;
   justify-content: space-between;
   margin-bottom: 12px;
+}
+.muted {
+  font-size: 14px;
+  color: var(--p-text-muted-color);
 }
 .toolbar h2 {
   font-size: 20px;

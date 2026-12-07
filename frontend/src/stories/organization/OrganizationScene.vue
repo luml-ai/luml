@@ -108,6 +108,10 @@ for (const agent of agents) {
         added_at: `2026-11-0${index + 2}T12:00:00Z`,
       })),
     )
+  } else if (props.scene.profile && agent.level === 'orbit' && agent.owner_id && agent.owner_name) {
+    agentMemberships.set(agent.id, [
+      { id: agent.owner_id, name: agent.owner_name, added_at: '2026-11-02T12:00:00Z' },
+    ])
   }
 }
 const mocks = [
@@ -180,8 +184,17 @@ const mocks = [
     return agents.map((agent) => ({ ...agent }))
   }),
   spyOn(api.agents, 'get').mockImplementation(async (org, id) => ({ ...findAgent(org, id) })),
-  spyOn(api.agents, 'create').mockImplementation(async (_, payload) => {
-    const agent = { ...newAgent, ...payload, id: `new-agent-${keyNumber + 1}` }
+  spyOn(api.agents, 'create').mockImplementation(async (_, { orbit_id, user_id, ...payload }) => {
+    const owner =
+      details.orbits.find((orbit) => orbit.id === orbit_id)?.name ??
+      details.members.find((member) => member.user.id === user_id)?.user.full_name
+    const agent: OrganizationAgent = {
+      ...newAgent,
+      ...payload,
+      owner_id: orbit_id ?? user_id ?? null,
+      owner_name: owner ?? null,
+      id: `new-agent-${keyNumber + 1}`,
+    }
     agents.push(agent)
     return pairingKey(agent)
   }),

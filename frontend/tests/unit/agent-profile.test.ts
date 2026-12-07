@@ -128,7 +128,9 @@ it('shows a read-only Overview after an admin is demoted while viewing the profi
   vi.mocked(api.getOrganizations).mockResolvedValue([
     { ...organization, role: OrganizationRoleEnum.admin },
   ])
-  vi.spyOn(api.agents, 'get').mockResolvedValue(updatableAgent)
+  vi.spyOn(api.agents, 'get')
+    .mockResolvedValueOnce(updatableAgent)
+    .mockResolvedValue({ ...updatableAgent, permissions: [] })
   renderProfile()
   await flushPromises()
   const actions = ['Edit agent', 'Re-pair', 'Retire agent', 'Delete agent', 'Update to v2.0']

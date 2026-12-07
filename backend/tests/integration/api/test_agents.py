@@ -80,6 +80,16 @@ MOCK_DECLARATION: dict[str, JsonValue] = {
     "client_version": "1",
     "capabilities": {"memory": {"version": 1}},
 }
+ADMIN_PERMISSIONS = [
+    "edit",
+    "role",
+    "memory",
+    "pair",
+    "update_client",
+    "orbits",
+    "retire",
+    "delete",
+]
 
 
 def _headers(user: User) -> dict[str, str]:
@@ -207,6 +217,10 @@ async def test_admin_creates_and_rotates_one_time_pairing_key(
         "paired_at": None,
         "last_seen_at": None,
         "created_at": agent["created_at"],
+        "level": "organization",
+        "owner_id": None,
+        "owner_name": None,
+        "permissions": ADMIN_PERMISSIONS,
     }
     key = body["pairing_key"]
     assert key.startswith("pair_")
@@ -279,9 +293,10 @@ async def test_only_members_can_list_and_only_admins_or_owners_can_manage(
     }
     listed = await client.get(path)
     assert listed.status_code == 200
-    assert listed.json() == [agent]
+    read_only = {**agent, "permissions": []}
+    assert listed.json() == [read_only]
     assert (await client.post(path, json=payload)).status_code == 403
-    assert (await client.get(profile)).json() == agent
+    assert (await client.get(profile)).json() == read_only
     for method, url, body in mutation_requests:
         assert (await client.request(method, url, json=body)).status_code == 403
     await _assert_stored_key(
@@ -476,10 +491,12 @@ async def test_worker_key_is_scoped_and_declarations_are_validated(
     assert redeclared.status_code == 200
     assert redeclared.json()["paired_at"] == agent["paired_at"]
     assert redeclared.json()["capabilities"] == {}
-    assert (await client.get(path)).json() == [redeclared.json()]
+    assert redeclared.json()["permissions"] == []
+    managed = {**redeclared.json(), "permissions": ADMIN_PERMISSIONS}
+    assert (await client.get(path)).json() == [managed]
 
     retired = await client.post(f"{path}/{agent_id}/retire")
-    assert retired.json() == {**redeclared.json(), "status": "retired"}
+    assert retired.json() == {**managed, "status": "retired"}
     assert (
         await client.post(pair, headers=worker, json=declaration)
     ).status_code == 401
@@ -503,7 +520,7 @@ async def test_profile_edits_are_limited_to_active_agents_and_reach_the_worker(
     worker = {"Authorization": f"Bearer {created['pairing_key']}"}
     paired = (
         await client.post("/agents/v1/pair", headers=worker, json=MOCK_DECLARATION)
-    ).json()
+    ).json() | {"permissions": ADMIN_PERMISSIONS}
     assert (await client.get(profile)).json() == paired
     assert paired["last_seen_at"] == paired["paired_at"]
     for bad in (
@@ -628,7 +645,12 @@ async def test_repair_keeps_profile_and_revokes_old_key_before_and_after_new_pai
     fresh_key = rotated.json()["pairing_key"]
     assert fresh_key != created["pairing_key"]
     new = {"Authorization": f"Bearer {fresh_key}"}
-    expected = {**paired, "status": "not_paired", "paired_at": None}
+    expected = {
+        **paired,
+        "status": "not_paired",
+        "paired_at": None,
+        "permissions": ADMIN_PERMISSIONS,
+    }
     assert rotated.json()["agent"] == expected
     assert (await client.get(profile)).json() == expected
     assert (await client.get("/agents/v1/setup", headers=new)).status_code == 409

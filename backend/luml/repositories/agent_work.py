@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from luml.infra.agent_work import AgentWorkAccess
@@ -32,6 +32,22 @@ class AgentWorkRepository(RepositoryBase):
         )
         try:
             async with self._get_session() as session, session.begin():
+                owner = (
+                    await session.execute(
+                        select(AgentOrm.level, AgentOrm.user_id).where(
+                            AgentOrm.id == agent_id
+                        )
+                    )
+                ).one_or_none()
+                if (
+                    owner is not None
+                    and owner.level == "personal"
+                    and owner.user_id != responsible_user_id
+                ):
+                    raise InsufficientPermissionsError(
+                        "Work of a personal agent can only name its user "
+                        "as the responsible person"
+                    )
                 session.add(work)
                 await session.flush()
                 return work.id
@@ -87,6 +103,10 @@ class AgentWorkRepository(RepositoryBase):
                 AgentOrm.paired_at.is_not(None),
                 AgentOrm.retired_at.is_(None),
                 UserOrm.disabled.is_(False),
+                or_(
+                    AgentOrm.level != "personal",
+                    AgentOrm.user_id == AgentWorkOrm.responsible_user_id,
+                ),
             )
         )
         if key_hash is not None:

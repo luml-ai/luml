@@ -8,19 +8,29 @@ from pydantic import EmailStr
 from sqlalchemy import (
     JSON,
     UUID,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Integer,
     String,
     Text,
     UniqueConstraint,
+    column,
+    func,
+    select,
+    table,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 
 from luml.models import BucketSecretOrm
 from luml.models.base import Base, TimestampMixin
-from luml.schemas.agent import AgentCapabilities, AgentClientUpdate, AgentStatus
+from luml.schemas.agent import (
+    AgentCapabilities,
+    AgentClientUpdate,
+    AgentLevel,
+    AgentStatus,
+)
 from luml.schemas.agent_memory import BackupSchedule, MemoryErrorState
 from luml.schemas.organization import (
     Organization,
@@ -87,8 +97,23 @@ class OrganizationOrm(TimestampMixin, Base):
         return OrganizationDetails.model_validate(self)
 
 
+# Lightweight tables: OrbitOrm and UserOrm import this module.
+_owner_orbits = table("orbits", column("id"), column("name"))
+_owner_users = table("users", column("id"), column("full_name"), column("email"))
+
+
 class AgentOrm(TimestampMixin, Base):
     __tablename__ = "agents"
+    __table_args__ = (
+        CheckConstraint(
+            "level IN ('organization', 'orbit', 'personal')", name="agents_level"
+        ),
+        CheckConstraint(
+            "(level = 'orbit' OR orbit_id IS NULL) "
+            "AND (level = 'personal' OR user_id IS NULL)",
+            name="agents_level_owner",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
     organization_id: Mapped[uuid.UUID] = mapped_column(
@@ -119,6 +144,29 @@ class AgentOrm(TimestampMixin, Base):
     paired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    level: Mapped[AgentLevel] = mapped_column(String, server_default="organization")
+    orbit_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("orbits.id", ondelete="SET NULL"), index=True
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+
+    owner_name = column_property(
+        func.coalesce(
+            select(_owner_orbits.c.name)
+            .where(_owner_orbits.c.id == orbit_id)
+            .scalar_subquery(),
+            select(func.coalesce(_owner_users.c.full_name, _owner_users.c.email))
+            .where(_owner_users.c.id == user_id)
+            .scalar_subquery(),
+        ),
+        expire_on_flush=False,
+    )
+
+    @property
+    def owner_id(self) -> uuid.UUID | None:
+        return self.orbit_id if self.level == "orbit" else self.user_id
 
     @property
     def supports_memory(self) -> bool:

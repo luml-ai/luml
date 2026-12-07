@@ -16,6 +16,7 @@ vi.mock('@/lib/api', () => ({
   api: {
     bucketSecrets: { getBucketSecret: vi.fn() },
     agents: {
+      getMemory: vi.fn(),
       update: vi.fn(),
       updateClient: vi.fn(),
       rePair: vi.fn(),
@@ -34,6 +35,10 @@ const agent: OrganizationAgent = {
   color: 'pink',
   bucket_secret_id: 'checkpoints',
   status: 'offline',
+  level: 'organization',
+  owner_id: null,
+  owner_name: null,
+  permissions: ['edit', 'role', 'memory', 'pair', 'update_client', 'orbits', 'retire', 'delete'],
   harness: 'mock',
   llm: null,
   client_version: '1.0',
@@ -66,8 +71,8 @@ function openDialog(action: AgentProfileAction, current = agent, pairingKey?: st
 it('edits the existing name and avatar, preserves the bucket, and retains changes for retry', async () => {
   const identity = { name: 'Nova', character: 'glimmer', color: 'gold' } as const
   const updated = { ...agent, ...identity }
-  vi.mocked(api.bucketSecrets.getBucketSecret, { partial: true }).mockResolvedValueOnce({
-    bucket_name: 'team-checkpoints',
+  vi.mocked(api.agents.getMemory, { partial: true }).mockResolvedValueOnce({
+    bucket: 'team-checkpoints',
   })
   vi.mocked(api.agents.update)
     .mockRejectedValueOnce(new Error('Update failed'))
@@ -80,7 +85,7 @@ it('edits the existing name and avatar, preserves the bucket, and retains change
   const bucket = screen.getByRole<HTMLInputElement>('textbox', { name: /Bucket/ })
   expect(bucket.disabled).toBe(true)
   await waitFor(() => expect(bucket.value).toBe('team-checkpoints'))
-  expect(api.bucketSecrets.getBucketSecret).toHaveBeenCalledExactlyOnceWith('org', 'checkpoints')
+  expect(api.agents.getMemory).toHaveBeenCalledExactlyOnceWith('org', 'one')
   const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Save changes' })
   expect(save.disabled).toBe(true)
   await fireEvent.click(screen.getByRole('button', { name: 'glimmer' }))
@@ -110,8 +115,26 @@ it('preserves another admin’s avatar changes made while editing the name', asy
   expect(api.agents.update).toHaveBeenCalledWith('org', 'one', { name: 'New name' })
 })
 
+it('shows the bucket name to the user of a personal agent without asking for admin-only data', async () => {
+  vi.mocked(api.bucketSecrets.getBucketSecret).mockRejectedValue(new Error('Forbidden'))
+  vi.mocked(api.agents.getMemory, { partial: true }).mockResolvedValueOnce({
+    bucket: 'team-checkpoints',
+  })
+  const personal: OrganizationAgent = {
+    ...agent,
+    level: 'personal',
+    owner_id: 'member',
+    owner_name: 'Priya Nair',
+    permissions: ['edit', 'role', 'memory', 'pair', 'update_client', 'retire', 'delete'],
+  }
+  openDialog('edit', personal)
+  const bucket = await screen.findByRole<HTMLInputElement>('textbox', { name: /Bucket/ })
+  await waitFor(() => expect(bucket.value).toBe('team-checkpoints'))
+  expect(api.bucketSecrets.getBucketSecret).not.toHaveBeenCalled()
+})
+
 it('keeps the fixed bucket identifiable when its name cannot be loaded', async () => {
-  vi.mocked(api.bucketSecrets.getBucketSecret).mockRejectedValueOnce(new Error('Unavailable'))
+  vi.mocked(api.agents.getMemory).mockRejectedValueOnce(new Error('Unavailable'))
   openDialog('edit')
   const bucket = await screen.findByRole<HTMLInputElement>('textbox', { name: /Bucket/ })
   expect(bucket.value).toBe(agent.bucket_secret_id)
