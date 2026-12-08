@@ -1,7 +1,15 @@
 <template>
   <div v-if="organizationStore.organizationDetails" class="limits">
-    <h3 class="limits-title">Monitor usage limits</h3>
-    <p class="limits-text">Limits are based on the current plan.</p>
+    <div class="limits-header">
+      <div>
+        <h3 class="limits-title">Monitor usage limits</h3>
+        <p class="limits-text">Limits are based on the current plan.</p>
+      </div>
+      <ExtensionOutlet
+        name="organization-limits-actions"
+        :organization-id="organizationStore.organizationDetails.id"
+      ></ExtensionOutlet>
+    </div>
     <div class="items">
       <div class="item">
         <UiCircleProgress
@@ -83,6 +91,7 @@
 <script setup lang="ts">
 import { useOrganizationStore } from '@/stores/organization'
 import { computed } from 'vue'
+import ExtensionOutlet from '@/extensions/ExtensionOutlet.vue'
 import UiCircleProgress from '../ui/UiCircleProgress.vue'
 
 const organizationStore = useOrganizationStore()
@@ -99,6 +108,12 @@ const occupiedMemberSlots = computed(() => {
   border: 1px solid var(--p-content-border-color);
   background: var(--p-card-background);
   box-shadow: var(--card-shadow);
+}
+.limits-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
 }
 .limits-title {
   font-size: 20px;
