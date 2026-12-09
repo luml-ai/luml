@@ -79,7 +79,7 @@
   </div>
   <AddSkillDialog
     v-if="adding"
-    :organization-id="organizationId"
+    :scope="{ organizationId }"
     @close="adding = false"
     @added="onAdded"
   />
@@ -171,7 +171,10 @@ async function useBucket(): Promise<void> {
 
 async function openSettings(skill: Skill): Promise<void> {
   try {
-    const versions = await api.organizationSkills.listVersions(organizationId.value, skill.id)
+    const versions = await api.organizationSkills.listVersions(
+      { organizationId: organizationId.value },
+      skill.id,
+    )
     settings.value = { skill, versions }
   } catch (error) {
     toast.add(simpleErrorToast(getErrorMessage(error, 'Could not load the skill')))

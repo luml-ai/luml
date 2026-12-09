@@ -15,7 +15,7 @@ from luml.infra.exceptions import (
 )
 from luml.repositories.agents import AgentRepository
 from luml.repositories.bucket_secrets import BucketSecretRepository
-from luml.repositories.skills import RemovedFiles, SkillRepository
+from luml.repositories.skills import RemovedFiles, SkillRepository, SkillScope
 from luml.repositories.users import UserRepository
 from luml.schemas.artifacts import (
     ArtifactCreate,
@@ -56,21 +56,46 @@ class SkillHandler:
             organization_id, user_id, Resource.SKILL, action
         )
 
+    async def _authorize(
+        self, user_id: UUID, scope: SkillScope, action: Action
+    ) -> None:
+        """The organization's skills follow the role; an agent's own skills are read
+        by whoever manages the agent and changed by those with `own_skills`."""
+        if scope.agent_id is None:
+            await self._check(scope.organization_id, user_id, action)
+            return
+        await self.__permissions.check_permissions(
+            scope.organization_id, user_id, Resource.AGENT, Action.READ
+        )
+        viewer = await self.__agents.viewer(scope.organization_id, user_id)
+        agent = await self.__agents.get_agent(scope.organization_id, scope.agent_id)
+        if action in (Action.LIST, Action.READ):
+            allowed = viewer.manages(agent)
+        else:
+            allowed = "own_skills" in viewer.permissions(agent)
+        if not allowed:
+            raise InsufficientPermissionsError()
+
     async def _storage(self, bucket_secret_id: UUID) -> BaseStorageClient:
         secret = await self.__buckets.get_bucket_secret(bucket_secret_id)
         if secret is None:
             raise BucketSecretNotFoundError()
         return create_storage_client(secret.type)(secret)  # ty: ignore[invalid-argument-type]
 
-    async def _bucket(self, organization_id: UUID) -> UUID:
-        bucket = await self.__repository.skills_bucket(organization_id)
+    async def _bucket(self, scope: SkillScope) -> UUID:
+        bucket = await self.__repository.bucket(scope)
         if bucket is None:
-            raise ApplicationError("Choose a bucket for skills first", 409)
+            raise ApplicationError(
+                "Choose a bucket for skills first"
+                if scope.agent_id is None
+                else "The agent has no bucket",
+                409,
+            )
         return bucket
 
     @staticmethod
     def _skill_artifact(
-        organization_id: UUID, artifact: ArtifactIn, author: str
+        scope: SkillScope, artifact: ArtifactIn, author: str
     ) -> ArtifactCreate:
         if artifact.type is not None and artifact.type != ArtifactType.SKILL:
             raise ArtifactTypeMismatchError(
@@ -83,6 +108,9 @@ class SkillHandler:
                 "manifest.json: artifact_type must be 'skill'"
             )
         unique_id = uuid4().hex
+        folder = f"organization-{scope.organization_id}"
+        if scope.agent_id is not None:
+            folder += f"/agents/{scope.agent_id}"
         return ArtifactCreate(
             collection_id=None,
             file_name=artifact.file_name,
@@ -92,9 +120,7 @@ class SkillHandler:
             manifest=manifest,
             file_hash=artifact.file_hash,
             file_index=artifact.file_index,
-            bucket_location=(
-                f"organization-{organization_id}/skills/{unique_id}-{artifact.file_name}"
-            ),
+            bucket_location=f"{folder}/skills/{unique_id}-{artifact.file_name}",
             size=artifact.size,
             unique_identifier=unique_id,
             tags=artifact.tags,
@@ -104,18 +130,18 @@ class SkillHandler:
         )
 
     async def _skill_create(
-        self, user_id: UUID, organization_id: UUID, artifact: ArtifactIn
+        self, user_id: UUID, scope: SkillScope, artifact: ArtifactIn
     ) -> tuple[ArtifactCreate, str]:
         author = await orbit_author_name(user_id, self.__users)
-        return self._skill_artifact(organization_id, artifact, author), author
+        return self._skill_artifact(scope, artifact, author), author
 
     async def _upload(
-        self, organization_id: UUID, create: ArtifactCreate
+        self, scope: SkillScope, create: ArtifactCreate
     ) -> S3UploadDetails | AzureUploadDetails:
-        storage = await self._storage(await self._bucket(organization_id))
+        storage = await self._storage(await self._bucket(scope))
         return await storage.create_upload(create.bucket_location, create.size)
 
-    async def _remove_files(self, removed: RemovedFiles) -> None:
+    async def remove_files(self, removed: RemovedFiles) -> None:
         if removed.bucket_secret_id is None or not removed.locations:
             return
         try:
@@ -137,20 +163,18 @@ class SkillHandler:
         return await self.__repository.list_skills(organization_id)
 
     async def get_skill(
-        self, user_id: UUID, organization_id: UUID, skill_id: UUID
+        self, user_id: UUID, scope: SkillScope, skill_id: UUID
     ) -> Skill:
-        await self._check(organization_id, user_id, Action.READ)
-        return await self.__repository.get_skill(organization_id, skill_id)
+        await self._authorize(user_id, scope, Action.READ)
+        return await self.__repository.get_skill(scope, skill_id)
 
     async def create_skill(
-        self, user_id: UUID, organization_id: UUID, artifact: ArtifactIn
+        self, user_id: UUID, scope: SkillScope, artifact: ArtifactIn
     ) -> SkillCreated:
-        await self._check(organization_id, user_id, Action.CREATE)
-        create, author = await self._skill_create(user_id, organization_id, artifact)
-        upload = await self._upload(organization_id, create)
-        skill, version = await self.__repository.create_skill(
-            organization_id, create, author
-        )
+        await self._authorize(user_id, scope, Action.CREATE)
+        create, author = await self._skill_create(user_id, scope, artifact)
+        upload = await self._upload(scope, create)
+        skill, version = await self.__repository.create_skill(scope, create, author)
         return SkillCreated(skill=skill, version=version, upload_details=upload)
 
     async def update_skill(
@@ -160,73 +184,65 @@ class SkillHandler:
         return await self.__repository.update_skill(organization_id, skill_id, data)
 
     async def delete_skill(
-        self, user_id: UUID, organization_id: UUID, skill_id: UUID
+        self, user_id: UUID, scope: SkillScope, skill_id: UUID
     ) -> None:
-        await self._check(organization_id, user_id, Action.DELETE)
-        removed = await self.__repository.delete_skill(organization_id, skill_id)
-        await self._remove_files(removed)
+        await self._authorize(user_id, scope, Action.DELETE)
+        removed = await self.__repository.delete_skill(scope, skill_id)
+        await self.remove_files(removed)
 
     async def list_versions(
-        self, user_id: UUID, organization_id: UUID, skill_id: UUID
+        self, user_id: UUID, scope: SkillScope, skill_id: UUID
     ) -> list[SkillVersion]:
-        await self._check(organization_id, user_id, Action.READ)
-        return await self.__repository.list_versions(organization_id, skill_id)
+        await self._authorize(user_id, scope, Action.READ)
+        return await self.__repository.list_versions(scope, skill_id)
 
     async def get_version(
-        self, user_id: UUID, organization_id: UUID, skill_id: UUID, version_id: UUID
+        self, user_id: UUID, scope: SkillScope, skill_id: UUID, version_id: UUID
     ) -> SkillVersion:
-        await self._check(organization_id, user_id, Action.READ)
-        return await self.__repository.get_version(
-            organization_id, skill_id, version_id
-        )
+        await self._authorize(user_id, scope, Action.READ)
+        return await self.__repository.get_version(scope, skill_id, version_id)
 
     async def add_version(
-        self, user_id: UUID, organization_id: UUID, skill_id: UUID, artifact: ArtifactIn
+        self, user_id: UUID, scope: SkillScope, skill_id: UUID, artifact: ArtifactIn
     ) -> SkillVersionCreated:
-        await self._check(organization_id, user_id, Action.CREATE)
-        skill = await self.__repository.get_skill(organization_id, skill_id)
-        create, author = await self._skill_create(user_id, organization_id, artifact)
+        await self._authorize(user_id, scope, Action.CREATE)
+        skill = await self.__repository.get_skill(scope, skill_id)
+        create, author = await self._skill_create(user_id, scope, artifact)
         if create.name != skill.name:
             raise ApplicationError(
                 f"The artifact is named {create.name}, not {skill.name}", 422
             )
-        upload = await self._upload(organization_id, create)
-        version = await self.__repository.add_version(
-            organization_id, skill_id, create, author
-        )
+        upload = await self._upload(scope, create)
+        version = await self.__repository.add_version(scope, skill_id, create, author)
         return SkillVersionCreated(version=version, upload_details=upload)
 
     async def update_version(
         self,
         user_id: UUID,
-        organization_id: UUID,
+        scope: SkillScope,
         skill_id: UUID,
         version_id: UUID,
         data: SkillVersionUpdateIn,
     ) -> SkillVersion:
-        await self._check(organization_id, user_id, Action.UPDATE)
-        return await self.__repository.update_version(
-            organization_id, skill_id, version_id, data
-        )
+        await self._authorize(user_id, scope, Action.UPDATE)
+        return await self.__repository.update_version(scope, skill_id, version_id, data)
 
     async def delete_versions(
         self,
         user_id: UUID,
-        organization_id: UUID,
+        scope: SkillScope,
         skill_id: UUID,
         version_ids: list[UUID],
     ) -> None:
-        await self._check(organization_id, user_id, Action.DELETE)
-        removed = await self.__repository.delete_versions(
-            organization_id, skill_id, version_ids
-        )
-        await self._remove_files(removed)
+        await self._authorize(user_id, scope, Action.DELETE)
+        removed = await self.__repository.delete_versions(scope, skill_id, version_ids)
+        await self.remove_files(removed)
 
     async def download_url(
-        self, user_id: UUID, organization_id: UUID, skill_id: UUID, version_id: UUID
+        self, user_id: UUID, scope: SkillScope, skill_id: UUID, version_id: UUID
     ) -> str:
-        version = await self.get_version(user_id, organization_id, skill_id, version_id)
-        storage = await self._storage(await self._bucket(organization_id))
+        version = await self.get_version(user_id, scope, skill_id, version_id)
+        storage = await self._storage(await self._bucket(scope))
         return await storage.get_download_url(version.artifact.bucket_location)
 
     async def list_agent_skills(
@@ -239,7 +255,9 @@ class SkillHandler:
         agent = await self.__agents.get_agent(organization_id, agent_id)
         if not viewer.manages(agent):
             raise InsufficientPermissionsError()
-        return await self.__repository.list_agent_skills(organization_id, agent_id)
+        return await self.__repository.list_agent_skills(
+            SkillScope(organization_id), agent_id
+        )
 
     async def give(
         self,
@@ -262,10 +280,31 @@ class SkillHandler:
         data: AgentSkillChangeIn,
     ) -> AgentSkill:
         await self._check(organization_id, user_id, Action.UPDATE)
-        return await self.__repository.change(organization_id, agent_id, skill_id, data)
+        return await self.__repository.change(
+            SkillScope(organization_id), agent_id, skill_id, data
+        )
 
     async def take(
         self, user_id: UUID, organization_id: UUID, agent_id: UUID, skill_id: UUID
     ) -> None:
         await self._check(organization_id, user_id, Action.UPDATE)
         await self.__repository.take(organization_id, agent_id, skill_id)
+
+    async def list_own_skills(
+        self, user_id: UUID, organization_id: UUID, agent_id: UUID
+    ) -> list[AgentSkill]:
+        scope = SkillScope(organization_id, agent_id)
+        await self._authorize(user_id, scope, Action.LIST)
+        return await self.__repository.list_agent_skills(scope, agent_id)
+
+    async def change_own(
+        self,
+        user_id: UUID,
+        organization_id: UUID,
+        agent_id: UUID,
+        skill_id: UUID,
+        data: AgentSkillChangeIn,
+    ) -> AgentSkill:
+        scope = SkillScope(organization_id, agent_id)
+        await self._authorize(user_id, scope, Action.UPDATE)
+        return await self.__repository.change(scope, agent_id, skill_id, data)

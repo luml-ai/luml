@@ -1,7 +1,12 @@
 import axios from 'axios'
 import { ref } from 'vue'
 import { api } from '@/lib/api'
-import type { Skill, SkillArtifactIn, SkillVersion } from '@/lib/api/organization-skills/interfaces'
+import type {
+  Skill,
+  SkillArtifactIn,
+  SkillScope,
+  SkillVersion,
+} from '@/lib/api/organization-skills/interfaces'
 import { TarHandler } from '@/lib/tar-handler/TarHandler'
 import { getSha256 } from '@/helpers/helpers'
 
@@ -63,44 +68,34 @@ export function useSkillUpload() {
     }
   }
 
-  async function addSkill(organizationId: string, file: SkillArtifactFile): Promise<Skill> {
-    const created = await api.organizationSkills.create(organizationId, file.payload)
+  async function addSkill(scope: SkillScope, file: SkillArtifactFile): Promise<Skill> {
+    const created = await api.organizationSkills.create(scope, file.payload)
     try {
       await put(created.upload_details.url, file.buffer)
-      await api.organizationSkills.updateVersion(
-        organizationId,
-        created.skill.id,
-        created.version.id,
-        { status: 'uploaded' },
-      )
+      await api.organizationSkills.updateVersion(scope, created.skill.id, created.version.id, {
+        status: 'uploaded',
+      })
     } catch (error) {
-      await api.organizationSkills.delete(organizationId, created.skill.id).catch(() => undefined)
+      await api.organizationSkills.delete(scope, created.skill.id).catch(() => undefined)
       throw error
     }
     return created.skill
   }
 
   async function addVersion(
-    organizationId: string,
+    scope: SkillScope,
     skillId: string,
     file: SkillArtifactFile,
   ): Promise<SkillVersion> {
-    const created = await api.organizationSkills.createVersion(
-      organizationId,
-      skillId,
-      file.payload,
-    )
+    const created = await api.organizationSkills.createVersion(scope, skillId, file.payload)
     try {
       await put(created.upload_details.url, file.buffer)
-      return await api.organizationSkills.updateVersion(
-        organizationId,
-        skillId,
-        created.version.id,
-        { status: 'uploaded' },
-      )
+      return await api.organizationSkills.updateVersion(scope, skillId, created.version.id, {
+        status: 'uploaded',
+      })
     } catch (error) {
       await api.organizationSkills
-        .deleteVersions(organizationId, skillId, [created.version.id])
+        .deleteVersions(scope, skillId, [created.version.id])
         .catch(() => undefined)
       throw error
     }

@@ -50,8 +50,8 @@
       />
       <Message v-if="pinned.length" severity="secondary" variant="simple" size="small">
         {{ listNames(pinned) }} {{ pinned.length === 1 ? 'uses' : 'use' }} v{{ version.version }}.
-        Move {{ pinned.length === 1 ? 'it' : 'them' }} to another version in Skill settings to
-        delete it.
+        Move {{ pinned.length === 1 ? 'it' : 'them' }} to another version in {{ settingsTitle }}
+        to delete it.
       </Message>
     </form>
   </UiDialogRight>
@@ -65,18 +65,23 @@ import UiDialogRight, { type FooterActions } from '@/components/ui/dialogs/UiDia
 import { getStageTagSeverity } from '@/components/tracks/tracks.const'
 import { api } from '@/lib/api'
 import type { TrackStage } from '@/lib/api/orbit-tracks/interfaces'
-import type { SkillVersion } from '@/lib/api/organization-skills/interfaces'
+import type { SkillScope, SkillVersion } from '@/lib/api/organization-skills/interfaces'
 import { listNames, pinnedAgents } from '@/lib/skills/skill-versions'
 import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import SkillWarning from './SkillWarning.vue'
 
-const props = defineProps<{
-  organizationId: string
-  version: SkillVersion
-  versions: SkillVersion[]
-  stages: TrackStage[]
-}>()
+const props = withDefaults(
+  defineProps<{
+    scope: SkillScope
+    version: SkillVersion
+    versions: SkillVersion[]
+    stages: TrackStage[]
+    /** Where pinned agents are moved: Skill settings, or Skill version of an own skill. */
+    settingsTitle?: string
+  }>(),
+  { settingsTitle: 'Skill settings' },
+)
 const emit = defineEmits<{ close: []; saved: [version: SkillVersion]; delete: [] }>()
 
 const toast = useToast()
@@ -121,7 +126,7 @@ async function save(): Promise<void> {
   saving.value = true
   try {
     const saved = await api.organizationSkills.updateVersion(
-      props.organizationId,
+      props.scope,
       props.version.skill_id,
       props.version.id,
       { stage_id: stageId.value ?? null },

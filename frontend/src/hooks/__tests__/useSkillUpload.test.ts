@@ -50,14 +50,16 @@ describe('readSkillArtifact', () => {
 })
 
 describe('useSkillUpload', () => {
+  const scope = { organizationId: 'org' }
+
   it('creates the skill, uploads the file and marks the version uploaded', async () => {
     vi.spyOn(api.organizationSkills, 'create').mockResolvedValue(created)
     const put = vi.spyOn(axios, 'put').mockResolvedValue({})
     const update = vi.spyOn(api.organizationSkills, 'updateVersion').mockResolvedValue(version)
     const file = await readSkillArtifact(featureReviewArchive())
-    await useSkillUpload().addSkill('org', file)
+    await useSkillUpload().addSkill(scope, file)
     expect(put).toHaveBeenCalledWith(upload.url, file.buffer, expect.any(Object))
-    expect(update).toHaveBeenCalledWith('org', 'skill', 'v1', { status: 'uploaded' })
+    expect(update).toHaveBeenCalledWith(scope, 'skill', 'v1', { status: 'uploaded' })
   })
 
   it('deletes the new skill when its upload fails', async () => {
@@ -66,8 +68,8 @@ describe('useSkillUpload', () => {
     const update = vi.spyOn(api.organizationSkills, 'updateVersion')
     const remove = vi.spyOn(api.organizationSkills, 'delete').mockResolvedValue()
     const file = await readSkillArtifact(featureReviewArchive())
-    await expect(useSkillUpload().addSkill('org', file)).rejects.toThrow('Network down')
-    expect(remove).toHaveBeenCalledWith('org', 'skill')
+    await expect(useSkillUpload().addSkill(scope, file)).rejects.toThrow('Network down')
+    expect(remove).toHaveBeenCalledWith(scope, 'skill')
     expect(update).not.toHaveBeenCalled()
   })
 
@@ -81,8 +83,8 @@ describe('useSkillUpload', () => {
     const removeVersions = vi.spyOn(api.organizationSkills, 'deleteVersions').mockResolvedValue()
     const removeSkill = vi.spyOn(api.organizationSkills, 'delete')
     const file = await readSkillArtifact(featureReviewArchive())
-    await expect(useSkillUpload().addVersion('org', 'skill', file)).rejects.toThrow('Gone')
-    expect(removeVersions).toHaveBeenCalledWith('org', 'skill', ['v1'])
+    await expect(useSkillUpload().addVersion(scope, 'skill', file)).rejects.toThrow('Gone')
+    expect(removeVersions).toHaveBeenCalledWith(scope, 'skill', ['v1'])
     expect(removeSkill).not.toHaveBeenCalled()
   })
 })

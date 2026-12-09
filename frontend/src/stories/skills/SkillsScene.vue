@@ -47,6 +47,7 @@ import {
   ORGANIZATION_ID,
   PROFILE_ID,
   sceneAgents,
+  sceneOwnSkills,
   sceneSkills,
   skillAgent,
   type SkillRecord,
@@ -66,7 +67,9 @@ const all = [
   PermissionEnum.update,
   PermissionEnum.delete,
 ]
-organization.permissions = { ...organization.permissions, skill: all }
+organization.permissions = props.scene.viewer
+  ? { ...organization.permissions, agent: [PermissionEnum.list, PermissionEnum.read], skill: [] }
+  : { ...organization.permissions, skill: all }
 details.permissions = organization.permissions
 details.skills_bucket_secret_id = props.scene.bucket ? null : bucket.id
 const buckets: BucketSecret[] =
@@ -75,10 +78,11 @@ const buckets: BucketSecret[] =
     : [bucket, { ...bucket, id: 'us-bucket', bucket_name: 'luml-artifacts-us' }]
 const agents = sceneAgents(props.scene)
 const records = sceneSkills(props.scene, agents)
+const ownRecords = sceneOwnSkills()
 const encoder = new TextEncoder()
 
 function record(id: string): SkillRecord {
-  const found = records.find((item) => item.skill.id === id)
+  const found = [...records, ...ownRecords].find((item) => item.skill.id === id)
   if (!found) throw new Error('Skill not found')
   return found
 }
@@ -106,8 +110,8 @@ function versionOf(item: SkillRecord, version: SkillRecord['versions'][number]):
   }
 }
 
-function agentSkills(agentId: string): AgentSkill[] {
-  return records.flatMap((item) => {
+function agentSkills(agentId: string, from = records): AgentSkill[] {
+  return from.flatMap((item) => {
     const assignment = item.agents.find((entry) => entry.agentId === agentId)
     const agent = assignment && skillAgent(item, assignment, agents, true)
     if (!agent) return []
@@ -167,7 +171,8 @@ const mocks = [
     return skillOf(item)
   }),
   spyOn(skillsApi, 'delete').mockImplementation(async (_, id) => {
-    records.splice(records.indexOf(record(id)), 1)
+    const list = records.includes(record(id)) ? records : ownRecords
+    list.splice(list.indexOf(record(id)), 1)
   }),
   spyOn(skillsApi, 'deleteVersions').mockImplementation(async (_, id, versionIds) => {
     const item = record(id)
@@ -196,6 +201,13 @@ const mocks = [
   spyOn(skillsApi, 'changeAgentSkill').mockImplementation(async (_, agentId, id, choice) => {
     choose(record(id), agentId, choice)
     return agentSkills(agentId).find((item) => item.skill_id === id)!
+  }),
+  spyOn(skillsApi, 'listOwnSkills').mockImplementation(async (_, agentId) =>
+    agentSkills(agentId, ownRecords),
+  ),
+  spyOn(skillsApi, 'changeOwnSkill').mockImplementation(async (_, agentId, id, choice) => {
+    choose(record(id), agentId, choice)
+    return agentSkills(agentId, ownRecords).find((item) => item.skill_id === id)!
   }),
   spyOn(skillsApi, 'takeAgentSkill').mockImplementation(async (_, agentId, id) => {
     const item = record(id)
@@ -237,6 +249,21 @@ const routes: RouteRecordRaw[] = [
     children: [
       { path: '', name: 'organization-skill-version', component: SkillVersionOverview },
       { path: 'files', name: 'organization-skill-version-files', component: SkillVersionFiles },
+    ],
+  },
+  {
+    path: '/organization/:organizationId/agent/:agentId/skills/:skillId',
+    name: 'agent-own-skill',
+    component: SkillPage,
+    props: true,
+  },
+  {
+    path: '/organization/:organizationId/agent/:agentId/skills/:skillId/versions/:versionId',
+    component: SkillVersionPage,
+    props: true,
+    children: [
+      { path: '', name: 'agent-own-skill-version', component: SkillVersionOverview },
+      { path: 'files', name: 'agent-own-skill-version-files', component: SkillVersionFiles },
     ],
   },
   {
@@ -289,6 +316,23 @@ const pages = {
   profile: {
     name: 'agent-profile',
     params: { organizationId: ORGANIZATION_ID, agentId: PROFILE_ID },
+  },
+  'own-skill': {
+    name: 'agent-own-skill',
+    params: {
+      organizationId: ORGANIZATION_ID,
+      agentId: PROFILE_ID,
+      skillId: 'churn-feature-notes',
+    },
+  },
+  'own-version': {
+    name: 'agent-own-skill-version-files',
+    params: {
+      organizationId: ORGANIZATION_ID,
+      agentId: PROFILE_ID,
+      skillId: 'churn-feature-notes',
+      versionId: 'cn2',
+    },
   },
 }
 void router.replace(pages[props.scene.page]).then(() => {

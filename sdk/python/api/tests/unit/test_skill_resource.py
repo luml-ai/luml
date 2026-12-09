@@ -481,3 +481,91 @@ async def test_async_download(mock_async_client: AsyncMock) -> None:
 
     kwargs = handler_cls.return_value.download_file_with_progress.call_args.kwargs
     assert kwargs["file_path"] == "feature-review.luml"
+
+
+OWN_SKILLS = f"/v1/organizations/{ORG}/agents/{AGENT_ID}/own-skills"
+
+
+def test_own_skills_use_the_agents_paths(
+    mock_sync_client: Mock, file_details: Mock, upload_service: Mock
+) -> None:
+    resource = SkillResource(mock_sync_client)
+    mock_sync_client.post.side_effect = [
+        {"skill": _skill(), "version": _version(), "upload_details": UPLOAD_DETAILS},
+        {"version": _version(), "upload_details": UPLOAD_DETAILS},
+    ]
+    mock_sync_client.patch.side_effect = [
+        _version(),
+        _version(),
+        _version(),
+        _agent_skill(),
+    ]
+    mock_sync_client.get.side_effect = [
+        _skill(),
+        _skill(),
+        [_agent_skill()],
+        [_agent_skill()],
+        _skill(),
+        {"url": "https://bucket/x"},
+    ]
+
+    resource.upload("feature-review.luml", agent_id=AGENT_ID)
+    resource.upload_version(SKILL_ID, "feature-review.luml", agent_id=AGENT_ID)
+    resource.set_version_stage(SKILL_ID, VERSION_ID, "Staging", agent_id=AGENT_ID)
+    assert resource.list_own(AGENT_ID)[0].name == "feature-review"
+    by_name = resource.get("feature-review", agent_id=AGENT_ID)
+    assert by_name is not None
+    assert resource.download_url(SKILL_ID, VERSION_ID, agent_id=AGENT_ID)
+    resource.change_own(AGENT_ID, SKILL_ID, version_id=VERSION_ID)
+    resource.delete_versions(SKILL_ID, [VERSION_ID], agent_id=AGENT_ID)
+    resource.delete(SKILL_ID, agent_id=AGENT_ID)
+
+    assert [c.args[0] for c in mock_sync_client.post.call_args_list] == [
+        OWN_SKILLS,
+        f"{OWN_SKILLS}/{SKILL_ID}/versions",
+    ]
+    assert [c.args[0] for c in mock_sync_client.get.call_args_list] == [
+        f"{OWN_SKILLS}/{SKILL_ID}",
+        f"{OWN_SKILLS}/{SKILL_ID}",
+        OWN_SKILLS,
+        OWN_SKILLS,
+        f"{OWN_SKILLS}/{SKILL_ID}",
+        f"{OWN_SKILLS}/{SKILL_ID}/versions/{VERSION_ID}/download-url",
+    ]
+    assert mock_sync_client.patch.call_args_list[2] == call(
+        f"{OWN_SKILLS}/{SKILL_ID}/versions/{VERSION_ID}",
+        json={"stage_id": STAGING_ID},
+    )
+    assert mock_sync_client.patch.call_args_list[3] == call(
+        f"{OWN_SKILLS}/{SKILL_ID}", json={"version_id": VERSION_ID}
+    )
+    assert [c.args[0] for c in mock_sync_client.delete.call_args_list] == [
+        f"{OWN_SKILLS}/{SKILL_ID}/versions",
+        f"{OWN_SKILLS}/{SKILL_ID}",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_async_own_skills_use_the_agents_paths(
+    mock_async_client: AsyncMock, file_details: Mock, async_upload_service: AsyncMock
+) -> None:
+    resource = AsyncSkillResource(mock_async_client)
+    mock_async_client.post.return_value = {
+        "skill": _skill(),
+        "version": _version(),
+        "upload_details": UPLOAD_DETAILS,
+    }
+    mock_async_client.patch.side_effect = [_version(), _agent_skill()]
+    mock_async_client.get.side_effect = [_skill(), [_agent_skill()], [], _skill()]
+
+    await resource.upload("feature-review.luml", agent_id=AGENT_ID)
+    assert (await resource.list_own(AGENT_ID))[0].version == 1
+    assert await resource.get("missing", agent_id=AGENT_ID) is None
+    await resource.change_own(AGENT_ID, SKILL_ID, stage_id=STAGING_ID)
+    await resource.get(SKILL_ID, agent_id=AGENT_ID)
+
+    assert mock_async_client.post.call_args.args == (OWN_SKILLS,)
+    assert mock_async_client.patch.call_args_list[1] == call(
+        f"{OWN_SKILLS}/{SKILL_ID}", json={"stage_id": STAGING_ID}
+    )
+    assert mock_async_client.get.call_args_list[-1] == call(f"{OWN_SKILLS}/{SKILL_ID}")

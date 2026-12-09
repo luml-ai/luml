@@ -1,12 +1,19 @@
-import { ref, watch, type Ref } from 'vue'
+import { computed, ref, watch, type Ref } from 'vue'
 import { api } from '@/lib/api'
 import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
-import type { Skill, SkillVersion } from '@/lib/api/organization-skills/interfaces'
+import type { Skill, SkillScope, SkillVersion } from '@/lib/api/organization-skills/interfaces'
 import { useOrganizationStore } from '@/stores/organization'
 import { getErrorMessage } from '@/helpers/helpers'
 
-/** One skill of the organization with its versions and the organization's agents. */
-export function useOrganizationSkill(organizationId: Ref<string>, skillId: Ref<string>) {
+/**
+ * One skill with its versions and the organization's agents: a skill of the organization, or
+ * with `agentId` an own skill of that agent.
+ */
+export function useOrganizationSkill(
+  organizationId: Ref<string>,
+  skillId: Ref<string>,
+  agentId: Ref<string | undefined>,
+) {
   const store = useOrganizationStore()
   const skill = ref<Skill | null>(null)
   const versions = ref<SkillVersion[]>([])
@@ -14,13 +21,20 @@ export function useOrganizationSkill(organizationId: Ref<string>, skillId: Ref<s
   const loading = ref(true)
   const error = ref('')
   let request = 0
+  const scope = computed<SkillScope>(() => ({
+    organizationId: organizationId.value,
+    agentId: agentId.value,
+  }))
+  const owner = computed(() =>
+    agentId.value ? agents.value.find((agent) => agent.id === agentId.value) : undefined,
+  )
 
   async function reload(): Promise<void> {
     const current = ++request
     try {
       const [loadedSkill, loadedVersions, loadedAgents] = await Promise.all([
-        api.organizationSkills.get(organizationId.value, skillId.value),
-        api.organizationSkills.listVersions(organizationId.value, skillId.value),
+        api.organizationSkills.get(scope.value, skillId.value),
+        api.organizationSkills.listVersions(scope.value, skillId.value),
         api.agents.list(organizationId.value),
       ])
       if (current !== request) return
@@ -50,7 +64,7 @@ export function useOrganizationSkill(organizationId: Ref<string>, skillId: Ref<s
     }
   }
 
-  watch([organizationId, skillId], init, { immediate: true })
+  watch([organizationId, skillId, agentId], init, { immediate: true })
 
-  return { skill, versions, agents, loading, error, reload }
+  return { scope, owner, skill, versions, agents, loading, error, reload }
 }

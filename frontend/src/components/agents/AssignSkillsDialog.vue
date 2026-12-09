@@ -112,7 +112,10 @@ watch(selectedIds, async (ids) => {
     const skill = options.value.find((item) => item.id === id)
     if (!skill) continue
     try {
-      const loaded = await api.organizationSkills.listVersions(props.agent.organization_id, id)
+      const loaded = await api.organizationSkills.listVersions(
+        { organizationId: props.agent.organization_id },
+        id,
+      )
       versions[id] = loaded
       choices[id] ??= defaultChoice(loaded, skill.stages)
     } catch (error) {

@@ -1,28 +1,31 @@
 import { useConfirm, useToast } from 'primevue'
 import { api } from '@/lib/api'
-import type { Skill, SkillVersion } from '@/lib/api/organization-skills/interfaces'
+import type { Skill, SkillScope, SkillVersion } from '@/lib/api/organization-skills/interfaces'
 import { deleteVersionsText, versionsInUseText } from '@/lib/skills/skill-versions'
 import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 
 /**
  * Delete of skill versions: refused while agents are pinned to one of them, with a way to
- * Skill settings; otherwise confirmed, naming every version.
+ * the settings that move them (Skill settings, or Skill version of an own skill); otherwise
+ * confirmed, naming every version.
  */
 export function useDeleteSkillVersions(handlers: {
   openSkillSettings: () => void
   deleted: (versionIds: string[]) => void
+  settingsTitle?: () => string
 }) {
   const confirm = useConfirm()
   const toast = useToast()
 
-  function requestDelete(organizationId: string, skill: Skill, versions: SkillVersion[]): void {
-    const inUse = versionsInUseText(versions)
+  function requestDelete(scope: SkillScope, skill: Skill, versions: SkillVersion[]): void {
+    const settingsTitle = handlers.settingsTitle?.() ?? 'Skill settings'
+    const inUse = versionsInUseText(versions, settingsTitle)
     if (inUse) {
       confirm.require({
         ...inUse,
         rejectProps: { label: 'Cancel', severity: 'secondary', outlined: true },
-        acceptProps: { label: 'Skill settings' },
+        acceptProps: { label: settingsTitle },
         accept: handlers.openSkillSettings,
       })
       return
@@ -34,7 +37,7 @@ export function useDeleteSkillVersions(handlers: {
       acceptProps: { label: 'Delete', severity: 'warn', outlined: true },
       accept: async () => {
         try {
-          await api.organizationSkills.deleteVersions(organizationId, skill.id, ids)
+          await api.organizationSkills.deleteVersions(scope, skill.id, ids)
           toast.add(simpleSuccessToast(ids.length === 1 ? 'Version deleted' : 'Versions deleted'))
           handlers.deleted(ids)
         } catch (error) {

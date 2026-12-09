@@ -384,6 +384,31 @@ const router = createRouter({
       ],
     },
     {
+      path: '/organization/:organizationId/agent/:agentId/skills/:skillId',
+      name: 'agent-own-skill',
+      component: () => import('../pages/organization/SkillPage.vue'),
+      props: true,
+      meta: { requireAuth: true, sidebarRoute: 'organization' },
+    },
+    {
+      path: '/organization/:organizationId/agent/:agentId/skills/:skillId/versions/:versionId',
+      component: () => import('../pages/organization/SkillVersionPage.vue'),
+      props: true,
+      meta: { requireAuth: true, sidebarRoute: 'organization' },
+      children: [
+        {
+          path: '',
+          name: 'agent-own-skill-version',
+          component: () => import('../pages/organization/SkillVersionOverview.vue'),
+        },
+        {
+          path: 'files',
+          name: 'agent-own-skill-version-files',
+          component: () => import('../pages/organization/SkillVersionFiles.vue'),
+        },
+      ],
+    },
+    {
       path: '/invitations',
       name: 'invitations',
       component: HomePage,

@@ -2,6 +2,12 @@ import type { Artifact, CreateArtifactResponse } from '../artifacts/interfaces'
 import type { AgentCharacter, AgentColor } from '../agents/interfaces'
 import type { TrackStage } from '../orbit-tracks/interfaces'
 
+/** The skills of the organization, or with `agentId` the own skills of that agent. */
+export interface SkillScope {
+  organizationId: string
+  agentId?: string
+}
+
 /** An active agent that has a skill, and the version it gets. */
 export interface SkillAgent {
   agent_id: string

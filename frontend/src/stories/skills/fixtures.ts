@@ -2,14 +2,14 @@ import { ArtifactStatusEnum, ArtifactTypeEnum, type Artifact } from '@/lib/api/a
 import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
 import type { TrackStage } from '@/lib/api/orbit-tracks/interfaces'
 import type { Skill, SkillAgent, SkillVersion } from '@/lib/api/organization-skills/interfaces'
-import { codie, lumen, manyAgents, orbie } from '@/stories/agents/fixtures'
+import { allAgentPermissions, codie, lumen, manyAgents, orbie } from '@/stories/agents/fixtures'
 import { fileIndex, skillMembers } from '@/stories/registry/fixtures'
 
 export const ORGANIZATION_ID = 'b81f0a31-9df5-4da9-b900-79ada8247c2d'
 export const PROFILE_ID = '3d9c47a2-6b1e-4f08-9c52-a17e04d6b8f3'
 
 export interface SkillsScene {
-  page: 'skills' | 'skill' | 'version' | 'version-files' | 'profile'
+  page: 'skills' | 'skill' | 'version' | 'version-files' | 'profile' | 'own-skill' | 'own-version'
   /** The bucket for skills: chosen unless said otherwise. */
   bucket?: 'missing' | 'none'
   /** Seven agents have feature-review. */
@@ -20,6 +20,28 @@ export interface SkillsScene {
   retiredProfile?: boolean
   /** Orbie already has every skill of the organization. */
   allGiven?: boolean
+  /** The level of the profile's agent, Orbie; organization unless said otherwise. */
+  level?: 'orbit' | 'personal'
+  /** Who looks: an organization admin unless said otherwise. */
+  viewer?: 'orbit-admin' | 'user'
+}
+
+/** What the viewer may do with the profile's agent, as "Who may do what" grants it. */
+function profilePermissions(scene: SkillsScene): OrganizationAgent['permissions'] {
+  if (scene.viewer === 'orbit-admin') return ['role', 'memory', 'own_skills', 'pair']
+  if (scene.viewer === 'user' || scene.level === 'orbit')
+    return allAgentPermissions.filter((permission) => permission !== 'orbits')
+  if (scene.level === 'personal')
+    return allAgentPermissions.filter((permission) => permission !== 'own_skills')
+  return allAgentPermissions
+}
+
+function profileLevel(scene: SkillsScene): Partial<OrganizationAgent> {
+  if (scene.level === 'orbit')
+    return { level: 'orbit', owner_id: 'churn', owner_name: 'Churn prediction' }
+  if (scene.level === 'personal')
+    return { level: 'personal', owner_id: 'priya', owner_name: 'Priya Nair' }
+  return {}
 }
 
 const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString()
@@ -28,7 +50,13 @@ const skills = { version: 1 }
 export function sceneAgents(scene: SkillsScene): OrganizationAgent[] {
   const base = { organization_id: ORGANIZATION_ID, capabilities: { skills } }
   const roster = [
-    { ...orbie, ...base, id: PROFILE_ID },
+    {
+      ...orbie,
+      ...base,
+      ...profileLevel(scene),
+      id: PROFILE_ID,
+      permissions: profilePermissions(scene),
+    },
     { ...lumen, ...base, ...(scene.retiredLumen && { status: 'retired' as const }) },
     { ...codie, ...base },
   ]
@@ -344,3 +372,59 @@ export function skillArchive(members: Record<string, string>, name: string): Fil
 export const featureReviewArchive = () => skillArchive(skillMembers, 'feature-review.luml')
 export const notASkillArchive = () =>
   skillArchive({ 'notes.txt': 'Not a skill.' }, 'feature-notes.luml')
+
+/** churn-feature-notes: Orbie's own skill, pinned to v2. */
+export function sceneOwnSkills(): SkillRecord[] {
+  const stages = [
+    stage('churn-feature-notes', 'notes-production', 'Production', false),
+    stage('churn-feature-notes', 'notes-staging', 'Staging', false),
+  ]
+  const notes = (id: string, created: string, description: string, size: number) => ({
+    ...artifact(id, created, description, size),
+    file_name: 'churn-feature-notes.luml',
+    name: 'churn-feature-notes',
+  })
+  return [
+    {
+      skill: {
+        id: 'churn-feature-notes',
+        name: 'churn-feature-notes',
+        description: 'Notes on the churn features for Orbie only',
+        created_at: '2026-11-08T12:00:00Z',
+        updated_at: daysAgo(3),
+        stages,
+      },
+      versions: [
+        version(
+          'churn-feature-notes',
+          'cn2',
+          2,
+          null,
+          stages,
+          notes(
+            '0a6d3f58-2b91-4c7e-8f05-d93b1e64a7c2',
+            '2026-11-09T10:15:00',
+            'Adds tenure.',
+            2210,
+          ),
+        ),
+        version(
+          'churn-feature-notes',
+          'cn1',
+          1,
+          null,
+          stages,
+          notes(
+            '7c1e5b93-4d08-4a26-b3f7-61e9a0c2d845',
+            '2026-11-08T12:00:00',
+            'First notes.',
+            1830,
+          ),
+        ),
+      ],
+      agents: [
+        { agentId: PROFILE_ID, stageId: null, versionId: 'cn2', added: '2026-11-09T12:00:00Z' },
+      ],
+    },
+  ]
+}

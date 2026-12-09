@@ -22,7 +22,15 @@ type AgentColor = Literal["blue", "pink", "gold"]
 type AgentStatus = Literal["not_paired", "online", "offline", "retired"]
 type AgentLevel = Literal["organization", "orbit", "personal"]
 type AgentPermission = Literal[
-    "edit", "role", "memory", "pair", "update_client", "orbits", "retire", "delete"
+    "edit",
+    "role",
+    "memory",
+    "own_skills",
+    "pair",
+    "update_client",
+    "orbits",
+    "retire",
+    "delete",
 ]
 type AgentName = Annotated[
     str,

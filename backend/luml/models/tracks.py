@@ -79,7 +79,8 @@ class TrackOrm(AgentAuthorMixin, TimestampMixin, Base):
     __tablename__ = "tracks"
     __table_args__ = (
         CheckConstraint(
-            "num_nonnulls(orbit_id, organization_id) = 1", name="tracks_scope"
+            "num_nonnulls(orbit_id, organization_id, agent_id) = 1",
+            name="tracks_scope",
         ),
         Index(
             "uq_tracks_organization_id_name",
@@ -87,6 +88,13 @@ class TrackOrm(AgentAuthorMixin, TimestampMixin, Base):
             "name",
             unique=True,
             postgresql_where=text("organization_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_tracks_agent_id_name",
+            "agent_id",
+            "name",
+            unique=True,
+            postgresql_where=text("agent_id IS NOT NULL"),
         ),
     )
 
@@ -103,6 +111,13 @@ class TrackOrm(AgentAuthorMixin, TimestampMixin, Base):
     organization_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    # Set, in place of orbit_id, on an own skill of an agent.
+    agent_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("agents.id", ondelete="CASCADE"),
         nullable=True,
         index=True,
     )

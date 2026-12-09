@@ -14,6 +14,7 @@ EVERYTHING = [
     "edit",
     "role",
     "memory",
+    "own_skills",
     "pair",
     "update_client",
     "orbits",
@@ -21,6 +22,7 @@ EVERYTHING = [
     "delete",
 ]
 WITHOUT_ORBITS = [name for name in EVERYTHING if name != "orbits"]
+WITHOUT_OWN_SKILLS = [name for name in EVERYTHING if name != "own_skills"]
 
 
 def _agent(level: AgentLevel, owner_id: UUID | None) -> Agent:
@@ -56,13 +58,14 @@ def _viewer(role: OrgRole, *admin_orbits: UUID) -> AgentViewer:
     ("viewer", "agent", "expected"),
     [
         (_viewer(OrgRole.OWNER), _agent("organization", None), EVERYTHING),
-        (_viewer(OrgRole.ADMIN), _agent("personal", OTHER_USER), EVERYTHING),
+        (_viewer(OrgRole.ADMIN), _agent("personal", OTHER_USER), WITHOUT_OWN_SKILLS),
+        (_viewer(OrgRole.ADMIN), _agent("personal", USER), EVERYTHING),
         (_viewer(OrgRole.ADMIN), _agent("orbit", ORBIT), WITHOUT_ORBITS),
         (_viewer(OrgRole.ADMIN), _agent("orbit", None), WITHOUT_ORBITS),
         (
             _viewer(OrgRole.MEMBER, ORBIT),
             _agent("orbit", ORBIT),
-            ["role", "memory", "pair"],
+            ["role", "memory", "own_skills", "pair"],
         ),
         (_viewer(OrgRole.MEMBER, OTHER_ORBIT), _agent("orbit", ORBIT), []),
         (_viewer(OrgRole.MEMBER, ORBIT), _agent("organization", None), ["orbits"]),

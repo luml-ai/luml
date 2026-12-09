@@ -48,12 +48,12 @@ import { computed, ref } from 'vue'
 import { Button, Dialog, ProgressBar, useToast, type DialogPassThroughOptions } from 'primevue'
 import FileInput from '@/components/ui/FileInput.vue'
 import { readSkillArtifact, useSkillUpload, type SkillArtifactFile } from '@/hooks/useSkillUpload'
-import type { Skill, SkillVersion } from '@/lib/api/organization-skills/interfaces'
+import type { Skill, SkillScope, SkillVersion } from '@/lib/api/organization-skills/interfaces'
 import { simpleErrorToast } from '@/lib/primevue/data/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 
 const props = defineProps<{
-  organizationId: string
+  scope: SkillScope
   /** Add version of this skill; without it, Add skill. */
   skillId?: string
 }>()
@@ -108,8 +108,8 @@ async function submit(): Promise<void> {
   loading.value = true
   try {
     const result = props.skillId
-      ? await addVersion(props.organizationId, props.skillId, artifact.value)
-      : await addSkill(props.organizationId, artifact.value)
+      ? await addVersion(props.scope, props.skillId, artifact.value)
+      : await addSkill(props.scope, artifact.value)
     emit('added', result)
   } catch (error) {
     toast.add(simpleErrorToast(getErrorMessage(error, `Could not ${header.value.toLowerCase()}`)))

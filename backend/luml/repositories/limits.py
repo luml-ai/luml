@@ -210,7 +210,17 @@ def organization_usage_query(
             .join(TrackOrm, TrackArtifactOrm.track_id == TrackOrm.id)
             .where(TrackOrm.organization_id == organization_id)
         )
-        return select(in_orbits.scalar_subquery() + in_skills.scalar_subquery())
+        in_own_skills = (
+            select(func.count(TrackArtifactOrm.id))
+            .join(TrackOrm, TrackArtifactOrm.track_id == TrackOrm.id)
+            .join(AgentOrm, TrackOrm.agent_id == AgentOrm.id)
+            .where(AgentOrm.organization_id == organization_id)
+        )
+        return select(
+            in_orbits.scalar_subquery()
+            + in_skills.scalar_subquery()
+            + in_own_skills.scalar_subquery()
+        )
     if resource is OrganizationResource.ORBITS:
         return select(func.count(OrbitOrm.id)).where(
             OrbitOrm.organization_id == organization_id

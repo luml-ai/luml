@@ -58,3 +58,13 @@ export const FilesScript: Story = {
     await view.findByText('scripts/check_leakage.py')
   },
 }
+
+// Not drawn: a version of an own skill, with the agent in the breadcrumb in place of Skills.
+export const OwnFiles: Story = {
+  name: 'OwnFiles',
+  render: organizationScene({ page: 'own-version' }),
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('link', { name: 'Orbie' })
+    await within(canvasElement).findByText('Feature review')
+  },
+}

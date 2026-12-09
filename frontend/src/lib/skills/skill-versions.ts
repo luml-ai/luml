@@ -142,7 +142,10 @@ export function deleteVersionsText(versions: SkillVersion[], skillName: string):
 }
 
 /** Versions that agents are pinned to cannot be deleted until the agents move. */
-export function versionsInUseText(versions: SkillVersion[]): ConfirmText | null {
+export function versionsInUseText(
+  versions: SkillVersion[],
+  settingsTitle = 'Skill settings',
+): ConfirmText | null {
   const inUse = [...versions]
     .sort((a, b) => b.version - a.version)
     .filter((v) => pinnedAgents(v).length)
@@ -151,7 +154,7 @@ export function versionsInUseText(versions: SkillVersion[]): ConfirmText | null 
   const agents = [...new Set(inUse.flatMap((version) => pinnedAgents(version).map((a) => a.name)))]
   return {
     header: `${names} ${inUse.length === 1 ? 'is' : 'are'} in use`,
-    message: `${listNames(agents)} ${agents.length === 1 ? 'uses' : 'use'} ${inUse.length === 1 ? 'it' : 'them'}. Move them to another version in Skill settings first, then delete ${names}.`,
+    message: `${listNames(agents)} ${agents.length === 1 ? 'uses' : 'use'} ${inUse.length === 1 ? 'it' : 'them'}. Move them to another version in ${settingsTitle} first, then delete ${names}.`,
   }
 }
 

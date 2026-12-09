@@ -57,16 +57,25 @@
     </div>
     <VersionSettingsDialog
       v-if="editing"
-      :organization-id="organizationId"
+      :scope="scope"
       :version="version"
       :versions="versions"
       :stages="skill.stages"
+      :settings-title="agentId ? 'Skill version' : 'Skill settings'"
       @close="editing = false"
       @saved="onSaved"
       @delete="deleteVersion"
     />
+    <AgentSkillVersionDialog
+      v-if="skillSettings && owner && ownSkill"
+      :agent="owner"
+      :agent-skill="ownSkill"
+      own
+      @close="skillSettings = false"
+      @saved="onSkillSaved"
+    />
     <SkillSettingsDialog
-      v-if="skillSettings"
+      v-else-if="skillSettings && !agentId"
       :organization-id="organizationId"
       :skill="skill"
       :versions="versions"
@@ -84,6 +93,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { Breadcrumb, Button, Tab, TabList, Tabs, useToast } from 'primevue'
 import { Bolt, Download, Folder, LayoutDashboard } from '@lucide/vue'
 import UiPageLoader from '@/components/ui/UiPageLoader.vue'
+import AgentSkillVersionDialog from '@/components/agents/AgentSkillVersionDialog.vue'
 import SkillSettingsDialog from '@/components/skills/SkillSettingsDialog.vue'
 import VersionSettingsDialog from '@/components/skills/VersionSettingsDialog.vue'
 import { useOrganizationSkill } from '@/hooks/useOrganizationSkill'
@@ -91,19 +101,29 @@ import { useDeleteSkillVersions } from '@/hooks/useDeleteSkillVersions'
 import { api } from '@/lib/api'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import { PresignedUrlCache } from '@/lib/bucket-service/presigned-url-cache'
+import { ownSkillOf, skillPageLinks } from '@/lib/skills/skill-pages'
 import { simpleErrorToast } from '@/lib/primevue/data/toasts'
 import { downloadFileFromBlob, getErrorMessage } from '@/helpers/helpers'
 import { useOrganizationStore } from '@/stores/organization'
 
-const props = defineProps<{ organizationId: string; skillId: string; versionId: string }>()
+const props = defineProps<{
+  organizationId: string
+  skillId: string
+  versionId: string
+  /** A version of an own skill of this agent. */
+  agentId?: string
+}>()
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
 const store = useOrganizationStore()
-const { skill, versions, agents, loading, error, reload } = useOrganizationSkill(
+const { scope, owner, skill, versions, agents, loading, error, reload } = useOrganizationSkill(
   toRef(props, 'organizationId'),
   toRef(props, 'skillId'),
+  toRef(props, 'agentId'),
 )
+const links = computed(() => skillPageLinks(scope.value, props.skillId, owner.value))
+const ownSkill = computed(() => skill.value && owner.value && ownSkillOf(skill.value, owner.value))
 const editing = ref(false)
 const skillSettings = ref(false)
 const downloading = ref(false)
@@ -112,37 +132,32 @@ const { requestDelete } = useDeleteSkillVersions({
     editing.value = false
     skillSettings.value = true
   },
+  settingsTitle: () => (props.agentId ? 'Skill version' : 'Skill settings'),
   deleted: () => {
-    void router.replace({
-      name: 'organization-skill',
-      params: { organizationId: props.organizationId, skillId: props.skillId },
-    })
+    void router.replace(links.value.skill)
   },
 })
 
-const tabs = [
-  { label: 'Overview', routeName: 'organization-skill-version', icon: LayoutDashboard },
-  { label: 'Files', routeName: 'organization-skill-version-files', icon: Folder },
-]
+const tabs = computed(() => [
+  { label: 'Overview', routeName: links.value.overviewRoute, icon: LayoutDashboard },
+  { label: 'Files', routeName: links.value.filesRoute, icon: Folder },
+])
 const version = computed(() => versions.value.find((item) => item.id === props.versionId))
-const canEdit = computed(
-  () =>
-    !store.readOnlyReason &&
-    !!store.currentOrganization?.permissions?.skill?.includes(PermissionEnum.update),
-)
+const canEdit = computed(() => {
+  if (store.readOnlyReason) return false
+  if (props.agentId) return links.value.canEditOwn
+  return !!store.currentOrganization?.permissions?.skill?.includes(PermissionEnum.update)
+})
 const breadcrumbs = computed(() => [
   { label: store.currentOrganization?.name, route: `/organization/${props.organizationId}` },
-  { label: 'Skills', route: `/organization/${props.organizationId}/skills` },
-  {
-    label: skill.value?.name,
-    route: `/organization/${props.organizationId}/skills/${props.skillId}`,
-  },
+  links.value.parent,
+  { label: skill.value?.name, route: router.resolve(links.value.skill).fullPath },
   { label: version.value ? `v${version.value.version}` : '' },
 ])
 
 const urls = new PresignedUrlCache(async (versionId) => {
   const { url } = await api.organizationSkills.getVersionDownloadUrl(
-    props.organizationId,
+    scope.value,
     props.skillId,
     versionId,
   )
@@ -168,8 +183,7 @@ async function download(): Promise<void> {
 }
 
 function deleteVersion(): void {
-  if (skill.value && version.value)
-    requestDelete(props.organizationId, skill.value, [version.value])
+  if (skill.value && version.value) requestDelete(scope.value, skill.value, [version.value])
 }
 
 async function onSaved(): Promise<void> {

@@ -130,7 +130,8 @@ describe('Skill settings', () => {
 })
 
 describe('Version settings', () => {
-  const base = { organizationId: ORGANIZATION_ID, versions, stages: skill.stages }
+  const scope = { organizationId: ORGANIZATION_ID }
+  const base = { scope, versions, stages: skill.stages }
 
   it('keeps Delete version off while an agent is pinned to it and says who', async () => {
     show(VersionSettingsDialog, { ...base, version: versions[1] })
@@ -157,7 +158,7 @@ describe('Version settings', () => {
     expect(screen.getByText('Once saved, v4 leaves Staging.')).toBeTruthy()
     await fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
     await vi.waitFor(() =>
-      expect(update).toHaveBeenCalledWith(ORGANIZATION_ID, 'feature-review', 'sv2', {
+      expect(update).toHaveBeenCalledWith(scope, 'feature-review', 'sv2', {
         stage_id: 'review-staging',
       }),
     )

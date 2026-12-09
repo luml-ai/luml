@@ -37,7 +37,11 @@ const orbitAgent: OrganizationAgent = {
 }
 const churn = { id: 'churn', name: 'Churn prediction', added_at: '2026-11-02T12:00:00Z' }
 
-const controls: Record<Exclude<AgentPermission, 'orbits'>, () => HTMLElement | null> = {
+// own_skills is a right inside the Skills tab; agent-skills.test.ts covers it.
+const controls: Record<
+  Exclude<AgentPermission, 'orbits' | 'own_skills'>,
+  () => HTMLElement | null
+> = {
   edit: () => screen.queryByRole('button', { name: 'Edit agent' }),
   pair: () => screen.queryByRole('button', { name: 'Re-pair' }),
   update_client: () => screen.queryByRole('button', { name: 'Update to v2.0' }),

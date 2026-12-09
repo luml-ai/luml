@@ -3,6 +3,7 @@ import secrets
 from uuid import UUID
 
 from luml.handlers.permissions import PermissionsHandler
+from luml.handlers.skills import SkillHandler
 from luml.infra.agent_gateway import (
     connected_agents,
     disconnect_agent,
@@ -179,8 +180,9 @@ class AgentHandler:
         self, user_id: UUID, organization_id: UUID, agent_id: UUID
     ) -> None:
         await self.require(user_id, organization_id, agent_id, "delete")
-        await self._repository.delete(organization_id, agent_id)
+        removed = await self._repository.delete(organization_id, agent_id)
         await disconnect_agent(agent_id)
+        await SkillHandler().remove_files(removed)
 
     async def create_agent(
         self, user_id: UUID, organization_id: UUID, data: AgentCreateIn

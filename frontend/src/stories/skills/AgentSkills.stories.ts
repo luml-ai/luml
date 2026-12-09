@@ -21,12 +21,27 @@ async function openSkillsTab(canvas: HTMLElement): Promise<void> {
 
 async function openAddSkills(canvas: HTMLElement): Promise<HTMLElement> {
   await openSkillsTab(canvas)
-  await userEvent.click(within(canvas).getByRole('button', { name: 'Add skill' }))
+  await userEvent.click(within(canvas).getAllByRole('button', { name: 'Add skill' })[0]!)
   await page(canvas).findByText('Skills of the organization')
   return lastDialog(canvas)
 }
 
-export const Skills: Story = { name: 'Skills' }
+export const Skills: Story = {
+  name: 'Skills',
+  play: async ({ canvasElement }) => {
+    await openSkillsTab(canvasElement)
+    await within(canvasElement).findByRole('heading', { name: 'Own skills (1)' })
+  },
+}
+export const AddOwnSkill: Story = {
+  name: 'AddOwnSkill',
+  play: async ({ canvasElement }) => {
+    await openSkillsTab(canvasElement)
+    await within(canvasElement).findByRole('heading', { name: 'Own skills (1)' })
+    await userEvent.click(within(canvasElement).getAllByRole('button', { name: 'Add skill' })[1]!)
+    await page(canvasElement).findByText('Accepts .luml skill artifacts')
+  },
+}
 export const AssignSkill: Story = {
   name: 'AssignSkill',
   play: async ({ canvasElement }) => {
@@ -46,7 +61,7 @@ export const AssignSkillEmpty: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('tab', { name: 'Skills' }))
     await within(canvasElement).findByRole('heading', { name: 'Organization skills (3)' })
-    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Add skill' }))
+    await userEvent.click(within(canvasElement).getAllByRole('button', { name: 'Add skill' })[0]!)
     await page(canvasElement).findByText('No skills to add.')
   },
 }

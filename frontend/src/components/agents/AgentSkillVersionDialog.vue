@@ -40,7 +40,12 @@ import type { AgentSkill, SkillVersion } from '@/lib/api/organization-skills/int
 import { agentChoice, choicePayload, type ChoiceKey } from '@/lib/skills/skill-versions'
 import { getErrorMessage } from '@/helpers/helpers'
 
-const props = defineProps<{ agent: OrganizationAgent; agentSkill: AgentSkill }>()
+const props = defineProps<{
+  agent: OrganizationAgent
+  agentSkill: AgentSkill
+  /** The skill is an own skill of the agent. */
+  own?: boolean
+}>()
 const emit = defineEmits<{ close: []; saved: [] }>()
 
 const versions = ref<SkillVersion[]>([])
@@ -67,12 +72,14 @@ async function save(): Promise<void> {
   saving.value = true
   error.value = ''
   try {
-    await api.organizationSkills.changeAgentSkill(
+    const args = [
       props.agent.organization_id,
       props.agent.id,
       props.agentSkill.skill_id,
       choicePayload(choice.value),
-    )
+    ] as const
+    if (props.own) await api.organizationSkills.changeOwnSkill(...args)
+    else await api.organizationSkills.changeAgentSkill(...args)
     emit('saved')
   } catch (cause) {
     error.value = getErrorMessage(cause, 'Could not change the version')
@@ -82,11 +89,14 @@ async function save(): Promise<void> {
 }
 
 onMounted(async () => {
-  const { organization_id } = props.agent
+  const scope = {
+    organizationId: props.agent.organization_id,
+    agentId: props.own ? props.agent.id : undefined,
+  }
   try {
     const [skill, loaded] = await Promise.all([
-      api.organizationSkills.get(organization_id, props.agentSkill.skill_id),
-      api.organizationSkills.listVersions(organization_id, props.agentSkill.skill_id),
+      api.organizationSkills.get(scope, props.agentSkill.skill_id),
+      api.organizationSkills.listVersions(scope, props.agentSkill.skill_id),
     ])
     stages.value = skill.stages
     versions.value = loaded

@@ -215,7 +215,7 @@ function confirmDelete(): void {
 async function remove(): Promise<void> {
   deleting.value = true
   try {
-    await api.organizationSkills.delete(props.organizationId, props.skill.id)
+    await api.organizationSkills.delete({ organizationId: props.organizationId }, props.skill.id)
     toast.add(simpleSuccessToast(`${props.skill.name} deleted`))
     emit('deleted')
   } catch (error) {

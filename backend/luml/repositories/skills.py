@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from fastapi import status
-from sqlalchemy import and_, delete, func, select, update
+from sqlalchemy import ColumnElement, and_, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -54,6 +54,21 @@ class RemovedFiles:
     locations: list[str]
 
 
+@dataclass(frozen=True)
+class SkillScope:
+    """The skills of the organization, or with `agent_id` the own skills of that
+    agent of the organization."""
+
+    organization_id: UUID
+    agent_id: UUID | None = None
+
+    @property
+    def tracks(self) -> ColumnElement[bool]:
+        if self.agent_id is None:
+            return TrackOrm.organization_id == self.organization_id
+        return TrackOrm.agent_id == self.agent_id
+
+
 async def wake(agents: Wake) -> None:
     for agent_id, key_hash in agents:
         await agent_gateway.wake_agent(agent_id, key_hash)
@@ -83,13 +98,13 @@ async def _setup_changed(session: AsyncSession, agent_ids: Collection[UUID]) -> 
 
 
 async def _lock_skills(
-    session: AsyncSession, organization_id: UUID, skill_ids: Iterable[UUID]
+    session: AsyncSession, scope: SkillScope, skill_ids: Iterable[UUID]
 ) -> dict[UUID, TrackOrm]:
     wanted = set(skill_ids)
     locked = set(
         await session.scalars(
             select(TrackOrm.id)
-            .where(TrackOrm.id.in_(wanted), TrackOrm.organization_id == organization_id)
+            .where(TrackOrm.id.in_(wanted), scope.tracks)
             .order_by(TrackOrm.id)
             .with_for_update()
         )
@@ -101,9 +116,9 @@ async def _lock_skills(
 
 
 async def _lock_skill(
-    session: AsyncSession, organization_id: UUID, skill_id: UUID
+    session: AsyncSession, scope: SkillScope, skill_id: UUID
 ) -> TrackOrm:
-    return (await _lock_skills(session, organization_id, [skill_id]))[skill_id]
+    return (await _lock_skills(session, scope, [skill_id]))[skill_id]
 
 
 async def _lock_agents(
@@ -287,9 +302,9 @@ async def _skill_agents(
 
 
 async def _skills(
-    session: AsyncSession, organization_id: UUID, skill_ids: list[UUID] | None = None
+    session: AsyncSession, scope: SkillScope, skill_ids: list[UUID] | None = None
 ) -> list[Skill]:
-    query = select(TrackOrm).where(TrackOrm.organization_id == organization_id)
+    query = select(TrackOrm).where(scope.tracks)
     if skill_ids is not None:
         query = query.where(TrackOrm.id.in_(skill_ids))
     tracks = list(
@@ -389,7 +404,7 @@ async def _version(
 
 async def _agent_skills(
     session: AsyncSession,
-    organization_id: UUID,
+    scope: SkillScope,
     agent_id: UUID,
     skill_ids: Collection[UUID] | None = None,
 ) -> list[AgentSkill]:
@@ -399,7 +414,7 @@ async def _agent_skills(
         .outerjoin(TrackStageOrm, TrackStageOrm.id == AgentSkillOrm.stage_id)
         .where(
             AgentSkillOrm.agent_id == agent_id,
-            TrackOrm.organization_id == organization_id,
+            scope.tracks,
         )
     )
     if skill_ids is not None:
@@ -415,9 +430,7 @@ async def _agent_skills(
     )
     descriptions = {
         skill.id: skill.description
-        for skill in await _skills(
-            session, organization_id, [track.id for _, track, _ in rows]
-        )
+        for skill in await _skills(session, scope, [track.id for _, track, _ in rows])
     }
     return [
         AgentSkill(
@@ -434,14 +447,89 @@ async def _agent_skills(
     ]
 
 
+async def _bucket(session: AsyncSession, scope: SkillScope) -> UUID | None:
+    if scope.agent_id is None:
+        return await session.scalar(
+            select(OrganizationOrm.skills_bucket_secret_id).where(
+                OrganizationOrm.id == scope.organization_id
+            )
+        )
+    return await session.scalar(
+        select(AgentOrm.bucket_secret_id).where(AgentOrm.id == scope.agent_id)
+    )
+
+
+async def _lock_owner(session: AsyncSession, scope: SkillScope) -> AgentOrm | None:
+    """Lock the agent of own skills before its skill, and refuse a retired one."""
+    if scope.agent_id is None:
+        return None
+    agent = (await _lock_agents(session, scope.organization_id, [scope.agent_id]))[
+        scope.agent_id
+    ]
+    _require_active(agent)
+    return agent
+
+
+async def _refuse_given_name(
+    session: AsyncSession, agent: AgentOrm, name: str | None
+) -> None:
+    given = await session.scalar(
+        select(TrackOrm.id)
+        .join(AgentSkillOrm, AgentSkillOrm.track_id == TrackOrm.id)
+        .where(
+            AgentSkillOrm.agent_id == agent.id,
+            TrackOrm.organization_id.is_not(None),
+            TrackOrm.name == name,
+        )
+    )
+    if given is not None:
+        raise ApplicationError(
+            f"The organization gave {agent.name} a skill named {name}",
+            status.HTTP_409_CONFLICT,
+        )
+
+
+async def _delete_entries(
+    session: AsyncSession, entries: list[TrackArtifactOrm]
+) -> list[str]:
+    artifact_ids = [entry.artifact_id for entry in entries]
+    await session.execute(
+        delete(TrackArtifactOrm).where(
+            TrackArtifactOrm.id.in_([entry.id for entry in entries])
+        )
+    )
+    return list(
+        await session.scalars(
+            delete(ArtifactOrm)
+            .where(
+                ArtifactOrm.id.in_(artifact_ids),
+                ArtifactOrm.collection_id.is_(None),
+            )
+            .returning(ArtifactOrm.bucket_location)
+        )
+    )
+
+
+async def delete_own_skills(session: AsyncSession, agent: AgentOrm) -> RemovedFiles:
+    """Delete the versions of an agent's own skills, in the caller's transaction;
+    the skills go with the agent. The caller removes the returned files."""
+    entries = list(
+        await session.scalars(
+            select(TrackArtifactOrm)
+            .join(TrackOrm, TrackOrm.id == TrackArtifactOrm.track_id)
+            .where(TrackOrm.agent_id == agent.id)
+        )
+    )
+    return RemovedFiles(agent.bucket_secret_id, await _delete_entries(session, entries))
+
+
 class SkillRepository(RepositoryBase):
     async def skills_bucket(self, organization_id: UUID) -> UUID | None:
+        return await self.bucket(SkillScope(organization_id))
+
+    async def bucket(self, scope: SkillScope) -> UUID | None:
         async with self._get_session() as session:
-            return await session.scalar(
-                select(OrganizationOrm.skills_bucket_secret_id).where(
-                    OrganizationOrm.id == organization_id
-                )
-            )
+            return await _bucket(session, scope)
 
     async def choose_bucket(
         self, organization_id: UUID, bucket_secret_id: UUID
@@ -473,45 +561,49 @@ class SkillRepository(RepositoryBase):
 
     async def list_skills(self, organization_id: UUID) -> list[Skill]:
         async with self._get_session() as session:
-            return await _skills(session, organization_id)
+            return await _skills(session, SkillScope(organization_id))
 
-    async def get_skill(self, organization_id: UUID, skill_id: UUID) -> Skill:
+    async def get_skill(self, scope: SkillScope, skill_id: UUID) -> Skill:
         async with self._get_session() as session:
-            found = await _skills(session, organization_id, [skill_id])
+            found = await _skills(session, scope, [skill_id])
             if not found:
                 raise NotFoundError("Skill not found")
             return found[0]
 
     async def create_skill(
-        self, organization_id: UUID, artifact: ArtifactCreate, added_by: str
+        self, scope: SkillScope, artifact: ArtifactCreate, added_by: str
     ) -> tuple[Skill, SkillVersion]:
         async with self._get_session() as session, session.begin():
+            agent = await _lock_owner(session, scope)
             await reserve_organization_slot(
-                session, organization_id, OrganizationResource.ARTIFACTS
+                session, scope.organization_id, OrganizationResource.ARTIFACTS
             )
-            bucket = await session.scalar(
-                select(OrganizationOrm.skills_bucket_secret_id).where(
-                    OrganizationOrm.id == organization_id
-                )
-            )
-            if bucket is None:
-                raise ApplicationError(
-                    "Choose a bucket for skills first", status.HTTP_409_CONFLICT
-                )
+            if agent is None:
+                if await _bucket(session, scope) is None:
+                    raise ApplicationError(
+                        "Choose a bucket for skills first", status.HTTP_409_CONFLICT
+                    )
+                owner = "The organization"
+            else:
+                _require_receiver(agent)
+                if agent.bucket_secret_id is None:
+                    raise ApplicationError(
+                        f"{agent.name} has no bucket", status.HTTP_409_CONFLICT
+                    )
+                await _refuse_given_name(session, agent, artifact.name)
+                owner = agent.name
             duplicate = ApplicationError(
-                f"The organization already has a skill named {artifact.name}",
+                f"{owner} already has a skill named {artifact.name}",
                 status.HTTP_409_CONFLICT,
             )
             if await session.scalar(
-                select(TrackOrm.id).where(
-                    TrackOrm.organization_id == organization_id,
-                    TrackOrm.name == artifact.name,
-                )
+                select(TrackOrm.id).where(scope.tracks, TrackOrm.name == artifact.name)
             ):
                 raise duplicate
             db_artifact = ArtifactOrm(**artifact.model_dump())
             track = TrackOrm(
-                organization_id=organization_id,
+                organization_id=None if agent else scope.organization_id,
+                agent_id=scope.agent_id,
                 name=artifact.name,
                 artifact_type=artifact.type,
                 description=artifact.manifest.description,
@@ -522,7 +614,9 @@ class SkillRepository(RepositoryBase):
             try:
                 await session.flush()
             except IntegrityError as error:
-                if violates(error, "uq_tracks_organization_id_name"):
+                if violates(error, "uq_tracks_organization_id_name") or violates(
+                    error, "uq_tracks_agent_id_name"
+                ):
                     raise duplicate from error
                 raise
             session.add_all(
@@ -536,21 +630,28 @@ class SkillRepository(RepositoryBase):
             )
             session.add(entry)
             await session.flush()
-            [skill] = await _skills(session, organization_id, [track.id])
+            if agent is not None:
+                # The agent has its own skill from the start, on the only version.
+                assignment = AgentSkillOrm(agent_id=agent.id, track_id=track.id)
+                _apply(assignment, None, entry)
+                session.add(assignment)
+                await session.flush()
+            [skill] = await _skills(session, scope, [track.id])
             return skill, await _version(session, track.id, entry.id)
 
     async def add_version(
         self,
-        organization_id: UUID,
+        scope: SkillScope,
         skill_id: UUID,
         artifact: ArtifactCreate,
         added_by: str,
     ) -> SkillVersion:
         async with self._get_session() as session, session.begin():
+            await _lock_owner(session, scope)
             await reserve_organization_slot(
-                session, organization_id, OrganizationResource.ARTIFACTS
+                session, scope.organization_id, OrganizationResource.ARTIFACTS
             )
-            track = await _lock_skill(session, organization_id, skill_id)
+            track = await _lock_skill(session, scope, skill_id)
             if artifact.name != track.name:
                 raise ApplicationError(
                     f"The artifact is named {artifact.name}, not {track.name}",
@@ -571,39 +672,38 @@ class SkillRepository(RepositoryBase):
             return await _version(session, track.id, entry.id)
 
     async def list_versions(
-        self, organization_id: UUID, skill_id: UUID
+        self, scope: SkillScope, skill_id: UUID
     ) -> list[SkillVersion]:
         async with self._get_session() as session:
-            await self._skill_exists(session, organization_id, skill_id)
+            await self._skill_exists(session, scope, skill_id)
             return await _versions(session, skill_id)
 
     async def get_version(
-        self, organization_id: UUID, skill_id: UUID, version_id: UUID
+        self, scope: SkillScope, skill_id: UUID, version_id: UUID
     ) -> SkillVersion:
         async with self._get_session() as session:
-            await self._skill_exists(session, organization_id, skill_id)
+            await self._skill_exists(session, scope, skill_id)
             return await _version(session, skill_id, version_id)
 
     @staticmethod
     async def _skill_exists(
-        session: AsyncSession, organization_id: UUID, skill_id: UUID
+        session: AsyncSession, scope: SkillScope, skill_id: UUID
     ) -> None:
         if not await session.scalar(
-            select(TrackOrm.id).where(
-                TrackOrm.id == skill_id, TrackOrm.organization_id == organization_id
-            )
+            select(TrackOrm.id).where(TrackOrm.id == skill_id, scope.tracks)
         ):
             raise NotFoundError("Skill not found")
 
     async def update_version(
         self,
-        organization_id: UUID,
+        scope: SkillScope,
         skill_id: UUID,
         version_id: UUID,
         data: SkillVersionUpdateIn,
     ) -> SkillVersion:
         async with self._get_session() as session, session.begin():
-            await _lock_skill(session, organization_id, skill_id)
+            await _lock_owner(session, scope)
+            await _lock_skill(session, scope, skill_id)
             entry = await session.scalar(
                 select(TrackArtifactOrm).where(
                     TrackArtifactOrm.id == version_id,
@@ -613,6 +713,7 @@ class SkillRepository(RepositoryBase):
             if entry is None:
                 raise NotFoundError("Version not found")
             artifact = entry.artifact
+            moved: set[UUID] = set()
             if data.status is not None:
                 if artifact.status != ArtifactStatus.PENDING_UPLOAD:
                     raise InvalidStatusTransitionError(
@@ -620,9 +721,16 @@ class SkillRepository(RepositoryBase):
                         f"to {data.status}"
                     )
                 artifact.status = data.status
-            moved: set[UUID] = set()
+                if data.status == ArtifactStatus.UPLOADED:
+                    moved.update(
+                        await session.scalars(
+                            select(AgentSkillOrm.agent_id).where(
+                                AgentSkillOrm.entry_id == entry.id
+                            )
+                        )
+                    )
             if "stage_id" in data.model_fields_set:
-                moved = await self._set_stage(session, entry, data.stage_id)
+                moved |= await self._set_stage(session, entry, data.stage_id)
             woken = await _setup_changed(session, moved)
             await session.flush()
             version = await _version(session, skill_id, version_id)
@@ -666,11 +774,12 @@ class SkillRepository(RepositoryBase):
         return await _sync_followers(session, entry.track_id)
 
     async def delete_versions(
-        self, organization_id: UUID, skill_id: UUID, version_ids: list[UUID]
+        self, scope: SkillScope, skill_id: UUID, version_ids: list[UUID]
     ) -> RemovedFiles:
         wanted = set(version_ids)
         async with self._get_session() as session, session.begin():
-            await _lock_skill(session, organization_id, skill_id)
+            await _lock_owner(session, scope)
+            await _lock_skill(session, scope, skill_id)
             entries = list(
                 await session.scalars(
                     select(TrackArtifactOrm).where(
@@ -705,42 +814,13 @@ class SkillRepository(RepositoryBase):
                     status.HTTP_409_CONFLICT,
                 )
             return RemovedFiles(
-                await self._bucket(session, organization_id),
-                await self._delete_entries(session, entries),
+                await _bucket(session, scope), await _delete_entries(session, entries)
             )
 
-    @staticmethod
-    async def _bucket(session: AsyncSession, organization_id: UUID) -> UUID | None:
-        return await session.scalar(
-            select(OrganizationOrm.skills_bucket_secret_id).where(
-                OrganizationOrm.id == organization_id
-            )
-        )
-
-    @staticmethod
-    async def _delete_entries(
-        session: AsyncSession, entries: list[TrackArtifactOrm]
-    ) -> list[str]:
-        artifact_ids = [entry.artifact_id for entry in entries]
-        await session.execute(
-            delete(TrackArtifactOrm).where(
-                TrackArtifactOrm.id.in_([entry.id for entry in entries])
-            )
-        )
-        return list(
-            await session.scalars(
-                delete(ArtifactOrm)
-                .where(
-                    ArtifactOrm.id.in_(artifact_ids),
-                    ArtifactOrm.collection_id.is_(None),
-                )
-                .returning(ArtifactOrm.bucket_location)
-            )
-        )
-
-    async def delete_skill(self, organization_id: UUID, skill_id: UUID) -> RemovedFiles:
+    async def delete_skill(self, scope: SkillScope, skill_id: UUID) -> RemovedFiles:
         async with self._get_session() as session, session.begin():
-            await _lock_skill(session, organization_id, skill_id)
+            await _lock_owner(session, scope)
+            await _lock_skill(session, scope, skill_id)
             agent_ids = list(
                 await session.scalars(
                     select(AgentSkillOrm.agent_id).where(
@@ -755,20 +835,19 @@ class SkillRepository(RepositoryBase):
                     )
                 )
             )
-            locations = await self._delete_entries(session, entries)
+            locations = await _delete_entries(session, entries)
             await session.execute(delete(TrackOrm).where(TrackOrm.id == skill_id))
             woken = await _setup_changed(session, agent_ids)
-            removed = RemovedFiles(
-                await self._bucket(session, organization_id), locations
-            )
+            removed = RemovedFiles(await _bucket(session, scope), locations)
         await wake(woken)
         return removed
 
     async def update_skill(
         self, organization_id: UUID, skill_id: UUID, data: SkillUpdateIn
     ) -> Skill:
+        scope = SkillScope(organization_id)
         async with self._get_session() as session, session.begin():
-            track = await _lock_skill(session, organization_id, skill_id)
+            track = await _lock_skill(session, scope, skill_id)
             if data.stages is not None:
                 await TrackStageRepository.apply_stage_sync(
                     session, skill_id, data.stages, data.expected_stage_ids
@@ -784,7 +863,7 @@ class SkillRepository(RepositoryBase):
                 )
             woken = await _setup_changed(session, changed)
             await session.flush()
-            [skill] = await _skills(session, organization_id, [skill_id])
+            [skill] = await _skills(session, scope, [skill_id])
         await wake(woken)
         return skill
 
@@ -827,10 +906,10 @@ class SkillRepository(RepositoryBase):
         return changed
 
     async def list_agent_skills(
-        self, organization_id: UUID, agent_id: UUID
+        self, scope: SkillScope, agent_id: UUID
     ) -> list[AgentSkill]:
         async with self._get_session() as session:
-            return await _agent_skills(session, organization_id, agent_id)
+            return await _agent_skills(session, scope, agent_id)
 
     async def give(
         self,
@@ -839,7 +918,8 @@ class SkillRepository(RepositoryBase):
         choices: dict[UUID, SkillChoice],
     ) -> list[AgentSkill]:
         async with self._get_session() as session, session.begin():
-            tracks = await _lock_skills(session, organization_id, choices)
+            scope = SkillScope(organization_id)
+            tracks = await _lock_skills(session, scope, choices)
             agent = (await _lock_agents(session, organization_id, [agent_id]))[agent_id]
             _require_receiver(agent)
             held = {
@@ -863,21 +943,22 @@ class SkillRepository(RepositoryBase):
                 session.add(assignment)
             woken = await _setup_changed(session, [agent_id])
             await session.flush()
-            given = await _agent_skills(session, organization_id, agent_id)
+            given = await _agent_skills(session, scope, agent_id)
         await wake(woken)
         return given
 
     async def change(
         self,
-        organization_id: UUID,
+        scope: SkillScope,
         agent_id: UUID,
         skill_id: UUID,
         choice: SkillChoice,
     ) -> AgentSkill:
         async with self._get_session() as session, session.begin():
-            track = await _lock_skill(session, organization_id, skill_id)
+            await _lock_owner(session, scope)
+            track = await _lock_skill(session, scope, skill_id)
             agent, assignment = await self._held(
-                session, organization_id, agent_id, skill_id
+                session, scope.organization_id, agent_id, skill_id
             )
             _require_active(agent)
             stage_id, entry = await _choose(session, track, choice, assignment)
@@ -885,15 +966,13 @@ class SkillRepository(RepositoryBase):
             if _apply(assignment, stage_id, entry):
                 woken = await _setup_changed(session, [agent_id])
             await session.flush()
-            [changed] = await _agent_skills(
-                session, organization_id, agent_id, [skill_id]
-            )
+            [changed] = await _agent_skills(session, scope, agent_id, [skill_id])
         await wake(woken)
         return changed
 
     async def take(self, organization_id: UUID, agent_id: UUID, skill_id: UUID) -> None:
         async with self._get_session() as session, session.begin():
-            await _lock_skill(session, organization_id, skill_id)
+            await _lock_skill(session, SkillScope(organization_id), skill_id)
             agent, assignment = await self._held(
                 session, organization_id, agent_id, skill_id
             )

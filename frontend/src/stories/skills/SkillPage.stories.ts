@@ -85,3 +85,13 @@ export const InRegistry: Story = {
     await within(canvasElement).findByText('feature-review-joins')
   },
 }
+
+// Not drawn: the page of an own skill, with the agent in the breadcrumb in place of Skills.
+export const OwnSkill: Story = {
+  name: 'OwnSkill',
+  args: { scene: { page: 'own-skill' } },
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByText('Adds tenure.')
+    await within(canvasElement).findAllByRole('link', { name: 'Orbie' })
+  },
+}

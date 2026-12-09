@@ -26,7 +26,7 @@
             severity="secondary"
             aria-label="Delete"
             :disabled="!selected.length"
-            @click="requestDelete(organizationId, skill, selected)"
+            @click="requestDelete(scope, skill, selected)"
           >
             <template #icon><Trash2 :size="14" /></template>
           </Button>
@@ -113,23 +113,32 @@
     </div>
     <AddSkillDialog
       v-if="adding"
-      :organization-id="organizationId"
+      :scope="scope"
       :skill-id="skill.id"
       @close="adding = false"
       @added="onAdded"
     />
     <VersionSettingsDialog
       v-if="editing"
-      :organization-id="organizationId"
+      :scope="scope"
       :version="editing"
       :versions="versions"
       :stages="skill.stages"
+      :settings-title="settingsTitle"
       @close="editing = null"
       @saved="onVersionSaved"
       @delete="deleteEdited"
     />
+    <AgentSkillVersionDialog
+      v-if="skillSettings && owner && ownSkill"
+      :agent="owner"
+      :agent-skill="ownSkill"
+      own
+      @close="skillSettings = false"
+      @saved="onSkillSaved"
+    />
     <SkillSettingsDialog
-      v-if="skillSettings"
+      v-else-if="skillSettings && !agentId"
       :organization-id="organizationId"
       :skill="skill"
       :versions="versions"
@@ -147,6 +156,7 @@ import { useRouter } from 'vue-router'
 import { Breadcrumb, Button, Column, DataTable, Tag, useToast } from 'primevue'
 import { Bolt, Plus, Trash2 } from '@lucide/vue'
 import AgentList from '@/components/agents/AgentList.vue'
+import AgentSkillVersionDialog from '@/components/agents/AgentSkillVersionDialog.vue'
 import AddSkillDialog from '@/components/skills/AddSkillDialog.vue'
 import SkillSettingsDialog from '@/components/skills/SkillSettingsDialog.vue'
 import VersionSettingsDialog from '@/components/skills/VersionSettingsDialog.vue'
@@ -158,16 +168,23 @@ import { PermissionEnum } from '@/lib/api/api.interfaces'
 import type { ListedAgent } from '@/lib/api/agents/interfaces'
 import type { SkillVersion } from '@/lib/api/organization-skills/interfaces'
 import { listedAgent, listNames } from '@/lib/skills/skill-versions'
+import { ownSkillOf, skillPageLinks } from '@/lib/skills/skill-pages'
 import { simpleSuccessToast } from '@/lib/primevue/data/toasts'
 import { useOrganizationStore } from '@/stores/organization'
 
-const props = defineProps<{ organizationId: string; skillId: string }>()
+const props = defineProps<{
+  organizationId: string
+  skillId: string
+  /** The page of an own skill of this agent. */
+  agentId?: string
+}>()
 const router = useRouter()
 const toast = useToast()
 const store = useOrganizationStore()
-const { skill, versions, agents, loading, error, reload } = useOrganizationSkill(
+const { scope, owner, skill, versions, agents, loading, error, reload } = useOrganizationSkill(
   toRef(props, 'organizationId'),
   toRef(props, 'skillId'),
+  toRef(props, 'agentId'),
 )
 const selected = ref<SkillVersion[]>([])
 const adding = ref(false)
@@ -178,6 +195,7 @@ const { requestDelete } = useDeleteSkillVersions({
     editing.value = null
     skillSettings.value = true
   },
+  settingsTitle: () => settingsTitle.value,
   deleted: async (ids) => {
     editing.value = null
     selected.value = selected.value.filter((version) => !ids.includes(version.id))
@@ -185,22 +203,22 @@ const { requestDelete } = useDeleteSkillVersions({
   },
 })
 
-const canEdit = computed(
-  () =>
-    !store.readOnlyReason &&
-    !!store.currentOrganization?.permissions?.skill?.includes(PermissionEnum.update),
-)
+const links = computed(() => skillPageLinks(scope.value, props.skillId, owner.value))
+const settingsTitle = computed(() => (props.agentId ? 'Skill version' : 'Skill settings'))
+const ownSkill = computed(() => skill.value && owner.value && ownSkillOf(skill.value, owner.value))
+const canEdit = computed(() => {
+  if (store.readOnlyReason) return false
+  if (props.agentId) return links.value.canEditOwn
+  return !!store.currentOrganization?.permissions?.skill?.includes(PermissionEnum.update)
+})
 const breadcrumbs = computed(() => [
   { label: store.currentOrganization?.name, route: `/organization/${props.organizationId}` },
-  { label: 'Skills', route: `/organization/${props.organizationId}/skills` },
+  links.value.parent,
   { label: skill.value?.name },
 ])
 
 function versionRoute(version: SkillVersion) {
-  return {
-    name: 'organization-skill-version',
-    params: { organizationId: props.organizationId, skillId: props.skillId, versionId: version.id },
-  }
+  return links.value.version(version.id)
 }
 
 function profileLink(agent: ListedAgent): string {
@@ -218,8 +236,7 @@ function followerLines(version: SkillVersion): string[] {
 }
 
 function deleteEdited(): void {
-  if (skill.value && editing.value)
-    requestDelete(props.organizationId, skill.value, [editing.value])
+  if (skill.value && editing.value) requestDelete(scope.value, skill.value, [editing.value])
 }
 
 async function onAdded(): Promise<void> {

@@ -10,6 +10,7 @@ import type {
   SkillVersion,
   SkillVersionChoice,
   SkillVersionCreated,
+  SkillScope,
   SkillVersionUpdateIn,
 } from './interfaces'
 
@@ -18,6 +19,11 @@ export class OrganizationSkillsApi {
 
   private path(organizationId: string, rest = ''): string {
     return `/v1/organizations/${organizationId}/skills${rest}`
+  }
+
+  private scoped({ organizationId, agentId }: SkillScope, rest = ''): string {
+    if (!agentId) return this.path(organizationId, rest)
+    return `/v1/organizations/${organizationId}/agents/${agentId}/own-skills${rest}`
   }
 
   async setBucket(organizationId: string, bucketSecretId: string): Promise<void> {
@@ -29,13 +35,13 @@ export class OrganizationSkillsApi {
     return data
   }
 
-  async create(organizationId: string, artifact: SkillArtifactIn): Promise<SkillCreated> {
-    const { data } = await this.api.post<SkillCreated>(this.path(organizationId), artifact)
+  async create(scope: SkillScope, artifact: SkillArtifactIn): Promise<SkillCreated> {
+    const { data } = await this.api.post<SkillCreated>(this.scoped(scope), artifact)
     return data
   }
 
-  async get(organizationId: string, skillId: string): Promise<Skill> {
-    const { data } = await this.api.get<Skill>(this.path(organizationId, `/${skillId}`))
+  async get(scope: SkillScope, skillId: string): Promise<Skill> {
+    const { data } = await this.api.get<Skill>(this.scoped(scope, `/${skillId}`))
     return data
   }
 
@@ -44,67 +50,61 @@ export class OrganizationSkillsApi {
     return data
   }
 
-  async delete(organizationId: string, skillId: string): Promise<void> {
-    await this.api.delete(this.path(organizationId, `/${skillId}`))
+  async delete(scope: SkillScope, skillId: string): Promise<void> {
+    await this.api.delete(this.scoped(scope, `/${skillId}`))
   }
 
-  async listVersions(organizationId: string, skillId: string): Promise<SkillVersion[]> {
-    const { data } = await this.api.get<SkillVersion[]>(
-      this.path(organizationId, `/${skillId}/versions`),
-    )
+  async listVersions(scope: SkillScope, skillId: string): Promise<SkillVersion[]> {
+    const { data } = await this.api.get<SkillVersion[]>(this.scoped(scope, `/${skillId}/versions`))
     return data
   }
 
   async createVersion(
-    organizationId: string,
+    scope: SkillScope,
     skillId: string,
     artifact: SkillArtifactIn,
   ): Promise<SkillVersionCreated> {
     const { data } = await this.api.post<SkillVersionCreated>(
-      this.path(organizationId, `/${skillId}/versions`),
+      this.scoped(scope, `/${skillId}/versions`),
       artifact,
     )
     return data
   }
 
-  async getVersion(
-    organizationId: string,
-    skillId: string,
-    versionId: string,
-  ): Promise<SkillVersion> {
+  async getVersion(scope: SkillScope, skillId: string, versionId: string): Promise<SkillVersion> {
     const { data } = await this.api.get<SkillVersion>(
-      this.path(organizationId, `/${skillId}/versions/${versionId}`),
+      this.scoped(scope, `/${skillId}/versions/${versionId}`),
     )
     return data
   }
 
   async updateVersion(
-    organizationId: string,
+    scope: SkillScope,
     skillId: string,
     versionId: string,
     payload: SkillVersionUpdateIn,
   ): Promise<SkillVersion> {
     const { data } = await this.api.patch<SkillVersion>(
-      this.path(organizationId, `/${skillId}/versions/${versionId}`),
+      this.scoped(scope, `/${skillId}/versions/${versionId}`),
       payload,
     )
     return data
   }
 
-  async deleteVersions(organizationId: string, skillId: string, versionIds: string[]) {
-    await this.api.delete(this.path(organizationId, `/${skillId}/versions`), {
+  async deleteVersions(scope: SkillScope, skillId: string, versionIds: string[]) {
+    await this.api.delete(this.scoped(scope, `/${skillId}/versions`), {
       params: { version_ids: versionIds },
       paramsSerializer: (params) => qs.stringify(params, { arrayFormat: 'repeat' }),
     })
   }
 
   async getVersionDownloadUrl(
-    organizationId: string,
+    scope: SkillScope,
     skillId: string,
     versionId: string,
   ): Promise<{ url: string }> {
     const { data } = await this.api.get<{ url: string }>(
-      this.path(organizationId, `/${skillId}/versions/${versionId}/download-url`),
+      this.scoped(scope, `/${skillId}/versions/${versionId}/download-url`),
     )
     return data
   }
@@ -144,5 +144,23 @@ export class OrganizationSkillsApi {
 
   async takeAgentSkill(organizationId: string, agentId: string, skillId: string): Promise<void> {
     await this.api.delete(this.agentPath(organizationId, agentId, `/${skillId}`))
+  }
+
+  async listOwnSkills(organizationId: string, agentId: string): Promise<AgentSkill[]> {
+    const { data } = await this.api.get<AgentSkill[]>(this.scoped({ organizationId, agentId }))
+    return data
+  }
+
+  async changeOwnSkill(
+    organizationId: string,
+    agentId: string,
+    skillId: string,
+    choice: SkillVersionChoice,
+  ): Promise<AgentSkill> {
+    const { data } = await this.api.patch<AgentSkill>(
+      this.scoped({ organizationId, agentId }, `/${skillId}`),
+      choice,
+    )
+    return data
   }
 }
