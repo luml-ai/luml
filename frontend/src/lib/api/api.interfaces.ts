@@ -242,6 +242,7 @@ export interface OrganizationPermissions {
   agent?: PermissionEnum[]
   relay?: PermissionEnum[]
   skill?: PermissionEnum[]
+  agent_secret?: PermissionEnum[]
 }
 
 export interface OrbitPermissions {

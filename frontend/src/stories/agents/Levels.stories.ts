@@ -4,6 +4,9 @@ import OrganizationScene from '../organization/OrganizationScene.vue'
 import SkillsScene from '../skills/SkillsScene.vue'
 import type { SkillsScene as Scene } from '../skills/fixtures'
 import { page } from '../skills/play'
+import SecretsScene from '../secrets/SecretsScene.vue'
+import type { SecretsScene as SecretsSceneArgs } from '../secrets/fixtures'
+import { openProfileSecrets } from '../secrets/play'
 
 const meta = {
   title: 'AgentProfilePage/Levels',
@@ -75,5 +78,36 @@ export const UserSkills: Story = {
   play: async ({ canvasElement }) => {
     await openSkills(canvasElement)
     await within(canvasElement).findByText('Set by organization admins')
+  },
+}
+
+const secretsScene = (scene: Omit<SecretsSceneArgs, 'page'>) => () => ({
+  components: { SecretsScene },
+  setup: () => ({ scene: { ...scene, page: 'profile' } }),
+  template: '<SecretsScene :scene="scene" />',
+})
+
+export const OrbitAdminSecrets: Story = {
+  name: 'OrbitAdminSecrets',
+  render: secretsScene({ level: 'orbit', viewer: 'orbit-admin' }),
+  play: async ({ canvasElement }) => {
+    await openProfileSecrets(canvasElement)
+    await within(canvasElement).findByText('Set by organization admins')
+  },
+}
+export const UserSecrets: Story = {
+  name: 'UserSecrets',
+  render: secretsScene({ level: 'personal', viewer: 'user' }),
+  play: async ({ canvasElement }) => {
+    await openProfileSecrets(canvasElement)
+    await within(canvasElement).findByText('Set by organization admins')
+  },
+}
+export const AdminPersonalSecrets: Story = {
+  name: 'AdminPersonalSecrets',
+  render: secretsScene({ level: 'personal' }),
+  play: async ({ canvasElement }) => {
+    await openProfileSecrets(canvasElement)
+    await within(canvasElement).findByText('Added by Priya Nair. Only the names are shown.')
   },
 }

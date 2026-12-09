@@ -14,7 +14,7 @@
 <script setup lang="ts">
 import { Tabs, TabList } from 'primevue'
 import { computed } from 'vue'
-import { Users, Orbit, FolderDot, RadioTower, Puzzle } from '@lucide/vue'
+import { Users, Orbit, FolderDot, RadioTower, Puzzle, Lock } from '@lucide/vue'
 import { useRoute } from 'vue-router'
 import { useOrganizationStore } from '@/stores/organization'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
@@ -51,9 +51,16 @@ const baseItems = [
 const route = useRoute()
 const organizationStore = useOrganizationStore()
 
-const items = computed(() =>
-  organizationStore.currentOrganization?.permissions?.skill?.includes(PermissionEnum.list)
-    ? [...baseItems, { label: 'Skills', routeName: 'organization-skills', icon: Puzzle }]
-    : baseItems,
-)
+const items = computed(() => {
+  const permissions = organizationStore.currentOrganization?.permissions
+  return [
+    ...baseItems,
+    ...(permissions?.skill?.includes(PermissionEnum.list)
+      ? [{ label: 'Skills', routeName: 'organization-skills', icon: Puzzle }]
+      : []),
+    ...(permissions?.agent_secret?.includes(PermissionEnum.list)
+      ? [{ label: 'Secrets', routeName: 'organization-secrets', icon: Lock }]
+      : []),
+  ]
+})
 </script>

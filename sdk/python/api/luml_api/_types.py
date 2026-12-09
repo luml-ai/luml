@@ -539,6 +539,45 @@ class AgentSkill(BaseModel):
     created_at: str
 
 
+class SecretAgent(BaseModel):
+    agent_id: str
+    name: str
+    character: str
+    color: str
+    retired: bool
+    created_at: str
+
+
+class AgentSecret(BaseModel):
+    """A secret of the organization for agents; its value is never returned."""
+
+    id: str
+    name: str
+    tags: list[str]
+    agents: list[SecretAgent]
+    created_at: str
+    updated_at: str
+
+
+class OwnAgentSecret(BaseModel):
+    """A secret of one agent only; its value is never returned."""
+
+    id: str
+    name: str
+    tags: list[str]
+    created_by: str
+    created_at: str
+    updated_at: str
+
+
+class GivenAgentSecret(BaseModel):
+    """A secret of the organization that an agent has."""
+
+    secret_id: str
+    name: str
+    created_at: str
+
+
 class Deployment(BaseModel):
     """A model deployment on a Satellite, as the Platform records it."""
 

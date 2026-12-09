@@ -37,9 +37,10 @@ const orbitAgent: OrganizationAgent = {
 }
 const churn = { id: 'churn', name: 'Churn prediction', added_at: '2026-11-02T12:00:00Z' }
 
-// own_skills is a right inside the Skills tab; agent-skills.test.ts covers it.
+// own_skills and own_secrets are rights inside the Skills and Secrets tabs; agent-skills.test.ts
+// and agent-secrets.test.ts cover them.
 const controls: Record<
-  Exclude<AgentPermission, 'orbits' | 'own_skills'>,
+  Exclude<AgentPermission, 'orbits' | 'own_skills' | 'own_secrets'>,
   () => HTMLElement | null
 > = {
   edit: () => screen.queryByRole('button', { name: 'Edit agent' }),
@@ -183,3 +184,15 @@ it.each<{ permissions: AgentPermission[] }>([
     expect(screen.queryByRole('button')).toBeNull()
   },
 )
+
+it('puts the Secrets tab after Orbits for whoever manages the agent', async () => {
+  await renderProfile({ ...agent, permissions: ['role', 'memory', 'pair'] })
+  expect(screen.getAllByRole('tab').map((tab) => tab.textContent?.trim())).toEqual([
+    'Overview',
+    'Role',
+    'Skills',
+    'Memory',
+    'Orbits',
+    'Secrets',
+  ])
+})

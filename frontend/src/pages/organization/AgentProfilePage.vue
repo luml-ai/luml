@@ -41,6 +41,7 @@
           <Tab v-if="permissions.length" value="orbits" class="tab"
             ><Orbit :size="14" /> Orbits</Tab
           >
+          <Tab v-if="can('role')" value="secrets" class="tab"><Lock :size="14" /> Secrets</Tab>
         </TabList>
         <TabPanels class="views">
           <TabPanel value="overview">
@@ -211,6 +212,14 @@
               :organization-admin="organizationAdmin || can('edit')"
             />
           </TabPanel>
+          <TabPanel v-if="can('role')" value="secrets">
+            <AgentSecrets
+              v-if="tab === 'secrets'"
+              :key="`${agent.id}-${agent.status}`"
+              :agent="agent"
+              :organization-admin="secretsAdmin"
+            />
+          </TabPanel>
         </TabPanels>
       </Tabs>
       <AgentProfileDialog
@@ -233,7 +242,15 @@ import { computed, ref, watch } from 'vue'
 import { isAxiosError } from 'axios'
 import { useRouter } from 'vue-router'
 import { Breadcrumb, Button, Message, Tab, TabList, TabPanel, TabPanels, Tabs } from 'primevue'
-import { DatabaseBackup, FileUser, LayoutDashboard, Orbit, PenLine, Puzzle } from '@lucide/vue'
+import {
+  DatabaseBackup,
+  FileUser,
+  LayoutDashboard,
+  Lock,
+  Orbit,
+  PenLine,
+  Puzzle,
+} from '@lucide/vue'
 import { api } from '@/lib/api'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import type { AgentPermission, OrganizationAgent } from '@/lib/api/agents/interfaces'
@@ -249,6 +266,7 @@ import AgentMemory from '@/components/agents/AgentMemory.vue'
 import AgentRole from '@/components/agents/AgentRole.vue'
 import AgentOrbits from '@/components/agents/AgentOrbits.vue'
 import AgentSkills from '@/components/agents/AgentSkills.vue'
+import AgentSecrets from '@/components/agents/AgentSecrets.vue'
 import AgentProfileDialog, {
   type AgentProfileAction,
 } from '@/components/agents/AgentProfileDialog.vue'
@@ -278,6 +296,11 @@ const skillsAdmin = computed(
   () =>
     inOrganization.value &&
     !!store.currentOrganization?.permissions.skill?.includes(PermissionEnum.update),
+)
+const secretsAdmin = computed(
+  () =>
+    inOrganization.value &&
+    !!store.currentOrganization?.permissions.agent_secret?.includes(PermissionEnum.update),
 )
 const permissions = computed<AgentPermission[]>(() =>
   inOrganization.value ? (agent.value?.permissions ?? []) : [],
@@ -344,7 +367,7 @@ const actionPermissions: Record<AgentProfileAction, AgentPermission> = {
 
 watch([permissions, () => agent.value?.status], () => {
   if (
-    ((tab.value === 'role' || tab.value === 'skills') && !can('role')) ||
+    (['role', 'skills', 'secrets'].includes(tab.value) && !can('role')) ||
     (tab.value === 'memory' && !can('memory')) ||
     (tab.value === 'orbits' && !permissions.value.length)
   )

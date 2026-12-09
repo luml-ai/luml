@@ -74,7 +74,7 @@ async def wake(agents: Wake) -> None:
         await agent_gateway.wake_agent(agent_id, key_hash)
 
 
-async def _setup_changed(session: AsyncSession, agent_ids: Collection[UUID]) -> Wake:
+async def setup_changed(session: AsyncSession, agent_ids: Collection[UUID]) -> Wake:
     """Tell each active, paired agent that what it gets changed."""
     if not agent_ids:
         return []
@@ -731,7 +731,7 @@ class SkillRepository(RepositoryBase):
                     )
             if "stage_id" in data.model_fields_set:
                 moved |= await self._set_stage(session, entry, data.stage_id)
-            woken = await _setup_changed(session, moved)
+            woken = await setup_changed(session, moved)
             await session.flush()
             version = await _version(session, skill_id, version_id)
         await wake(woken)
@@ -837,7 +837,7 @@ class SkillRepository(RepositoryBase):
             )
             locations = await _delete_entries(session, entries)
             await session.execute(delete(TrackOrm).where(TrackOrm.id == skill_id))
-            woken = await _setup_changed(session, agent_ids)
+            woken = await setup_changed(session, agent_ids)
             removed = RemovedFiles(await _bucket(session, scope), locations)
         await wake(woken)
         return removed
@@ -861,7 +861,7 @@ class SkillRepository(RepositoryBase):
                 changed = await self._replace_agents(
                     session, organization_id, track, data.agents
                 )
-            woken = await _setup_changed(session, changed)
+            woken = await setup_changed(session, changed)
             await session.flush()
             [skill] = await _skills(session, scope, [skill_id])
         await wake(woken)
@@ -941,7 +941,7 @@ class SkillRepository(RepositoryBase):
                 assignment = AgentSkillOrm(agent_id=agent_id, track_id=skill_id)
                 _apply(assignment, stage_id, entry)
                 session.add(assignment)
-            woken = await _setup_changed(session, [agent_id])
+            woken = await setup_changed(session, [agent_id])
             await session.flush()
             given = await _agent_skills(session, scope, agent_id)
         await wake(woken)
@@ -964,7 +964,7 @@ class SkillRepository(RepositoryBase):
             stage_id, entry = await _choose(session, track, choice, assignment)
             woken: Wake = []
             if _apply(assignment, stage_id, entry):
-                woken = await _setup_changed(session, [agent_id])
+                woken = await setup_changed(session, [agent_id])
             await session.flush()
             [changed] = await _agent_skills(session, scope, agent_id, [skill_id])
         await wake(woken)
@@ -978,7 +978,7 @@ class SkillRepository(RepositoryBase):
             )
             _require_active(agent)
             await session.delete(assignment)
-            woken = await _setup_changed(session, [agent_id])
+            woken = await setup_changed(session, [agent_id])
         await wake(woken)
 
     @staticmethod

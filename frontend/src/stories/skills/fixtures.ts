@@ -28,11 +28,13 @@ export interface SkillsScene {
 
 /** What the viewer may do with the profile's agent, as "Who may do what" grants it. */
 function profilePermissions(scene: SkillsScene): OrganizationAgent['permissions'] {
-  if (scene.viewer === 'orbit-admin') return ['role', 'memory', 'own_skills', 'pair']
+  if (scene.viewer === 'orbit-admin') return ['role', 'memory', 'own_skills', 'own_secrets', 'pair']
   if (scene.viewer === 'user' || scene.level === 'orbit')
     return allAgentPermissions.filter((permission) => permission !== 'orbits')
   if (scene.level === 'personal')
-    return allAgentPermissions.filter((permission) => permission !== 'own_skills')
+    return allAgentPermissions.filter(
+      (permission) => permission !== 'own_skills' && permission !== 'own_secrets',
+    )
   return allAgentPermissions
 }
 
@@ -45,10 +47,13 @@ function profileLevel(scene: SkillsScene): Partial<OrganizationAgent> {
 }
 
 const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString()
-const skills = { version: 1 }
+const declared = { version: 1 }
 
 export function sceneAgents(scene: SkillsScene): OrganizationAgent[] {
-  const base = { organization_id: ORGANIZATION_ID, capabilities: { skills } }
+  const base = {
+    organization_id: ORGANIZATION_ID,
+    capabilities: { skills: declared, secrets: declared },
+  }
   const roster = [
     {
       ...orbie,

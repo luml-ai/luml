@@ -356,6 +356,11 @@ const router = createRouter({
           name: 'organization-skills',
           component: () => import('../components/organizations/OrganizationSkills.vue'),
         },
+        {
+          path: 'secrets',
+          name: 'organization-secrets',
+          component: () => import('../components/organizations/OrganizationSecrets.vue'),
+        },
       ],
     },
     {

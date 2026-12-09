@@ -183,6 +183,10 @@ class AgentOrm(TimestampMixin, Base):
     def supports_skills(self) -> bool:
         return self.capabilities.get("skills", {}).get("version") == 1
 
+    @property
+    def supports_secrets(self) -> bool:
+        return self.capabilities.get("secrets", {}).get("version") == 1
+
     def advance_backup_schedule(self, now: datetime) -> None:
         self.next_backup_at = (
             now + timedelta(days=1 if self.backup_schedule == "daily" else 7)

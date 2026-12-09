@@ -29,6 +29,7 @@ EVERYTHING = [
     "role",
     "memory",
     "own_skills",
+    "own_secrets",
     "pair",
     "update_client",
     "orbits",
@@ -36,7 +37,7 @@ EVERYTHING = [
     "delete",
 ]
 WITHOUT_ORBITS = [name for name in EVERYTHING if name != "orbits"]
-WITHOUT_OWN_SKILLS = [name for name in EVERYTHING if name != "own_skills"]
+WITHOUT_OWN = [name for name in EVERYTHING if name not in ("own_skills", "own_secrets")]
 
 
 @dataclass
@@ -281,11 +282,11 @@ def _expected_permissions(actor: str, agent: str) -> list[str]:
         case ("owner" | "org_admin", "organization"):
             return EVERYTHING
         case ("owner" | "org_admin", "personal"):
-            return WITHOUT_OWN_SKILLS
+            return WITHOUT_OWN
         case ("owner" | "org_admin", _):
             return WITHOUT_ORBITS
         case ("orbit_admin", "orbit"):
-            return ["role", "memory", "own_skills", "pair"]
+            return ["role", "memory", "own_skills", "own_secrets", "pair"]
         case ("orbit_admin", "organization" | "personal"):
             return ["orbits"]
         case ("personal_user", "personal"):
@@ -370,7 +371,13 @@ async def test_orbit_admin_manages_role_memory_and_pairing_of_their_orbit_agent(
     profile = levels.profile("orbit")
     changed = await client.patch(profile, json={"role": "Review"}, headers=headers)
     assert changed.status_code == 200
-    assert changed.json()["permissions"] == ["role", "memory", "own_skills", "pair"]
+    assert changed.json()["permissions"] == [
+        "role",
+        "memory",
+        "own_skills",
+        "own_secrets",
+        "pair",
+    ]
     assert (await client.get(f"{profile}/role", headers=headers)).json() == "Review"
     memory = await client.put(
         f"{profile}/memory", json={"schedule": "weekly"}, headers=headers
