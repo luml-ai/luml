@@ -86,6 +86,15 @@ test.describe('Artifacts', () => {
     await mockArtifactsBaseline(apiMocks)
   })
 
+  test('shows the saved author of an agent-created artifact', async ({ page, apiMocks }) => {
+    await apiMocks.get(
+      `**/v1/organizations/${ORG_ID}/orbits/${ORBIT_ID}/collections/${COLLECTION_ID}/artifacts/${ARTIFACT_ID}`,
+      makeArtifact({ created_by_user: 'Retired training agent' }),
+    )
+    await page.goto(artifactPageUrl)
+    await expect(page.getByText('Retired training agent', { exact: true })).toBeVisible()
+  })
+
   test('enables compare from the snapshot flag of listed artifacts', async ({ page, apiMocks }) => {
     const items = [makeArtifact(), makeArtifact({ id: ARTIFACT_ID_2, name: 'model-v2' })].map(
       (artifact) => ({ ...artifact, manifest: {}, file_index: {}, has_experiment_snapshot: true }),

@@ -10,8 +10,10 @@ from jwt.exceptions import InvalidTokenError
 from pydantic import ValidationError
 
 from luml.handlers.permissions import PermissionsHandler
+from luml.infra.agent_work import current_agent_work
 from luml.infra.db import engine
 from luml.infra.exceptions import ApplicationError, NotFoundError
+from luml.repositories.agent_work import AgentWorkRepository
 from luml.repositories.deployments import DeploymentRepository
 from luml.repositories.monitoring import MonitoringLaunchTokenRepository
 from luml.repositories.satellites import SatelliteRepository
@@ -27,10 +29,12 @@ from luml.schemas.monitoring import (
 from luml.schemas.permissions import Action, Resource
 from luml.schemas.satellite import MONITORING_CAPABILITY, Satellite
 
+WORK_SESSION_LIFETIME_SECONDS = 12 * 60 * 60
 LAUNCH_TOKEN_EXPIRE_SECONDS = 300  # 5 minutes, short-lived launch credential
 
 
 class MonitoringHandler:
+    __work = AgentWorkRepository(engine)
     __deployment_repo = DeploymentRepository(engine)
     __satellite_repo = SatelliteRepository(engine)
     __launch_token_repo = MonitoringLaunchTokenRepository(engine)
@@ -147,6 +151,8 @@ class MonitoringHandler:
             "jti": str(uuid.uuid7()),
             "exp": expires_at,
         }
+        if work := current_agent_work.get():
+            claims.update(work_id=str(work.id), orbit_id=str(work.orbit_id))
         token = jwt.encode(claims, self.secret_key, algorithm=self.algorithm)
         return MonitoringLaunchToken(
             token=token,
@@ -156,27 +162,47 @@ class MonitoringHandler:
         )
 
     async def introspect_token(
-        self, satellite_id: UUID, token: str
+        self, satellite_id: UUID, token: str, *, supports_work_sessions: bool = False
     ) -> MonitoringTokenIntrospectOut:
         try:
             payload: dict[str, Any] = jwt.decode(
                 token, self.secret_key, algorithms=[self.algorithm]
             )
-        except InvalidTokenError:
-            return MonitoringTokenIntrospectOut(active=False)
-
-        if payload.get("scope") != MONITORING_READ_SCOPE:
-            return MonitoringTokenIntrospectOut(active=False)
-
-        try:
             claims = MonitoringTokenClaims.model_validate(payload)
-        except ValidationError:
+        except (InvalidTokenError, ValidationError):
             return MonitoringTokenIntrospectOut(active=False)
 
-        if claims.satellite_id != satellite_id:
+        if claims.scope != MONITORING_READ_SCOPE or claims.satellite_id != satellite_id:
             return MonitoringTokenIntrospectOut(active=False)
+
+        if "work_id" in payload:
+            if not supports_work_sessions:
+                return MonitoringTokenIntrospectOut(active=False)
+            try:
+                work_id = UUID(payload["work_id"])
+                orbit_id = UUID(payload["orbit_id"])
+            except (KeyError, ValueError, TypeError, AttributeError):
+                return MonitoringTokenIntrospectOut(active=False)
+            if not await self.__work.credential_permitted(
+                work_id, claims.user_id, orbit_id, Resource.DEPLOYMENT, Action.READ
+            ):
+                return MonitoringTokenIntrospectOut(active=False)
+
+            if payload.get("monitoring_session"):
+                return MonitoringTokenIntrospectOut(active=True)
 
         if not await self.__launch_token_repo.consume(claims.jti, claims.exp):
             return MonitoringTokenIntrospectOut(active=False)
 
-        return MonitoringTokenIntrospectOut(active=True, claims=claims)
+        session_token = None
+        if "work_id" in payload:
+            payload.update(
+                monitoring_session=True,
+                exp=int(time.time()) + WORK_SESSION_LIFETIME_SECONDS,
+            )
+            session_token = jwt.encode(
+                payload, self.secret_key, algorithm=self.algorithm
+            )
+        return MonitoringTokenIntrospectOut(
+            active=True, claims=claims, session_token=session_token
+        )

@@ -1,9 +1,7 @@
 import type { Preview } from '@storybook/vue3'
 import { setup } from '@storybook/vue3'
 import { createPinia } from 'pinia'
-import PrimeVue from 'primevue/config'
-import ToastService from 'primevue/toastservice'
-import { dPreset } from '../src/lib/primevue/preset'
+import { initPrimeVue } from '../src/lib/primevue'
 import { vueRouter } from 'storybook-vue3-router'
 import '../src/assets/main.css'
 import '../src/assets/tables.css'
@@ -22,13 +20,7 @@ const pinia = createPinia()
 
 setup((app) => {
   app.use(pinia)
-  app.use(PrimeVue, {
-    theme: {
-      preset: dPreset,
-      options: { darkModeSelector: '[data-theme="dark"]' },
-    },
-  })
-  app.use(ToastService)
+  initPrimeVue(app)
 })
 
 const preview: Preview = {
@@ -67,7 +59,6 @@ const preview: Preview = {
       { path: '/sign-up', name: 'sign-up' },
       { path: '/runtime', name: 'runtime' },
       { path: '/notebooks', name: 'notebooks' },
-      { path: '/prisma', name: 'prisma' },
       { path: '/model', name: 'model' },
       { path: '/artifact-card', name: 'artifact-card' },
       { path: '/model-snapshot', name: 'model-snapshot' },

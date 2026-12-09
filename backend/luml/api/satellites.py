@@ -1,3 +1,4 @@
+from collections.abc import AsyncIterator
 from functools import lru_cache
 from typing import Any
 from uuid import UUID
@@ -10,6 +11,7 @@ from luml.handlers.deployments import DeploymentHandler
 from luml.handlers.monitoring import MonitoringHandler
 from luml.handlers.orbit_secrets import OrbitSecretHandler
 from luml.handlers.satellites import SatelliteHandler
+from luml.infra.agent_work import current_agent_work
 from luml.infra.dependencies import UserAuthentication
 from luml.infra.endpoint_responses import endpoint_responses
 from luml.schemas.artifacts import (
@@ -27,7 +29,7 @@ from luml.schemas.monitoring import (
     MonitoringTokenIntrospectIn,
     MonitoringTokenIntrospectOut,
 )
-from luml.schemas.orbit_secret import OrbitSecret
+from luml.schemas.orbit_secret import OrbitSecret, OrbitSecretOut
 from luml.schemas.satellite import (
     SATELLITE_API_VERSION,
     Satellite,
@@ -39,9 +41,18 @@ from luml.schemas.satellite import (
 )
 from luml.settings import config
 
+
+async def satellite_work_context(request: Request) -> AsyncIterator[None]:
+    with current_agent_work.set(request.user.work):
+        yield
+
+
 satellite_worker_router = APIRouter(
     prefix="/satellites/v1",
-    dependencies=[Depends(UserAuthentication(["satellite"]))],
+    dependencies=[
+        Depends(UserAuthentication(["satellite"])),
+        Depends(satellite_work_context),
+    ],
     tags=["satellites-worker"],
 )
 satellite_contract_router = APIRouter(prefix="/satellites/v1")
@@ -63,7 +74,13 @@ async def pair_satellite(request: Request, satellite: SatellitePairIn) -> Satell
 @satellite_worker_router.get(
     "/secrets", responses=endpoint_responses, response_model=list[OrbitSecret]
 )
-async def list_orbit_secrets(request: Request) -> list[OrbitSecret]:
+async def list_orbit_secrets(
+    request: Request,
+) -> list[OrbitSecret] | list[OrbitSecretOut]:
+    if work := current_agent_work.get():
+        return await orbit_secret_handler.get_orbit_secrets(
+            work.agent_id, work.organization_id, work.orbit_id
+        )
     return await orbit_secret_handler.get_worker_orbit_secrets(request.user.orbit_id)
 
 
@@ -72,7 +89,13 @@ async def list_orbit_secrets(request: Request) -> list[OrbitSecret]:
     responses=endpoint_responses,
     response_model=OrbitSecret,
 )
-async def get_orbit_secret(request: Request, secret_id: UUID) -> OrbitSecret:
+async def get_orbit_secret(
+    request: Request, secret_id: UUID
+) -> OrbitSecret | OrbitSecretOut:
+    if work := current_agent_work.get():
+        return await orbit_secret_handler.get_orbit_secret(
+            work.agent_id, work.organization_id, work.orbit_id, secret_id
+        )
     return await orbit_secret_handler.get_worker_orbit_secret(
         request.user.orbit_id,
         secret_id,
@@ -169,9 +192,10 @@ async def delete_deployment(request: Request, deployment_id: UUID) -> None:
 async def authorize_inference_access(
     request: Request, data: InferenceAccessIn
 ) -> InferenceAccessOut:
-    authorized = await deployment_handler.verify_user_inference_access(
-        request.user.orbit_id, data.api_key
-    )
+    with current_agent_work.set(None):
+        authorized = await deployment_handler.verify_user_inference_access(
+            request.user.orbit_id, data.api_key
+        )
     return InferenceAccessOut(authorized=authorized)
 
 
@@ -183,7 +207,9 @@ async def authorize_inference_access(
 async def introspect_monitoring_token(
     request: Request, data: MonitoringTokenIntrospectIn
 ) -> MonitoringTokenIntrospectOut:
-    return await monitoring_handler.introspect_token(request.user.id, data.token)
+    return await monitoring_handler.introspect_token(
+        request.user.id, data.token, supports_work_sessions=data.supports_work_sessions
+    )
 
 
 @satellite_worker_router.get(

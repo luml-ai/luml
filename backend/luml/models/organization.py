@@ -1,13 +1,37 @@
 import uuid
 from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
+from packaging.version import InvalidVersion, Version
 from pydantic import EmailStr
-from sqlalchemy import UUID, ForeignKey, Integer, String, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import (
+    JSON,
+    UUID,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    column,
+    func,
+    select,
+    table,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 
 from luml.models import BucketSecretOrm
 from luml.models.base import Base, TimestampMixin
+from luml.schemas.agent import (
+    AgentCapabilities,
+    AgentClientUpdate,
+    AgentLevel,
+    AgentStatus,
+)
+from luml.schemas.agent_memory import BackupSchedule, MemoryErrorState
 from luml.schemas.organization import (
     Organization,
     OrganizationDetails,
@@ -16,6 +40,7 @@ from luml.schemas.organization import (
     OrganizationMember,
     UserInvite,
 )
+from luml.settings import config
 
 
 class OrganizationOrm(TimestampMixin, Base):
@@ -45,6 +70,10 @@ class OrganizationOrm(TimestampMixin, Base):
         Integer, nullable=False, server_default="5"
     )
 
+    registered_limit_overrides: Mapped[dict[str, int]] = mapped_column(
+        JSONB, server_default="{}"
+    )
+
     members: Mapped[list[OrganizationMemberOrm]] = relationship(
         back_populates="organization", cascade="all, delete, delete-orphan"
     )
@@ -66,6 +95,153 @@ class OrganizationOrm(TimestampMixin, Base):
 
     def to_organization_details(self) -> OrganizationDetails:
         return OrganizationDetails.model_validate(self)
+
+
+# Lightweight tables: OrbitOrm and UserOrm import this module.
+_owner_orbits = table("orbits", column("id"), column("name"))
+_owner_users = table("users", column("id"), column("full_name"), column("email"))
+
+
+class AgentOrm(TimestampMixin, Base):
+    __tablename__ = "agents"
+    __table_args__ = (
+        CheckConstraint(
+            "level IN ('organization', 'orbit', 'personal')", name="agents_level"
+        ),
+        CheckConstraint(
+            "(level = 'orbit' OR orbit_id IS NULL) "
+            "AND (level = 'personal' OR user_id IS NULL)",
+            name="agents_level_owner",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(100), server_default="Agent")
+    role: Mapped[str] = mapped_column(Text, server_default="")
+    character: Mapped[str] = mapped_column(String, server_default="orbie")
+    color: Mapped[str] = mapped_column(String, server_default="blue")
+    bucket_secret_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("bucket_secrets.id", deferrable=True, initially="DEFERRED")
+    )
+    api_key_hash: Mapped[str | None] = mapped_column(String, unique=True)
+    harness: Mapped[str | None] = mapped_column(String)
+    llm: Mapped[str | None] = mapped_column(String)
+    client_version: Mapped[str | None] = mapped_column(String)
+    backup_schedule: Mapped[BackupSchedule | None] = mapped_column(
+        String, server_default="daily"
+    )
+    next_backup_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    memory_message_id: Mapped[uuid.UUID | None] = mapped_column()
+    memory_error: Mapped[MemoryErrorState | None] = mapped_column(String)
+    memory_error_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    update_message_id: Mapped[uuid.UUID | None] = mapped_column()
+    update_version: Mapped[str | None] = mapped_column(String)
+    update_failure: Mapped[str | None] = mapped_column(String)
+    capabilities: Mapped[AgentCapabilities] = mapped_column(JSON, server_default="{}")
+    paired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    level: Mapped[AgentLevel] = mapped_column(String, server_default="organization")
+    orbit_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("orbits.id", ondelete="SET NULL"), index=True
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+
+    owner_name = column_property(
+        func.coalesce(
+            select(_owner_orbits.c.name)
+            .where(_owner_orbits.c.id == orbit_id)
+            .scalar_subquery(),
+            select(func.coalesce(_owner_users.c.full_name, _owner_users.c.email))
+            .where(_owner_users.c.id == user_id)
+            .scalar_subquery(),
+        ),
+        expire_on_flush=False,
+    )
+
+    @property
+    def owner_id(self) -> uuid.UUID | None:
+        return self.orbit_id if self.level == "orbit" else self.user_id
+
+    @property
+    def supports_memory(self) -> bool:
+        return self.capabilities.get("memory", {}).get("version") == 1
+
+    def advance_backup_schedule(self, now: datetime) -> None:
+        self.next_backup_at = (
+            now + timedelta(days=1 if self.backup_schedule == "daily" else 7)
+            if self.backup_schedule and self.supports_memory
+            else None
+        )
+
+    def installed_version(self) -> Version | None:
+        try:
+            return Version(self.client_version) if self.client_version else None
+        except InvalidVersion:
+            return None
+
+    @property
+    def supports_client_update(self) -> bool:
+        return self.capabilities.get("update", {}).get("version") == 1
+
+    @property
+    def installed_update(self) -> bool:
+        installed = self.installed_version()
+        return (
+            self.update_version is not None
+            and installed is not None
+            and installed >= Version(self.update_version)
+        )
+
+    @property
+    def client_update(self) -> AgentClientUpdate | None:
+        if (
+            self.paired_at is None
+            or self.retired_at is not None
+            or not self.supports_client_update
+        ):
+            return None
+        if (
+            self.update_version
+            and not self.installed_update
+            and not self.update_failure
+        ):
+            return AgentClientUpdate(status="updating", version=self.update_version)
+        latest = config.PRISMA_CLIENT_VERSION
+        installed = self.installed_version()
+        if installed is None or installed >= Version(latest):
+            return None
+        if (
+            self.update_failure
+            and self.update_version
+            and Version(self.update_version) == Version(latest)
+        ):
+            return AgentClientUpdate(
+                status="failed", version=latest, reason=self.update_failure
+            )
+        return AgentClientUpdate(status="available", version=latest)
+
+    def clear_client_update(self) -> None:
+        self.update_message_id = None
+        self.update_version = None
+        self.update_failure = None
+
+    @property
+    def status(self) -> AgentStatus:
+        if self.retired_at is not None:
+            return "retired"
+        if self.paired_at is None:
+            return "not_paired"
+        if self.last_seen_at and datetime.now(UTC) - self.last_seen_at < timedelta(
+            minutes=2
+        ):
+            return "online"
+        return "offline"
 
 
 class OrganizationMemberOrm(TimestampMixin, Base):

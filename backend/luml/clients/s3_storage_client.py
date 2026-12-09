@@ -2,8 +2,11 @@ from datetime import timedelta
 from uuid import UUID
 
 from minio import Minio
+from minio.commonconfig import CopySource
+from minio.datatypes import Part
+from minio.helpers import DictType
 
-from luml.clients.base_storage_client import BaseStorageClient
+from luml.clients.base_storage_client import BaseStorageClient, StorageRange
 from luml.infra.exceptions import BucketConnectionError
 from luml.schemas.bucket_secrets import (
     BucketType,
@@ -90,6 +93,35 @@ class S3Client(BaseStorageClient):
             return urls
         except Exception as error:
             raise BucketConnectionError(f"Failed to generate URL: {error}") from error
+
+    def copy_object(self, source: str, destination: str) -> None:
+        self._client.copy_object(
+            self._bucket_name, destination, CopySource(self._bucket_name, source)
+        )
+
+    def compose_checkpoint(self, sources: list[StorageRange], destination: str) -> None:
+        bucket = self._bucket_name
+        upload_id = self._client._create_multipart_upload(bucket, destination, {})
+        parts = []
+        try:
+            for number, (key, offset, length) in enumerate(sources, start=1):
+                headers: DictType = {**CopySource(bucket, key).gen_copy_headers()}
+                headers["x-amz-copy-source-range"] = (
+                    f"bytes={offset}-{offset + length - 1}"
+                )
+                etag, _ = self._client._upload_part_copy(
+                    bucket, destination, upload_id, number, headers
+                )
+                parts.append(Part(number, etag))
+            self._client._complete_multipart_upload(
+                bucket, destination, upload_id, parts
+            )
+        except Exception:
+            self._client._abort_multipart_upload(bucket, destination, upload_id)
+            raise
+
+    def delete_object(self, object_name: str) -> None:
+        self._client.remove_object(self._bucket_name, object_name)
 
     async def get_upload_url(self, object_name: str) -> str:
         try:

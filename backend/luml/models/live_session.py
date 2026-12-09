@@ -1,7 +1,16 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import UUID, Boolean, ColumnElement, ForeignKey, String, and_, func
+from sqlalchemy import (
+    UUID,
+    Boolean,
+    CheckConstraint,
+    ColumnElement,
+    ForeignKey,
+    String,
+    and_,
+    func,
+)
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -16,6 +25,12 @@ from luml.schemas.live_session import (
 
 class LiveSessionOrm(Base):
     __tablename__ = "live_sessions"
+    __table_args__ = (
+        CheckConstraint(
+            "user_id IS NOT NULL OR agent_id IS NOT NULL",
+            name="live_sessions_has_owner",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String, primary_key=True)
     orbit_id: Mapped[uuid.UUID] = mapped_column(
@@ -24,12 +39,14 @@ class LiveSessionOrm(Base):
         nullable=False,
         index=True,
     )
-    user_id: Mapped[uuid.UUID] = mapped_column(
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="CASCADE"),
-        nullable=False,
+        nullable=True,
         index=True,
     )
+    agent_id: Mapped[uuid.UUID | None]
+    agent_name: Mapped[str | None]
     label: Mapped[str | None] = mapped_column(String, nullable=True)
     visibility: Mapped[LiveSessionVisibility] = mapped_column(String, nullable=False)
     # Kept when the orbit is reassigned; emptied only when the relay is removed,
@@ -81,9 +98,14 @@ def live_session_unended(now: datetime) -> ColumnElement[bool]:
     return and_(LiveSessionOrm.ended_at.is_(None), live_session_implied_end() >= now)
 
 
-def live_session_visible_to(user_id: uuid.UUID) -> ColumnElement[bool]:
+def live_session_visible_to(
+    user_id: uuid.UUID, agent_id: uuid.UUID | None = None
+) -> ColumnElement[bool]:
     """SQL form of `LiveSession.is_visible_to`."""
-    return and_(
+    owner = and_(
         LiveSessionOrm.visibility == LiveSessionVisibility.OWNER,
         LiveSessionOrm.user_id == user_id,
+    )
+    return (
+        owner if agent_id is None else and_(owner, LiveSessionOrm.agent_id == agent_id)
     )

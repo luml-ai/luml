@@ -7,6 +7,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.middleware.authentication import AuthenticationMiddleware
 
+from luml.api.agents import agent_worker_router, gateway_router
+from luml.api.artifact_transfers import artifact_transfer_router
 from luml.api.auth import api_key_validate_router, auth_router
 from luml.api.bucket_secret_urls import bucket_secret_urls_router
 from luml.api.organization.organization import organization_router
@@ -23,6 +25,7 @@ from luml.handlers.platform_admin import (
     PLATFORM_ADMIN_LOGGER,
     configure_platform_admin_logging,
 )
+from luml.infra.artifact_transfers import redact_transfer_access
 from luml.infra.error_handlers import request_validation_error_handler
 from luml.infra.exceptions import ApplicationError
 from luml.infra.middleware import (
@@ -41,11 +44,15 @@ class AppService(FastAPI):
         kwargs.setdefault("strict_content_type", False)
         super().__init__(*args, **kwargs)
 
+        logging.getLogger("uvicorn.access").addFilter(redact_transfer_access)
+        self.include_router(router=artifact_transfer_router, prefix="/v1")
         self.include_router(router=auth_router, prefix="/v1")
         self.include_router(router=users_routers, prefix="/v1")
         self.include_router(router=organization_router, prefix="/v1")
         self.include_router(router=organization_all_routers, prefix="/v1")
         self.include_router(router=api_key_validate_router, prefix="/v1")
+        self.include_router(router=agent_worker_router)
+        self.include_router(router=gateway_router)
         self.include_router(router=satellite_contract_router)
         self.include_router(router=satellite_worker_router)
         self.include_router(router=relay_worker_router)

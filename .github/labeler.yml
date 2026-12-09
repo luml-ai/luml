@@ -26,6 +26,10 @@ model-server:
   - changed-files:
       - any-glob-to-any-file: "model_servers/**"
 
+gateway:
+  - changed-files:
+      - any-glob-to-any-file: "gateway/**"
+
 prisma:
   - changed-files:
       - any-glob-to-any-file: "prisma/**"

@@ -512,12 +512,12 @@ class ArtifactRepository(RepositoryBase, CrudMixin):
             db_artifact = await self.get_model(session, ArtifactOrm, artifact_id)
             return db_artifact.to_artifact() if db_artifact else None
 
-    async def get_pending_upload_orbit(
+    async def get_pending_upload(
         self, bucket_secret_id: UUID, organization_id: UUID, bucket_location: str
-    ) -> UUID | None:
+    ) -> tuple[UUID, UUID, int] | None:
         async with self._get_session() as session:
-            orbit_id: UUID | None = await session.scalar(
-                select(CollectionOrm.orbit_id)
+            result = await session.execute(
+                select(CollectionOrm.orbit_id, ArtifactOrm.id, ArtifactOrm.size)
                 .join(ArtifactOrm, ArtifactOrm.collection_id == CollectionOrm.id)
                 .join(OrbitOrm, CollectionOrm.orbit_id == OrbitOrm.id)
                 .where(
@@ -528,7 +528,8 @@ class ArtifactRepository(RepositoryBase, CrudMixin):
                 )
                 .limit(1)
             )
-            return orbit_id
+            row = result.one_or_none()
+            return (row[0], row[1], row[2]) if row else None
 
     async def get_artifacts_by_ids_in_orbit(
         self,

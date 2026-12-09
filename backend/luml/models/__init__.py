@@ -1,3 +1,6 @@
+from luml.models.agent_checkpoint import AgentCheckpointOrm
+from luml.models.agent_message import AgentMessageOrm, AgentMessageOutcomeOrm
+from luml.models.agent_work import AgentWorkOrm
 from luml.models.artifacts import ArtifactOrm
 from luml.models.auth import AuthRelay, AuthSatellite, AuthUser
 from luml.models.base import Base, TimestampMixin
@@ -9,9 +12,10 @@ from luml.models.lineage import LineageEdgeOrm, LineageNodeOrm
 from luml.models.live_session import LiveSessionOrm
 from luml.models.live_session_token import LiveSessionTokenOrm
 from luml.models.monitoring import MonitoringLaunchTokenOrm
-from luml.models.orbit import OrbitMembersOrm, OrbitOrm
+from luml.models.orbit import OrbitAgentOrm, OrbitMembersOrm, OrbitOrm
 from luml.models.orbit_secret import OrbitSecretOrm
 from luml.models.organization import (
+    AgentOrm,
     OrganizationInviteOrm,
     OrganizationMemberOrm,
     OrganizationOrm,
@@ -29,11 +33,17 @@ __all__ = [
     "TimestampMixin",
     "UserOrm",
     "TokenBlackListOrm",
+    "AgentOrm",
+    "AgentCheckpointOrm",
+    "AgentWorkOrm",
+    "AgentMessageOrm",
+    "AgentMessageOutcomeOrm",
     "OrganizationOrm",
     "OwnershipTransferOrm",
     "OrganizationMemberOrm",
     "OrganizationInviteOrm",
     "OrbitOrm",
+    "OrbitAgentOrm",
     "OrbitMembersOrm",
     "SatelliteOrm",
     "SatelliteQueueOrm",

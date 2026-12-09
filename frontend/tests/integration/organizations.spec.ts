@@ -87,7 +87,10 @@ test.describe('Organizations', () => {
         makeOrganization({ id: ORG_ID_2, name: 'Second Org' }),
       ])
 
+      const reports = { name: 'reports', label: 'reports per month', used: 5, limit: 5 }
+      const rows = makeOrganizationDetails().usage_limits
       const firstOrgDetails = makeOrganizationDetails({
+        usage_limits: [...rows, reports],
         orbits: [
           {
             id: 'orbit-a1',
@@ -107,6 +110,7 @@ test.describe('Organizations', () => {
       })
 
       const secondOrgDetails = makeOrganizationDetails({
+        usage_limits: [...rows, { ...reports, limit: 10 }],
         id: ORG_ID_2,
         name: 'Second Org',
         orbits: [
@@ -132,6 +136,8 @@ test.describe('Organizations', () => {
 
       await page.goto(`/organization/${ORG_ID}/orbits-list`)
 
+      const reportsRow = page.locator('.limits .item').filter({ hasText: reports.label })
+      await expect(reportsRow.getByText('5/5')).toBeVisible()
       const orbitsTable = page.locator('.users-list')
       await expect(orbitsTable.getByText('First Org Orbit')).toBeVisible()
       await expect(orbitsTable.getByText('Second Org Orbit')).toBeHidden()
@@ -141,6 +147,7 @@ test.describe('Organizations', () => {
 
       await expect(page).toHaveURL(new RegExp(`/organization/${ORG_ID_2}/orbits-list$`))
 
+      await expect(reportsRow.getByText('5/10')).toBeVisible()
       await expect(orbitsTable.getByText('Second Org Orbit')).toBeVisible()
       await expect(orbitsTable.getByText('First Org Orbit')).toBeHidden()
 

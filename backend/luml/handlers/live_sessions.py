@@ -5,6 +5,7 @@ from uuid import UUID
 from fastapi import status
 
 from luml.handlers.permissions import PermissionsHandler
+from luml.infra.agent_work import current_agent_name, current_agent_work, session_owner
 from luml.infra.db import engine
 from luml.infra.exceptions import (
     ApplicationError,
@@ -91,6 +92,7 @@ class LiveSessionHandler:
                 kind=kind,
                 session_id=live_session.id,
                 user_id=live_session.user_id,
+                work_id=work.id if (work := current_agent_work.get()) else None,
                 expires_at=expires_at,
                 destination=destination,
             )
@@ -133,7 +135,7 @@ class LiveSessionHandler:
         if (
             live_session is None
             or live_session.orbit_id != orbit_id
-            or not live_session.is_visible_to(user_id)
+            or not live_session.is_visible_to(*session_owner(user_id))
         ):
             raise NotFoundError("Live session not found")
         return live_session
@@ -155,10 +157,13 @@ class LiveSessionHandler:
         relay = await self._relay_for_new_session(organization_id, orbit_id)
         limit = _SESSION_LIMITS[relay.kind]
         await self.__repo.check_session_slot(organization_id, limit, replacing)
+        owner_id, agent_id = session_owner(user_id)
         live_session = await self.__repo.create_live_session(
             LiveSessionCreate(
                 orbit_id=orbit_id,
-                user_id=user_id,
+                user_id=owner_id,
+                agent_id=agent_id,
+                agent_name=current_agent_name(),
                 label=data.label,
                 visibility=LiveSessionVisibility.OWNER,
                 relay_id=relay.id,
@@ -199,7 +204,9 @@ class LiveSessionHandler:
         data: LiveSessionHeartbeatIn,
     ) -> LiveSessionHeartbeatOut:
         await self._authorize(user_id, organization_id, orbit_id, Action.UPDATE)
-        await self._get_visible_session(user_id, orbit_id, session_id)
+        visible = await self._get_visible_session(user_id, orbit_id, session_id)
+        if visible.agent_id != session_owner(user_id)[1]:
+            raise NotFoundError("Live session not found")
         live_session = await self.__repo.record_heartbeat(session_id, data.connected)
         if live_session is None:
             raise NotFoundError("Live session not found")
@@ -261,7 +268,7 @@ class LiveSessionHandler:
     ) -> LiveSession:
         await self._authorize(user_id, organization_id, orbit_id, Action.DELETE)
         visible = await self._get_visible_session(user_id, orbit_id, session_id)
-        if not visible.may_be_ended_by(user_id):
+        if not visible.may_be_ended_by(*session_owner(user_id)):
             raise NotFoundError("Live session not found")
         live_session = await self.__repo.end_live_session(session_id)
         if live_session is None:

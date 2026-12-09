@@ -5,6 +5,8 @@ import type {
   OrganizationDetails,
   UpdateMemberPayload,
 } from '@/lib/api/api.interfaces'
+import { OrganizationRoleEnum } from '@/components/organizations/organization.interfaces'
+import type { CreateAgentPayload } from '@/lib/api/agents'
 import { defineStore } from 'pinia'
 import { api } from '@/lib/api'
 import { ref } from 'vue'
@@ -22,6 +24,16 @@ export const useOrganizationStore = defineStore('organization', () => {
   let organizationsRequestId = 0
   let organizationRequestId = 0
   let detailsRequestId = 0
+
+  const usageLimits = computed(() => {
+    const details = organizationDetails.value
+    if (!details) return []
+    return details.usage_limits.map((row) =>
+      row.name === 'members'
+        ? { ...row, used: details.members.length + details.invites.length }
+        : row,
+    )
+  })
 
   const currentOrganization = computed(() => {
     return (
@@ -120,6 +132,10 @@ export const useOrganizationStore = defineStore('organization', () => {
         orbitsStore.setCurrentOrbitId(firstOrbit?.id ?? null, id)
       }
 
+      if (currentOrganization.value?.role === OrganizationRoleEnum.member) {
+        loading.value = false
+        return
+      }
       try {
         await getOrganizationDetails(id)
       } catch (e) {
@@ -203,6 +219,15 @@ export const useOrganizationStore = defineStore('organization', () => {
     organizationDetails.value = { ...organizationDetails.value, members: members }
   }
 
+  async function createAgent(organizationId: string, payload: CreateAgentPayload) {
+    const response = await api.agents.create(organizationId, payload)
+    if (organizationDetails.value?.id === organizationId) {
+      const row = organizationDetails.value.usage_limits.find((row) => row.name === 'agents')
+      if (row && row.used !== null) row.used++
+    }
+    return response
+  }
+
   function removeInviteFromCurrentOrganization(inviteId: string) {
     if (!organizationDetails.value) return
     organizationDetails.value = {
@@ -240,9 +265,11 @@ export const useOrganizationStore = defineStore('organization', () => {
     currentOrganization,
     loading,
     organizationDetails,
+    usageLimits,
     switchOrganization,
     getAvailableOrganizations,
     createOrganization,
+    createAgent,
     updateOrganization,
     deleteOrganization,
     resetCurrentOrganization,

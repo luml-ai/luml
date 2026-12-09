@@ -33,48 +33,48 @@ from tests.unit.handlers.orbits.conftest import (
 
 class TestOrbits:
     async def test_create_organization_orbit_returns_created_orbit(
-        self, mocks: CollaboratorMocks[OrbitHandler], orbit: Orbit
+        self, mocks: CollaboratorMocks[OrbitHandler], orbit_details: OrbitDetails
     ) -> None:
         mocks.secret_repository.get_bucket_secret.return_value = Mock(
-            id=orbit.id,
-            organization_id=orbit.organization_id,
+            id=orbit_details.id,
+            organization_id=orbit_details.organization_id,
             name="test_secret",
         )
         orbit_to_create = OrbitCreateIn(
-            name=orbit.name,
-            bucket_secret_id=orbit.bucket_secret_id,
+            name=orbit_details.name,
+            bucket_secret_id=orbit_details.bucket_secret_id,
         )
 
-        mocks.orbits_repository.create_orbit.return_value = orbit
+        mocks.orbits_repository.create_orbit.return_value = orbit_details
         mocks.user_repository.get_organization_member_role.return_value = OrgRole.OWNER
         mocks.user_repository.get_organization_details.return_value = Mock(
             orbits_limit=10, total_orbits=0
         )
 
         result = await mocks.handler.create_organization_orbit(
-            USER_ID, orbit.organization_id, orbit_to_create
+            USER_ID, orbit_details.organization_id, orbit_to_create
         )
 
-        assert result == orbit
+        assert result == orbit_details
 
         mocks.secret_repository.get_bucket_secret.assert_awaited_once_with(
-            orbit.bucket_secret_id, orbit.organization_id
+            orbit_details.bucket_secret_id, orbit_details.organization_id
         )
         mocks.orbits_repository.create_orbit.assert_awaited_once_with(
-            orbit.organization_id, orbit_to_create
+            orbit_details.organization_id, orbit_to_create
         )
         mocks.permissions_handler.check_permissions.assert_awaited_once_with(
-            orbit.organization_id, USER_ID, Resource.ORBIT, Action.CREATE
+            orbit_details.organization_id, USER_ID, Resource.ORBIT, Action.CREATE
         )
 
     async def test_create_organization_orbit_makes_org_admin_creator_orbit_admin(
-        self, mocks: CollaboratorMocks[OrbitHandler], orbit: Orbit
+        self, mocks: CollaboratorMocks[OrbitHandler], orbit_details: OrbitDetails
     ) -> None:
         mocks.secret_repository.get_bucket_secret.return_value = Mock(
-            id=orbit.bucket_secret_id,
-            organization_id=orbit.organization_id,
+            id=orbit_details.bucket_secret_id,
+            organization_id=orbit_details.organization_id,
         )
-        mocks.orbits_repository.create_orbit.return_value = orbit
+        mocks.orbits_repository.create_orbit.return_value = orbit_details
         mocks.user_repository.get_organization_member_role.return_value = OrgRole.ADMIN
         mocks.user_repository.get_organization_details.return_value = Mock(
             orbits_limit=10, total_orbits=0
@@ -83,11 +83,11 @@ class TestOrbits:
             PermissionsHandler().get_orbit_permissions_by_role
         )
         orbit_to_create = OrbitCreateIn(
-            name=orbit.name, bucket_secret_id=orbit.bucket_secret_id
+            name=orbit_details.name, bucket_secret_id=orbit_details.bucket_secret_id
         )
 
         result = await mocks.handler.create_organization_orbit(
-            USER_ID, orbit.organization_id, orbit_to_create
+            USER_ID, orbit_details.organization_id, orbit_to_create
         )
 
         assert mocks.orbits_repository.create_orbit.await_args is not None

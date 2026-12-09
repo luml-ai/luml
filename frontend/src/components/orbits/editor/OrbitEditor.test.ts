@@ -106,7 +106,7 @@ describe('OrbitSettingsDialog', () => {
     total_artifacts: 0,
     permissions: {
       orbit: PermissionEnum.delete,
-      orbit_user: PermissionEnum.read,
+      orbit_user: [PermissionEnum.read],
       artifact: PermissionEnum.create,
       collection: PermissionEnum.create,
       track: PermissionEnum.create,

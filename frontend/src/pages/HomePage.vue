@@ -39,14 +39,7 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
 import { useToast } from 'primevue/usetoast'
-import {
-  Braces,
-  FlaskConical,
-  GitBranch,
-  Notebook,
-  SquareCheckBig,
-  SquareKanban,
-} from '@lucide/vue'
+import { Braces, FlaskConical, Bot, Notebook, Radio, KeyRound } from '@lucide/vue'
 
 import HomeWelcome from '@/components/home/HomeWelcome.vue'
 import HomeAgentOnboarding from '@/components/home/HomeAgentOnboarding.vue'
@@ -87,13 +80,13 @@ const products: HomeProduct[] = [
     tag: 'Autonomous',
     name: 'Prisma',
     description:
-      'Agents lead, you steer. Set the goal and let agents plan the tasks, run them in parallel, and report back with results.',
+      'Pair agents with your organization and see their harness and connection status in the Members tab.',
     learnMoreLink: `${docsUrl}/apps/prisma/overview`,
     image: prismaImage,
     features: [
-      { label: 'Task board', icon: SquareKanban },
-      { label: 'Parallel runs', icon: SquareCheckBig },
-      { label: 'Isolated worktrees', icon: GitBranch },
+      { label: 'Agent identities', icon: Bot },
+      { label: 'Pairing keys', icon: KeyRound },
+      { label: 'Connection status', icon: Radio },
     ],
   },
 ]

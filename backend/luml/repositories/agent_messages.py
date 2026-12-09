@@ -1,0 +1,424 @@
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable, Iterable, Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from functools import cache
+from importlib.metadata import entry_points
+from uuid import UUID, uuid7
+
+from fastapi import status
+from sqlalchemy import ColumnElement, delete, or_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from luml.infra import agent_gateway
+from luml.infra.exceptions import ApplicationError, AuthError, NotFoundError
+from luml.models import (
+    AgentCheckpointOrm,
+    AgentMessageOrm,
+    AgentMessageOutcomeOrm,
+    AgentOrm,
+)
+from luml.models.auth import AuthAgent
+from luml.repositories.agent_access import agent_for_key
+from luml.repositories.base import RepositoryBase
+from luml.repositories.checkpoint_storage import revoke_restore
+from luml.schemas.agent_message import (
+    AgentMessage,
+    MessageConfirmation,
+    MessageContent,
+    MessageOutcome,
+)
+
+logger = logging.getLogger(__name__)
+CONFIRMATION_RETENTION = timedelta(days=3)
+OUTCOME_TIMEOUT_SECONDS = 5
+STOPPED_RESPONDING = "The agent stopped responding."
+BUCKET_RETRY_DELAY = timedelta(minutes=15)
+
+
+@dataclass(frozen=True)
+class TransactionalOutcome:
+    """Apply a database change in the queue's outcome-delivery transaction."""
+
+    apply: Callable[[AsyncSession, MessageOutcome], Awaitable[None]]
+
+
+@dataclass(frozen=True)
+class MessageType:
+    """Outcome callbacks may be retried. Deduplicate using the message ID."""
+
+    package: str
+    lifetime: timedelta
+    replace: bool
+    on_outcome: Callable[[MessageOutcome], Awaitable[None]] | TransactionalOutcome
+
+    def __post_init__(self) -> None:
+        if not self.package.strip() or self.lifetime <= timedelta(0):
+            raise ValueError("A message type needs a package and positive lifetime")
+
+    async def notify(self, session: AsyncSession, outcome: MessageOutcome) -> None:
+        if isinstance(self.on_outcome, TransactionalOutcome):
+            await self.on_outcome.apply(session, outcome)
+        else:
+            await self.on_outcome(outcome)
+
+
+async def _setup_changed_outcome(outcome: MessageOutcome) -> None:
+    logger.info(
+        "Agent %s setup change %s: %s", outcome.agent_id, outcome.id, outcome.status
+    )
+
+
+async def _client_update_outcome(
+    session: AsyncSession, outcome: MessageOutcome
+) -> None:
+    agent = await session.scalar(
+        select(AgentOrm)
+        .where(
+            AgentOrm.id == outcome.agent_id, AgentOrm.update_message_id == outcome.id
+        )
+        .with_for_update()
+    )
+    if agent is None:
+        return
+    if outcome.status == "done":
+        if agent.installed_update:
+            agent.clear_client_update()
+        else:
+            agent.update_failure = (
+                "The client confirmed the update without declaring the new version."
+            )
+    elif outcome.status == "not delivered":
+        agent.update_failure = "The update request was not delivered."
+    else:
+        agent.update_failure = (
+            outcome.reason or "The client does not support this update."
+        )
+
+
+async def _memory_outcome(session: AsyncSession, outcome: MessageOutcome) -> None:
+    agent = await session.scalar(
+        select(AgentOrm)
+        .where(
+            AgentOrm.id == outcome.agent_id, AgentOrm.memory_message_id == outcome.id
+        )
+        .with_for_update()
+    )
+    if agent is None:
+        return
+    if outcome.content.get("restore_granted"):
+        await revoke_restore(session, agent, outcome.id)
+    agent.memory_message_id = None
+    agent.memory_error = None
+    if outcome.type == "memory backup":
+        failed = await session.get(AgentCheckpointOrm, outcome.id) is None
+    else:
+        failed = outcome.status != "done"
+    if failed:
+        if outcome.reason == "Bucket unavailable":
+            agent.memory_error = "bucket_unavailable"
+        else:
+            agent.memory_error = (
+                "backup_failed" if outcome.type == "memory backup" else "restore_failed"
+            )
+    now = datetime.now(UTC)
+    agent.memory_error_at = now if agent.memory_error else None
+    if (
+        outcome.type == "memory backup"
+        and agent.memory_error == "bucket_unavailable"
+        and agent.next_backup_at is not None
+    ):
+        agent.next_backup_at = min(agent.next_backup_at, now + BUCKET_RETRY_DELAY)
+
+
+@cache
+def registered_message_types() -> Mapping[str, MessageType]:
+    """Load MessageType definitions from the luml.agent_message_types entry points."""
+    types = {
+        "setup changed": MessageType(
+            "luml", timedelta(days=1), True, _setup_changed_outcome
+        ),
+        "update": MessageType(
+            "luml",
+            timedelta(days=1),
+            False,
+            TransactionalOutcome(_client_update_outcome),
+        ),
+    }
+    for kind in ("memory backup", "memory restore"):
+        types[kind] = MessageType(
+            "luml", timedelta(days=1), False, TransactionalOutcome(_memory_outcome)
+        )
+    for entry in entry_points(group="luml.agent_message_types"):
+        try:
+            if not entry.name.strip() or entry.name in types:
+                raise ValueError("invalid or duplicate name")
+            definition = entry.load()
+            if not isinstance(definition, MessageType):
+                raise TypeError("not a MessageType")
+        except Exception:
+            logger.exception("Skipped agent message type %r", entry.name)
+            continue
+        types[entry.name] = definition
+    return types
+
+
+async def _paired_agent(session: AsyncSession, auth: AuthAgent) -> AgentOrm:
+    agent = await agent_for_key(session, auth.key_hash)
+    if agent.id != auth.id:
+        raise AuthError()
+    return agent
+
+
+async def stage_message(
+    session: AsyncSession,
+    agent_id: UUID,
+    message_type: str,
+    content: MessageContent,
+    key: str | None = None,
+) -> tuple[AgentMessage, list[UUID]]:
+    """Queue a message in a transaction that holds the agent row lock."""
+    definition = registered_message_types()[message_type]
+    message = AgentMessage(id=uuid7(), type=message_type, content=content, key=key)
+    replaced: list[UUID] = []
+    if definition.replace:
+        replaced = list(
+            await session.scalars(
+                delete(AgentMessageOrm)
+                .where(
+                    AgentMessageOrm.agent_id == agent_id,
+                    AgentMessageOrm.type == message_type,
+                    AgentMessageOrm.package == definition.package,
+                    AgentMessageOrm.key == key,
+                    AgentMessageOrm.handed_out_at.is_(None),
+                )
+                .returning(AgentMessageOrm.id)
+            )
+        )
+    session.add(
+        AgentMessageOrm(
+            **message.model_dump(),
+            agent_id=agent_id,
+            package=definition.package,
+            expires_at=datetime.now(UTC) + definition.lifetime,
+        )
+    )
+    return message, replaced
+
+
+async def stage_memory_operation(
+    session: AsyncSession, agent: AgentOrm, checkpoint_id: UUID | None = None
+) -> None:
+    if agent.memory_message_id is not None:
+        raise ApplicationError("A memory operation is already pending", 409)
+    content: MessageContent = (
+        {"checkpoint_id": str(checkpoint_id)} if checkpoint_id else {}
+    )
+    kind = "memory restore" if checkpoint_id else "memory backup"
+    message, _ = await stage_message(session, agent.id, kind, content, key="memory")
+    agent.memory_message_id = message.id
+    # A bucket outage stays visible until an operation reaches the bucket again.
+    if agent.memory_error != "bucket_unavailable":
+        agent.memory_error = None
+        agent.memory_error_at = None
+
+
+async def cancel_memory_operation(session: AsyncSession, agent: AgentOrm) -> None:
+    if agent.memory_message_id is not None:
+        pending = await session.get(AgentMessageOrm, agent.memory_message_id)
+        if pending is None:
+            pending = await session.get(AgentMessageOutcomeOrm, agent.memory_message_id)
+        if pending is not None and pending.content.get("restore_granted"):
+            await revoke_restore(session, agent, pending.id)
+        await session.execute(
+            delete(AgentMessageOrm).where(AgentMessageOrm.id == agent.memory_message_id)
+        )
+        agent.memory_message_id = None
+
+
+async def mark_abandoned(
+    session: AsyncSession, now: datetime, *conditions: ColumnElement[bool]
+) -> None:
+    """Make the deletion trigger report a failure instead of "not delivered".
+
+    A handed-out message expires only when the agent stopped polling for a
+    whole lifetime, because every hand-out moves its expiry forward.
+    """
+    await session.execute(
+        update(AgentMessageOrm)
+        .where(
+            *conditions,
+            AgentMessageOrm.expires_at <= now,
+            AgentMessageOrm.handed_out_at.is_not(None),
+            AgentMessageOrm.confirmed_at.is_(None),
+        )
+        .values(status="failed", reason=STOPPED_RESPONDING)
+    )
+
+
+class AgentMessageQueue(RepositoryBase):
+    async def enqueue(
+        self,
+        agent_id: UUID,
+        message_type: str,
+        content: MessageContent,
+        key: str | None = None,
+    ) -> AgentMessage:
+        async with self._get_session() as session, session.begin():
+            agent = await session.scalar(
+                select(AgentOrm)
+                .where(AgentOrm.id == agent_id, AgentOrm.retired_at.is_(None))
+                .with_for_update()
+            )
+            if agent is None:
+                raise NotFoundError("Active agent not found")
+            message, replaced = await stage_message(
+                session, agent_id, message_type, content, key
+            )
+            key_hash = agent.api_key_hash if agent.paired_at is not None else None
+        if key_hash is not None:
+            await agent_gateway.wake_agent(agent_id, key_hash)
+        await self._notify(replaced)
+        return message
+
+    async def poll(self, auth: AuthAgent) -> list[AgentMessage]:
+        async with self._get_session() as session, session.begin():
+            agent = await _paired_agent(session, auth)
+            now = datetime.now(UTC)
+            agent.last_seen_at = now
+            if agent.supports_memory and agent.backup_schedule:
+                if agent.next_backup_at is None:
+                    agent.advance_backup_schedule(now)
+                elif agent.next_backup_at <= now and agent.memory_message_id is None:
+                    await stage_memory_operation(session, agent)
+                    agent.advance_backup_schedule(now)
+            await mark_abandoned(session, now, AgentMessageOrm.agent_id == agent.id)
+            expired = list(
+                await session.scalars(
+                    delete(AgentMessageOrm)
+                    .where(
+                        AgentMessageOrm.agent_id == agent.id,
+                        AgentMessageOrm.expires_at <= now,
+                    )
+                    .returning(AgentMessageOrm.id)
+                )
+            )
+            rows = await session.scalars(
+                select(AgentMessageOrm)
+                .where(
+                    AgentMessageOrm.agent_id == agent.id,
+                    AgentMessageOrm.confirmed_at.is_(None),
+                )
+                .order_by(AgentMessageOrm.position)
+                .with_for_update()
+            )
+            definitions = registered_message_types()
+            messages = []
+            for row in rows:
+                row.handed_out_at = now
+                if definition := definitions.get(row.type):
+                    row.expires_at = now + definition.lifetime
+                messages.append(AgentMessage.model_validate(row))
+        await self._notify(expired)
+        return messages
+
+    async def confirm(
+        self, auth: AuthAgent, message_id: UUID, body: MessageConfirmation
+    ) -> None:
+        async with self._get_session() as session, session.begin():
+            agent = await _paired_agent(session, auth)
+            row = await session.scalar(
+                select(AgentMessageOrm)
+                .where(
+                    AgentMessageOrm.id == message_id,
+                    AgentMessageOrm.agent_id == agent.id,
+                )
+                .with_for_update()
+            )
+            now = datetime.now(UTC)
+            if row is None or (row.handed_out_at is None and row.expires_at <= now):
+                raise NotFoundError("Agent message not found")
+            if row.confirmed_at is None:
+                row.confirmed_at = now
+                row.status = body.status
+                row.reason = body.reason
+                session.add(
+                    AgentMessageOutcomeOrm(
+                        **AgentMessage.model_validate(row).model_dump(),
+                        agent_id=agent.id,
+                        package=row.package,
+                        **body.model_dump(),
+                    )
+                )
+            elif row.status != body.status or row.reason != body.reason:
+                raise ApplicationError(
+                    "Message already confirmed", status.HTTP_409_CONFLICT
+                )
+        await self._notify([message_id])
+
+    async def withdraw(self, agent_id: UUID, package: str, key: str | None) -> None:
+        async with self._get_session() as session, session.begin():
+            await session.scalar(
+                select(AgentOrm.id).where(AgentOrm.id == agent_id).with_for_update()
+            )
+            removed = list(
+                await session.scalars(
+                    delete(AgentMessageOrm)
+                    .where(
+                        AgentMessageOrm.agent_id == agent_id,
+                        AgentMessageOrm.package == package,
+                        AgentMessageOrm.key == key,
+                    )
+                    .returning(AgentMessageOrm.id)
+                )
+            )
+        await self._notify(removed)
+
+    async def maintain(self) -> None:
+        """Expire messages and retry pending package notifications."""
+        now = datetime.now(UTC)
+        async with self._get_session() as session, session.begin():
+            await mark_abandoned(session, now)
+            await session.execute(
+                delete(AgentMessageOrm).where(
+                    or_(
+                        AgentMessageOrm.expires_at <= now,
+                        AgentMessageOrm.confirmed_at <= now - CONFIRMATION_RETENTION,
+                    )
+                )
+            )
+            pending = list(await session.scalars(select(AgentMessageOutcomeOrm.id)))
+        await self._notify(pending)
+
+    async def _notify(self, message_ids: Iterable[UUID]) -> None:
+        for message_id in message_ids:
+            try:
+                async with self._get_session() as session, session.begin():
+                    outcome = await session.scalar(
+                        select(AgentMessageOutcomeOrm)
+                        .where(AgentMessageOutcomeOrm.id == message_id)
+                        .with_for_update(skip_locked=True)
+                    )
+                    if outcome is None:
+                        continue
+                    definition = registered_message_types().get(outcome.type)
+                    if definition is None or definition.package != outcome.package:
+                        logger.warning(
+                            "Dropped outcome of agent message %s: package %s no "
+                            "longer registers type %r",
+                            message_id,
+                            outcome.package,
+                            outcome.type,
+                        )
+                        await session.delete(outcome)
+                        continue
+                    async with asyncio.timeout(OUTCOME_TIMEOUT_SECONDS):
+                        await definition.notify(
+                            session, MessageOutcome.model_validate(outcome)
+                        )
+                    await session.delete(outcome)
+            except Exception:
+                logger.exception(
+                    "Could not notify package for agent message %s", message_id
+                )

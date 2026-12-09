@@ -6,8 +6,10 @@ from uuid import UUID
 from fastapi import status
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
+from luml.handlers.agents import WORK_TOKEN_PREFIX, AgentHandler
 from luml.handlers.api_keys import APIKeyHandler
 from luml.handlers.permissions import PermissionsHandler
+from luml.infra.agent_work import current_agent_work
 from luml.infra.db import engine
 from luml.infra.exceptions import (
     ApplicationError,
@@ -16,6 +18,7 @@ from luml.infra.exceptions import (
     InvalidStatusTransitionError,
     NotFoundError,
 )
+from luml.repositories.agent_work import AgentWorkRepository
 from luml.repositories.artifacts import ArtifactRepository
 from luml.repositories.base import is_foreign_key_violation
 from luml.repositories.bucket_secrets import BucketSecretRepository
@@ -419,9 +422,13 @@ class DeploymentHandler:
         if not collection or collection.orbit_id != orbit_id:
             raise NotFoundError("Collection not found")
 
-        user = await self.__user_repo.get_public_user_by_id(user_id)
-        if not user:
-            raise NotFoundError("User not found")
+        if work := current_agent_work.get():
+            author = work.agent_name
+        else:
+            user = await self.__user_repo.get_public_user_by_id(user_id)
+            if not user:
+                raise NotFoundError("User not found")
+            author = user.full_name
 
         self._validate_create_capabilities(
             satellite,
@@ -447,7 +454,7 @@ class DeploymentHandler:
                         data.env_variables_secrets
                     ),
                     env_variables=data.env_variables,
-                    created_by_user=user.full_name,
+                    created_by_user=author,
                     tags=data.tags,
                 )
             )
@@ -683,8 +690,19 @@ class DeploymentHandler:
         return updated
 
     async def verify_user_inference_access(self, orbit_id: UUID, api_key: str) -> bool:
+        if api_key.startswith(WORK_TOKEN_PREFIX):
+            agent = await AgentHandler().authenticate_work_token(api_key)
+            if agent is None or agent.work_id is None:
+                return False
+            try:
+                work = await AgentWorkRepository(engine).access(
+                    agent.work_id, agent.id, orbit_id, key_hash=agent.key_hash
+                )
+            except InsufficientPermissionsError:
+                return False
+            return work.permits(Resource.DEPLOYMENT, Action.READ)
         user = await self.__api_key_handler.authenticate_api_key(api_key)
-        if not user:
+        if not user or user.disabled:
             return False
         orbit = await self.__orbit_repo.get_orbit_by_id(orbit_id)
         if not orbit:

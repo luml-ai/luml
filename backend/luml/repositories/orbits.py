@@ -1,15 +1,32 @@
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import case, select
+from sqlalchemy import case, delete, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
-from luml.infra.exceptions import DatabaseConstraintError
-from luml.models import CollectionOrm, OrbitMembersOrm, OrbitOrm
+from luml.infra import agent_gateway
+from luml.infra.exceptions import (
+    DatabaseConstraintError,
+    InsufficientPermissionsError,
+    NotFoundError,
+    OrbitLevelAgentMembershipError,
+    OrbitNotFoundError,
+)
+from luml.models import (
+    AgentOrm,
+    CollectionOrm,
+    OrbitAgentOrm,
+    OrbitMembersOrm,
+    OrbitOrm,
+)
+from luml.repositories.agent_access import lock_active_agents
+from luml.repositories.agents import retire_agents
 from luml.repositories.base import CrudMixin, RepositoryBase
 from luml.repositories.limits import OrganizationResource, reserve_organization_slot
 from luml.schemas.orbit import (
+    AgentOrbit,
     Orbit,
     OrbitCreateIn,
     OrbitDetails,
@@ -83,7 +100,10 @@ class OrbitRepository(RepositoryBase, CrudMixin):
                 OrbitOrm.id == orbit_id,
                 OrbitOrm.organization_id == organization_id,
                 options=[
-                    selectinload(OrbitOrm.members).selectinload(OrbitMembersOrm.user)
+                    selectinload(OrbitOrm.members).selectinload(OrbitMembersOrm.user),
+                    selectinload(OrbitOrm.agents)
+                    .defer(AgentOrm.role)
+                    .defer(AgentOrm.api_key_hash),
                 ],
             )
 
@@ -149,8 +169,91 @@ class OrbitRepository(RepositoryBase, CrudMixin):
                     OrbitMembersOrm(**member.model_dump())
                     for member in convert_orbit_simple_members(orbit_id, orbit.members)
                 )
+            if orbit.agent_ids:
+                agents = await lock_active_agents(
+                    session, organization_id, orbit.agent_ids
+                )
+                if any(agent.level == "orbit" for agent in agents):
+                    raise OrbitLevelAgentMembershipError()
+                session.add_all(
+                    OrbitAgentOrm(orbit_id=orbit_id, agent_id=agent_id)
+                    for agent_id in orbit.agent_ids
+                )
 
         return await self.get_orbit(orbit_id, organization_id)
+
+    async def set_agent_membership(
+        self, organization_id: UUID, orbit_id: UUID, agent_id: UUID, *, assigned: bool
+    ) -> None:
+        async with self._get_session() as session, session.begin():
+            orbit = await session.scalar(
+                select(OrbitOrm.id)
+                .where(
+                    OrbitOrm.organization_id == organization_id, OrbitOrm.id == orbit_id
+                )
+                .with_for_update(read=True, key_share=True)
+            )
+            if orbit is None:
+                raise OrbitNotFoundError()
+            [agent] = await lock_active_agents(session, organization_id, {agent_id})
+            if agent.level == "orbit":
+                if assigned and agent.orbit_id == orbit_id:
+                    return
+                raise OrbitLevelAgentMembershipError()
+            if assigned:
+                await session.execute(
+                    insert(OrbitAgentOrm)
+                    .values(orbit_id=orbit_id, agent_id=agent_id)
+                    .on_conflict_do_nothing()
+                )
+            else:
+                await session.execute(
+                    delete(OrbitAgentOrm).where(
+                        OrbitAgentOrm.orbit_id == orbit_id,
+                        OrbitAgentOrm.agent_id == agent_id,
+                    )
+                )
+
+    async def get_agent_orbits(
+        self, organization_id: UUID, agent_id: UUID, *, orbit_admin_id: UUID | None
+    ) -> list[AgentOrbit]:
+        async with self._get_session() as session:
+            query = (
+                select(OrbitOrm.id, OrbitOrm.name, OrbitAgentOrm.added_at)
+                .join(OrbitAgentOrm, OrbitAgentOrm.orbit_id == OrbitOrm.id)
+                .where(
+                    OrbitOrm.organization_id == organization_id,
+                    OrbitAgentOrm.agent_id == agent_id,
+                )
+                .order_by(OrbitAgentOrm.added_at, OrbitOrm.id)
+            )
+            if orbit_admin_id is not None:
+                managed = (
+                    select(OrbitMembersOrm.orbit_id)
+                    .join(OrbitOrm, OrbitOrm.id == OrbitMembersOrm.orbit_id)
+                    .where(
+                        OrbitOrm.organization_id == organization_id,
+                        OrbitMembersOrm.user_id == orbit_admin_id,
+                        OrbitMembersOrm.role == OrbitRole.ADMIN,
+                    )
+                )
+                if await session.scalar(managed.limit(1)) is None:
+                    raise InsufficientPermissionsError()
+                query = query.where(OrbitOrm.id.in_(managed))
+            if (
+                await session.scalar(
+                    select(AgentOrm.id).where(
+                        AgentOrm.organization_id == organization_id,
+                        AgentOrm.id == agent_id,
+                    )
+                )
+                is None
+            ):
+                raise NotFoundError("Agent not found")
+            return [
+                AgentOrbit(id=orbit_id, name=name, added_at=added_at)
+                for orbit_id, name, added_at in await session.execute(query)
+            ]
 
     async def update_orbit(
         self, orbit_id: UUID, organization_id: UUID, orbit: OrbitUpdate
@@ -167,17 +270,22 @@ class OrbitRepository(RepositoryBase, CrudMixin):
 
     async def delete_orbit(self, orbit_id: UUID, organization_id: UUID) -> bool:
         async with self._get_session() as session:
-            db_orbit = await self.get_model_where(
-                session,
-                OrbitOrm,
-                OrbitOrm.id == orbit_id,
-                OrbitOrm.organization_id == organization_id,
+            # The lock waits for an orbit-level agent that is being created.
+            db_orbit = await session.scalar(
+                select(OrbitOrm)
+                .where(
+                    OrbitOrm.id == orbit_id, OrbitOrm.organization_id == organization_id
+                )
+                .with_for_update()
             )
             if not db_orbit:
                 return False
+            retired = await retire_agents(session, AgentOrm.orbit_id == orbit_id)
             await session.delete(db_orbit)
             await session.commit()
-            return True
+        for agent_id in retired:
+            await agent_gateway.disconnect_agent(agent_id)
+        return True
 
     async def get_orbit_members(self, orbit_id: UUID) -> list[OrbitMember]:
         async with self._get_session() as session:
@@ -261,8 +369,11 @@ class OrbitRepository(RepositoryBase, CrudMixin):
 
     async def get_orbit_members_count(self, orbit_id: UUID) -> int:
         async with self._get_session() as session:
-            return await self.get_model_count(
-                session, OrbitMembersOrm, OrbitMembersOrm.orbit_id == orbit_id
+            return (
+                await session.scalar(
+                    select(OrbitOrm.total_members).where(OrbitOrm.id == orbit_id)
+                )
+                or 0
             )
 
     async def get_orbit_member_role(self, orbit_id: UUID, user_id: UUID) -> str | None:

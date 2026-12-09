@@ -1,15 +1,22 @@
+from uuid import UUID
+
 from starlette.authentication import AuthCredentials, AuthenticationBackend
 from starlette.requests import HTTPConnection
 
+from luml.handlers.agents import WORK_TOKEN_PREFIX, AgentHandler
 from luml.handlers.api_keys import APIKeyHandler
 from luml.handlers.auth import AuthHandler
 from luml.handlers.relays import RELAY_TOKEN_PREFIX, RelayHandler
 from luml.handlers.satellites import SatelliteHandler
-from luml.infra.exceptions import AuthError
+from luml.infra.db import engine
+from luml.infra.exceptions import AuthError, InsufficientPermissionsError
 from luml.models import AuthRelay, AuthSatellite, AuthUser
+from luml.models.auth import AuthAgent
+from luml.repositories.agent_work import AgentWorkRepository
+from luml.schemas.permissions import Action, Resource
 from luml.settings import config
 
-type AuthPrincipal = AuthUser | AuthSatellite | AuthRelay
+type AuthPrincipal = AuthUser | AuthSatellite | AuthRelay | AuthAgent
 
 
 class JWTAuthenticationBackend(AuthenticationBackend):
@@ -20,6 +27,8 @@ class JWTAuthenticationBackend(AuthenticationBackend):
         self.api_key_handler = APIKeyHandler()
         self.satellite_handler = SatelliteHandler()
         self.relay_handler = RelayHandler()
+        self.agent_handler = AgentHandler()
+        self.agent_work = AgentWorkRepository(engine)
 
     async def _authenticate_with_api_key(
         self, token: str
@@ -39,11 +48,23 @@ class JWTAuthenticationBackend(AuthenticationBackend):
         self, token: str
     ) -> tuple[AuthCredentials, AuthPrincipal] | None:
         sat = await self.satellite_handler.authenticate_api_key(token)
-        if sat:
-            await self.satellite_handler.touch_last_seen(sat)
-            auth_sat = AuthSatellite(satellite_id=sat.id, orbit_id=sat.orbit_id)
-            return AuthCredentials(["authenticated", "satellite"]), auth_sat
-        return None
+        if sat is None:
+            return None
+        work = None
+        if "." in token:
+            _, work_id, agent_id = token.split(".")
+            try:
+                work = await self.agent_work.access(
+                    UUID(work_id), UUID(agent_id), sat.orbit_id
+                )
+            except InsufficientPermissionsError:
+                return None
+            if not work.permits(Resource.SATELLITE, Action.CREATE):
+                return None
+        await self.satellite_handler.touch_last_seen(sat)
+        return AuthCredentials(["authenticated", "satellite"]), AuthSatellite(
+            sat.id, sat.orbit_id, work
+        )
 
     async def _authenticate_with_relay_token(
         self, token: str
@@ -90,6 +111,20 @@ class JWTAuthenticationBackend(AuthenticationBackend):
             token = conn.cookies.get("access_token")
 
         if token:
+            if token.startswith("pair_"):
+                agent = await self.agent_handler.authenticate(token)
+                return (
+                    (AuthCredentials(["authenticated", "agent"]), agent)
+                    if agent
+                    else None
+                )
+            if token.startswith(WORK_TOKEN_PREFIX):
+                agent = await self.agent_handler.authenticate_work_token(token)
+                return (
+                    (AuthCredentials(["authenticated", "agent_work"]), agent)
+                    if agent
+                    else None
+                )
             if token.startswith("dfs_"):
                 return await self._authenticate_with_api_key(token)
             if token.startswith("dfssat_"):

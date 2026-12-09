@@ -101,7 +101,7 @@ class InsufficientPermissionsError(ApplicationError):
 class BucketSecretInUseError(ApplicationError):
     def __init__(
         self,
-        message: str = "Cannot delete bucket secret that is currently used by orbits",
+        message: str = "Cannot delete a bucket used by an orbit or agent",
     ) -> None:
         super().__init__(message, status.HTTP_409_CONFLICT)
 
@@ -153,6 +153,17 @@ class OrbitAccessDeniedError(ApplicationError):
 class OrbitMemberNotFoundError(ApplicationError):
     def __init__(self, message: str = "Orbit member not found") -> None:
         super().__init__(message, status.HTTP_404_NOT_FOUND)
+
+
+class OrbitLevelAgentMembershipError(ApplicationError):
+    def __init__(
+        self,
+        message: str = (
+            "An orbit-level agent stays in its own orbit: it cannot be added "
+            "to another orbit or removed from its own"
+        ),
+    ) -> None:
+        super().__init__(message, status.HTTP_409_CONFLICT)
 
 
 class OrbitNotFoundError(ApplicationError):

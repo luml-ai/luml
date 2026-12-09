@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
+from luml.infra.agent_gateway import disconnect_agent, disconnect_organization
 from luml.infra.exceptions import (
     AccountDeleteError,
     AuthError,
@@ -18,6 +19,7 @@ from luml.infra.exceptions import (
     OrganizationDeleteError,
 )
 from luml.models import (
+    AgentOrm,
     OrbitMembersOrm,
     OrbitOrm,
     OrganizationInviteOrm,
@@ -26,6 +28,7 @@ from luml.models import (
     TokenBlackListOrm,
     UserOrm,
 )
+from luml.repositories.agents import retire_agents
 from luml.repositories.base import (
     CrudMixin,
     RepositoryBase,
@@ -33,6 +36,7 @@ from luml.repositories.base import (
 )
 from luml.repositories.limits import (
     OrganizationResource,
+    registered_limit_usage,
     reserve_organization_slot,
     reserve_user_membership_slot,
 )
@@ -41,6 +45,7 @@ from luml.schemas.organization import (
     OrganizationCreate,
     OrganizationCreateIn,
     OrganizationDetails,
+    OrganizationLimitUsage,
     OrganizationMember,
     OrganizationMemberCreate,
     OrganizationOwnerCreate,
@@ -139,6 +144,8 @@ class UserRepository(RepositoryBase, CrudMixin):
             return db_user.to_public_user() if db_user else None
 
     async def delete_user(self, user_id: UUID) -> None:
+        deleted_organizations: list[UUID] = []
+        retired: list[UUID] = []
         async with self._get_session() as session, session.begin():
             if (
                 await session.scalar(select(UserOrm.id).where(UserOrm.id == user_id))
@@ -188,10 +195,16 @@ class UserRepository(RepositoryBase, CrudMixin):
                     is_owner
                     and not any(member.role == OrgRole.OWNER for member in remaining)
                 ):
+                    deleted_organizations.append(organization.id)
                     await session.delete(organization)
 
             await session.flush()
+            retired = await retire_agents(session, AgentOrm.user_id == user_id)
             await session.execute(delete(UserOrm).where(UserOrm.id == user_id))
+        for organization_id in deleted_organizations:
+            await disconnect_organization(organization_id)
+        for agent_id in retired:
+            await disconnect_agent(agent_id)
 
     async def delete_signup(self, user_id: UUID) -> None:
         async with self._get_session() as session, session.begin():
@@ -386,7 +399,8 @@ class UserRepository(RepositoryBase, CrudMixin):
 
             await session.delete(organization)
             await session.commit()
-            return True
+        await disconnect_organization(organization_id)
+        return True
 
     async def get_organization_members_count(self, organization_id: UUID) -> int:
         async with self._get_session() as session:
@@ -489,7 +503,7 @@ class UserRepository(RepositoryBase, CrudMixin):
             ]
 
     async def get_organization_details(
-        self, organization_id: UUID
+        self, organization_id: UUID, *, include_usage_limits: bool = False
     ) -> OrganizationDetails | None:
         async with self._get_session() as session:
             result = await session.execute(
@@ -524,6 +538,41 @@ class UserRepository(RepositoryBase, CrudMixin):
             )
             details.members_by_role = get_members_roles_count(db_organization.members)
 
+            if not include_usage_limits:
+                return details
+
+            details.usage_limits = [
+                OrganizationLimitUsage(
+                    name=name,
+                    label=f"{label} limit per organization",
+                    used=used,
+                    limit=limit,
+                )
+                for name, label, used, limit in (
+                    (
+                        "members",
+                        "users",
+                        details.total_members + len(details.invites),
+                        details.members_limit,
+                    ),
+                    ("orbits", "orbits", details.total_orbits, details.orbits_limit),
+                    (
+                        "satellites",
+                        "satellites",
+                        details.total_satellites,
+                        details.satellites_limit,
+                    ),
+                    (
+                        "artifacts",
+                        "artifacts",
+                        details.total_artifacts,
+                        details.artifacts_limit,
+                    ),
+                )
+            ]
+            details.usage_limits.extend(
+                await registered_limit_usage(session, db_organization)
+            )
             return details
 
     async def get_organization_users(
@@ -574,6 +623,7 @@ class UserRepository(RepositoryBase, CrudMixin):
         )
 
     async def delete_organization_member_where(self, *where_conditions: Any) -> None:  # noqa: ANN401
+        retired: list[UUID] = []
         async with self._get_session() as session:
             result = await session.execute(
                 select(OrganizationMemberOrm).where(*where_conditions)
@@ -601,8 +651,18 @@ class UserRepository(RepositoryBase, CrudMixin):
                         ),
                     )
                 )
+                personal_agents = (
+                    AgentOrm.organization_id == member.organization_id,
+                    AgentOrm.user_id == member.user_id,
+                )
+                retired = await retire_agents(session, *personal_agents)
+                await session.execute(
+                    update(AgentOrm).where(*personal_agents).values(user_id=None)
+                )
                 await session.delete(member)
                 await session.commit()
+        for agent_id in retired:
+            await disconnect_agent(agent_id)
 
     async def delete_organization_member_by_user_id(
         self, user_id: UUID, organization_id: UUID

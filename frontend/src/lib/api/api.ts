@@ -46,10 +46,10 @@ import { OrbitSecretsApi } from './orbit-secrets'
 import { DeploymentsApi } from './deployments'
 import { MonitoringApi } from './monitoring'
 import { OrbitTracksApi } from './orbit-tracks'
-import { PrismaApi } from './prisma'
 import { LineageApi } from './lineage'
 import { LiveSessionsApi } from './live-sessions'
 import { RelaysApi } from './relays'
+import { AgentsApi } from './agents'
 import { FlowsApi } from './flows'
 
 export class ApiClass {
@@ -63,10 +63,10 @@ export class ApiClass {
   public deployments: DeploymentsApi
   public monitoring: MonitoringApi
   public orbitTracks: OrbitTracksApi
-  public dataAgent: PrismaApi
   public lineage: LineageApi
   public liveSessions: LiveSessionsApi
   public relays: RelaysApi
+  public agents: AgentsApi
   public flows: FlowsApi
 
   constructor() {
@@ -87,10 +87,10 @@ export class ApiClass {
     this.deployments = new DeploymentsApi(this.api)
     this.monitoring = new MonitoringApi(this.api)
     this.orbitTracks = new OrbitTracksApi(this.api)
-    this.dataAgent = new PrismaApi()
     this.lineage = new LineageApi(this.api)
     this.liveSessions = new LiveSessionsApi(this.api)
     this.relays = new RelaysApi(this.api)
+    this.agents = new AgentsApi(this.api)
     this.flows = new FlowsApi(this.api)
   }
 

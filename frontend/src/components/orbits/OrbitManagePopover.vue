@@ -58,6 +58,15 @@
         </div>
         <footer class="footer">
           <d-button
+            v-if="canManageMembers"
+            severity="secondary"
+            class="create-button"
+            @click="openMembers"
+          >
+            <UserCog :size="14" />
+            <span>Manage Orbit Members</span>
+          </d-button>
+          <d-button
             v-if="createAvailable"
             severity="secondary"
             :disabled="isOrbitLimitReached || !!organizationStore.readOnlyReason"
@@ -79,6 +88,12 @@
       v-model:visible="isCreateMode"
       :organization-id="organizationStore.currentOrganization.id"
     />
+    <OrganizationOrbitSettings
+      v-if="managingMembers && canManageMembers && orbitsStore.currentOrbit"
+      :key="orbitsStore.currentOrbit.id"
+      v-model:visible="managingMembers"
+      :orbit-id="orbitsStore.currentOrbit.id"
+    />
     <OrbitEditor
       v-if="orbitsStore.currentOrbitDetails"
       v-model:visible="isSettingsMode"
@@ -89,12 +104,13 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Orbit, ChevronDown, Plus, Bolt } from '@lucide/vue'
+import { Orbit, ChevronDown, Plus, Bolt, UserCog } from '@lucide/vue'
 import { Popover } from 'primevue'
 import { useOrbitsStore } from '@/stores/orbits'
 import { useOrganizationStore } from '@/stores/organization'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import OrbitCreator from './creator/OrbitCreator.vue'
+import OrganizationOrbitSettings from '@/components/organizations/OrganizationOrbitSettings.vue'
 import UiId from '@/components/ui/UiId.vue'
 import OrbitEditor from './editor/OrbitEditor.vue'
 import { useRouter, useRoute } from 'vue-router'
@@ -106,6 +122,14 @@ const route = useRoute()
 const orbitsStore = useOrbitsStore()
 const organizationStore = useOrganizationStore()
 const isSettingsMode = ref(false)
+const managingMembers = ref(false)
+const canManageMembers = computed(() =>
+  orbitsStore.currentOrbitDetails?.permissions?.orbit_user?.includes(PermissionEnum.create),
+)
+function openMembers() {
+  popover.value.hide()
+  managingMembers.value = true
+}
 const popover = ref()
 const isCreateMode = ref(false)
 
@@ -296,6 +320,8 @@ function onCreateClick() {
 }
 
 .footer {
+  display: grid;
+  gap: 8px;
   padding-top: 16px;
   border-top: 1px solid var(--p-divider-border-color);
   margin-top: 16px;

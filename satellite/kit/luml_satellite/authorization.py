@@ -7,6 +7,9 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
+# An agent's credentials are checked on every request so revocation applies at once.
+AGENT_CREDENTIAL_PREFIXES = ("pair_", "work_")
+
 
 class AuthorizationVerdict(StrEnum):
     ALLOWED = "allowed"
@@ -79,6 +82,12 @@ class PlatformAuthorizer:
         self._denied_cache = _VerdictCache[_CachedVerdict](64)
 
     async def authorize(self, api_key: str) -> AuthorizationVerdict:
+        if api_key.startswith(AGENT_CREDENTIAL_PREFIXES):
+            try:
+                allowed = await self._platform.authorize_inference_access(api_key)
+            except Exception:
+                return AuthorizationVerdict.UNAVAILABLE
+            return AuthorizationVerdict.ALLOWED if allowed else AuthorizationVerdict.DENIED
         cache_key = hashlib.sha256(api_key.encode()).hexdigest()
         now = self._clock()
         cached = self._cache.get(cache_key, now)

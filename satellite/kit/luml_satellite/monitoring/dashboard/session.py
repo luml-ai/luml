@@ -25,6 +25,7 @@ class MonitoringSession:
     issued_at: float
     expires_at: float
     hard_deadline: float
+    work_token: str | None = None
 
     def is_expired(self, now: float) -> bool:
         return now >= self.expires_at or now >= self.hard_deadline
@@ -54,10 +55,13 @@ class MonitoringSessionStore:
     def ttl_seconds(self) -> int:
         return self._ttl_seconds
 
-    def create(self, deployment_id: UUID, scope: str) -> MonitoringSession:
+    def create(
+        self, deployment_id: UUID, scope: str, work_token: str | None = None
+    ) -> MonitoringSession:
         now = self._clock()
         session = MonitoringSession(
             session_id="",
+            work_token=work_token,
             deployment_id=deployment_id,
             scope=scope,
             issued_at=now,
@@ -91,6 +95,8 @@ class MonitoringSessionStore:
             "expiry": session.expires_at,
             "hard_deadline": session.hard_deadline,
         }
+        if session.work_token is not None:
+            payload["work_token"] = session.work_token
         encoded = _encode(json.dumps(payload, separators=(",", ":"), sort_keys=True).encode())
         signature = _encode(hmac.new(self._secret, encoded.encode(), hashlib.sha256).digest())
         return replace(session, session_id=f"{encoded}.{signature}")
@@ -112,6 +118,7 @@ class MonitoringSessionStore:
                 return None
             return MonitoringSession(
                 session_id=token,
+                work_token=payload.get("work_token"),
                 deployment_id=UUID(str(payload["deployment"])),
                 scope=scope,
                 issued_at=issued_at,
@@ -140,11 +147,11 @@ def set_monitoring_cookie(
     )
 
 
-def require_monitoring_write(request: Request, response: Response) -> MonitoringSession:
-    return require_monitoring_session(request, response)
+async def require_monitoring_write(request: Request, response: Response) -> MonitoringSession:
+    return await require_monitoring_session(request, response)
 
 
-def require_monitoring_session(request: Request, response: Response) -> MonitoringSession:
+async def require_monitoring_session(request: Request, response: Response) -> MonitoringSession:
     store: MonitoringSessionStore = request.app.state.monitoring_sessions
     session_id = request.cookies.get(SESSION_COOKIE_NAME)
     if not session_id:
@@ -158,6 +165,13 @@ def require_monitoring_session(request: Request, response: Response) -> Monitori
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Monitoring session expired",
         )
+    if session.work_token is not None:
+        try:
+            verdict = await request.app.state.monitoring_introspect(session.work_token)
+        except Exception as error:
+            raise HTTPException(502, "Monitoring authorization unavailable") from error
+        if not verdict.active:
+            raise HTTPException(401, "Monitoring session expired")
     set_monitoring_cookie(
         response,
         store,

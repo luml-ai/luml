@@ -4,13 +4,16 @@ from pydantic import ValidationError
 
 from luml.clients.storage_factory import create_storage_client
 from luml.handlers.permissions import PermissionsHandler
+from luml.infra.artifact_transfers import ArtifactTransfer
 from luml.infra.db import engine
 from luml.infra.exceptions import (
     ApplicationError,
     BucketSecretInUseError,
     DatabaseConstraintError,
+    InsufficientPermissionsError,
     NotFoundError,
 )
+from luml.repositories.agent_work import AgentWorkRepository
 from luml.repositories.artifacts import ArtifactRepository
 from luml.repositories.bucket_secrets import BucketSecretRepository
 from luml.schemas.bucket_secrets import (
@@ -228,29 +231,63 @@ class BucketSecretHandler:
         return await self.generate_bucket_urls(updated_secret)
 
     async def get_bucket_multipart_urls(
-        self, user_id: UUID, data: BucketMultipartUpload
+        self,
+        user_id: UUID,
+        data: BucketMultipartUpload,
+        *,
+        agent_work: tuple[UUID, str] | None = None,
     ) -> S3MultiPartUploadDetails | AzureMultiPartUploadDetails:
         secret = await self.__secret_repository.get_bucket_secret(data.bucket_id)
 
         if not secret:
             raise NotFoundError("Secret not found")
 
-        await self.__permissions_handler.check_permissions(
-            secret.organization_id, user_id, Resource.BUCKET_SECRET, Action.READ
-        )
-
-        orbit_id = await self.__artifact_repository.get_pending_upload_orbit(
+        if agent_work is None:
+            await self.__permissions_handler.check_permissions(
+                secret.organization_id, user_id, Resource.BUCKET_SECRET, Action.READ
+            )
+        pending = await self.__artifact_repository.get_pending_upload(
             data.bucket_id, secret.organization_id, data.bucket_location
         )
-        if orbit_id is None:
+        if pending is None:
             raise NotFoundError("Pending upload artifact not found")
+        orbit_id, artifact_id, size = pending
+        work = None
+        if agent_work is not None:
+            work_id, key_hash = agent_work
+            work = await AgentWorkRepository(engine).access(
+                work_id, user_id, orbit_id, key_hash=key_hash
+            )
+            if (
+                not self.__permissions_handler.has_organization_permission(
+                    work.responsible_org_role, Resource.BUCKET_SECRET, Action.READ
+                )
+                or not work.permits(Resource.ARTIFACT, Action.CREATE)
+                or data.size != size
+            ):
+                raise InsufficientPermissionsError()
+        else:
+            await self.__permissions_handler.check_permissions(
+                secret.organization_id,
+                user_id,
+                Resource.ARTIFACT,
+                Action.CREATE,
+                orbit_id,
+            )
 
-        await self.__permissions_handler.check_permissions(
-            secret.organization_id, user_id, Resource.ARTIFACT, Action.CREATE, orbit_id
-        )
-
-        storage_service = create_storage_client(secret.type)(secret)  # ty: ignore[invalid-argument-type]
-
-        return await storage_service.create_multipart_upload(
+        storage = create_storage_client(secret.type)(secret)  # ty: ignore[invalid-argument-type]
+        details = await storage.create_multipart_upload(
             data.bucket_location, data.size, data.upload_id
         )
+        if work is not None:
+            for part in details.parts:
+                part.url = ArtifactTransfer.issue(
+                    work, artifact_id, "PUT", upstream=part.url, part=True
+                )
+            details.complete_url = ArtifactTransfer.issue(
+                work,
+                artifact_id,
+                "PUT" if details.type == BucketType.AZURE else "POST",
+                upstream=details.complete_url,
+            )
+        return details

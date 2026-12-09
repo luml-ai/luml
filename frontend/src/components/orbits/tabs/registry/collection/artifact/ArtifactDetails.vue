@@ -21,6 +21,10 @@
         </div>
       </div>
       <div class="details__item">
+        <div class="details__label">Created by</div>
+        <div class="details__value">{{ artifact.created_by_user || '-' }}</div>
+      </div>
+      <div class="details__item">
         <div class="details__label">Creation time</div>
         <div class="details__value">{{ new Date(artifact.created_at).toLocaleString() }}</div>
       </div>
