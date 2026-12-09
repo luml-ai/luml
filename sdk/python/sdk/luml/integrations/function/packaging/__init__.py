@@ -5,6 +5,7 @@ import tempfile
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
+from functools import partial
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Literal
 
@@ -30,7 +31,7 @@ except ImportError:  # pragma: no cover - optional dependency
 
 def _json_schema(value: Any) -> dict:  # noqa: ANN401
     if isinstance(value, BaseModel):
-        return type(value).model_json_schema()
+        return type(value).model_json_schema(mode="serialization", by_alias=False)
     if isinstance(value, dict):
         if not all(isinstance(key, str) for key in value):
             raise TypeError("JSON object keys must be strings")
@@ -166,7 +167,9 @@ def save_function(  # noqa: C901
         tabular = True
     elif isinstance(inputs, dict | BaseModel):
         payload = (
-            inputs.model_dump(mode="json") if isinstance(inputs, BaseModel) else inputs
+            inputs.model_dump(mode="json", by_alias=False)
+            if isinstance(inputs, BaseModel)
+            else inputs
         )
         json.dumps(payload, allow_nan=False)
         example = {"payload": payload}
@@ -228,11 +231,12 @@ def save_function(  # noqa: C901
             outputs = instance.compute(example, {})
         else:
             registered = cloudpickle.list_registry_pickle_by_value()
-            modules = {
-                inspect.getmodule(function)
-                for function in (predict, load)
-                if function is not None
-            }
+            modules = set()
+            for function in (predict, load):
+                while isinstance(function, partial):
+                    function = function.func
+                if function is not None:
+                    modules.add(inspect.getmodule(function))
             added = [
                 module
                 for module in modules

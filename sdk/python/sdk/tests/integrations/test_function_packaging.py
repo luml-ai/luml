@@ -1,6 +1,7 @@
 import json
 import sys
 import tarfile
+from functools import partial
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -10,7 +11,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from fnnx.runtime import Runtime
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, Json
 from sklearn.linear_model import LinearRegression
 
 from luml.experiments.tracker import ExperimentTracker
@@ -120,6 +121,56 @@ def test_tabular_schema_and_metadata(
 
 class _Payload(BaseModel):
     value: int
+
+
+class _AliasedPayload(BaseModel):
+    value: int = Field(alias="v", serialization_alias="result")
+
+
+class _AliasConfiguredPayload(_AliasedPayload):
+    model_config = ConfigDict(serialize_by_alias=True)
+
+
+class _SerializedPayload(BaseModel):
+    value: int
+    parsed: Json[int]
+
+
+@pytest.mark.parametrize(
+    "example",
+    [
+        _AliasedPayload(v=2),
+        _AliasConfiguredPayload(v=2),
+        _SerializedPayload(value=2, parsed="3"),
+    ],
+)
+def test_pydantic_schema_matches_serialized_example(
+    function_script: ModuleType, tmp_path: Path, example: BaseModel
+) -> None:
+    ref = save_function(
+        function_script.json_predict,
+        inputs=example,
+        path=str(tmp_path / "serialized.luml"),
+    )
+    payload = example.model_dump(mode="json", by_alias=False)
+    payload["value"] = 5
+    assert _run(ref.path, {"payload": payload}) == {"answer": {"value": 6}}
+
+
+def test_partial_predict_runs_without_original_script(
+    function_script: ModuleType, tmp_path: Path
+) -> None:
+    predict = partial(function_script.predict, factor=3)
+    ref = save_function(
+        predict,
+        inputs={"x": np.array([1, 2])},
+        path=str(tmp_path / "partial.luml"),
+    )
+    sys.modules.pop("training_script")
+    Path("training_script.py").unlink()
+    np.testing.assert_array_equal(_run(ref.path, {"x": [3, 4]})["y"], [9, 12])
+    assert Path("import-count").read_text() == "1"
+    assert "functools" not in cloudpickle.list_registry_pickle_by_value()
 
 
 @pytest.mark.parametrize("example", [{"value": 2}, _Payload(value=2)])
