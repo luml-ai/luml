@@ -156,6 +156,8 @@ export interface OrganizationDetails extends Omit<Organization, 'role'> {
   own_relay_sessions_limit: number
   total_satellites: number
   total_artifacts: number
+  /** The bucket that holds the organization's skills; null until chosen. */
+  skills_bucket_secret_id?: string | null
 }
 
 export interface Member {
@@ -239,6 +241,7 @@ export interface OrganizationPermissions {
   orbit: PermissionEnum[]
   agent?: PermissionEnum[]
   relay?: PermissionEnum[]
+  skill?: PermissionEnum[]
 }
 
 export interface OrbitPermissions {

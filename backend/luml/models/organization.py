@@ -73,6 +73,11 @@ class OrganizationOrm(TimestampMixin, Base):
     registered_limit_overrides: Mapped[dict[str, int]] = mapped_column(
         JSONB, server_default="{}"
     )
+    skills_bucket_secret_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("bucket_secrets.id", deferrable=True, initially="DEFERRED"),
+        nullable=True,
+    )
 
     members: Mapped[list[OrganizationMemberOrm]] = relationship(
         back_populates="organization", cascade="all, delete, delete-orphan"
@@ -84,7 +89,9 @@ class OrganizationOrm(TimestampMixin, Base):
         back_populates="organization", cascade="all, delete, delete-orphan"
     )
     bucket_secrets: Mapped[list[BucketSecretOrm]] = relationship(
-        back_populates="organization", cascade="all, delete, delete-orphan"
+        back_populates="organization",
+        cascade="all, delete, delete-orphan",
+        foreign_keys="BucketSecretOrm.organization_id",
     )
 
     def __repr__(self) -> str:
@@ -171,6 +178,10 @@ class AgentOrm(TimestampMixin, Base):
     @property
     def supports_memory(self) -> bool:
         return self.capabilities.get("memory", {}).get("version") == 1
+
+    @property
+    def supports_skills(self) -> bool:
+        return self.capabilities.get("skills", {}).get("version") == 1
 
     def advance_backup_schedule(self, now: datetime) -> None:
         self.next_backup_at = (

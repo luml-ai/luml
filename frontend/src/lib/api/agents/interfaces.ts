@@ -55,6 +55,12 @@ export interface OrganizationAgent {
   created_at: string
 }
 
+/** What a list of agents shows of each one. */
+export type ListedAgent = Pick<
+  OrganizationAgent,
+  'id' | 'name' | 'character' | 'color' | 'status' | 'harness'
+>
+
 export type BackupSchedule = 'daily' | 'weekly'
 
 export interface MemoryCheckpoint {

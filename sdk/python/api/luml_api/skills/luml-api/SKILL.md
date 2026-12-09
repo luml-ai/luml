@@ -71,6 +71,7 @@ Roles, statuses and what each part does: [references/platform.md](references/pla
 | Lineage graph | `client.artifacts.get_lineage`, `log_lineage_inputs` |
 | Collections | `client.collections` ([workspace.md](references/workspace.md)) |
 | Tracks, versions and stages | `client.tracks` ([registry.md](references/registry.md)) |
+| Skills of the organization and of agents | `client.skills` ([registry.md](references/registry.md)) |
 | Deployments and their monitoring | `client.deployments` ([deployments.md](references/deployments.md)) |
 | Flow page, live flows | `RelayedFlow` from the SDK; `client.flows` ([flows.md](references/flows.md)) |
 | Local experiments, metrics, evals | The SDK's `ExperimentTracker`, or Flow |
@@ -99,7 +100,8 @@ Roles, statuses and what each part does: [references/platform.md](references/pla
 
 - [references/artifacts.md](references/artifacts.md): upload, find, download,
   edit and delete artifacts; lineage.
-- [references/registry.md](references/registry.md): tracks, versions and stages.
+- [references/registry.md](references/registry.md): tracks, versions and stages;
+  skills of the organization and of agents.
 - [references/deployments.md](references/deployments.md): deployments and
   monitoring.
 - [references/workspace.md](references/workspace.md): organizations, orbits,

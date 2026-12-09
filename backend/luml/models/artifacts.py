@@ -57,10 +57,11 @@ class ArtifactOrm(TimestampMixin, Base):
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid7
     )
-    collection_id: Mapped[uuid.UUID] = mapped_column(
+    # None for a skill of the organization: its track entry holds it.
+    collection_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("collections.id", ondelete="CASCADE"),
-        nullable=False,
+        nullable=True,
         index=True,
     )
     file_name: Mapped[str] = mapped_column(String, nullable=False)
@@ -87,7 +88,7 @@ class ArtifactOrm(TimestampMixin, Base):
     )
     type: Mapped[str] = mapped_column(String, nullable=False)
 
-    collection: Mapped[CollectionOrm] = relationship(
+    collection: Mapped[CollectionOrm | None] = relationship(
         "CollectionOrm", back_populates="artifacts", lazy="selectin"
     )
     deployments = relationship("DeploymentOrm", back_populates="artifacts")

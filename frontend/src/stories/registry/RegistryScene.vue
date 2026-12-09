@@ -24,11 +24,15 @@ import ArtifactsListView from '@/pages/collection/ArtifactsListView.vue'
 import ArtifactPage from '@/pages/collection/artifact/index.vue'
 import DashboardView from '@/pages/collection/artifact/DashboardView.vue'
 import FilesView from '@/pages/collection/artifact/FilesView.vue'
+import TrackPage from '@/pages/orbits/TrackPage.vue'
 import { sceneData } from '../organization/fixtures'
 import OrganizationPreviewShell from '../organization/OrganizationPreviewShell.vue'
 import {
   collections,
   featureReviewDrift,
+  featureReviewEntries,
+  featureReviewStages,
+  featureReviewTrack,
   featureReviewDriftDetails,
   orbitDetails,
   skillMembers,
@@ -37,11 +41,18 @@ import {
   tracks,
 } from './fixtures'
 
-export type RegistryPage = 'collections' | 'tracks' | 'collection' | 'artifact' | 'artifact-files'
+export type RegistryPage =
+  | 'collections'
+  | 'tracks'
+  | 'track'
+  | 'collection'
+  | 'artifact'
+  | 'artifact-files'
 
 const ROUTE_NAMES: Record<RegistryPage, string> = {
   collections: 'orbit-collections',
   tracks: 'orbit-tracks',
+  track: 'track',
   collection: 'collection',
   artifact: 'artifact',
   'artifact-files': 'artifact-files',
@@ -66,6 +77,15 @@ const mocks = [
     async (_, __, id) => collections.find((item) => item.id === id) ?? teamSkills,
   ),
   spyOn(api.orbitTracks, 'listTracks').mockResolvedValue({ items: tracks, cursor: null }),
+  spyOn(api.orbitTracks, 'getTrack').mockResolvedValue({
+    ...featureReviewTrack,
+    stages: featureReviewStages,
+  }),
+  spyOn(api.orbitTracks, 'listStages').mockResolvedValue(featureReviewStages),
+  spyOn(api.orbitTracks, 'listEntries').mockResolvedValue({
+    items: featureReviewEntries,
+    cursor: null,
+  }),
   spyOn(api.artifacts, 'getOrbitArtifacts').mockResolvedValue({
     items: teamSkillsArtifacts,
     cursor: null,
@@ -106,6 +126,11 @@ const routes: RouteRecordRaw[] = [
     ],
   },
   {
+    path: '/organization/:organizationId/orbit/:id/tracks/:trackId',
+    name: 'track',
+    component: TrackPage,
+  },
+  {
     path: '/organization/:organizationId/orbit/:id/collection/:collectionId',
     component: CollectionPage,
     children: [
@@ -128,7 +153,6 @@ for (const route of routes) router.addRoute(route)
 const emptyView = { render: () => null }
 const placeholderRoutes = [
   ...SIDEBAR_SECTIONS.flatMap((section) => section.items.map((item) => item.route)),
-  'track',
   'compare',
   'organization',
   'setup',
@@ -143,9 +167,11 @@ const collectionParams = { ...orbitParams, collectionId: teamSkills.id }
 const params =
   props.page === 'collections' || props.page === 'tracks'
     ? orbitParams
-    : props.page === 'collection'
-      ? collectionParams
-      : { ...collectionParams, artifactId: featureReviewDrift.id }
+    : props.page === 'track'
+      ? { ...orbitParams, trackId: featureReviewTrack.id }
+      : props.page === 'collection'
+        ? collectionParams
+        : { ...collectionParams, artifactId: featureReviewDrift.id }
 void router.replace({ name: ROUTE_NAMES[props.page], params }).then(() => {
   ready.value = true
 })

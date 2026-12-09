@@ -21,13 +21,14 @@
 import { computed, useTemplateRef } from 'vue'
 import { useElementSize } from '@vueuse/core'
 import type { RouteLocationRaw } from 'vue-router'
-import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
+import type { ListedAgent } from '@/lib/api/agents/interfaces'
 import AgentName from './AgentName.vue'
 
 const props = withDefaults(
   defineProps<{
-    agents: OrganizationAgent[]
-    linkTo?: (agent: OrganizationAgent) => RouteLocationRaw
+    agents: ListedAgent[]
+    // Method syntax: a link function typed for full agents fits too.
+    linkTo?(agent: ListedAgent): RouteLocationRaw
     layout?: 'row' | 'column'
     harness?: boolean
     width?: number

@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
-import { within } from 'storybook/test'
+import { userEvent, within } from 'storybook/test'
 import RegistryScene from './RegistryScene.vue'
+import SkillsScene from '../skills/SkillsScene.vue'
+import type { SkillsScene as Scene } from '../skills/fixtures'
 
 const meta = {
   title: 'SkillArtifactPage/SkillArtifactPage',
@@ -21,5 +23,38 @@ export const RegistryFiles: Story = {
   args: { page: 'artifact-files' },
   play: async ({ canvasElement }) => {
     await within(canvasElement).findByText('Feature review')
+  },
+}
+
+const organizationScene = (scene: Scene) => () => ({
+  components: { SkillsScene },
+  setup: () => ({ scene }),
+  template: '<SkillsScene :scene="scene" />',
+})
+
+export const Overview: Story = {
+  name: 'Overview',
+  render: organizationScene({ page: 'version' }),
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByText('Artifact details')
+    await within(canvasElement).findByText('c2a81f6d-3e57-4b90-a4d2-71e6f0b3c958')
+  },
+}
+export const Files: Story = {
+  name: 'Files',
+  render: organizationScene({ page: 'version-files' }),
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByText('Feature review')
+  },
+}
+export const FilesScript: Story = {
+  name: 'FilesScript',
+  render: organizationScene({ page: 'version-files' }),
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement)
+    await view.findByText('Feature review')
+    await userEvent.click(view.getByText('scripts'))
+    await userEvent.click(await view.findByText('check_leakage.py'))
+    await view.findByText('scripts/check_leakage.py')
   },
 }

@@ -17,6 +17,17 @@ class AgentViewer:
     org_role: OrgRole | None
     admin_orbit_ids: frozenset[UUID]
 
+    def manages(self, agent: Agent) -> bool:
+        """Organization owners and admins, the admins of an orbit-level agent's
+        orbit, and the user of a personal agent."""
+        if self.org_role is None:
+            return False
+        if self.org_role in (OrgRole.OWNER, OrgRole.ADMIN):
+            return True
+        if agent.level == "orbit":
+            return agent.owner_id in self.admin_orbit_ids
+        return agent.level == "personal" and agent.owner_id == self.user_id
+
     def permissions(self, agent: Agent) -> list[AgentPermission]:
         """The rights of "Who may do what", in a fixed order."""
         if self.org_role is None:

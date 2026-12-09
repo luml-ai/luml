@@ -351,6 +351,36 @@ const router = createRouter({
           name: 'organization-relays',
           component: () => import('../components/organizations/relays/OrganizationRelays.vue'),
         },
+        {
+          path: 'skills',
+          name: 'organization-skills',
+          component: () => import('../components/organizations/OrganizationSkills.vue'),
+        },
+      ],
+    },
+    {
+      path: '/organization/:organizationId/skills/:skillId',
+      name: 'organization-skill',
+      component: () => import('../pages/organization/SkillPage.vue'),
+      props: true,
+      meta: { requireAuth: true, sidebarRoute: 'organization' },
+    },
+    {
+      path: '/organization/:organizationId/skills/:skillId/versions/:versionId',
+      component: () => import('../pages/organization/SkillVersionPage.vue'),
+      props: true,
+      meta: { requireAuth: true, sidebarRoute: 'organization' },
+      children: [
+        {
+          path: '',
+          name: 'organization-skill-version',
+          component: () => import('../pages/organization/SkillVersionOverview.vue'),
+        },
+        {
+          path: 'files',
+          name: 'organization-skill-version-files',
+          component: () => import('../pages/organization/SkillVersionFiles.vue'),
+        },
       ],
     },
     {

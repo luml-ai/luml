@@ -9,7 +9,7 @@ import {
   OrbitCollectionTypeEnum,
   type ExtendedOrbitCollection,
 } from '@/lib/api/orbit-collections/interfaces'
-import type { Track } from '@/lib/api/orbit-tracks/interfaces'
+import type { Track, TrackEntry, TrackStage } from '@/lib/api/orbit-tracks/interfaces'
 import { OrbitRoleEnum } from '@/components/orbits/orbits.interfaces'
 import type { Orbit } from '@/lib/api/api.interfaces'
 
@@ -292,7 +292,7 @@ export const skillMembers: Record<string, string> = {
   'skill/references/drift-thresholds.md': driftThresholds,
 }
 
-function fileIndex(members: Record<string, string>): Artifact['file_index'] {
+export function fileIndex(members: Record<string, string>): Artifact['file_index'] {
   const encoder = new TextEncoder()
   let offset = 512
   return Object.fromEntries(
@@ -319,3 +319,33 @@ export const featureReviewDriftDetails: Artifact = {
   ],
   collection: { id: teamSkills.id, name: teamSkills.name },
 }
+
+export const featureReviewStages: TrackStage[] = ['Production', 'Staging'].map((name) => ({
+  id: `track-${name.toLowerCase()}`,
+  track_id: featureReviewTrack.id,
+  name,
+  is_used: true,
+  created_at: '2026-09-01T12:00:00Z',
+  updated_at: null,
+}))
+
+/** The versions of feature-review in the orbit's track: the artifacts of team-skills. */
+export const featureReviewEntries: TrackEntry[] = teamSkillsArtifacts
+  .filter((artifact) => artifact.name.startsWith('feature-review'))
+  .map((artifact, index, list) => {
+    const stage = [featureReviewStages[1], featureReviewStages[0]][index]
+    return {
+      id: artifact.id,
+      track_id: featureReviewTrack.id,
+      artifact_id: artifact.id,
+      artifact_collection_id: teamSkills.id,
+      version: list.length - index,
+      stage_id: stage?.id ?? null,
+      added_by: 'Maya Chen',
+      created_at: artifact.created_at,
+      updated_at: null,
+      artifact_name: artifact.name,
+      artifact_description: artifact.description,
+      stage_name: stage?.name ?? null,
+    }
+  })

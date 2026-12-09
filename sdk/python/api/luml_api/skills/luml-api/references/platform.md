@@ -45,6 +45,14 @@ A track numbers the versions of one model or dataset. Stages (for example
 version serves where. Moving a version into an occupied stage takes the old
 one out.
 
+## Skills of the organization
+
+Skills for agents belong to the organization, outside any orbit, and are
+stored in the one bucket the organization chose for skills. A skill is a
+track of skill artifacts; an agent given a skill follows a stage or is pinned
+to a version. Every skill artifact counts in the organization's artifacts
+limit.
+
 ## Satellites
 
 A satellite is a server in the user's own infrastructure (Docker or

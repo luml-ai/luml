@@ -26,6 +26,8 @@ from luml.models import (
     OrganizationOrm,
     RelayOrm,
     SatelliteOrm,
+    TrackArtifactOrm,
+    TrackOrm,
     UserOrm,
 )
 from luml.models.live_session import live_session_unended
@@ -197,12 +199,18 @@ def organization_usage_query(
     include_pending_invites: bool = False,
 ) -> Select[tuple[int]]:
     if resource is OrganizationResource.ARTIFACTS:
-        return (
+        in_orbits = (
             select(func.count(ArtifactOrm.id))
             .join(CollectionOrm, ArtifactOrm.collection_id == CollectionOrm.id)
             .join(OrbitOrm, CollectionOrm.orbit_id == OrbitOrm.id)
             .where(OrbitOrm.organization_id == organization_id)
         )
+        in_skills = (
+            select(func.count(TrackArtifactOrm.id))
+            .join(TrackOrm, TrackArtifactOrm.track_id == TrackOrm.id)
+            .where(TrackOrm.organization_id == organization_id)
+        )
+        return select(in_orbits.scalar_subquery() + in_skills.scalar_subquery())
     if resource is OrganizationResource.ORBITS:
         return select(func.count(OrbitOrm.id)).where(
             OrbitOrm.organization_id == organization_id

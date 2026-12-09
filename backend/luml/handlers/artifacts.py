@@ -97,7 +97,7 @@ class ArtifactHandler:
         return create_storage_client(secret.type)(secret)  # ty: ignore[invalid-argument-type]
 
     async def _check_orbit_and_collection_access(
-        self, organization_id: UUID, orbit_id: UUID, collection_id: UUID
+        self, organization_id: UUID, orbit_id: UUID, collection_id: UUID | None
     ) -> tuple[Orbit, Collection]:
         orbit = await self.__orbit_repository.get_orbit_simple(
             orbit_id, organization_id

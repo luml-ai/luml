@@ -1,5 +1,6 @@
 from luml.models.agent_checkpoint import AgentCheckpointOrm
 from luml.models.agent_message import AgentMessageOrm, AgentMessageOutcomeOrm
+from luml.models.agent_skill import AgentSkillOrm
 from luml.models.agent_work import AgentWorkOrm
 from luml.models.artifacts import ArtifactOrm
 from luml.models.auth import AuthRelay, AuthSatellite, AuthUser
@@ -37,6 +38,7 @@ __all__ = [
     "AgentCheckpointOrm",
     "AgentWorkOrm",
     "AgentMessageOrm",
+    "AgentSkillOrm",
     "AgentMessageOutcomeOrm",
     "OrganizationOrm",
     "OwnershipTransferOrm",

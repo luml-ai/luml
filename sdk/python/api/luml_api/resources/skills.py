@@ -1,0 +1,582 @@
+import builtins
+from typing import TYPE_CHECKING, Any
+
+from luml_api._exceptions import FileError, FileUploadError, ResourceNotFoundError
+from luml_api._types import (
+    AgentSkill,
+    AgentSkillIn,
+    CreatedSkill,
+    CreatedSkillVersion,
+    Skill,
+    SkillAgentIn,
+    SkillsBucket,
+    SkillVersion,
+    StageUpsertIn,
+    UploadDetails,
+    is_uuid,
+)
+from luml_api._utils import find_by_value
+from luml_api.handlers.model_artifacts import ModelFileHandler
+from luml_api.handlers.s3_file_handler import S3FileHandler
+from luml_api.services.upload_service import AsyncUploadService, UploadService
+from luml_api.utils.progress import BaseProgressHandler
+
+if TYPE_CHECKING:
+    from luml_api._client import AsyncLumlClient, LumlClient
+
+
+def _artifact_payload(file_path: str) -> tuple[dict[str, Any], int, str]:
+    details = ModelFileHandler(file_path).artifact_details()
+    if not details.file_name.endswith(".luml"):
+        raise FileError("A skill artifact is a .luml file")
+    payload = {
+        "file_name": details.file_name,
+        "extra_values": details.extra_values,
+        "manifest": details.manifest,
+        "file_hash": details.file_hash,
+        "file_index": details.file_index,
+        "size": details.size,
+    }
+    return payload, details.size, details.file_name
+
+
+def _check_uploaded(status_code: int) -> None:
+    if not 200 <= status_code < 300:
+        raise FileUploadError(f" Status {status_code}.")
+
+
+def _version_change(stage_id: str | None, version_id: str | None) -> dict[str, str]:
+    if (stage_id is None) == (version_id is None):
+        raise ValueError("Pass exactly one of stage_id and version_id")
+    return {"stage_id": stage_id} if stage_id else {"version_id": str(version_id)}
+
+
+def _stage_id(skill: Skill, stage: str) -> str:
+    if is_uuid(stage):
+        return stage
+    found = find_by_value(skill.stages, stage, condition=lambda s: s.name == stage)
+    if found is None:
+        raise ResourceNotFoundError("Stage", stage, all_values=skill.stages)
+    return str(found.id)
+
+
+def _update_payload(
+    stages: builtins.list[StageUpsertIn] | None,
+    agents: builtins.list[SkillAgentIn] | None,
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {}
+    if stages is not None:
+        payload["stages"] = [stage.model_dump(mode="json") for stage in stages]
+    if agents is not None:
+        payload["agents"] = [agent.model_dump(exclude_none=True) for agent in agents]
+    return payload
+
+
+class SkillResource:
+    """Skills of the configured organization and the skills of its agents.
+
+    A skill is a track of skill artifacts outside any orbit: each version is one
+    `.luml` file built with the SDK (`python -m luml pack-skill <folder>`). An
+    agent with a skill follows a stage or is pinned to a version. Only owners
+    and admins of the organization manage skills.
+    """
+
+    def __init__(self, client: "LumlClient") -> None:
+        self._client = client
+
+    def _path(self, *parts: str) -> str:
+        return "/".join(
+            [f"/v1/organizations/{self._client.organization}/skills", *parts]
+        )
+
+    def _agent_path(self, agent_id: str, *parts: str) -> str:
+        return "/".join(
+            [
+                f"/v1/organizations/{self._client.organization}/agents/{agent_id}/skills",
+                *parts,
+            ]
+        )
+
+    def _upload(
+        self,
+        upload_details: UploadDetails,
+        file_path: str,
+        size: int,
+        file_name: str,
+        on_progress: BaseProgressHandler | None,
+    ) -> None:
+        response = UploadService(self._client.bucket_secrets).upload_file(
+            upload_details=upload_details,
+            file_path=file_path,
+            file_size=size,
+            file_name=file_name,
+            on_progress=on_progress,
+        )
+        _check_uploaded(response.status_code)
+
+    def choose_bucket(self, bucket_secret_id: str) -> SkillsBucket:
+        """
+        Choose the organization's bucket for skills, once.
+
+        Raises:
+            ConflictError: If the bucket was already chosen; it cannot change.
+            NotFoundError: If the organization has no such bucket.
+        """
+        return SkillsBucket.model_validate(
+            self._client.put(
+                self._path("bucket"), json={"bucket_secret_id": bucket_secret_id}
+            )
+        )
+
+    def list(self) -> builtins.list[Skill]:
+        """List the organization's skills by name; empty while no bucket is chosen."""
+        return [Skill.model_validate(skill) for skill in self._client.get(self._path())]
+
+    def get(self, skill_value: str) -> Skill | None:
+        """
+        Get a skill by ID or name.
+
+        Example:
+        ```python
+        skill = client.skills.get("feature-review")
+        skill.latest_version, [agent.name for agent in skill.agents]
+        ```
+        """
+        if is_uuid(skill_value):
+            return Skill.model_validate(self._client.get(self._path(skill_value)))
+        return find_by_value(
+            self.list(), skill_value, lambda skill: skill.name == skill_value
+        )
+
+    def upload(
+        self, file_path: str, on_progress: BaseProgressHandler | None = None
+    ) -> Skill:
+        """
+        Add a skill from a skill artifact; it becomes v1.
+
+        The skill's name and description come from the artifact's `SKILL.md`.
+        It gets the stages Production and Staging. When the upload fails, the
+        skill is deleted again and the error is raised.
+
+        Raises:
+            ConflictError: If no bucket is chosen for skills, or a skill with
+                that name exists.
+            UnprocessableEntityError: If the file is not a skill artifact.
+        """
+        payload, size, file_name = _artifact_payload(file_path)
+        created = CreatedSkill.model_validate(
+            self._client.post(self._path(), json=payload)
+        )
+        try:
+            self._upload(
+                created.upload_details, file_path, size, file_name, on_progress
+            )
+            self._mark_uploaded(created.skill.id, created.version.id)
+        except Exception:
+            self.delete(created.skill.id)
+            raise
+        skill = self.get(created.skill.id)
+        assert skill is not None
+        return skill
+
+    def update(
+        self,
+        skill_id: str,
+        stages: builtins.list[StageUpsertIn] | None = None,
+        agents: builtins.list[SkillAgentIn] | None = None,
+    ) -> Skill:
+        """
+        Change a skill's stages and the agents that have it.
+
+        `stages` is the whole list, as in `client.tracks.update`: a stage left
+        out is removed, and agents that followed it stay pinned to the version
+        they have. `agents` is the whole list of active agents with the skill:
+        an agent left out loses it. Retired agents are never listed.
+
+        Example:
+        ```python
+        from luml_api._types import SkillAgentIn
+
+        client.skills.update(
+            skill.id,
+            agents=[
+                SkillAgentIn(agent_id=orbie_id, version_id=v3.id),
+                SkillAgentIn(agent_id=codie_id, stage_id=staging.id),
+            ],
+        )
+        ```
+        """
+        return Skill.model_validate(
+            self._client.patch(
+                self._path(skill_id), json=_update_payload(stages, agents)
+            )
+        )
+
+    def delete(self, skill_id: str) -> None:
+        """Delete a skill with all its versions and take it from every agent."""
+        return self._client.delete(self._path(skill_id))
+
+    def list_versions(self, skill_id: str) -> builtins.list[SkillVersion]:
+        """List a skill's versions, newest first, with the agents using each."""
+        return [
+            SkillVersion.model_validate(version)
+            for version in self._client.get(self._path(skill_id, "versions"))
+        ]
+
+    def get_version(self, skill_id: str, version_id: str) -> SkillVersion:
+        return SkillVersion.model_validate(
+            self._client.get(self._path(skill_id, "versions", version_id))
+        )
+
+    def upload_version(
+        self,
+        skill_id: str,
+        file_path: str,
+        on_progress: BaseProgressHandler | None = None,
+    ) -> SkillVersion:
+        """
+        Add the next version of a skill from a skill artifact.
+
+        When the upload fails, the version is deleted again and the error is
+        raised.
+
+        Raises:
+            UnprocessableEntityError: If the artifact has another skill name.
+        """
+        payload, size, file_name = _artifact_payload(file_path)
+        created = CreatedSkillVersion.model_validate(
+            self._client.post(self._path(skill_id, "versions"), json=payload)
+        )
+        try:
+            self._upload(
+                created.upload_details, file_path, size, file_name, on_progress
+            )
+            return self._mark_uploaded(skill_id, created.version.id)
+        except Exception:
+            self.delete_versions(skill_id, [created.version.id])
+            raise
+
+    def _mark_uploaded(self, skill_id: str, version_id: str) -> SkillVersion:
+        return SkillVersion.model_validate(
+            self._client.patch(
+                self._path(skill_id, "versions", version_id),
+                json={"status": "uploaded"},
+            )
+        )
+
+    def set_version_stage(
+        self, skill_id: str, version_id: str, stage: str | None
+    ) -> SkillVersion:
+        """
+        Put a version in a stage, by stage name or ID; `None` takes it out.
+
+        The stage leaves the version it was on, and agents that follow the
+        stage move to this version.
+        """
+        stage_id = None
+        if stage is not None:
+            skill = self.get(skill_id)
+            assert skill is not None
+            stage_id = _stage_id(skill, stage)
+        return SkillVersion.model_validate(
+            self._client.patch(
+                self._path(skill_id, "versions", version_id),
+                json={"stage_id": stage_id},
+            )
+        )
+
+    def delete_versions(self, skill_id: str, version_ids: builtins.list[str]) -> None:
+        """
+        Delete versions of a skill with their artifacts.
+
+        Raises:
+            ConflictError: If an active agent is pinned to one of them.
+        """
+        return self._client.delete(
+            self._path(skill_id, "versions"), params={"version_ids": version_ids}
+        )
+
+    def download_url(self, skill_id: str, version_id: str) -> str:
+        response = self._client.get(
+            self._path(skill_id, "versions", version_id, "download-url")
+        )
+        return response["url"]
+
+    def download(
+        self, skill_id: str, version_id: str, file_path: str | None = None
+    ) -> None:
+        """Save a version's `.luml` file, by default under its own file name."""
+        if file_path is None:
+            file_path = self.get_version(skill_id, version_id).artifact.file_name
+        S3FileHandler().download_file_with_progress(
+            url=self.download_url(skill_id, version_id),
+            file_path=file_path,
+            file_name=f'skill version id="{version_id}"',
+        )
+
+    def list_agent_skills(self, agent_id: str) -> builtins.list[AgentSkill]:
+        """List the organization's skills an agent has, with its versions."""
+        return [
+            AgentSkill.model_validate(skill)
+            for skill in self._client.get(self._agent_path(agent_id))
+        ]
+
+    def give(
+        self, agent_id: str, skills: builtins.list[AgentSkillIn]
+    ) -> builtins.list[AgentSkill]:
+        """
+        Give organization skills to an agent; returns all of its skills.
+
+        Raises:
+            ConflictError: If the agent is retired or did not declare skills.
+        """
+        return [
+            AgentSkill.model_validate(skill)
+            for skill in self._client.post(
+                self._agent_path(agent_id),
+                json={
+                    "skills": [skill.model_dump(exclude_none=True) for skill in skills]
+                },
+            )
+        ]
+
+    def change_agent_skill(
+        self,
+        agent_id: str,
+        skill_id: str,
+        *,
+        stage_id: str | None = None,
+        version_id: str | None = None,
+    ) -> AgentSkill:
+        """Make an agent follow a stage or pin it to a version; pass exactly one."""
+        return AgentSkill.model_validate(
+            self._client.patch(
+                self._agent_path(agent_id, skill_id),
+                json=_version_change(stage_id, version_id),
+            )
+        )
+
+    def take(self, agent_id: str, skill_id: str) -> None:
+        """Take an organization skill away from an agent."""
+        return self._client.delete(self._agent_path(agent_id, skill_id))
+
+
+class AsyncSkillResource:
+    """Async variant of `SkillResource`."""
+
+    def __init__(self, client: "AsyncLumlClient") -> None:
+        self._client = client
+
+    def _path(self, *parts: str) -> str:
+        return "/".join(
+            [f"/v1/organizations/{self._client.organization}/skills", *parts]
+        )
+
+    def _agent_path(self, agent_id: str, *parts: str) -> str:
+        return "/".join(
+            [
+                f"/v1/organizations/{self._client.organization}/agents/{agent_id}/skills",
+                *parts,
+            ]
+        )
+
+    async def _upload(
+        self,
+        upload_details: UploadDetails,
+        file_path: str,
+        size: int,
+        file_name: str,
+        on_progress: BaseProgressHandler | None,
+    ) -> None:
+        response = await AsyncUploadService(self._client.bucket_secrets).upload_file(
+            upload_details=upload_details,
+            file_path=file_path,
+            file_size=size,
+            file_name=file_name,
+            on_progress=on_progress,
+        )
+        _check_uploaded(response.status_code)
+
+    async def choose_bucket(self, bucket_secret_id: str) -> SkillsBucket:
+        """Async variant of `SkillResource.choose_bucket`."""
+        return SkillsBucket.model_validate(
+            await self._client.put(
+                self._path("bucket"), json={"bucket_secret_id": bucket_secret_id}
+            )
+        )
+
+    async def list(self) -> builtins.list[Skill]:
+        """Async variant of `SkillResource.list`."""
+        return [
+            Skill.model_validate(skill)
+            for skill in await self._client.get(self._path())
+        ]
+
+    async def get(self, skill_value: str) -> Skill | None:
+        """Async variant of `SkillResource.get`."""
+        if is_uuid(skill_value):
+            return Skill.model_validate(await self._client.get(self._path(skill_value)))
+        return find_by_value(
+            await self.list(), skill_value, lambda skill: skill.name == skill_value
+        )
+
+    async def upload(
+        self, file_path: str, on_progress: BaseProgressHandler | None = None
+    ) -> Skill:
+        """Async variant of `SkillResource.upload`."""
+        payload, size, file_name = _artifact_payload(file_path)
+        created = CreatedSkill.model_validate(
+            await self._client.post(self._path(), json=payload)
+        )
+        try:
+            await self._upload(
+                created.upload_details, file_path, size, file_name, on_progress
+            )
+            await self._mark_uploaded(created.skill.id, created.version.id)
+        except Exception:
+            await self.delete(created.skill.id)
+            raise
+        skill = await self.get(created.skill.id)
+        assert skill is not None
+        return skill
+
+    async def update(
+        self,
+        skill_id: str,
+        stages: builtins.list[StageUpsertIn] | None = None,
+        agents: builtins.list[SkillAgentIn] | None = None,
+    ) -> Skill:
+        """Async variant of `SkillResource.update`."""
+        return Skill.model_validate(
+            await self._client.patch(
+                self._path(skill_id), json=_update_payload(stages, agents)
+            )
+        )
+
+    async def delete(self, skill_id: str) -> None:
+        """Async variant of `SkillResource.delete`."""
+        return await self._client.delete(self._path(skill_id))
+
+    async def list_versions(self, skill_id: str) -> builtins.list[SkillVersion]:
+        """Async variant of `SkillResource.list_versions`."""
+        return [
+            SkillVersion.model_validate(version)
+            for version in await self._client.get(self._path(skill_id, "versions"))
+        ]
+
+    async def get_version(self, skill_id: str, version_id: str) -> SkillVersion:
+        return SkillVersion.model_validate(
+            await self._client.get(self._path(skill_id, "versions", version_id))
+        )
+
+    async def upload_version(
+        self,
+        skill_id: str,
+        file_path: str,
+        on_progress: BaseProgressHandler | None = None,
+    ) -> SkillVersion:
+        """Async variant of `SkillResource.upload_version`."""
+        payload, size, file_name = _artifact_payload(file_path)
+        created = CreatedSkillVersion.model_validate(
+            await self._client.post(self._path(skill_id, "versions"), json=payload)
+        )
+        try:
+            await self._upload(
+                created.upload_details, file_path, size, file_name, on_progress
+            )
+            return await self._mark_uploaded(skill_id, created.version.id)
+        except Exception:
+            await self.delete_versions(skill_id, [created.version.id])
+            raise
+
+    async def _mark_uploaded(self, skill_id: str, version_id: str) -> SkillVersion:
+        return SkillVersion.model_validate(
+            await self._client.patch(
+                self._path(skill_id, "versions", version_id),
+                json={"status": "uploaded"},
+            )
+        )
+
+    async def set_version_stage(
+        self, skill_id: str, version_id: str, stage: str | None
+    ) -> SkillVersion:
+        """Async variant of `SkillResource.set_version_stage`."""
+        stage_id = None
+        if stage is not None:
+            skill = await self.get(skill_id)
+            assert skill is not None
+            stage_id = _stage_id(skill, stage)
+        return SkillVersion.model_validate(
+            await self._client.patch(
+                self._path(skill_id, "versions", version_id),
+                json={"stage_id": stage_id},
+            )
+        )
+
+    async def delete_versions(
+        self, skill_id: str, version_ids: builtins.list[str]
+    ) -> None:
+        """Async variant of `SkillResource.delete_versions`."""
+        return await self._client.delete(
+            self._path(skill_id, "versions"), params={"version_ids": version_ids}
+        )
+
+    async def download_url(self, skill_id: str, version_id: str) -> str:
+        response = await self._client.get(
+            self._path(skill_id, "versions", version_id, "download-url")
+        )
+        return response["url"]
+
+    async def download(
+        self, skill_id: str, version_id: str, file_path: str | None = None
+    ) -> None:
+        """Async variant of `SkillResource.download`."""
+        if file_path is None:
+            version = await self.get_version(skill_id, version_id)
+            file_path = version.artifact.file_name
+        S3FileHandler().download_file_with_progress(
+            url=await self.download_url(skill_id, version_id),
+            file_path=file_path,
+            file_name=f'skill version id="{version_id}"',
+        )
+
+    async def list_agent_skills(self, agent_id: str) -> builtins.list[AgentSkill]:
+        """Async variant of `SkillResource.list_agent_skills`."""
+        return [
+            AgentSkill.model_validate(skill)
+            for skill in await self._client.get(self._agent_path(agent_id))
+        ]
+
+    async def give(
+        self, agent_id: str, skills: builtins.list[AgentSkillIn]
+    ) -> builtins.list[AgentSkill]:
+        """Async variant of `SkillResource.give`."""
+        return [
+            AgentSkill.model_validate(skill)
+            for skill in await self._client.post(
+                self._agent_path(agent_id),
+                json={
+                    "skills": [skill.model_dump(exclude_none=True) for skill in skills]
+                },
+            )
+        ]
+
+    async def change_agent_skill(
+        self,
+        agent_id: str,
+        skill_id: str,
+        *,
+        stage_id: str | None = None,
+        version_id: str | None = None,
+    ) -> AgentSkill:
+        """Async variant of `SkillResource.change_agent_skill`."""
+        return AgentSkill.model_validate(
+            await self._client.patch(
+                self._agent_path(agent_id, skill_id),
+                json=_version_change(stage_id, version_id),
+            )
+        )
+
+    async def take(self, agent_id: str, skill_id: str) -> None:
+        """Async variant of `SkillResource.take`."""
+        return await self._client.delete(self._agent_path(agent_id, skill_id))
