@@ -14,6 +14,7 @@ class CollectionType(StrEnum):
     MODEL = "model"
     DATASET = "dataset"
     EXPERIMENT = "experiment"
+    SKILL = "skill"
     MODEL_DATASET = "model_dataset"
     DATASET_EXPERIMENT = "dataset_experiment"
     MODEL_EXPERIMENT = "model_experiment"
@@ -24,6 +25,7 @@ class CollectionTypeFilter(StrEnum):
     MODEL = "model"
     DATASET = "dataset"
     EXPERIMENT = "experiment"
+    SKILL = "skill"
     MIXED = "mixed"
 
 

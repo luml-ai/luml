@@ -271,6 +271,13 @@ class ArtifactTypeMismatchError(ApplicationError):
         super().__init__(message, status.HTTP_400_BAD_REQUEST)
 
 
+class InvalidSkillArtifactError(ApplicationError):
+    def __init__(self, message: str) -> None:
+        super().__init__(
+            f"Not a skill artifact: {message}", status.HTTP_400_BAD_REQUEST
+        )
+
+
 class BucketConnectionError(ApplicationError):
     def __init__(
         self,

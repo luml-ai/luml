@@ -124,6 +124,9 @@ export class TarHandler {
     if (!this.fileIndex) throw new Error('File index not scanned. Call scan() first.')
     const decoder = new TextDecoder()
 
+    const root = this.fileIndex.get('manifest.json')
+    if (root) return JSON.parse(decoder.decode(this.readFile(...root)))
+
     for (const [path, [offset, size]] of this.fileIndex) {
       if (path.includes('manifest.json')) {
         const data = this.readFile(offset, size)

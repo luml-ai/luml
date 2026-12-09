@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 
 [[package]]
@@ -1294,6 +1294,7 @@ dependencies = [
     { name = "fnnx" },
     { name = "pydantic" },
     { name = "pyfnx-utils" },
+    { name = "pyyaml" },
     { name = "sqlparse" },
 ]
 
@@ -1371,6 +1372,7 @@ requires-dist = [
     { name = "pyarrow", marker = "extra == 'datasets'", specifier = ">=17.0.0,<27.0.0" },
     { name = "pydantic", specifier = ">=2.11.7,<3.0.0" },
     { name = "pyfnx-utils", specifier = ">=0.0.1,<1.0.0" },
+    { name = "pyyaml", specifier = ">=6.0.3,<7.0.0" },
     { name = "sqlparse", specifier = ">=0.4.4,<1.0.0" },
 ]
 provides-extras = ["tracing", "datasets", "datasets-hf", "datasets-polars", "llm", "flow"]

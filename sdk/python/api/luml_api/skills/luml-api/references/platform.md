@@ -28,13 +28,14 @@ keeps only the record.
 
 ## Artifacts
 
-- Types: `model`, `dataset`, `experiment`. A model can carry its experiment
-  embedded, and the web app shows that experiment with it.
+- Types: `model`, `dataset`, `experiment`, `skill`. A model can carry its
+  experiment embedded, and the web app shows that experiment with it. A skill
+  artifact holds one agent skill folder with its `SKILL.md`.
 - Statuses: `pending_upload` (the record exists, the file is still going up),
   `uploaded`, `upload_failed`, `pending_deletion`, `deletion_failed`.
 - A collection's type limits what it holds: `model`, `dataset`, `experiment`,
-  their pairs (`model_dataset`, `dataset_experiment`, `model_experiment`) or
-  `mixed`.
+  `skill`, their pairs (`model_dataset`, `dataset_experiment`,
+  `model_experiment`) or `mixed`.
 - Lineage links artifacts to the ones they were made from.
 
 ## Tracks and stages

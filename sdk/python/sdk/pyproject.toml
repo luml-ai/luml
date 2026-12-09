@@ -11,6 +11,7 @@ dependencies = [
     "fnnx>=0.0.8,<0.1.0",
     "pydantic>=2.11.7,<3.0.0",
     "sqlparse>=0.4.4,<1.0.0",
+    "pyyaml>=6.0.3,<7.0.0",
 ]
 
 [project.urls]

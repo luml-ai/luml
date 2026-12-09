@@ -61,6 +61,7 @@ class ArtifactType(StrEnum):
     MODEL = "model"
     EXPERIMENT = "experiment"
     DATASET = "dataset"
+    SKILL = "skill"
 
 
 class ArtifactDeleteReason(StrEnum):

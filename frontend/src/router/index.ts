@@ -280,6 +280,11 @@ const router = createRouter({
               component: () => import('../pages/collection/artifact/AttachmentsView.vue'),
             },
             {
+              path: 'files',
+              name: 'artifact-files',
+              component: () => import('../pages/collection/artifact/FilesView.vue'),
+            },
+            {
               path: 'lineage',
               name: 'lineage',
               component: () => import('../pages/collection/artifact/LineageView.vue'),

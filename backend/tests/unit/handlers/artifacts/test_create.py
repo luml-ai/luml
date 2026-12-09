@@ -10,6 +10,7 @@ from luml.infra.exceptions import (
     ArtifactNotFoundError,
     ArtifactTypeMismatchError,
     BucketSecretNotFoundError,
+    InvalidSkillArtifactError,
     NotFoundError,
     OrganizationLimitReachedError,
 )
@@ -447,6 +448,81 @@ class TestArtifactCreation:
             ORGANIZATION_ID, ORBIT_ID, COLLECTION_ID
         )
         mocks.user_repository.get_organization_details.assert_not_awaited()
+
+    @pytest.mark.parametrize(
+        ("skill_name", "refused"),
+        [("feature-review", False), ("Feature_Review", True)],
+    )
+    async def test_create_artifact_checks_a_skill_artifact_before_storing_it(
+        self,
+        mocks: CollaboratorMocks[ArtifactHandler],
+        stubs: SimpleNamespace,
+        manifest: Manifest,
+        skill_name: str,
+        refused: bool,
+    ) -> None:
+        skill_manifest = LumlArtifactManifest(
+            artifact_type="skill",
+            variant="agent_skills",
+            name=skill_name,
+            description="Review a feature table",
+            producer_name="luml.ai",
+            producer_version="0.7.0",
+            producer_tags=["luml.ai::skill:v1"],
+            payload={},
+        )
+        stubs.define_artifact_type.side_effect = ArtifactHandler._define_artifact_type
+        stubs.check_access.return_value = (
+            Mock(bucket_secret_id=uuid7(), organization_id=ORGANIZATION_ID),
+            Mock(orbit_id=ORBIT_ID, type=CollectionType.SKILL),
+        )
+        stubs.get_storage_client.return_value.create_upload.return_value = (
+            S3UploadDetails(
+                url="https://bucket/skill.luml",
+                multipart=False,
+                bucket_location="loc",
+                bucket_secret_id=uuid7(),
+            )
+        )
+        mocks.repository.create_artifact.return_value = _pending_artifact(
+            manifest, ARTIFACT_ID, COLLECTION_ID
+        )
+        mocks.user_repository.get_public_user_by_id.return_value = Mock(
+            full_name="Ada", email="ada@example.com"
+        )
+        artifact_in = ArtifactCreateIn(
+            extra_values={},
+            manifest=skill_manifest,
+            file_hash="hash",
+            file_index={
+                "manifest.json": (512, 300),
+                "skill/SKILL.md": (1536, 120),
+                "meta-1.json": (2048, 40),
+            },
+            size=4096,
+            file_name="feature-review.luml",
+            type=ArtifactType.SKILL,
+        )
+
+        create = mocks.handler.create_artifact(
+            USER_ID,
+            ORGANIZATION_ID,
+            ORBIT_ID,
+            COLLECTION_ID,
+            artifact_in,
+            API_KEY_SCOPES,
+        )
+
+        if refused:
+            with pytest.raises(InvalidSkillArtifactError, match="name"):
+                await create
+            mocks.repository.create_artifact.assert_not_awaited()
+            stubs.get_storage_client.assert_not_awaited()
+        else:
+            await create
+            assert mocks.repository.create_artifact.await_args is not None
+            created = mocks.repository.create_artifact.await_args.args[0]
+            assert created.type == ArtifactType.SKILL
 
     async def test_create_artifact_raises_not_found_when_user_is_missing(
         self,

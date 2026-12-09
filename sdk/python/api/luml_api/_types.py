@@ -43,13 +43,14 @@ class BucketType(StrEnum):
 
 class CollectionType(StrEnum):
     """
-    Options: "model", "dataset", "experiment", "model_dataset",
+    Options: "model", "dataset", "experiment", "skill", "model_dataset",
     "dataset_experiment", "model_experiment", "mixed".
     """
 
     MODEL = "model"
     DATASET = "dataset"
     EXPERIMENT = "experiment"
+    SKILL = "skill"
     MODEL_DATASET = "model_dataset"
     DATASET_EXPERIMENT = "dataset_experiment"
     MODEL_EXPERIMENT = "model_experiment"
@@ -58,23 +59,25 @@ class CollectionType(StrEnum):
 
 class CollectionTypeFilter(StrEnum):
     """
-    Options: "model", "dataset", "experiment", "mixed".
+    Options: "model", "dataset", "experiment", "skill", "mixed".
     """
 
     MODEL = "model"
     DATASET = "dataset"
     EXPERIMENT = "experiment"
+    SKILL = "skill"
     MIXED = "mixed"
 
 
 class ArtifactType(StrEnum):
     """
-    Options: "model", "experiment", "dataset"
+    Options: "model", "experiment", "dataset", "skill"
     """
 
     MODEL = "model"
     EXPERIMENT = "experiment"
     DATASET = "dataset"
+    SKILL = "skill"
 
 
 class ArtifactStatus(StrEnum):

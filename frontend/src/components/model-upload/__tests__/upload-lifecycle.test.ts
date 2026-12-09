@@ -44,17 +44,8 @@ describe.each([
   let resolveUpload: () => void
   let rejectUpload: (error: Error) => void
 
-  beforeEach(async () => {
-    harness.progress = ref(null)
-    harness.collection.type = OrbitCollectionTypeEnum.model
-    harness.upload.mockReset().mockImplementation(
-      () =>
-        new Promise<void>((resolve, reject) => {
-          resolveUpload = resolve
-          rejectUpload = reject
-        }),
-    )
-    wrapper = shallowMount(component, {
+  function mountComponent() {
+    return shallowMount(component, {
       props: { visible: true, modelBlob: new Blob(['model']), fileName: 'model.luml' },
       global: {
         renderStubDefaultSlot: true,
@@ -65,6 +56,7 @@ describe.each([
             template: '<form><slot /></form>',
           },
           InputText: { name: 'InputText', props: ['modelValue'], template: '<input />' },
+          Select: { name: 'Select', props: ['modelValue', 'options'], template: '<div />' },
           Textarea: { name: 'Textarea', props: ['modelValue'], template: '<textarea />' },
           AutoComplete: {
             name: 'AutoComplete',
@@ -88,6 +80,19 @@ describe.each([
         },
       },
     })
+  }
+
+  beforeEach(async () => {
+    harness.progress = ref(null)
+    harness.collection.type = OrbitCollectionTypeEnum.model
+    harness.upload.mockReset().mockImplementation(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          resolveUpload = resolve
+          rejectUpload = reject
+        }),
+    )
+    wrapper = mountComponent()
     await flushPromises()
   })
 
@@ -247,6 +252,7 @@ describe.each([
         collectionType: OrbitCollectionTypeEnum.experiment,
         artifactType: ArtifactTypeEnum.experiment,
       },
+      { collectionType: OrbitCollectionTypeEnum.skill, artifactType: ArtifactTypeEnum.skill },
     ])(
       'restores the default type for a $collectionType collection',
       async ({ collectionType, artifactType }) => {
@@ -258,6 +264,28 @@ describe.each([
         )
       },
     )
+
+    it('takes only a .luml skill artifact in a skill collection', async () => {
+      wrapper.unmount()
+      harness.collection.type = OrbitCollectionTypeEnum.skill
+      wrapper = mountComponent()
+      expect(wrapper.getComponent({ name: 'Select' }).props('options')).toEqual([
+        { label: 'Skill', value: ArtifactTypeEnum.skill, disabled: false },
+      ])
+      const fileInput = wrapper.getComponent({ name: 'FileInput' })
+      expect(fileInput.props('acceptText')).toBe('Accepts a .luml skill artifact')
+
+      fileInput.vm.$emit('select-file', new File(['skill'], 'feature-review.tar'))
+      await flushPromises()
+      expect(wrapper.getComponent({ name: 'FileInput' }).props('error')).toBe(true)
+
+      fileInput.vm.$emit('select-file', new File(['skill'], 'feature-review.luml'))
+      await flushPromises()
+      expect(wrapper.getComponent({ name: 'FileInput' }).props()).toMatchObject({
+        error: false,
+        file: { name: 'feature-review.luml', size: 5 },
+      })
+    })
 
     it('clears file validation errors on close', async () => {
       wrapper

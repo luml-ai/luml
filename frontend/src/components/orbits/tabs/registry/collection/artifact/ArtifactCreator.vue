@@ -116,7 +116,13 @@ import { simpleErrorToast } from '@/lib/primevue/data/toasts'
 import { useArtifactsTags } from '@/hooks/useArtifactsTags'
 import { getErrorMessage } from '@/helpers/helpers'
 import { ArtifactTypeEnum } from '@/lib/api/artifacts/interfaces'
-import { isCorrectFileName, isDatasetFile, isExperimentFile, isModelFile } from '@/helpers/files'
+import {
+  isCorrectFileName,
+  isDatasetFile,
+  isExperimentFile,
+  isModelFile,
+  isSkillFile,
+} from '@/helpers/files'
 import { useCollectionsStore } from '@/stores/collections'
 import { OrbitCollectionTypeEnum } from '@/lib/api/orbit-collections/interfaces'
 import FileInput from '@/components/ui/FileInput.vue'
@@ -154,6 +160,7 @@ const ARTIFACT_TYPE_OPTIONS = [
   { label: 'Model', value: ArtifactTypeEnum.model, disabled: false },
   { label: 'Dataset', value: ArtifactTypeEnum.dataset, disabled: false },
   { label: 'Experiment', value: ArtifactTypeEnum.experiment, disabled: false },
+  { label: 'Skill', value: ArtifactTypeEnum.skill, disabled: false },
 ]
 
 const { upload, progress } = useArtifactUpload()
@@ -177,6 +184,8 @@ const availableArtifactTypes = computed(() => {
     return ARTIFACT_TYPE_OPTIONS.filter((type) => type.value === ArtifactTypeEnum.dataset)
   } else if (collectionType === OrbitCollectionTypeEnum.experiment) {
     return ARTIFACT_TYPE_OPTIONS.filter((type) => type.value === ArtifactTypeEnum.experiment)
+  } else if (collectionType === OrbitCollectionTypeEnum.skill) {
+    return ARTIFACT_TYPE_OPTIONS.filter((type) => type.value === ArtifactTypeEnum.skill)
   } else if (collectionType === OrbitCollectionTypeEnum.mixed) {
     return ARTIFACT_TYPE_OPTIONS
   }
@@ -199,6 +208,8 @@ const fileInputAcceptText = computed(() => {
     return 'Accepts .luml, .fnnx, .pyfnx, .tar file type'
   } else if (formData.value.type === ArtifactTypeEnum.dataset) {
     return 'Accepts .tar file type'
+  } else if (formData.value.type === ArtifactTypeEnum.skill) {
+    return 'Accepts a .luml skill artifact'
   } else return ''
 })
 
@@ -230,6 +241,8 @@ function checkFileFormat(fileName: string) {
     return isExperimentFile(fileName)
   } else if (formData.value.type === ArtifactTypeEnum.dataset) {
     return isDatasetFile(fileName)
+  } else if (formData.value.type === ArtifactTypeEnum.skill) {
+    return isSkillFile(fileName)
   }
   return false
 }
@@ -247,6 +260,8 @@ function getInitialArtifactType() {
     return ArtifactTypeEnum.dataset
   } else if (collectionType === OrbitCollectionTypeEnum.experiment) {
     return ArtifactTypeEnum.experiment
+  } else if (collectionType === OrbitCollectionTypeEnum.skill) {
+    return ArtifactTypeEnum.skill
   }
   return ArtifactTypeEnum.model
 }
