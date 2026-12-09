@@ -35,3 +35,27 @@ def test_normalize_sparse_inputs() -> None:
     assert categories == {}
     with pytest.raises(ValueError, match="Sparse requires"):
         normalize_inputs(matrix, "unified")
+
+
+@pytest.mark.parametrize("mode", ["default", "all", ["explicit==1"]])
+def test_dependency_defaults_are_supplied_by_integration(
+    mode: str | list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import Mock
+
+    from luml.utils.packaging import add_dependencies
+
+    builder = Mock()
+    monkeypatch.setattr("luml.utils.packaging.get_version", lambda name: "1.2.3")
+    monkeypatch.setattr(
+        "luml.utils.packaging.find_dependencies",
+        lambda: (["detected==2"], ["helpers.py"]),
+    )
+    add_dependencies(
+        builder, mode, ["extra==3"], "auto", default_packages=["cloudpickle"]
+    )
+    actual = [call.args[0] for call in builder.add_runtime_dependency.call_args_list]
+    expected = {"default": ["cloudpickle==1.2.3"], "all": ["detected==2"]}
+    assert actual == (expected[mode] if isinstance(mode, str) else mode) + ["extra==3"]
+    assert builder.add_fnnx_runtime_dependency.call_count == (mode == "default")
+    builder.add_module.assert_called_once_with("helpers.py")

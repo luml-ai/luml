@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     from luml.artifacts.experiment import ExperimentReference
 
 _FLAVOR_REGISTRY: dict[str, tuple[str, str]] = {
+    "function": ("luml.integrations.function.packaging", "save_function"),
     "sklearn": ("luml.integrations.sklearn.packaging", "save_sklearn"),
     "xgboost": ("luml.integrations.xgboost.packaging", "save_xgboost"),
     "lightgbm": ("luml.integrations.lightgbm.packaging", "save_lightgbm"),

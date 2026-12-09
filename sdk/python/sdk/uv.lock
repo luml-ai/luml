@@ -1354,6 +1354,11 @@ dev = [
     { name = "types-passlib" },
     { name = "xgboost" },
 ]
+function = [
+    { name = "numpy" },
+    { name = "pandas" },
+    { name = "scikit-learn" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -1407,6 +1412,11 @@ dev = [
     { name = "ty", specifier = "==0.0.104" },
     { name = "types-passlib", specifier = "==1.7.7.20250408" },
     { name = "xgboost", specifier = ">=3.2.0" },
+]
+function = [
+    { name = "numpy", specifier = ">=2.0.0,<3.0.0" },
+    { name = "pandas", specifier = ">=2.0.0,<3.0.0" },
+    { name = "scikit-learn", specifier = ">=1.8.0" },
 ]
 
 [[package]]

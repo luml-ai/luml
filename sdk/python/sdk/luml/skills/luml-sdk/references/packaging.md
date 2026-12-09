@@ -1,7 +1,8 @@
 # Packaging models
 
 A model artifact must run anywhere from its own contents. Use a built-in
-`save_*` function when one fits. For anything else, write a custom `PyFunc`.
+`save_*` function when one fits. For anything else, package a Python function
+with `save_function`, or use the advanced `PyFunc` option below.
 Either way, check the result in a fresh environment
 ([verify-artifact.md](verify-artifact.md)).
 
@@ -13,6 +14,7 @@ Either way, check the result in a fresh environment
 | XGBoost | `luml.integrations.xgboost.save_xgboost(estimator, inputs, ...)` | sklearn-API estimators go through `save_sklearn`. |
 | LightGBM | `luml.integrations.lightgbm.save_lightgbm(estimator, inputs, ...)` | Same. |
 | CatBoost | `luml.integrations.catboost.save_catboost(estimator, inputs, ...)` | |
+| Custom function | `luml.integrations.function.save_function(predict, inputs=..., ...)` | Explicit `flavor="function"` with `tracker.log_model`. |
 | LangGraph | `luml.integrations.langgraph.save_langgraph(graph, ...)` | `env_vars=["OPENAI_API_KEY"]` declares secrets the deployment must supply. |
 
 `tracker.log_model(model, inputs=...)` picks the function by the model's module
@@ -43,7 +45,54 @@ and passes the arguments below through.
   Nothing is bundled by default, and a local class that is not bundled is the
   most common reason an artifact fails elsewhere.
 
-## Custom models (PyFunc)
+## Custom models (save_function)
+
+`save_function` packages a function and its captured state without importing its
+source script at runtime. Use it for models, rules engines, ensembles and LLM
+chains without a built-in save function.
+
+```python
+import numpy as np
+
+from luml.integrations.function import save_function
+
+
+def predict(inputs, state):
+    return {"y": inputs["amount"] * 2}
+
+
+model_ref = save_function(
+    predict,
+    inputs={"amount": np.array([1.0, 2.0])},
+    kind="tabular",
+    path="rules.luml",
+)
+```
+
+A DataFrame or mapping of names to numpy arrays gives one NDJSON input per
+column. A plain JSON object or pydantic instance gives one JSON input named
+`payload`; read it as `inputs["payload"]` in `predict`. Outputs are inferred by
+running the function once on the example while saving. Return a mapping of
+output names to arrays or JSON values.
+
+For initialization, pass `load(context)`. It runs once at runtime warmup and
+returns the `state` passed to each `predict(inputs, state)` call. Without it,
+`state` is `None`. Saving also calls `load` once to infer the output schema.
+`artifacts={"weights": "weights.json"}` bundles a local file that `load` reads
+with `context.get_filepath("weights")`. Imported local classes still need the
+`extra_code_modules` argument, and third-party packages need
+`extra_dependencies`. The defaults include fnnx, numpy and cloudpickle.
+
+`env_vars=["OPENAI_API_KEY"]` declares runtime secret names without storing their
+values. Set `kind="tabular"` or `kind="llm"` to tell the platform the model kind.
+Use `tracker.log_model(predict, flavor="function", inputs=...)` to package and
+store a function directly; functions are not detected by their module.
+
+A `PyFunc` subclass can also be passed to `save_function`. It keeps its own
+`warmup` and `compute` methods, and its whole source file is copied. Keep that
+file small and free of import-time side effects.
+
+## Advanced custom models (PyfuncBuilder)
 
 Use a custom `PyFunc` for any model without a `save_*` function: PyTorch, a
 statistical model, an ensemble, an LLM chain, a rules engine.

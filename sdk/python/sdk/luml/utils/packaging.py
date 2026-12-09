@@ -170,29 +170,12 @@ def add_native_io(
     builder.add_output(JSON(name=output_name, content_type="JSON", dtype="ext::output"))
 
 
-def _get_default_deps(
-    framework: Literal["xgboost", "lightgbm", "catboost"],
-    needs_pandas: bool = False,
-) -> list[str]:
-    deps = [
-        f"{framework}==" + get_version(framework),
-        "numpy==" + get_version("numpy"),
-        "scipy==" + get_version("scipy"),
-    ]
-
-    if framework == "catboost" or needs_pandas:
-        deps.append("pandas==" + get_version("pandas"))
-
-    return deps
-
-
 def add_dependencies(
     builder: PyfuncBuilder,
     dependencies: Literal["default"] | Literal["all"] | list[str],
     extra_dependencies: list[str] | None,
     extra_code_modules: list[str] | Literal["auto"] | None,
-    needs_pandas: bool = False,
-    framework: Literal["xgboost", "lightgbm", "catboost"] = "xgboost",
+    default_packages: list[str],
 ) -> None:
     auto_pip_dependencies: list[str] = []
     auto_local_dependencies: list[str] = []
@@ -204,7 +187,9 @@ def add_dependencies(
         pip_deps = auto_pip_dependencies
 
     elif dependencies == "default":
-        pip_deps = _get_default_deps(framework=framework, needs_pandas=needs_pandas)
+        pip_deps = [
+            f"{package}=={get_version(package)}" for package in default_packages
+        ]
         builder.add_fnnx_runtime_dependency()
 
     else:  # explicit list
