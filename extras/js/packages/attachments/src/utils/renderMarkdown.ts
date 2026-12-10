@@ -26,8 +26,64 @@ if (purifier.isSupported) {
   })
 }
 
+const FRONT_MATTER = /^\uFEFF?---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/
+const KEY_LINE = /^[\w.-]+:(?: |$)/
+const EMPTY_KEY_LINE = /^[\w.-]+:[ \t]*$/
+const LIST_LINE = /^-(?: |$)/
+
+// A column-0 list item belongs to the key above it (`tags:`), possibly after earlier items and their nested lines.
+function isYamlMapping(lines: string[]): boolean {
+  if (lines.length === 0 || !KEY_LINE.test(lines[0]!)) return false
+  let listAllowed = false
+  let inList = false
+  for (const line of lines) {
+    if (LIST_LINE.test(line)) {
+      if (!listAllowed) return false
+      inList = true
+    } else if (KEY_LINE.test(line)) {
+      inList = false
+      listAllowed = EMPTY_KEY_LINE.test(line)
+    } else if (/^[ \t]/.test(line)) {
+      listAllowed = inList
+    } else if (line.startsWith('#')) {
+      listAllowed = inList = false
+    } else {
+      return false
+    }
+  }
+  return true
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+function frontMatterLineHtml(line: string): string {
+  const indent = /^[ \t]*/.exec(line)![0]
+  const visibleIndent = indent.replace(/\t/g, '    ').replace(/ /g, '&nbsp;')
+  return `<p>${visibleIndent}${escapeHtml(line.slice(indent.length))}</p>`
+}
+
+// Front matter is shown as written, one plain line per key; parsed as Markdown it becomes a rule and a heading.
+// Only a block shaped like a YAML mapping counts, so a document that opens with a `---` rule renders as before.
+function renderFrontMatter(source: string): { frontMatterHtml: string; body: string } {
+  const match = FRONT_MATTER.exec(source)
+  const lines = (match?.[1] ?? '').split(/\r?\n/).filter((line) => line.trim() !== '')
+  if (!match || !isYamlMapping(lines)) return { frontMatterHtml: '', body: source }
+  return {
+    frontMatterHtml: lines.map(frontMatterLineHtml).join(''),
+    body: source.slice(match[0].length),
+  }
+}
+
 export function renderMarkdown(source: string): string {
-  const html = marked.parse(source, { async: false })
+  const { frontMatterHtml, body } = renderFrontMatter(source)
+  const html = frontMatterHtml + marked.parse(body, { async: false })
   return purifier.sanitize(html, {
     // These Markdown elements may have explicit links, but cannot load remote resources.
     ALLOWED_TAGS: [
