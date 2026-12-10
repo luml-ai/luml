@@ -19,6 +19,7 @@ def function_script(
     script = tmp_path / "training_script.py"
     script.write_text(
         "from pathlib import Path\n"
+        "from functools import lru_cache\n"
         "import numpy as np\n"
         "from local_features import Offset\n"
         "marker = Path('import-count')\n"
@@ -32,6 +33,14 @@ def function_script(
         "    return {'y': inputs['x'] + state.value}\n"
         "def json_predict(inputs, state):\n"
         "    return {'answer': {'value': inputs['payload']['value'] + 1}}\n"
+        "@lru_cache(maxsize=7, typed=True)\n"
+        "def cached_load(context):\n"
+        "    return int(Path(context.get_filepath('offset')).read_text())\n"
+        "def with_cached_state(inputs, state):\n"
+        "    return {'y': inputs['x'] + state}\n"
+        "@lru_cache(maxsize=0, typed=True)\n"
+        "def cached_predict(inputs, state):\n"
+        "    return {'y': inputs['x'] * 2}\n"
     )
     spec = importlib.util.spec_from_file_location("training_script", script)
     assert spec is not None

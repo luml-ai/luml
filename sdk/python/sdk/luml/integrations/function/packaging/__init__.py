@@ -5,7 +5,7 @@ import tempfile
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
-from functools import partial
+from functools import _lru_cache_wrapper, lru_cache, partial
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Literal
 
@@ -27,6 +27,17 @@ try:
     import pandas as pd
 except ImportError:  # pragma: no cover - optional dependency
     pd = None
+
+
+class _FunctionPickler(cloudpickle.CloudPickler):
+    # cache wrappers otherwise pickle by qualified name
+    dispatch_table = {
+        **cloudpickle.CloudPickler.dispatch_table,
+        _lru_cache_wrapper: lambda function: (
+            lru_cache(**function.cache_parameters()),
+            (function.__wrapped__,),
+        ),
+    }
 
 
 def _json_schema(value: Any) -> dict:  # noqa: ANN401
@@ -233,8 +244,12 @@ def save_function(  # noqa: C901
             registered = cloudpickle.list_registry_pickle_by_value()
             modules = set()
             for function in (predict, load):
-                while isinstance(function, partial):
-                    function = function.func
+                while isinstance(function, partial | _lru_cache_wrapper):
+                    function = (
+                        function.func
+                        if isinstance(function, partial)
+                        else function.__wrapped__
+                    )
                 if function is not None:
                     modules.add(inspect.getmodule(function))
             added = [
@@ -247,7 +262,7 @@ def save_function(  # noqa: C901
                     cloudpickle.register_pickle_by_value(module)
                 function_path = files / "_luml_function.pkl"
                 with function_path.open("wb") as file:
-                    cloudpickle.dump((predict, load), file)
+                    _FunctionPickler(file).dump((predict, load))
             finally:
                 for module in added:
                     cloudpickle.unregister_pickle_by_value(module)

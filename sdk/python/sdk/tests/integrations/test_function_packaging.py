@@ -1,7 +1,7 @@
 import json
 import sys
 import tarfile
-from functools import partial
+from functools import lru_cache, partial
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -171,6 +171,45 @@ def test_partial_predict_runs_without_original_script(
     np.testing.assert_array_equal(_run(ref.path, {"x": [3, 4]})["y"], [9, 12])
     assert Path("import-count").read_text() == "1"
     assert "functools" not in cloudpickle.list_registry_pickle_by_value()
+
+
+@pytest.mark.parametrize(
+    ("cached", "cache_partial"), [("load", False), ("load", True), ("predict", False)]
+)
+def test_cached_function_runs_without_original_script(
+    function_script: ModuleType, tmp_path: Path, cached: str, cache_partial: bool
+) -> None:
+    if cache_partial:
+        function_script.cached_load = lru_cache(maxsize=7, typed=True)(
+            partial(function_script.cached_load.__wrapped__)
+        )
+    Path("offset.txt").write_text("5")
+    ref = save_function(
+        function_script.with_cached_state
+        if cached == "load"
+        else function_script.cached_predict,
+        load=function_script.cached_load if cached == "load" else None,
+        inputs={"x": np.array([1, 2])},
+        artifacts={"offset": "offset.txt"},
+        path=str(tmp_path / "cached.luml"),
+    )
+    sys.modules.pop("training_script")
+    Path("training_script.py").unlink()
+    Path("offset.txt").unlink()
+    with tarfile.open(ref.path) as archive:
+        member = next(n for n in archive.getnames() if n.endswith("_luml_function.pkl"))
+        file = archive.extractfile(member)
+        assert file is not None
+        predict, load = cloudpickle.load(file)
+    function = load if cached == "load" else predict
+    assert function.cache_parameters() == {
+        "maxsize": 7 if cached == "load" else 0,
+        "typed": True,
+    }
+    np.testing.assert_array_equal(
+        _run(ref.path, {"x": [3, 4]})["y"], [8, 9] if cached == "load" else [6, 8]
+    )
+    assert Path("import-count").read_text() == "1"
 
 
 @pytest.mark.parametrize("example", [{"value": 2}, _Payload(value=2)])
