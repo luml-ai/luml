@@ -1,3 +1,4 @@
+import json
 from collections.abc import Iterator
 from typing import Any
 from unittest.mock import AsyncMock, Mock, call, patch
@@ -8,6 +9,7 @@ from luml_api._exceptions import FileError, FileUploadError, ResourceNotFoundErr
 from luml_api._types import (
     AgentSkillIn,
     Artifact,
+    Skill,
     SkillAgentIn,
     StageUpsertIn,
 )
@@ -569,3 +571,78 @@ async def test_async_own_skills_use_the_agents_paths(
         f"{OWN_SKILLS}/{SKILL_ID}", json={"stage_id": STAGING_ID}
     )
     assert mock_async_client.get.call_args_list[-1] == call(f"{OWN_SKILLS}/{SKILL_ID}")
+
+
+def _json_bodies(client_method: Mock | AsyncMock) -> list[Any]:
+    bodies = [c.kwargs["json"] for c in client_method.call_args_list]
+    json.dumps(bodies)
+    return bodies
+
+
+def test_stage_id_from_a_skill_is_accepted_and_sent_as_text(
+    mock_sync_client: Mock,
+) -> None:
+    resource = SkillResource(mock_sync_client)
+    staging_id = Skill.model_validate(_skill()).stages[0].id
+    mock_sync_client.get.return_value = _skill()
+    mock_sync_client.post.return_value = [_agent_skill()]
+    mock_sync_client.patch.side_effect = [
+        _skill(),
+        _agent_skill(),
+        _agent_skill(),
+        _version(),
+    ]
+
+    resource.update(
+        SKILL_ID, agents=[SkillAgentIn(agent_id=AGENT_ID, stage_id=staging_id)]
+    )
+    resource.give(AGENT_ID, [AgentSkillIn(skill_id=SKILL_ID, stage_id=staging_id)])
+    resource.change_agent_skill(AGENT_ID, SKILL_ID, stage_id=staging_id)
+    resource.change_own(AGENT_ID, SKILL_ID, stage_id=staging_id)
+    resource.set_version_stage(SKILL_ID, VERSION_ID, staging_id)
+
+    assert _json_bodies(mock_sync_client.patch) == [
+        {"agents": [{"agent_id": AGENT_ID, "stage_id": STAGING_ID}]},
+        {"stage_id": STAGING_ID},
+        {"stage_id": STAGING_ID},
+        {"stage_id": STAGING_ID},
+    ]
+    assert _json_bodies(mock_sync_client.post) == [
+        {"skills": [{"skill_id": SKILL_ID, "stage_id": STAGING_ID}]}
+    ]
+
+
+@pytest.mark.asyncio
+async def test_async_stage_id_from_a_skill_is_accepted_and_sent_as_text(
+    mock_async_client: AsyncMock,
+) -> None:
+    resource = AsyncSkillResource(mock_async_client)
+    staging_id = Skill.model_validate(_skill()).stages[0].id
+    mock_async_client.get.return_value = _skill()
+    mock_async_client.post.return_value = [_agent_skill()]
+    mock_async_client.patch.side_effect = [
+        _skill(),
+        _agent_skill(),
+        _agent_skill(),
+        _version(),
+    ]
+
+    await resource.update(
+        SKILL_ID, agents=[SkillAgentIn(agent_id=AGENT_ID, stage_id=staging_id)]
+    )
+    await resource.give(
+        AGENT_ID, [AgentSkillIn(skill_id=SKILL_ID, stage_id=staging_id)]
+    )
+    await resource.change_agent_skill(AGENT_ID, SKILL_ID, stage_id=staging_id)
+    await resource.change_own(AGENT_ID, SKILL_ID, stage_id=staging_id)
+    await resource.set_version_stage(SKILL_ID, VERSION_ID, staging_id)
+
+    assert _json_bodies(mock_async_client.patch) == [
+        {"agents": [{"agent_id": AGENT_ID, "stage_id": STAGING_ID}]},
+        {"stage_id": STAGING_ID},
+        {"stage_id": STAGING_ID},
+        {"stage_id": STAGING_ID},
+    ]
+    assert _json_bodies(mock_async_client.post) == [
+        {"skills": [{"skill_id": SKILL_ID, "stage_id": STAGING_ID}]}
+    ]

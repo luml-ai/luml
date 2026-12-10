@@ -1,5 +1,6 @@
 import builtins
 from typing import TYPE_CHECKING, Any
+from uuid import UUID
 
 from luml_api._exceptions import FileError, FileUploadError, ResourceNotFoundError
 from luml_api._types import (
@@ -45,15 +46,17 @@ def _check_uploaded(status_code: int) -> None:
         raise FileUploadError(f" Status {status_code}.")
 
 
-def _version_change(stage_id: str | None, version_id: str | None) -> dict[str, str]:
+def _version_change(
+    stage_id: UUID | str | None, version_id: str | None
+) -> dict[str, str]:
     if (stage_id is None) == (version_id is None):
         raise ValueError("Pass exactly one of stage_id and version_id")
-    return {"stage_id": stage_id} if stage_id else {"version_id": str(version_id)}
+    return {"stage_id": str(stage_id)} if stage_id else {"version_id": str(version_id)}
 
 
-def _stage_id(skill: Skill, stage: str) -> str:
-    if is_uuid(stage):
-        return stage
+def _stage_id(skill: Skill, stage: UUID | str) -> str:
+    if isinstance(stage, UUID) or is_uuid(stage):
+        return str(stage)
     found = find_by_value(skill.stages, stage, condition=lambda s: s.name == stage)
     if found is None:
         raise ResourceNotFoundError("Stage", stage, all_values=skill.stages)
@@ -74,7 +77,9 @@ def _update_payload(
     if stages is not None:
         payload["stages"] = [stage.model_dump(mode="json") for stage in stages]
     if agents is not None:
-        payload["agents"] = [agent.model_dump(exclude_none=True) for agent in agents]
+        payload["agents"] = [
+            agent.model_dump(mode="json", exclude_none=True) for agent in agents
+        ]
     return payload
 
 
@@ -309,7 +314,7 @@ class SkillResource:
         self,
         skill_id: str,
         version_id: str,
-        stage: str | None,
+        stage: UUID | str | None,
         *,
         agent_id: str | None = None,
     ) -> SkillVersion:
@@ -399,7 +404,10 @@ class SkillResource:
             for skill in self._client.post(
                 self._agent_path(agent_id),
                 json={
-                    "skills": [skill.model_dump(exclude_none=True) for skill in skills]
+                    "skills": [
+                        skill.model_dump(mode="json", exclude_none=True)
+                        for skill in skills
+                    ]
                 },
             )
         ]
@@ -409,7 +417,7 @@ class SkillResource:
         agent_id: str,
         skill_id: str,
         *,
-        stage_id: str | None = None,
+        stage_id: UUID | str | None = None,
         version_id: str | None = None,
     ) -> AgentSkill:
         """Make an agent follow a stage or pin it to a version; pass exactly one."""
@@ -436,7 +444,7 @@ class SkillResource:
         agent_id: str,
         skill_id: str,
         *,
-        stage_id: str | None = None,
+        stage_id: UUID | str | None = None,
         version_id: str | None = None,
     ) -> AgentSkill:
         """Make an agent follow a stage of its own skill or pin it to a version."""
@@ -623,7 +631,7 @@ class AsyncSkillResource:
         self,
         skill_id: str,
         version_id: str,
-        stage: str | None,
+        stage: UUID | str | None,
         *,
         agent_id: str | None = None,
     ) -> SkillVersion:
@@ -697,7 +705,10 @@ class AsyncSkillResource:
             for skill in await self._client.post(
                 self._agent_path(agent_id),
                 json={
-                    "skills": [skill.model_dump(exclude_none=True) for skill in skills]
+                    "skills": [
+                        skill.model_dump(mode="json", exclude_none=True)
+                        for skill in skills
+                    ]
                 },
             )
         ]
@@ -707,7 +718,7 @@ class AsyncSkillResource:
         agent_id: str,
         skill_id: str,
         *,
-        stage_id: str | None = None,
+        stage_id: UUID | str | None = None,
         version_id: str | None = None,
     ) -> AgentSkill:
         """Async variant of `SkillResource.change_agent_skill`."""
@@ -734,7 +745,7 @@ class AsyncSkillResource:
         agent_id: str,
         skill_id: str,
         *,
-        stage_id: str | None = None,
+        stage_id: UUID | str | None = None,
         version_id: str | None = None,
     ) -> AgentSkill:
         """Async variant of `SkillResource.change_own`."""

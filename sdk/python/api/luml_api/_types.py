@@ -516,7 +516,7 @@ class SkillAgentIn(BaseModel):
     """
 
     agent_id: str
-    stage_id: str | None = None
+    stage_id: UUID | None = None
     version_id: str | None = None
 
 
@@ -524,7 +524,7 @@ class AgentSkillIn(BaseModel):
     """A skill to give to an agent; the same choice as ``SkillAgentIn``."""
 
     skill_id: str
-    stage_id: str | None = None
+    stage_id: UUID | None = None
     version_id: str | None = None
 
 
