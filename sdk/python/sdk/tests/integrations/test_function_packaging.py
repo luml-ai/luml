@@ -1,6 +1,10 @@
+import asyncio
+import gc
 import json
 import sys
 import tarfile
+import threading
+import warnings
 from functools import lru_cache, partial
 from pathlib import Path
 from types import ModuleType
@@ -200,7 +204,7 @@ def test_cached_function_runs_without_original_script(
         member = next(n for n in archive.getnames() if n.endswith("_luml_function.pkl"))
         file = archive.extractfile(member)
         assert file is not None
-        predict, load = cloudpickle.load(file)
+        predict, _, load = cloudpickle.load(file)
     function = load if cached == "load" else predict
     assert function.cache_parameters() == {
         "maxsize": 7 if cached == "load" else 0,
@@ -375,3 +379,231 @@ def test_string_dataframe_columns(tmp_path: Path) -> None:
     np.testing.assert_array_equal(
         _run(ref.path, {"label": ["c", "d"]})["result"], ["c", "d"]
     )
+
+
+async def _add_offset(inputs: dict, state: object, offset: int = 1) -> dict:
+    await asyncio.sleep(0)
+    return {"y": inputs["x"] + offset}
+
+
+class _AsyncModel:
+    def __init__(self, offset: int) -> None:
+        self.offset = offset
+
+    async def __call__(self, inputs: dict, state: object) -> dict:
+        return await _add_offset(inputs, state, self.offset)
+
+
+def _local_compute(path: str) -> list[int]:
+    return Runtime(path).compute({"x": [1]}, dynamic_attributes={})["y"].tolist()
+
+
+@pytest.mark.parametrize(
+    ("predict", "offset"),
+    [
+        (_add_offset, 1),
+        (_AsyncModel(2), 2),
+        (partial(_add_offset, offset=3), 3),
+        (_AsyncModel(4).__call__, 4),
+    ],
+)
+@pytest.mark.asyncio
+async def test_async_predict_compute_and_compute_async(
+    tmp_path: Path,
+    predict: Any,  # noqa: ANN401
+    offset: int,
+) -> None:
+    ref = save_function(
+        predict, inputs={"x": np.array([0])}, path=str(tmp_path / "async.luml")
+    )
+    runtime = Runtime(ref.path)
+    assert runtime.compute({"x": [1]}, dynamic_attributes={})["y"].tolist() == [
+        1 + offset
+    ]
+    result = await runtime.compute_async({"x": [1]}, dynamic_attributes={})
+    assert result["y"].tolist() == [1 + offset]
+
+
+def test_async_predict_runs_in_fresh_environment(tmp_path: Path) -> None:
+    async def predict(inputs: dict, state: object) -> dict:
+        await asyncio.sleep(0)
+        return {"y": np.asarray(inputs["x"]) * 2}
+
+    ref = save_function(
+        predict, inputs={"x": np.array([1])}, path=str(tmp_path / "async.luml")
+    )
+    np.testing.assert_array_equal(_run(ref.path, {"x": [3, 4]})["y"], [6, 8])
+
+
+@pytest.mark.asyncio
+async def test_mapping_predict_uses_matching_call_style(tmp_path: Path) -> None:
+    def predict(inputs: dict, state: object) -> dict:
+        return {"y": inputs["x"] + 1}
+
+    ref = save_function(
+        {"sync": predict, "async": partial(_add_offset, offset=2)},
+        inputs={"x": np.array([0])},
+        path=str(tmp_path / "both.luml"),
+    )
+    runtime = Runtime(ref.path)
+    assert runtime.compute({"x": [1]}, dynamic_attributes={})["y"].tolist() == [2]
+    result = await runtime.compute_async({"x": [1]}, dynamic_attributes={})
+    assert result["y"].tolist() == [3]
+
+
+@pytest.mark.parametrize("key", ["sync", "async"])
+def test_single_key_mapping_predict(tmp_path: Path, key: str) -> None:
+    def predict(inputs: dict, state: object) -> dict:
+        return {"y": inputs["x"] + 1}
+
+    ref = save_function(
+        {key: predict if key == "sync" else _add_offset},
+        inputs={"x": np.array([0])},
+        path=str(tmp_path / "single.luml"),
+    )
+    assert _local_compute(ref.path) == [2]
+
+
+def _sync_predict(inputs: dict, state: object) -> dict:
+    return {"y": inputs["x"]}
+
+
+async def _renamed_output(inputs: dict, state: object) -> dict:
+    return {"z": inputs["x"]}
+
+
+@pytest.mark.parametrize(
+    ("predict", "error", "match"),
+    [
+        ({"sync": _sync_predict, "async": _renamed_output}, ValueError, "output names"),
+        ({}, ValueError, "nonempty subset"),
+        ({"sync": _sync_predict, "other": _add_offset}, ValueError, "nonempty subset"),
+        ({"async": _sync_predict}, TypeError, "async callable"),
+        ({"sync": _add_offset}, TypeError, "sync callable"),
+        ({"sync": 1}, TypeError, "sync callable"),
+        (1, TypeError, "callable"),
+    ],
+)
+def test_invalid_predict_forms_are_rejected(
+    tmp_path: Path,
+    predict: Any,  # noqa: ANN401
+    error: type[Exception],
+    match: str,
+) -> None:
+    with pytest.raises(error, match=match):
+        save_function(
+            predict, inputs={"x": np.array([1])}, path=str(tmp_path / "bad.luml")
+        )
+    assert not (tmp_path / "bad.luml").exists()
+
+
+def test_async_load_is_rejected_before_running(tmp_path: Path) -> None:
+    calls: list[str] = []
+
+    async def load(context: object) -> None:
+        calls.append("load")
+
+    def predict(inputs: dict, state: object) -> dict:
+        calls.append("predict")
+        return {"y": inputs["x"]}
+
+    with pytest.raises(TypeError, match="load must be a sync function"):
+        save_function(
+            predict,
+            load=load,
+            inputs={"x": np.array([1])},
+            path=str(tmp_path / "bad.luml"),
+        )
+    assert calls == []
+
+
+def test_sync_predict_returning_coroutine_is_rejected(tmp_path: Path) -> None:
+    def predict(inputs: dict, state: object) -> Any:  # noqa: ANN401
+        return _add_offset(inputs, state)
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        with pytest.raises(TypeError, match="async function"):
+            save_function(
+                predict, inputs={"x": np.array([1])}, path=str(tmp_path / "bad.luml")
+            )
+        gc.collect()
+    assert not [w for w in caught if issubclass(w.category, RuntimeWarning)]
+
+
+@pytest.mark.asyncio
+async def test_async_predict_saved_and_computed_inside_running_loop(
+    tmp_path: Path,
+) -> None:
+    ref = save_function(
+        _add_offset, inputs={"x": np.array([0])}, path=str(tmp_path / "loop.luml")
+    )
+    assert _local_compute(ref.path) == [2]
+
+
+@pytest.mark.asyncio
+async def test_async_calls_run_concurrently_on_caller_loop(tmp_path: Path) -> None:
+    counter = {"in_flight": 0, "max": 0}
+
+    async def predict(inputs: dict, state: object) -> dict:
+        counter["in_flight"] += 1
+        counter["max"] = max(counter["max"], counter["in_flight"])
+        for _ in range(3):
+            await asyncio.sleep(0)
+        counter["in_flight"] -= 1
+        return {"max": np.array([counter["max"]])}
+
+    ref = save_function(
+        predict, inputs={"x": np.array([0])}, path=str(tmp_path / "gather.luml")
+    )
+    runtime = Runtime(ref.path)
+    results = await asyncio.gather(
+        *(runtime.compute_async({"x": [0]}, dynamic_attributes={}) for _ in range(4))
+    )
+    assert max(int(r["max"][0]) for r in results) > 1
+
+
+def test_loop_bound_state_survives_sync_calls(tmp_path: Path) -> None:
+    bound: dict[str, Any] = {}
+
+    async def predict(inputs: dict, state: object) -> dict:
+        loop = asyncio.get_running_loop()
+        if "loop" not in bound:
+            bound["loop"], bound["lock"] = loop, asyncio.Lock()
+        assert bound["loop"] is loop
+        async with bound["lock"]:
+            return {"y": inputs["x"]}
+
+    ref = save_function(
+        predict, inputs={"x": np.array([0])}, path=str(tmp_path / "bound.luml")
+    )
+    runtime = Runtime(ref.path)
+    for _ in range(3):
+        assert runtime.compute({"x": [1]}, dynamic_attributes={})["y"].tolist() == [1]
+
+
+def test_background_loop_stops_with_model(tmp_path: Path) -> None:
+    ref = save_function(
+        _add_offset, inputs={"x": np.array([0])}, path=str(tmp_path / "stop.luml")
+    )
+    before = set(threading.enumerate())
+    runtime = Runtime(ref.path)
+    runtime.compute({"x": [1]}, dynamic_attributes={})
+    (thread,) = set(threading.enumerate()) - before
+    assert thread.name == "luml-function-loop"
+    del runtime
+    gc.collect()
+    thread.join(timeout=10)
+    assert not thread.is_alive()
+
+
+def test_tracker_logs_async_function(tmp_path: Path) -> None:
+    tracker = ExperimentTracker(f"sqlite://{tmp_path / 'store'}")
+    with tracker:
+        tracker.start_experiment()
+        ref = tracker.log_model(
+            {"sync": _sync_predict, "async": _add_offset},
+            flavor="function",
+            inputs={"x": np.array([1])},
+        )
+    assert _local_compute(ref.path) == [1]

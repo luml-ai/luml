@@ -1,8 +1,9 @@
+import asyncio
 import inspect
 import json
 import shutil
 import tempfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Coroutine, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from functools import _lru_cache_wrapper, lru_cache, partial
@@ -27,6 +28,9 @@ try:
     import pandas as pd
 except ImportError:  # pragma: no cover - optional dependency
     pd = None
+
+_Predict = Callable[[dict, Any], Mapping[str, Any]]
+_AsyncPredict = Callable[[dict, Any], Coroutine[Any, Any, Mapping[str, Any]]]
 
 
 class _FunctionPickler(cloudpickle.CloudPickler):
@@ -108,8 +112,80 @@ def _add_value(builder: PyfuncBuilder, name: str, value: Any, *, output: bool) -
         add(JSON(name=name, content_type="JSON", dtype=dtype))
 
 
+def _is_async(function: object) -> bool:
+    while isinstance(function, partial):
+        function = function.func
+    return inspect.iscoroutinefunction(function) or inspect.iscoroutinefunction(
+        type(function).__call__
+    )
+
+
+def _split_predict(
+    predict: Any,  # noqa: ANN401
+) -> tuple[_Predict | None, _AsyncPredict | None]:
+    if not isinstance(predict, Mapping):
+        if not callable(predict):
+            raise TypeError(
+                "predict must be callable, a mapping of 'sync'/'async' callables, "
+                "or a PyFunc subclass"
+            )
+        return (None, predict) if _is_async(predict) else (predict, None)
+    if not predict or not set(predict) <= {"sync", "async"}:
+        raise ValueError(
+            "predict mapping keys must be a nonempty subset of 'sync' and 'async'"
+        )
+    if "sync" in predict and (
+        not callable(predict["sync"]) or _is_async(predict["sync"])
+    ):
+        raise TypeError("predict['sync'] must be a sync callable")
+    if "async" in predict and (
+        not callable(predict["async"]) or not _is_async(predict["async"])
+    ):
+        raise TypeError("predict['async'] must be an async callable (async def)")
+    return predict.get("sync"), predict.get("async")
+
+
+def _infer_outputs(
+    predict: _Predict | None,
+    predict_async: _AsyncPredict | None,
+    example: dict[str, Any],
+    state: Any,  # noqa: ANN401
+    executor: ThreadPoolExecutor,
+) -> Mapping[str, Any]:
+    results: list[Any] = []
+    if predict is not None:
+        outputs = predict(example, state)
+        if inspect.isawaitable(outputs):
+            if inspect.iscoroutine(outputs):
+                outputs.close()
+            raise TypeError(
+                "predict returned an awaitable; pass an async function (async def) "
+                "or use the {'async': ...} form"
+            )
+        results.append(outputs)
+    if predict_async is not None:
+        # A fresh loop on a worker thread works whether or not the caller's
+        # thread already runs a loop (notebooks, pytest-asyncio).
+        coroutine = predict_async(example, state)
+        results.append(executor.submit(asyncio.run, coroutine).result())
+    for outputs in results:
+        if not isinstance(outputs, Mapping) or not outputs:
+            raise TypeError(
+                "predict must return a nonempty mapping of output names to values"
+            )
+    if len(results) == 2 and set(results[0]) != set(results[1]):
+        raise ValueError(
+            "sync and async predict must return the same output names, got "
+            f"{sorted(results[0])} and {sorted(results[1])}"
+        )
+    return results[0]
+
+
 def save_function(  # noqa: C901
-    predict: Callable[[dict, Any], Mapping[str, Any]] | type[PyFunc],
+    predict: _Predict
+    | _AsyncPredict
+    | Mapping[str, _Predict | _AsyncPredict]
+    | type[PyFunc],
     inputs: Any = None,  # noqa: ANN401
     path: str | None = None,
     *,
@@ -128,8 +204,11 @@ def save_function(  # noqa: C901
     """Package a Python function or PyFunc subclass as a portable model.
 
     ``predict(inputs, state)`` returns a mapping of output names to values.
-    Optional ``load(context)`` creates state once during warmup; otherwise state
-    is None. It also runs once while saving to infer outputs from the example.
+    It may be sync, async (awaited on the caller's loop by async calls and run
+    on a background loop by sync calls), or ``{"sync": f, "async": g}`` so each
+    call style uses its own implementation.
+    Optional sync ``load(context)`` creates state once during warmup; otherwise
+    state is None. It also runs once while saving to infer outputs from the example.
     ``inputs`` is a DataFrame or mapping of names to numpy arrays for tabular
     data, or a JSON object/pydantic instance for a single ``payload`` input.
     Predict receives the runtime mapping, including ``payload`` for JSON data.
@@ -142,10 +221,11 @@ def save_function(  # noqa: C901
     Other dependency and manifest arguments follow the built-in save functions.
     """
     is_pyfunc = isinstance(predict, type) and issubclass(predict, PyFunc)
-    if not callable(predict):
-        raise TypeError("predict must be callable or a PyFunc subclass")
+    predict_sync, predict_async = (None, None) if is_pyfunc else _split_predict(predict)
     if load is not None and (not callable(load) or is_pyfunc):
         raise TypeError("load must be callable and is only supported with functions")
+    if load is not None and _is_async(load):
+        raise TypeError("load must be a sync function; async load is not supported")
     if kind not in (None, "tabular", "llm"):
         raise ValueError("kind must be 'tabular', 'llm', or None")
     if inputs is None:
@@ -243,7 +323,7 @@ def save_function(  # noqa: C901
         else:
             registered = cloudpickle.list_registry_pickle_by_value()
             modules = set()
-            for function in (predict, load):
+            for function in (predict_sync, predict_async, load):
                 while isinstance(function, partial | _lru_cache_wrapper):
                     function = (
                         function.func
@@ -262,13 +342,15 @@ def save_function(  # noqa: C901
                     cloudpickle.register_pickle_by_value(module)
                 function_path = files / "_luml_function.pkl"
                 with function_path.open("wb") as file:
-                    _FunctionPickler(file).dump((predict, load))
+                    _FunctionPickler(file).dump((predict_sync, predict_async, load))
             finally:
                 for module in added:
                     cloudpickle.unregister_pickle_by_value(module)
             builder.add_file(str(function_path), target_path="_luml_function.pkl")
             state = load(context) if load is not None else None
-            outputs = predict(example, state)
+            outputs = _infer_outputs(
+                predict_sync, predict_async, example, state, executor
+            )
         if not isinstance(outputs, Mapping) or not outputs:
             raise TypeError(
                 "predict must return a nonempty mapping of output names to values"
