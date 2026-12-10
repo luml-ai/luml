@@ -258,7 +258,8 @@ def main() -> None:
     )
     parser.add_argument(
         "--capabilities",
-        default='{"update": {"version": 1}, "memory": {"version": 1}}',
+        default='{"update": {"version": 1}, "memory": {"version": 1}, '
+        '"skills": {"version": 1}, "secrets": {"version": 1}}',
         help="JSON object of versioned capabilities",
     )
     parser.add_argument(

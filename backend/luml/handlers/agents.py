@@ -12,6 +12,7 @@ from luml.infra.agent_gateway import (
 from luml.infra.db import engine
 from luml.infra.exceptions import InsufficientPermissionsError
 from luml.models.auth import AuthAgent
+from luml.repositories.agent_secrets import AgentSecretRepository
 from luml.repositories.agent_work import AgentWorkRepository
 from luml.repositories.agents import AgentRepository
 from luml.schemas.agent import (
@@ -23,6 +24,7 @@ from luml.schemas.agent import (
     AgentSetup,
     AgentUpdateIn,
     AgentWorkToken,
+    SetupSecret,
 )
 from luml.schemas.agent_access import AgentViewer
 from luml.schemas.permissions import Action, Resource
@@ -52,6 +54,7 @@ class AgentHandler:
     _repository: AgentRepository = AgentRepository(engine)
     _work: AgentWorkRepository = AgentWorkRepository(engine)
     _permissions: PermissionsHandler = PermissionsHandler()
+    _secrets: AgentSecretRepository = AgentSecretRepository(engine)
 
     async def authenticate(self, key: str) -> AuthAgent | None:
         key_hash = _key_hash(key)
@@ -83,8 +86,16 @@ class AgentHandler:
             pairing_fingerprint(key_hash).encode("ascii"), pairing.encode()
         )
 
+    async def paired_agent(self, agent: AuthAgent) -> Agent:
+        return await self._repository.get_setup(agent.key_hash)
+
     async def get_setup(self, agent: AuthAgent) -> AgentSetup:
         setup = await self._repository.get_setup(agent.key_hash)
+        setup.skills = await SkillHandler().deliveries(setup.id)
+        setup.secrets = [
+            SetupSecret(name=name, value=value)
+            for name, value in (await self._secrets.deliveries(setup.id)).items()
+        ]
         await update_agent_presence([setup])
         return setup
 

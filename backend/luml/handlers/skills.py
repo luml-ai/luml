@@ -15,8 +15,14 @@ from luml.infra.exceptions import (
 )
 from luml.repositories.agents import AgentRepository
 from luml.repositories.bucket_secrets import BucketSecretRepository
-from luml.repositories.skills import RemovedFiles, SkillRepository, SkillScope
+from luml.repositories.skills import (
+    RemovedFiles,
+    SkillDelivery,
+    SkillRepository,
+    SkillScope,
+)
 from luml.repositories.users import UserRepository
+from luml.schemas.agent import SetupSkill
 from luml.schemas.artifacts import (
     ArtifactCreate,
     ArtifactIn,
@@ -151,6 +157,34 @@ class SkillHandler:
         except Exception:
             # The rows are gone; a file left behind costs storage, not correctness.
             logger.warning("Could not remove skill files", exc_info=True)
+
+    async def deliveries(self, agent_id: UUID) -> list[SetupSkill]:
+        storages: dict[UUID, BaseStorageClient | None] = {}
+
+        async def url(delivery: SkillDelivery) -> str | None:
+            bucket = delivery.bucket_secret_id
+            if bucket is None or delivery.location is None:
+                return None
+            if bucket not in storages:
+                try:
+                    storages[bucket] = await self._storage(bucket)
+                except BucketSecretNotFoundError:
+                    storages[bucket] = None
+            storage = storages[bucket]
+            if storage is None:
+                return None
+            return await storage.get_download_url(delivery.location)
+
+        return [
+            SetupSkill(
+                skill_id=delivery.skill_id,
+                name=delivery.name,
+                version=delivery.version,
+                url=await url(delivery),
+                size=delivery.size,
+            )
+            for delivery in await self.__repository.deliveries(agent_id)
+        ]
 
     async def choose_bucket(
         self, user_id: UUID, organization_id: UUID, bucket_secret_id: UUID

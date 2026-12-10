@@ -144,8 +144,25 @@ class Agent(BaseModel, BaseOrmConfig):
     permissions: list[AgentPermission] = Field(default_factory=list)
 
 
+class SetupSkill(BaseModel):
+    """A skill the agent gets; without `url` the agent keeps the copy it has."""
+
+    skill_id: UUID
+    name: str
+    version: int
+    url: str | None
+    size: int | None
+
+
+class SetupSecret(BaseModel):
+    name: str
+    value: str
+
+
 class AgentSetup(Agent):
     role: str
+    skills: list[SetupSkill] = Field(default_factory=list)
+    secrets: list[SetupSecret] = Field(default_factory=list)
 
 
 class AgentPairingKey(BaseModel):

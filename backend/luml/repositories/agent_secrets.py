@@ -3,11 +3,11 @@ from collections.abc import Collection
 from uuid import UUID
 
 from fastapi import status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from luml.infra.encryption import encrypt
+from luml.infra.encryption import decrypt, encrypt
 from luml.infra.exceptions import ApplicationError, NotFoundError
 from luml.models import AgentOrm, AgentSecretGrantOrm, AgentSecretOrm
 from luml.repositories.base import RepositoryBase, violates
@@ -278,6 +278,32 @@ async def _replace_holders(
 
 
 class AgentSecretRepository(RepositoryBase):
+    async def deliveries(self, agent_id: UUID) -> dict[str, str]:
+        """The names and values the agent gets; the organization's secret wins over
+        an own one of the same name."""
+        async with self._get_session() as session:
+            agent = await session.get(AgentOrm, agent_id)
+            if agent is None or not agent.supports_secrets:
+                return {}
+            granted = select(AgentSecretGrantOrm.secret_id).where(
+                AgentSecretGrantOrm.agent_id == agent_id
+            )
+            rows = await session.execute(
+                select(AgentSecretOrm.name, AgentSecretOrm.value)
+                .where(
+                    or_(
+                        AgentSecretOrm.id.in_(granted),
+                        AgentSecretOrm.agent_id == agent_id,
+                    )
+                )
+                .order_by(AgentSecretOrm.name, AgentSecretOrm.agent_id.nulls_first())
+            )
+            values: dict[str, str] = {}
+            for name, value in rows.tuples():
+                if name not in values:
+                    values[name] = decrypt(value)
+            return values
+
     async def list_organization_secrets(
         self, organization_id: UUID
     ) -> list[OrganizationSecret]:

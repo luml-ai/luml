@@ -55,6 +55,19 @@ class RemovedFiles:
 
 
 @dataclass(frozen=True)
+class SkillDelivery:
+    """A skill an agent gets; `location` is None while its version cannot be
+    downloaded, so the agent keeps the copy it has."""
+
+    skill_id: UUID
+    name: str
+    version: int
+    bucket_secret_id: UUID | None
+    location: str | None
+    size: int | None
+
+
+@dataclass(frozen=True)
 class SkillScope:
     """The skills of the organization, or with `agent_id` the own skills of that
     agent of the organization."""
@@ -523,7 +536,55 @@ async def delete_own_skills(session: AsyncSession, agent: AgentOrm) -> RemovedFi
     return RemovedFiles(agent.bucket_secret_id, await _delete_entries(session, entries))
 
 
+async def _deliveries(session: AsyncSession, agent: AgentOrm) -> list[SkillDelivery]:
+    rows = await session.execute(
+        select(
+            TrackOrm.id,
+            TrackOrm.name,
+            TrackOrm.agent_id,
+            AgentSkillOrm.version,
+            ArtifactOrm.bucket_location,
+            ArtifactOrm.size,
+        )
+        .join(TrackOrm, TrackOrm.id == AgentSkillOrm.track_id)
+        .outerjoin(TrackArtifactOrm, TrackArtifactOrm.id == AgentSkillOrm.entry_id)
+        .outerjoin(
+            ArtifactOrm,
+            and_(
+                ArtifactOrm.id == TrackArtifactOrm.artifact_id,
+                ArtifactOrm.status == ArtifactStatus.UPLOADED,
+            ),
+        )
+        .where(AgentSkillOrm.agent_id == agent.id, AgentSkillOrm.version.is_not(None))
+        .order_by(TrackOrm.name, TrackOrm.agent_id.nulls_first())
+    )
+    organization_bucket = await _bucket(session, SkillScope(agent.organization_id))
+    deliveries: dict[str, SkillDelivery] = {}
+    for skill_id, name, owner_id, version, location, size in rows.tuples():
+        # The organization's skill comes first and wins over an own one of its name.
+        if name in deliveries or version is None:
+            continue
+        deliveries[name] = SkillDelivery(
+            skill_id=skill_id,
+            name=name,
+            version=version,
+            bucket_secret_id=organization_bucket
+            if owner_id is None
+            else agent.bucket_secret_id,
+            location=location,
+            size=size,
+        )
+    return list(deliveries.values())
+
+
 class SkillRepository(RepositoryBase):
+    async def deliveries(self, agent_id: UUID) -> list[SkillDelivery]:
+        async with self._get_session() as session:
+            agent = await session.get(AgentOrm, agent_id)
+            if agent is None or not agent.supports_skills:
+                return []
+            return await _deliveries(session, agent)
+
     async def skills_bucket(self, organization_id: UUID) -> UUID | None:
         return await self.bucket(SkillScope(organization_id))
 
