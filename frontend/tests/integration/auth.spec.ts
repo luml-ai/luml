@@ -37,8 +37,8 @@ test.describe('Auth — Sign in', () => {
       await expect(page.getByRole('link', { name: 'Sign up' })).toBeVisible()
       await expect(page.getByRole('link', { name: 'Forgot password?' })).toBeVisible()
 
-      await expect(page.getByRole('button', { name: /Sign in with Google/i })).toBeVisible()
-      await expect(page.getByRole('button', { name: /Sign in with Microsoft/i })).toBeVisible()
+      await expect(page.getByRole('button', { name: /Continue with Google/i })).toBeVisible()
+      await expect(page.getByRole('button', { name: /Continue with Microsoft/i })).toBeVisible()
     })
   })
 

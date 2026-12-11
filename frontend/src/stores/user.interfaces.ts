@@ -6,4 +6,5 @@ export interface IUser {
   id: string
   has_api_key: boolean
   photo?: string
+  terms_acceptance_required?: boolean
 }

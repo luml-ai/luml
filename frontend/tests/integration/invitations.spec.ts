@@ -91,7 +91,7 @@ test.describe('Invitation links', () => {
         })
       })
       const callback = page.waitForRequest(`**/v1/auth/${provider}/callback**`)
-      await page.getByRole('button', { name: `Sign in with ${label}` }).click()
+      await page.getByRole('button', { name: `Continue with ${label}` }).click()
 
       const params = new URL((await callback).url()).searchParams
       expect(params.get('code')).toBe('oauth-code')

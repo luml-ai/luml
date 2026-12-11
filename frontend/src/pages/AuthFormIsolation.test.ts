@@ -17,6 +17,7 @@ import ChangePasswordPage from './ChangePasswordPage.vue'
 
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({}) }))
 vi.mock('@/stores/user', () => ({ useUserStore: () => ({}) }))
+vi.mock('@/stores/terms', () => ({ useTermsStore: () => ({ terms: null }) }))
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: vi.fn() }),
   useRoute: () => ({ query: {} }),
