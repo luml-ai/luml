@@ -179,6 +179,27 @@ model servers and the SDK is unchanged. No App Platform specs are tracked here.
 References: [Logfire API](https://pydantic.dev/docs/logfire/api/logfire/),
 [OTLP connection settings](https://pydantic.dev/docs/logfire/guides/alternative-clients/).
 
+## Terms of Service acceptance
+
+Off by default. Set `TERMS_VERSION`, `TERMS_URL` and `PRIVACY_POLICY_URL`
+together to turn it on; setting only some of them stops the application at
+startup.
+
+- The sign-in and sign-up pages show a notice with links to both documents.
+- An account created from a page that showed the notice gets a row in
+  `terms_acceptances`: the user, the version, the time and the method `signup`.
+  The web app sends the version it showed; an account created without it, or
+  with another version, gets no row.
+- A signed-in user without a row for the current `TERMS_VERSION` is asked to
+  accept before using the web app. Accepting adds a row with the method
+  `prompt`. This covers accounts created before the feature was turned on and
+  every later version. API keys keep working in the meantime.
+
+`TERMS_VERSION` is a label of your choice, for example the date of the
+published Terms. Change it on the day a new version takes effect and users must
+accept it: every user is then asked at the next visit, and the rows for earlier
+versions are kept. Deleting an account deletes its rows.
+
 ## Authentication rate limits
 
 Sign-in, sign-up, forgot-password, reset-password, and the platform-admin password
