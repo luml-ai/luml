@@ -23,6 +23,7 @@ from luml.models import (
     OrganizationInviteOrm,
     OrganizationMemberOrm,
     OrganizationOrm,
+    TermsAcceptanceOrm,
     TokenBlackListOrm,
     UserOrm,
 )
@@ -49,6 +50,7 @@ from luml.schemas.organization import (
     OrgRole,
     UpdateOrganizationMember,
 )
+from luml.schemas.terms import TermsAcceptanceMethod
 from luml.schemas.user import (
     AuthProvider,
     CreateUser,
@@ -68,6 +70,7 @@ class UserRepository(RepositoryBase, CrudMixin):
     async def create_user(
         self,
         create_user: CreateUser,
+        accepted_terms_version: str | None = None,
     ) -> User:
         async with self._get_session() as session:
             db_user = UserOrm.from_user(create_user)
@@ -76,6 +79,15 @@ class UserRepository(RepositoryBase, CrudMixin):
             await session.flush()
             await session.refresh(db_user)
             user_response = db_user.to_user()
+
+            if accepted_terms_version is not None:
+                session.add(
+                    TermsAcceptanceOrm(
+                        user_id=db_user.id,
+                        version=accepted_terms_version,
+                        method=TermsAcceptanceMethod.SIGNUP,
+                    )
+                )
 
             db_organization = OrganizationOrm(
                 name=generate_organization_name(
@@ -120,6 +132,28 @@ class UserRepository(RepositoryBase, CrudMixin):
         async with self._get_session() as session:
             db_user = await self.get_model(session, UserOrm, user_id)
             return db_user.to_current_user() if db_user else None
+
+    async def accept_terms(
+        self, user_id: UUID, version: str, method: TermsAcceptanceMethod
+    ) -> None:
+        async with self._get_session() as session, session.begin():
+            await session.execute(
+                insert(TermsAcceptanceOrm)
+                .values(user_id=user_id, version=version, method=method)
+                .on_conflict_do_nothing(constraint="uq_terms_acceptances_user_version")
+            )
+
+    async def has_accepted_terms(self, user_id: UUID, version: str) -> bool:
+        async with self._get_session() as session:
+            return (
+                await session.scalar(
+                    select(TermsAcceptanceOrm.id).where(
+                        TermsAcceptanceOrm.user_id == user_id,
+                        TermsAcceptanceOrm.version == version,
+                    )
+                )
+                is not None
+            )
 
     async def get_user_created_before(
         self, email: EmailStr, moment: datetime
