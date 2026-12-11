@@ -247,8 +247,8 @@ def save_xgboost(  # noqa: C901
             dependencies,
             extra_dependencies,
             extra_code_modules,
-            needs_pandas=needs_pandas,
-            framework="xgboost",
+            default_packages=["xgboost", "numpy", "scipy"]
+            + (["pandas"] if needs_pandas else []),
         )
 
         builder.save(path)

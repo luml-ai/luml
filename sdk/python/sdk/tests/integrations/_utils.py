@@ -1,3 +1,4 @@
+import tarfile
 from typing import Any, Literal
 
 from fnnx.envs.uv import UvEnvManager
@@ -13,6 +14,16 @@ def _run(path: str, inputs: dict[str, Any]) -> dict[str, Any]:
     return Runtime(path, handler=StdIOHandler, handler_config=HANDLER_CONFIG).compute(
         inputs, dynamic_attributes={}
     )
+
+
+def _bundled(path: str) -> set[str]:
+    prefix = "variant_artifacts/extra_modules/"
+    with tarfile.open(path) as archive:
+        return {
+            name.removeprefix(prefix)
+            for name in archive.getnames()
+            if name.startswith(prefix) and not name.endswith(".keep")
+        }
 
 
 def _get_preds(out: dict[str, Any], preds_key: list[str]) -> Any:  # noqa: ANN401

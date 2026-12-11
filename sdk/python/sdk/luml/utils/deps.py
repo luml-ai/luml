@@ -2,10 +2,15 @@ import os
 import re
 import site
 import sys
+import sysconfig
+import warnings
 from collections.abc import Iterable
 from importlib.metadata import distributions, version
 from pathlib import Path
-from typing import Final, NamedTuple
+from typing import TYPE_CHECKING, Final, Literal, NamedTuple
+
+if TYPE_CHECKING:
+    from fnnx.extras.builder import PyfuncBuilder
 
 
 class Dependency(NamedTuple):
@@ -220,6 +225,224 @@ def _owning_distribution(
     return file_to_dist.get(_normalized(module_file)) or module_to_dist.get(top_level)
 
 
+def _site_packages() -> set[str]:
+    site_packages: set[str] = set()
+
+    for sp in site.getsitepackages():
+        site_packages.add(sp)
+
+    if hasattr(site, "getusersitepackages"):
+        user_site = site.getusersitepackages()
+        if user_site:
+            site_packages.add(user_site)
+
+    if hasattr(sys, "real_prefix") or (
+        hasattr(sys, "base_prefix") and sys.base_prefix != sys.prefix
+    ):
+        for pattern in [
+            Path(sys.prefix)
+            / "lib"
+            / f"python{sys.version_info.major}.{sys.version_info.minor}"
+            / "site-packages",
+            Path(sys.prefix) / "Lib" / "site-packages",  # Windows
+        ]:
+            if pattern.exists():
+                site_packages.add(str(pattern))
+
+    return site_packages
+
+
+# multiprocessing and joblib load the script again as `__mp_main__`
+_SCRIPT_NAMES: Final = ("__main__", "__mp_main__")
+_LUML_DIR: Final = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + os.sep
+
+
+def _import_root(mod_name: str, mod_path: Path) -> Path | None:
+    if mod_name in _SCRIPT_NAMES:
+        return mod_path
+    top = sys.modules.get(mod_name.split(".")[0])
+    top_file = getattr(top, "__file__", None)
+    top_path = getattr(top, "__path__", None)
+    if top_file is not None:
+        return Path(top_file).parent if top_path is not None else Path(top_file)
+    for entry in top_path or []:
+        if mod_path.is_relative_to(entry):
+            return Path(entry)
+    return None
+
+
+def _local_root(
+    mod_name: str, mod_file: str, cwd: Path, excluded_dirs: list[Path]
+) -> Path | None:
+    """The import root of a module, relative to ``cwd``, if the module is local."""
+    mod_path = Path(mod_file).resolve()
+    if any(mod_path.is_relative_to(directory) for directory in excluded_dirs):
+        return None
+    try:
+        rel_path = mod_path.relative_to(cwd)
+    except ValueError:
+        return None
+    if (
+        rel_path.suffix != ".py"
+        or any(part.startswith(".") for part in rel_path.parts)
+        or "site-packages" in rel_path.parts
+    ):
+        return None
+    root = _import_root(mod_name, Path(mod_file))
+    if root is None:
+        return None
+    # resolve the folders but keep the root's own name: that is what is imported
+    root = root.parent.resolve() / root.name
+    if not root.is_relative_to(cwd) or root == cwd:
+        return None
+    return root.relative_to(cwd)
+
+
+def find_local_modules(include_main: bool = False) -> list[str]:
+    """Import roots of the loaded modules that live under the working directory.
+
+    A root is the top-level package directory or single-file module a module is
+    imported through, so ``src/mypkg/utils.py`` imported as ``mypkg.utils`` yields
+    ``src/mypkg``. Paths are relative to the working directory, sorted, in POSIX
+    form: fnnx splits module paths on ``/``, also on Windows.
+    """
+    site_packages = _site_packages()
+    paths = sysconfig.get_paths()
+    # located, not named: a local module may shadow a standard library name
+    stdlib = [Path(paths[key]).resolve() for key in ("stdlib", "platstdlib")]
+    cwd = Path.cwd().resolve()
+    roots: set[str] = set()
+
+    for mod_name, mod in list(sys.modules.items()):
+        mod_file = getattr(mod, "__file__", None)
+        if mod_file is None or mod_name in sys.builtin_module_names:
+            continue
+        # the SDK is installed at runtime and must not ship itself as local code
+        if mod_name.split(".")[0] == "luml" or (
+            not include_main and mod_name in _SCRIPT_NAMES
+        ):
+            continue
+        if any(str(mod_file).startswith(sp) for sp in site_packages):
+            continue
+        root = _local_root(mod_name, mod_file, cwd, stdlib)
+        if root is not None:
+            roots.add(root.as_posix())
+
+    return sorted(roots)
+
+
+def _loaded_module_files() -> dict[str, tuple[str, Path]]:
+    loaded: dict[str, tuple[str, Path]] = {}
+    for mod_name, mod in list(sys.modules.items()):
+        mod_file = getattr(mod, "__file__", None)
+        if mod_file is not None and mod_name not in _SCRIPT_NAMES:
+            loaded.setdefault(
+                _normalized(os.path.realpath(mod_file)), (mod_name, Path(mod_file))
+            )
+    return loaded
+
+
+def _explicit_module_root(entry: str, loaded: dict[str, tuple[str, Path]]) -> Path:
+    path = Path(os.path.abspath(entry))
+    if not path.exists():
+        raise FileNotFoundError(f"extra_code_modules entry not found: {entry}")
+    module_file = path / "__init__.py" if path.is_dir() else path
+    if not module_file.exists():
+        return path
+    # a loaded module's import name decides, e.g. for a namespace package
+    match = loaded.get(_normalized(os.path.realpath(module_file)))
+    if match is not None and (root := _import_root(*match)) is not None:
+        return Path(os.path.abspath(root))
+    while path.parent != path and (path.parent / "__init__.py").exists():
+        path = path.parent
+    return path
+
+
+def _warn_about_data_files(roots: list[Path]) -> None:
+    found: list[str] = []
+    for root in roots:
+        if not root.is_dir():
+            continue
+        names = sorted(
+            file.relative_to(root).as_posix()
+            for file in root.rglob("*")
+            if file.is_file()
+            and "__pycache__" not in file.relative_to(root).parts
+            and file.suffix not in (".py", ".pyi")
+            and file.name != "py.typed"
+        )
+        if names:
+            found.append(f"{root} ({len(names)} files: {', '.join(names[:3])})")
+    if found:
+        _warn_user("Bundling non-Python files with the local code: " + "; ".join(found))
+
+
+def _warn_user(message: str) -> None:
+    warnings.warn(message, UserWarning, stacklevel=2, skip_file_prefixes=(_LUML_DIR,))
+
+
+def add_local_modules(
+    builder: "PyfuncBuilder",
+    extra_code_modules: list[str] | Literal["auto"] | None,
+    *,
+    include_main: bool = False,
+    exclude: Iterable[str] = (),
+) -> None:
+    """Bundle local code into the artifact's ``extra_modules``.
+
+    ``"auto"`` bundles the import roots of the loaded local modules (see
+    ``find_local_modules``) except the files in ``exclude``. A list names module
+    files or package directories; each is widened to the root it is imported
+    through. Errors are raised before anything is added.
+    """
+    if isinstance(extra_code_modules, str) and extra_code_modules != "auto":
+        raise TypeError(
+            "extra_code_modules must be 'auto', a list of paths, or None, "
+            f"got {extra_code_modules!r}"
+        )
+    if not extra_code_modules:
+        return
+    auto = extra_code_modules == "auto"
+    if auto:
+        cwd = Path.cwd().resolve()
+        excluded = {Path(path).resolve() for path in exclude}
+        roots = [
+            cwd / root
+            for root in find_local_modules(include_main)
+            if (cwd / root).resolve() not in excluded
+        ]
+        _warn_about_data_files(roots)
+    else:
+        loaded = _loaded_module_files()
+        roots = [_explicit_module_root(entry, loaded) for entry in extra_code_modules]
+
+    by_name: dict[str, Path] = {}
+    for root in roots:
+        name = root.stem if root.suffix == ".py" else root.name
+        seen = by_name.setdefault(name, root)
+        if seen.resolve() != root.resolve():
+            hint = (
+                " Pass [] to bundle nothing, or an explicit list that names only "
+                "one of them."
+                if auto
+                else ""
+            )
+            raise ValueError(
+                f"Local modules {seen} and {root} are both imported as {name!r}; "
+                f"they would overwrite each other in the artifact.{hint}"
+            )
+    links = [str(root) for root in by_name.values() if root.is_symlink()]
+    if links:
+        # fnnx stores a link entry without its target
+        _warn_user(
+            "Local modules that are symbolic links will not be importable from the "
+            "artifact: " + ", ".join(links)
+        )
+    for root in by_name.values():
+        # fnnx names the bundled module after the last "/"-separated part
+        builder.add_module(root.as_posix())
+
+
 def find_dependencies() -> tuple[list[str], list[str]]:  # noqa: C901
     module_to_dist: dict[str, str] = {}
     file_to_dist: dict[str, str] = {}
@@ -249,32 +472,8 @@ def find_dependencies() -> tuple[list[str], list[str]]:  # noqa: C901
                         if top_module not in module_to_dist:
                             module_to_dist[top_module] = dist_name
 
-    site_packages: set[str] = set()
-
-    for sp in site.getsitepackages():
-        site_packages.add(sp)
-
-    if hasattr(site, "getusersitepackages"):
-        user_site = site.getusersitepackages()
-        if user_site:
-            site_packages.add(user_site)
-
-    if hasattr(sys, "real_prefix") or (
-        hasattr(sys, "base_prefix") and sys.base_prefix != sys.prefix
-    ):
-        for pattern in [
-            Path(sys.prefix)
-            / "lib"
-            / f"python{sys.version_info.major}.{sys.version_info.minor}"
-            / "site-packages",
-            Path(sys.prefix) / "Lib" / "site-packages",  # Windows
-        ]:
-            if pattern.exists():
-                site_packages.add(str(pattern))
-
-    cwd = Path.cwd()
+    site_packages = _site_packages()
     pip_packages: dict[str, Dependency] = {}
-    local_modules: set[str] = set()
 
     for mod_name, mod in sys.modules.items():
         if mod is None or not hasattr(mod, "__file__") or mod.__file__ is None:
@@ -316,23 +515,12 @@ def find_dependencies() -> tuple[list[str], list[str]]:  # noqa: C901
                     version=pkg_version,
                     marker=marker,
                 )
-        else:
-            try:
-                rel_path = mod_path.relative_to(cwd)
-                if (
-                    rel_path.suffix == ".py"
-                    and not any(part.startswith(".") for part in rel_path.parts)
-                    and "site-packages" not in rel_path.parts
-                ):
-                    local_modules.add(str(rel_path))
-            except ValueError:
-                pass
 
     pip_requirements = sorted(
         dep.to_requirement_string() for dep in pip_packages.values()
     )
 
-    return pip_requirements, sorted(local_modules)
+    return pip_requirements, find_local_modules()
 
 
 def _dep_pattern(name: str) -> re.Pattern:

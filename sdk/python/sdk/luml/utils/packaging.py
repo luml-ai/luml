@@ -4,7 +4,7 @@ import os
 import stat
 import tarfile
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import suppress
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -28,11 +28,8 @@ except ImportError:  # pragma: no cover - optional dependency
     pd = None
 
 
-from luml.utils.deps import find_dependencies
-from luml.utils.imports import (
-    extract_top_level_modules,
-    get_version,
-)
+from luml.utils.deps import add_local_modules, find_dependencies
+from luml.utils.imports import get_version
 
 if TYPE_CHECKING:
     from luml.utils.reference_profile import TaskType
@@ -170,53 +167,25 @@ def add_native_io(
     builder.add_output(JSON(name=output_name, content_type="JSON", dtype="ext::output"))
 
 
-def _get_default_deps(
-    framework: Literal["xgboost", "lightgbm", "catboost"],
-    needs_pandas: bool = False,
-) -> list[str]:
-    deps = [
-        f"{framework}==" + get_version(framework),
-        "numpy==" + get_version("numpy"),
-        "scipy==" + get_version("scipy"),
-    ]
-
-    if framework == "catboost" or needs_pandas:
-        deps.append("pandas==" + get_version("pandas"))
-
-    return deps
-
-
 def add_dependencies(
     builder: PyfuncBuilder,
     dependencies: Literal["default"] | Literal["all"] | list[str],
     extra_dependencies: list[str] | None,
     extra_code_modules: list[str] | Literal["auto"] | None,
-    needs_pandas: bool = False,
-    framework: Literal["xgboost", "lightgbm", "catboost"] = "xgboost",
+    default_packages: list[str],
+    exclude_modules: Iterable[str] = (),
 ) -> None:
-    auto_pip_dependencies: list[str] = []
-    auto_local_dependencies: list[str] = []
-
-    if dependencies == "all" or extra_code_modules == "auto":
-        auto_pip_dependencies, auto_local_dependencies = find_dependencies()
-
     if dependencies == "all":
-        pip_deps = auto_pip_dependencies
+        pip_deps, _ = find_dependencies()
 
     elif dependencies == "default":
-        pip_deps = _get_default_deps(framework=framework, needs_pandas=needs_pandas)
+        pip_deps = [
+            f"{package}=={get_version(package)}" for package in default_packages
+        ]
         builder.add_fnnx_runtime_dependency()
 
     else:  # explicit list
         pip_deps = dependencies
-
-    local_dependencies: list[str] = []
-
-    if extra_code_modules == "auto":
-        local_dependencies.extend(auto_local_dependencies)
-
-    elif isinstance(extra_code_modules, list):
-        local_dependencies.extend(extra_code_modules)
 
     for dep in pip_deps:
         builder.add_runtime_dependency(dep)
@@ -225,10 +194,7 @@ def add_dependencies(
         for dep in extra_dependencies:
             builder.add_runtime_dependency(dep)
 
-    local_dependencies = extract_top_level_modules(local_dependencies)
-
-    for module in local_dependencies:
-        builder.add_module(module)
+    add_local_modules(builder, extra_code_modules, exclude=exclude_modules)
 
 
 def is_sklearn_estimator(obj: object, estimator_cls: type | None) -> bool:

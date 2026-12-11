@@ -18,10 +18,9 @@ from luml.integrations.langgraph.packaging._templates.mermaid import (
     create_mermaid_html,
 )
 from luml.integrations.langgraph.packaging._templates.pyfunc import LangGraphFunc
-from luml.utils.deps import find_dependencies, has_dependency
+from luml.utils.deps import add_local_modules, find_dependencies, has_dependency
 from luml.utils.imports import (
     dyn_import,
-    extract_top_level_modules,
     get_object_path,
     get_version,
 )
@@ -73,28 +72,18 @@ def _add_dependencies(
     extra_dependencies: list[str] | None,
     extra_code_modules: list[str] | Literal["auto"] | None,
 ) -> None:
-    local_dependencies, pip_dependencies = [], []
-    if isinstance(dependencies, str) or extra_code_modules == "auto":
-        auto_pip_dependencies, auto_local_dependencies = find_dependencies()
-
     if isinstance(dependencies, list):
         pip_dependencies = dependencies
     else:
-        pip_dependencies = auto_pip_dependencies
+        pip_dependencies, _ = find_dependencies()
 
     if isinstance(extra_dependencies, list):
         pip_dependencies.extend(extra_dependencies)
 
-    if isinstance(extra_code_modules, list):
-        local_dependencies = extra_code_modules
-    elif extra_code_modules == "auto":
-        local_dependencies = auto_local_dependencies
-
-    local_dependencies = extract_top_level_modules(local_dependencies)
     for dep in pip_dependencies:
         builder.add_runtime_dependency(dep)
-    for module in local_dependencies:
-        builder.add_module(module)
+    # a graph object is imported again at load by `module::name`, even from the script
+    add_local_modules(builder, extra_code_modules, include_main=True)
 
 
 def _add_io(builder: PyfuncBuilder, graph: Pregel) -> None:
