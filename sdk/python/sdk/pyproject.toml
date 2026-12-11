@@ -11,6 +11,7 @@ dependencies = [
     "fnnx>=0.0.8,<0.1.0",
     "pydantic>=2.11.7,<3.0.0",
     "sqlparse>=0.4.4,<1.0.0",
+    "numpy>=2.0.0,<3.0.0",
 ]
 
 [project.urls]
@@ -58,7 +59,6 @@ packages = ["luml"]
 
 [dependency-groups]
 function = [
-    "numpy>=2.0.0,<3.0.0",
     "pandas>=2.0.0,<3.0.0",
     "scikit-learn>=1.8.0",
 ]

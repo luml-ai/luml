@@ -1292,6 +1292,7 @@ source = { editable = "." }
 dependencies = [
     { name = "cloudpickle" },
     { name = "fnnx" },
+    { name = "numpy" },
     { name = "pydantic" },
     { name = "pyfnx-utils" },
     { name = "sqlparse" },
@@ -1355,7 +1356,6 @@ dev = [
     { name = "xgboost" },
 ]
 function = [
-    { name = "numpy" },
     { name = "pandas" },
     { name = "scikit-learn" },
 ]
@@ -1367,6 +1367,7 @@ requires-dist = [
     { name = "fnnx", specifier = ">=0.0.8,<0.1.0" },
     { name = "luml-api", marker = "extra == 'flow'", editable = "../api" },
     { name = "luml-relay", extras = ["luml"], marker = "extra == 'flow'", editable = "../../../relay" },
+    { name = "numpy", specifier = ">=2.0.0,<3.0.0" },
     { name = "openai", marker = "extra == 'llm'", specifier = ">=1.0.0,<3.0.0" },
     { name = "opentelemetry-api", marker = "extra == 'tracing'", specifier = ">=1.36.0" },
     { name = "opentelemetry-instrumentation-openai", marker = "extra == 'tracing'", specifier = ">=0.44.1" },
@@ -1414,7 +1415,6 @@ dev = [
     { name = "xgboost", specifier = ">=3.2.0" },
 ]
 function = [
-    { name = "numpy", specifier = ">=2.0.0,<3.0.0" },
     { name = "pandas", specifier = ">=2.0.0,<3.0.0" },
     { name = "scikit-learn", specifier = ">=1.8.0" },
 ]

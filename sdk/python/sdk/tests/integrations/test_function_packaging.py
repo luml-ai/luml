@@ -3,12 +3,14 @@ import gc
 import importlib.util
 import json
 import os
+import re
 import sys
 import tarfile
 import threading
 import warnings
 from datetime import UTC, datetime
 from functools import lru_cache, partial
+from importlib.metadata import requires
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -34,6 +36,11 @@ def _archive_json(path: str, member: str) -> dict:
         file = archive.extractfile(member)
         assert file is not None
         return json.load(file)
+
+
+def test_numpy_is_a_core_dependency() -> None:
+    core = [r for r in requires("luml_sdk") or [] if "extra ==" not in r]
+    assert any(re.match(r"numpy\b", r) for r in core)
 
 
 def test_script_is_not_imported_in_fresh_environment(
