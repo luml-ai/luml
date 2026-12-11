@@ -84,6 +84,10 @@ running the function once on the example while saving. Return a mapping of
 output names to arrays, JSON values or pydantic objects; a pydantic object is
 returned as JSON.
 
+A plain JSON example becomes a strict schema: every key in it is required, and
+each type is taken from the example value. Use a pydantic model when a field is
+optional or can be null.
+
 For initialization, pass `load(context)`. It runs once at runtime warmup and
 returns the `state` passed to each `predict(inputs, state)` call. Without it,
 `state` is `None`. Saving also calls `load` once to infer the output schema.

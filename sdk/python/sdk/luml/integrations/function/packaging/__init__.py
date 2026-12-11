@@ -227,7 +227,9 @@ def save_function(  # noqa: C901
     Third-party packages need ``extra_dependencies``.
     A PyFunc subclass keeps its usual warmup/compute contract and its whole
     source file is copied. ``load`` cannot be supplied with a PyFunc subclass.
-    Environment variables declare runtime secret names; values are never read.
+    ``artifacts`` maps names to local files that ``load`` reads with
+    ``context.get_filepath(name)``. ``kind`` tags the model as tabular or llm.
+    ``env_vars`` lists runtime secret names; values are never read.
     Other dependency and manifest arguments follow the built-in save functions.
     """
     is_pyfunc = isinstance(predict, type) and issubclass(predict, PyFunc)

@@ -803,7 +803,8 @@ class ExperimentTracker:
             flavor (str | None): Serialization flavor (e.g. ``"sklearn"``,
                 ``"xgboost"``). Auto-detected from the model's module if not
                 provided. Supported flavors: sklearn, xgboost, lightgbm, catboost,
-                langgraph.
+                langgraph, function. A Python function is never auto-detected:
+                pass ``flavor="function"``.
             inputs (Any): Sample input data used for model signature inference.
                 Required by ``sklearn``, optional for ``xgboost`` and ``lightgbm``,
                 and not used by ``catboost`` or ``langgraph``.
