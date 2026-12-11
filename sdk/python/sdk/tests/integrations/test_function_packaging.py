@@ -511,6 +511,17 @@ def test_invalid_predict_forms_are_rejected(
     assert not (tmp_path / "bad.luml").exists()
 
 
+def test_env_vars_string_is_rejected(tmp_path: Path) -> None:
+    with pytest.raises(TypeError, match="env_vars must be a list of names"):
+        save_function(
+            _sync_predict,
+            inputs={"x": np.array([1])},
+            env_vars="TOKEN",
+            path=str(tmp_path / "bad.luml"),
+        )
+    assert not (tmp_path / "bad.luml").exists()
+
+
 def test_async_load_is_rejected_before_running(tmp_path: Path) -> None:
     calls: list[str] = []
 

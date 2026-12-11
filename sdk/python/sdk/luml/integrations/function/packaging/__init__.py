@@ -238,6 +238,8 @@ def save_function(  # noqa: C901
         raise TypeError("load must be a sync function; async load is not supported")
     if kind not in (None, "tabular", "llm"):
         raise ValueError("kind must be 'tabular', 'llm', or None")
+    if isinstance(env_vars, str):
+        raise TypeError("env_vars must be a list of names, got a string")
     if inputs is None:
         raise ValueError("inputs is required to infer the model schema")
     if outputs is not None and (not isinstance(outputs, Mapping) or not outputs):
