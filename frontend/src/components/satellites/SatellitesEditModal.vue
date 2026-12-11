@@ -59,7 +59,6 @@ import { satellitesResolver } from '@/utils/forms/resolvers'
 import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
 import { useSatellitesStore } from '@/stores/satellites'
 import { useOrbitsStore } from '@/stores/orbits'
-import { useOrganizationStore } from '@/stores/organization'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import { useRoute } from 'vue-router'
 import SatelliteDelete from './SatelliteDelete.vue'
@@ -76,7 +75,6 @@ const toast = useToast()
 const route = useRoute()
 const satellitesStore = useSatellitesStore()
 const orbitsStore = useOrbitsStore()
-const organizationStore = useOrganizationStore()
 const canDelete = computed(
   () => !!orbitsStore.getCurrentOrbitPermissions?.satellite?.includes(PermissionEnum.delete),
 )
@@ -120,9 +118,8 @@ const footerActions = computed<FooterActions>(() => {
         label: 'Save changes',
         type: 'submit',
         form: 'satellitesEditForm',
-        disabled: loading.value || !!organizationStore.readOnlyReason,
+        disabled: loading.value,
       },
-      tooltip: organizationStore.readOnlyReason,
     },
   }
 })

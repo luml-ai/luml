@@ -143,13 +143,13 @@ describe('CollectionEditor in a read-only organization', () => {
     return found
   }
 
-  it('disables saving with the reason and keeps deletion', () => {
+  it('keeps saving and deletion available', () => {
     organization.readOnlyReason = 'The organization is read-only'
     const wrapper = mountWithFooter()
 
     const save = button(wrapper, 'Save changes')
-    expect(save.attributes()).toHaveProperty('disabled')
-    expect(save.attributes('data-tooltip')).toBe('The organization is read-only')
+    expect(save.attributes()).not.toHaveProperty('disabled')
+    expect(save.attributes('data-tooltip')).toBeUndefined()
     expect(button(wrapper, 'Delete collection').attributes()).not.toHaveProperty('disabled')
   })
 

@@ -19,8 +19,7 @@
         </div>
         <ToggleSwitch
           :model-value="relay.status === RelayStatusEnum.draining"
-          :disabled="loading || !!organizationStore.readOnlyReason"
-          v-tooltip.top="organizationStore.readOnlyReason"
+          :disabled="loading"
           @update:model-value="setDraining"
         />
       </div>
@@ -97,9 +96,8 @@ const footerActions = computed<FooterActions>(() => ({
       type: 'submit',
       form: 'relaySettingsForm',
       loading: loading.value,
-      disabled: loading.value || !!organizationStore.readOnlyReason,
+      disabled: loading.value,
     },
-    tooltip: organizationStore.readOnlyReason,
   },
 }))
 

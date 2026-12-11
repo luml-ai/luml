@@ -51,7 +51,7 @@ const saveBlocker = computed(() => {
   return count > 0 ? `${count} artifacts are not connected — connect or remove them` : null
 })
 const readOnlySaveReason = computed(() =>
-  lineageStore.hasOnlyRemovals ? null : organizationStore.readOnlyReason,
+  lineageStore.addsLinks ? organizationStore.readOnlyReason : null,
 )
 const saveTooltip = computed(() => {
   return readOnlySaveReason.value ?? saveBlocker.value ?? `${isMac ? '⌘' : 'Ctrl'}+S`
@@ -61,7 +61,7 @@ async function onSave() {
   if (readOnlySaveReason.value) return
   saveLoading.value = true
   try {
-    await lineageStore.save({ removalsOnly: !!organizationStore.readOnlyReason })
+    await lineageStore.save()
   } catch (error) {
     toast.add(simpleErrorToast(getErrorMessage(error)))
   } finally {

@@ -2,14 +2,7 @@
   <div class="info">
     <Avatar size="large" :label="avatarLabel" class="avatar" />
     <div class="name">{{ organizationStore.currentOrganization?.name }}</div>
-    <Button
-      severity="secondary"
-      variant="text"
-      :disabled="!!organizationStore.readOnlyReason"
-      v-tooltip.top="organizationStore.readOnlyReason"
-      @click="visible = true"
-      class="edit-button"
-    >
+    <Button severity="secondary" variant="text" @click="visible = true" class="edit-button">
       <template #icon>
         <PenLine :size="14" />
       </template>

@@ -57,18 +57,8 @@ export function buildLineageBatch(
   }
 }
 
-export function removalOnlyLineageBatch(
-  loaded: HistorySnapshot,
-  current: HistorySnapshot,
-): LineageBatchIn | null {
-  const batch = buildLineageBatch(loaded, current)
-  if (batch.create.length > 0 || batch.delete.length === 0) return null
-  const loadedPositions = new Map(loaded.nodes.map((node) => [node.id, node.position]))
-  const unmoved = current.nodes.every((node) => {
-    const position = loadedPositions.get(node.id)
-    return position?.x === node.position.x && position?.y === node.position.y
-  })
-  return unmoved ? { create: [], delete: batch.delete, positions: [] } : null
+export function addsLineageLinks(loaded: HistorySnapshot, current: HistorySnapshot): boolean {
+  return buildLineageBatch(loaded, current).create.length > 0
 }
 
 export function isEmptyLineageBatch(batch: LineageBatchIn): boolean {

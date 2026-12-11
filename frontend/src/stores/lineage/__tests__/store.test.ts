@@ -437,28 +437,11 @@ describe('lineage store', () => {
     )
   })
 
-  it('saves only the removed connections when asked to keep to removals', async () => {
-    apiMocks.getGraph.mockResolvedValue(connectedGraph())
-    apiMocks.applyChanges.mockResolvedValue({ created: [], deleted: [] })
-    const store = useLineageStore()
-    await store.load()
-    expect(store.hasOnlyRemovals).toBe(false)
-
-    store.unlinkArtifact('node-output')
-    expect(store.hasOnlyRemovals).toBe(true)
-    await store.save({ removalsOnly: true })
-
-    expect(apiMocks.applyChanges).toHaveBeenCalledWith('org', 'orbit', {
-      create: [],
-      delete: ['edge-output'],
-      positions: [],
-    })
-  })
-
-  it('refuses to save moves or additions when asked to keep to removals', async () => {
+  it('tells moves and removals apart from new connections', async () => {
     apiMocks.getGraph.mockResolvedValue(connectedGraph())
     const store = useLineageStore()
     await store.load()
+    expect(store.addsLinks).toBe(false)
 
     const model = flow().nodes.value.find(
       (node) => (node as { id: string }).id === 'node-model',
@@ -467,17 +450,11 @@ describe('lineage store', () => {
     flow().nodeChangeHandlers[0]([{ type: 'position' }])
     store.unlinkArtifact('node-output')
     expect(store.hasEdits).toBe(true)
-    expect(store.hasOnlyRemovals).toBe(false)
-
-    await expect(store.save({ removalsOnly: true })).rejects.toThrow(
-      'Only removed connections can be saved.',
-    )
-    expect(apiMocks.applyChanges).not.toHaveBeenCalled()
-    expect(store.isSaving).toBe(false)
+    expect(store.addsLinks).toBe(false)
 
     store.addArtifact(artifact('dataset', 'datasets', 'Datasets'))
     flow().connectHandlers[0]({ source: 'artifact:dataset', target: 'node-model' })
-    expect(store.hasOnlyRemovals).toBe(false)
+    expect(store.addsLinks).toBe(true)
   })
 
   it('records moving, reset positions, unlink, and undo as edits', async () => {

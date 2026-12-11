@@ -6,7 +6,7 @@ import type {
   LineageCanvasNode,
   LineageNodeData,
 } from '@/components/lineage/lineage.interface'
-import { buildLineageBatch, isEmptyLineageBatch, removalOnlyLineageBatch } from '../diff'
+import { addsLineageLinks, buildLineageBatch, isEmptyLineageBatch } from '../diff'
 
 function node(
   id: string,
@@ -133,7 +133,7 @@ describe('buildLineageBatch', () => {
   })
 })
 
-describe('removalOnlyLineageBatch', () => {
+describe('addsLineageLinks', () => {
   const a = node('node-a', 'node-a', 'a', 0, 0, 'main')
   const b = node('node-b', 'node-b', 'b', 320, 0)
   const c = node('node-c', 'node-c', 'c', -320, 0)
@@ -141,28 +141,26 @@ describe('removalOnlyLineageBatch', () => {
   const edgeCA: Edge = { id: 'edge-c-a', source: 'node-c', target: 'node-a' }
   const loaded = state([a, b, c], [edgeAB, edgeCA])
 
-  it('keeps only the deletions when connections are removed and nothing moved', () => {
-    expect(removalOnlyLineageBatch(loaded, state([a, c], [edgeCA]))).toEqual({
-      create: [],
-      delete: ['edge-a-b'],
-      positions: [],
-    })
+  it('is false for removed connections, moved nodes and no changes', () => {
+    const removed = state([a, c], [edgeCA])
+    const moved = state([{ ...a, position: { x: 5, y: 7 } }, b, c], [edgeAB, edgeCA])
+
+    expect(addsLineageLinks(loaded, removed)).toBe(false)
+    expect(addsLineageLinks(loaded, moved)).toBe(false)
+    expect(addsLineageLinks(loaded, loaded)).toBe(false)
   })
 
-  it('returns null when a node moved, a connection was added, or nothing was removed', () => {
-    const moved = state([{ ...a, position: { x: 5, y: 7 } }, c], [edgeCA])
+  it('is true for an added connection and a replaced artifact', () => {
     const added = state(
       [a, b, c],
-      [edgeAB, { id: 'draft-edge', source: 'node-c', target: 'node-b' }],
+      [edgeAB, edgeCA, { id: 'draft-edge', source: 'node-c', target: 'node-b' }],
     )
     const replaced = state(
       [a, node('artifact:d', null, 'd', 320, 0), c],
       [{ id: 'edge-a-b', source: 'node-a', target: 'artifact:d' }, edgeCA],
     )
 
-    expect(removalOnlyLineageBatch(loaded, moved)).toBeNull()
-    expect(removalOnlyLineageBatch(loaded, added)).toBeNull()
-    expect(removalOnlyLineageBatch(loaded, replaced)).toBeNull()
-    expect(removalOnlyLineageBatch(loaded, loaded)).toBeNull()
+    expect(addsLineageLinks(loaded, added)).toBe(true)
+    expect(addsLineageLinks(loaded, replaced)).toBe(true)
   })
 })
