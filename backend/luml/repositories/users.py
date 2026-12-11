@@ -36,6 +36,7 @@ from luml.repositories.base import (
 )
 from luml.repositories.limits import (
     OrganizationResource,
+    organization_usage_query,
     registered_limit_usage,
     reserve_organization_slot,
     reserve_user_membership_slot,
@@ -533,8 +534,13 @@ class UserRepository(RepositoryBase, CrudMixin):
             details.total_satellites = sum(
                 orbit.total_satellites for orbit in db_organization.orbits
             )
-            details.total_artifacts = sum(
-                orbit.total_artifacts for orbit in db_organization.orbits
+            details.total_artifacts = (
+                await session.scalar(
+                    organization_usage_query(
+                        OrganizationResource.ARTIFACTS, organization_id
+                    )
+                )
+                or 0
             )
             details.members_by_role = get_members_roles_count(db_organization.members)
 

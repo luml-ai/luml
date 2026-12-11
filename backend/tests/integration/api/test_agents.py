@@ -28,6 +28,7 @@ from luml.handlers.bucket_secrets import BucketSecretHandler
 from luml.handlers.organizations import OrganizationHandler
 from luml.handlers.permissions import PermissionsHandler
 from luml.handlers.relay_worker import RelayWorkerHandler
+from luml.handlers.skills import SkillHandler
 from luml.infra.encryption import encrypt
 from luml.infra.exceptions import NotFoundError
 from luml.models import (
@@ -40,12 +41,14 @@ from luml.models import (
 )
 from luml.repositories import agent_messages
 from luml.repositories.agent_messages import AgentMessageQueue, MessageType
+from luml.repositories.agent_secrets import AgentSecretRepository
 from luml.repositories.agent_work import AgentWorkRepository
 from luml.repositories.agents import AgentRepository
 from luml.repositories.base import RepositoryBase
 from luml.repositories.bucket_secrets import BucketSecretRepository
 from luml.repositories.orbits import OrbitRepository
 from luml.repositories.relays import RelayRepository
+from luml.repositories.skills import SkillRepository
 from luml.repositories.token_blacklist import TokenBlackListRepository
 from luml.repositories.users import UserRepository
 from luml.schemas.agent_message import MessageOutcome
@@ -89,6 +92,8 @@ ADMIN_PERMISSIONS = [
     "edit",
     "role",
     "memory",
+    "own_skills",
+    "own_secrets",
     "pair",
     "update_client",
     "orbits",
@@ -109,6 +114,10 @@ def app(
     data = seeded_organization
     users = UserRepository(data.engine)
     monkeypatch.setattr(AgentHandler, "_repository", AgentRepository(data.engine))
+    monkeypatch.setattr(AgentHandler, "_secrets", AgentSecretRepository(data.engine))
+    monkeypatch.setattr(
+        SkillHandler, "_SkillHandler__repository", SkillRepository(data.engine)
+    )
     monkeypatch.setattr(agent_api, "message_queue", AgentMessageQueue(data.engine))
     monkeypatch.setattr(
         BucketSecretHandler,
@@ -484,6 +493,8 @@ async def test_worker_key_is_scoped_and_declarations_are_validated(
     assert (await client.get("/agents/v1/setup", headers=worker)).json() == {
         **agent,
         "role": "",
+        "skills": [],
+        "secrets": [],
     }
     assert (await client.get("/agents/v1/gateway", headers=worker)).status_code == 204
     assert (await client.post(poll, headers=worker)).status_code == 204

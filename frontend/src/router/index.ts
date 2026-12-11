@@ -280,6 +280,11 @@ const router = createRouter({
               component: () => import('../pages/collection/artifact/AttachmentsView.vue'),
             },
             {
+              path: 'files',
+              name: 'artifact-files',
+              component: () => import('../pages/collection/artifact/FilesView.vue'),
+            },
+            {
               path: 'lineage',
               name: 'lineage',
               component: () => import('../pages/collection/artifact/LineageView.vue'),
@@ -345,6 +350,66 @@ const router = createRouter({
           path: 'relays',
           name: 'organization-relays',
           component: () => import('../components/organizations/relays/OrganizationRelays.vue'),
+        },
+        {
+          path: 'skills',
+          name: 'organization-skills',
+          component: () => import('../components/organizations/OrganizationSkills.vue'),
+        },
+        {
+          path: 'secrets',
+          name: 'organization-secrets',
+          component: () => import('../components/organizations/OrganizationSecrets.vue'),
+        },
+      ],
+    },
+    {
+      path: '/organization/:organizationId/skills/:skillId',
+      name: 'organization-skill',
+      component: () => import('../pages/organization/SkillPage.vue'),
+      props: true,
+      meta: { requireAuth: true, sidebarRoute: 'organization' },
+    },
+    {
+      path: '/organization/:organizationId/skills/:skillId/versions/:versionId',
+      component: () => import('../pages/organization/SkillVersionPage.vue'),
+      props: true,
+      meta: { requireAuth: true, sidebarRoute: 'organization' },
+      children: [
+        {
+          path: '',
+          name: 'organization-skill-version',
+          component: () => import('../pages/organization/SkillVersionOverview.vue'),
+        },
+        {
+          path: 'files',
+          name: 'organization-skill-version-files',
+          component: () => import('../pages/organization/SkillVersionFiles.vue'),
+        },
+      ],
+    },
+    {
+      path: '/organization/:organizationId/agent/:agentId/skills/:skillId',
+      name: 'agent-own-skill',
+      component: () => import('../pages/organization/SkillPage.vue'),
+      props: true,
+      meta: { requireAuth: true, sidebarRoute: 'organization' },
+    },
+    {
+      path: '/organization/:organizationId/agent/:agentId/skills/:skillId/versions/:versionId',
+      component: () => import('../pages/organization/SkillVersionPage.vue'),
+      props: true,
+      meta: { requireAuth: true, sidebarRoute: 'organization' },
+      children: [
+        {
+          path: '',
+          name: 'agent-own-skill-version',
+          component: () => import('../pages/organization/SkillVersionOverview.vue'),
+        },
+        {
+          path: 'files',
+          name: 'agent-own-skill-version-files',
+          component: () => import('../pages/organization/SkillVersionFiles.vue'),
         },
       ],
     },

@@ -22,7 +22,16 @@ type AgentColor = Literal["blue", "pink", "gold"]
 type AgentStatus = Literal["not_paired", "online", "offline", "retired"]
 type AgentLevel = Literal["organization", "orbit", "personal"]
 type AgentPermission = Literal[
-    "edit", "role", "memory", "pair", "update_client", "orbits", "retire", "delete"
+    "edit",
+    "role",
+    "memory",
+    "own_skills",
+    "own_secrets",
+    "pair",
+    "update_client",
+    "orbits",
+    "retire",
+    "delete",
 ]
 type AgentName = Annotated[
     str,
@@ -135,8 +144,25 @@ class Agent(BaseModel, BaseOrmConfig):
     permissions: list[AgentPermission] = Field(default_factory=list)
 
 
+class SetupSkill(BaseModel):
+    """A skill the agent gets; without `url` the agent keeps the copy it has."""
+
+    skill_id: UUID
+    name: str
+    version: int
+    url: str | None
+    size: int | None
+
+
+class SetupSecret(BaseModel):
+    name: str
+    value: str
+
+
 class AgentSetup(Agent):
     role: str
+    skills: list[SetupSkill] = Field(default_factory=list)
+    secrets: list[SetupSecret] = Field(default_factory=list)
 
 
 class AgentPairingKey(BaseModel):

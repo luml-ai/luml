@@ -14,6 +14,7 @@ import httpx2
 from luml_prisma._launch import diagnostic
 from luml_prisma.harness import MockHarness
 from luml_prisma.memory import transfer_memory
+from luml_prisma.skills import SkillStore, listed_secrets, listed_skills
 from luml_prisma.updates import update_client
 
 OFFLINE_AFTER_SECONDS = 120
@@ -101,6 +102,8 @@ class MessageQueue:
         self.interval = interval
         self.last_contact: float = time.time()
         self.setup_lock = asyncio.Lock()
+        self.skills = SkillStore(harness.memory.parent / "skills")
+        self.skills_pending = False
         self.handlers: dict[str, MessageHandler] = {"setup changed": self.setup_changed}
         if harness.capabilities.get("update", {}).get("version") == 1:
             self.handlers["update"] = self.update
@@ -139,7 +142,15 @@ class MessageQueue:
             setup = json_payload(response)
             if not isinstance(setup, dict):
                 raise httpx2.RemoteProtocolError("Expected a setup object")
+            try:
+                skills = listed_skills(setup.pop("skills", []))
+                secrets = listed_secrets(setup.pop("secrets", []))
+            except ValueError as exc:
+                raise httpx2.RemoteProtocolError(str(exc)) from None
+            folders, self.skills_pending = await self.skills.sync(skills)
             self.harness.setup = setup
+            self.harness.skills = folders
+            self.harness.secrets = secrets
             self.last_contact = requested_at
 
     async def setup_changed(self, harness: MockHarness, message: Message) -> None:
@@ -161,7 +172,11 @@ class MessageQueue:
         check_response(response)
         # Wall time includes machine suspension even when the monotonic clock pauses.
         now = time.time()
-        if not 0 <= now - self.last_contact < OFFLINE_AFTER_SECONDS:
+        # A skill that could not be downloaded is fetched again with a new URL.
+        if (
+            self.skills_pending
+            or not 0 <= now - self.last_contact < OFFLINE_AFTER_SECONDS
+        ):
             await self.fetch_setup()
         else:
             self.last_contact = now

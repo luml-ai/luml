@@ -43,7 +43,7 @@
           </div>
         </div>
       </div>
-      <div class="details__item">
+      <div v-if="inRegistry" class="details__item">
         <div class="details__label">Deployments</div>
         <div class="details__value">
           <div v-if="artifact.deployments?.length">
@@ -62,7 +62,7 @@
           <span v-else>-</span>
         </div>
       </div>
-      <div class="details__item">
+      <div v-if="inRegistry" class="details__item">
         <div class="details__label">Collection</div>
         <div class="details__value">
           <RouterLink v-if="collectionName" :to="collectionRoute" class="link">
@@ -99,7 +99,7 @@
         <div class="details__label">{{ metric }}</div>
         <div class="details__value">{{ value }}</div>
       </div>
-      <ArtifactTracks :tracks="artifact.tracks ?? []" />
+      <ArtifactTracks v-if="inRegistry" :tracks="artifact.tracks ?? []" />
     </div>
   </div>
   <ModelManifestModal
@@ -123,9 +123,11 @@ interface Props {
   artifact: ArtifactListed & Partial<Pick<Artifact, 'manifest'>>
   /** Adds the "Manifest: Show" row; the details panel of the design has none. */
   withManifest?: boolean
+  /** Off for an artifact outside an orbit: no deployments, collection or tracks. */
+  inRegistry?: boolean
 }
 
-const props = withDefaults(defineProps<Props>(), { withManifest: false })
+const props = withDefaults(defineProps<Props>(), { withManifest: false, inRegistry: true })
 const route = useRoute()
 
 const manifestVisible = ref(false)

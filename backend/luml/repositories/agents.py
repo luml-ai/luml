@@ -31,6 +31,7 @@ from luml.repositories.agent_access import (
 from luml.repositories.agent_messages import cancel_memory_operation, stage_message
 from luml.repositories.base import RepositoryBase
 from luml.repositories.limits import reserve_registered_organization_slot
+from luml.repositories.skills import RemovedFiles, delete_own_skills
 from luml.schemas.agent import (
     Agent,
     AgentCreateIn,
@@ -237,13 +238,15 @@ class AgentRepository(RepositoryBase):
             await _retire(session, agent)
             return Agent.model_validate(agent)
 
-    async def delete(self, organization_id: UUID, agent_id: UUID) -> None:
+    async def delete(self, organization_id: UUID, agent_id: UUID) -> RemovedFiles:
         async with self._get_session() as session, session.begin():
             agent = await organization_agent(
                 session, organization_id, agent_id, lock=True
             )
             await cancel_memory_operation(session, agent)
+            removed = await delete_own_skills(session, agent)
             await session.delete(agent)
+            return removed
 
     async def list_agents(self, organization_id: UUID) -> list[Agent]:
         async with self._get_session() as session:

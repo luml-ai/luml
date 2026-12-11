@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     UUID,
+    CheckConstraint,
     ForeignKey,
     Index,
     Integer,
@@ -76,14 +77,48 @@ class TrackArtifactOrm(TimestampMixin, Base):
 
 class TrackOrm(AgentAuthorMixin, TimestampMixin, Base):
     __tablename__ = "tracks"
+    __table_args__ = (
+        CheckConstraint(
+            "num_nonnulls(orbit_id, organization_id, agent_id) = 1",
+            name="tracks_scope",
+        ),
+        Index(
+            "uq_tracks_organization_id_name",
+            "organization_id",
+            "name",
+            unique=True,
+            postgresql_where=text("organization_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_tracks_agent_id_name",
+            "agent_id",
+            "name",
+            unique=True,
+            postgresql_where=text("agent_id IS NOT NULL"),
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid7
     )
-    orbit_id: Mapped[uuid.UUID] = mapped_column(
+    orbit_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("orbits.id", ondelete="CASCADE"),
-        nullable=False,
+        nullable=True,
+        index=True,
+    )
+    # Set, in place of orbit_id, on a skill of the organization.
+    organization_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    # Set, in place of orbit_id, on an own skill of an agent.
+    agent_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("agents.id", ondelete="CASCADE"),
+        nullable=True,
         index=True,
     )
     name: Mapped[str] = mapped_column(String, nullable=False)
@@ -92,7 +127,7 @@ class TrackOrm(AgentAuthorMixin, TimestampMixin, Base):
     tags: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True, default=list)
     next_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
 
-    orbit: Mapped[OrbitOrm] = relationship(
+    orbit: Mapped[OrbitOrm | None] = relationship(
         "OrbitOrm", back_populates="tracks", lazy="selectin"
     )
     entries: Mapped[list[TrackArtifactOrm]] = relationship(

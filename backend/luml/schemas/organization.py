@@ -165,6 +165,7 @@ class OrganizationDetails(Organization):
     total_artifacts: int = 0
     members_by_role: dict[str, int] = Field(default_factory=dict)
     permissions: dict[str, Any] | None = None
+    skills_bucket_secret_id: UUID | None = None
 
 
 class OwnershipTransfer(BaseModel, BaseOrmConfig):

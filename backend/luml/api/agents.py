@@ -84,7 +84,8 @@ async def pair(request: Request, declaration: AgentDeclaration) -> Agent:
 
 
 @agent_worker_router.get("/setup")
-async def setup(request: Request) -> AgentSetup:
+async def setup(request: Request, response: Response) -> AgentSetup:
+    response.headers["Cache-Control"] = "no-store"
     return await agent_handler.get_setup(request.user)
 
 
@@ -94,7 +95,7 @@ async def setup(request: Request) -> AgentSetup:
     responses={204: {"description": "Polling only"}},
 )
 async def gateway(request: Request, response: Response) -> GatewayConnection | Response:
-    agent = await agent_handler.get_setup(request.user)
+    agent = await agent_handler.paired_agent(request.user)
     connection = gateway_connection(
         agent.id, agent.organization_id, request.user.key_hash
     )

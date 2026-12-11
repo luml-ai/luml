@@ -14,11 +14,13 @@ from luml.api.orbits.orbit_tracks import (
 )
 from luml.api.orbits.orbits import organization_orbits_router
 from luml.api.orbits.orbits_members import orbit_members_router
+from luml.api.organization.organization_agent_secrets import agent_secrets_router
 from luml.api.organization.organization_agents import agents_router
 from luml.api.organization.organization_bucket_secrets import bucket_secrets_router
 from luml.api.organization.organization_invites import invites_router
 from luml.api.organization.organization_members import members_router
 from luml.api.organization.organization_relays import relays_router
+from luml.api.organization.organization_skills import skills_router
 from luml.infra.dependencies import orbit_work_context
 
 organization_all_routers = APIRouter(
@@ -33,6 +35,8 @@ organization_all_routers.include_router(organization_orbits_router)
 organization_all_routers.include_router(orbit_members_router)
 organization_all_routers.include_router(bucket_secrets_router)
 organization_all_routers.include_router(relays_router)
+organization_all_routers.include_router(skills_router)
+organization_all_routers.include_router(agent_secrets_router)
 organization_all_routers.include_router(collections_router)
 organization_all_routers.include_router(artifacts_router)
 organization_all_routers.include_router(lineage_router)

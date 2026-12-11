@@ -5,6 +5,7 @@ import { initPrimeVue } from '../src/lib/primevue'
 import { vueRouter } from 'storybook-vue3-router'
 import '../src/assets/main.css'
 import '../src/assets/tables.css'
+import '@luml/attachments/style.css'
 
 if (typeof window !== 'undefined') {
   window.axios = {

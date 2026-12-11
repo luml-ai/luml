@@ -164,7 +164,7 @@ class TestTrackRepository:
         )
 
         updated = await repository.update_track(
-            track.id, TrackUpdate(name="updated-name"), orbit_id=track.orbit_id
+            track.id, TrackUpdate(name="updated-name"), orbit_id=seeded_orbit.orbit.id
         )
 
         assert updated is not None
@@ -185,7 +185,7 @@ class TestTrackRepository:
         fetched = await repository.get_track(track.id)
         assert fetched is not None
 
-        await repository.delete_track(track.id, orbit_id=track.orbit_id)
+        await repository.delete_track(track.id, orbit_id=seeded_orbit.orbit.id)
 
         fetched_after = await repository.get_track(track.id)
         assert fetched_after is None

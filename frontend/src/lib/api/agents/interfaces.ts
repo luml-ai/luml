@@ -15,6 +15,8 @@ export type AgentPermission =
   | 'edit'
   | 'role'
   | 'memory'
+  | 'own_skills'
+  | 'own_secrets'
   | 'pair'
   | 'update_client'
   | 'orbits'
@@ -54,6 +56,12 @@ export interface OrganizationAgent {
   last_seen_at: string | null
   created_at: string
 }
+
+/** What a list of agents shows of each one. */
+export type ListedAgent = Pick<
+  OrganizationAgent,
+  'id' | 'name' | 'character' | 'color' | 'status' | 'harness'
+>
 
 export type BackupSchedule = 'daily' | 'weekly'
 

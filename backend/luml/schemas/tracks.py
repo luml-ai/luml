@@ -74,7 +74,8 @@ class Track(TrackBase):
     created_by_agent: str | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
-    orbit_id: UUID
+    orbit_id: UUID | None
+    organization_id: UUID | None = None
     artifact_type: str
     description: str | None = None
     tags: list[str] | None = None

@@ -60,6 +60,7 @@ from luml.schemas.collections import Collection, is_artifact_type_allowed
 from luml.schemas.general import Cursor, PaginationParams, SortOrder
 from luml.schemas.orbit import Orbit
 from luml.schemas.permissions import Action, Resource
+from luml.schemas.skill_artifacts import check_skill_artifact
 from luml.utils.pagination import build_scope_id, decode_cursor, encode_cursor
 
 
@@ -96,7 +97,7 @@ class ArtifactHandler:
         return create_storage_client(secret.type)(secret)  # ty: ignore[invalid-argument-type]
 
     async def _check_orbit_and_collection_access(
-        self, organization_id: UUID, orbit_id: UUID, collection_id: UUID
+        self, organization_id: UUID, orbit_id: UUID, collection_id: UUID | None
     ) -> tuple[Orbit, Collection]:
         orbit = await self.__orbit_repository.get_orbit_simple(
             orbit_id, organization_id
@@ -243,6 +244,9 @@ class ArtifactHandler:
 
         if not is_artifact_type_allowed(collection.type, artifact_type):
             raise ArtifactTypeMismatchError()
+
+        if artifact_type == ArtifactType.SKILL:
+            check_skill_artifact(artifact.manifest, list(artifact.file_index))
 
         await self._check_organization_artifacts_limit(organization_id)
 

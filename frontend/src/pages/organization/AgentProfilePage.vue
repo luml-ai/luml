@@ -34,12 +34,14 @@
         <TabList :pt="{ tabList: { style: 'border-width: 0 0 1px' } }">
           <Tab value="overview" class="tab"><LayoutDashboard :size="14" /> Overview</Tab>
           <Tab v-if="can('role')" value="role" class="tab"><FileUser :size="14" /> Role</Tab>
+          <Tab v-if="can('role')" value="skills" class="tab"><Puzzle :size="14" /> Skills</Tab>
           <Tab v-if="can('memory')" value="memory" class="tab"
             ><DatabaseBackup :size="14" /> Memory</Tab
           >
           <Tab v-if="permissions.length" value="orbits" class="tab"
             ><Orbit :size="14" /> Orbits</Tab
           >
+          <Tab v-if="can('role')" value="secrets" class="tab"><Lock :size="14" /> Secrets</Tab>
         </TabList>
         <TabPanels class="views">
           <TabPanel value="overview">
@@ -190,6 +192,14 @@
               <AgentRole v-if="tab === 'role'" :agent="agent" :read-only="!active" />
             </KeepAlive>
           </TabPanel>
+          <TabPanel v-if="can('role')" value="skills">
+            <AgentSkills
+              v-if="tab === 'skills'"
+              :key="`${agent.id}-${agent.status}`"
+              :agent="agent"
+              :organization-admin="skillsAdmin"
+            />
+          </TabPanel>
           <TabPanel v-if="can('memory')" value="memory">
             <AgentMemory v-if="tab === 'memory'" :key="agent.id" :agent="agent" />
           </TabPanel>
@@ -200,6 +210,14 @@
               :agent="agent"
               :manageable-orbits="manageableOrbits"
               :organization-admin="organizationAdmin || can('edit')"
+            />
+          </TabPanel>
+          <TabPanel v-if="can('role')" value="secrets">
+            <AgentSecrets
+              v-if="tab === 'secrets'"
+              :key="`${agent.id}-${agent.status}`"
+              :agent="agent"
+              :organization-admin="secretsAdmin"
             />
           </TabPanel>
         </TabPanels>
@@ -224,7 +242,15 @@ import { computed, ref, watch } from 'vue'
 import { isAxiosError } from 'axios'
 import { useRouter } from 'vue-router'
 import { Breadcrumb, Button, Message, Tab, TabList, TabPanel, TabPanels, Tabs } from 'primevue'
-import { DatabaseBackup, FileUser, LayoutDashboard, Orbit, PenLine } from '@lucide/vue'
+import {
+  DatabaseBackup,
+  FileUser,
+  LayoutDashboard,
+  Lock,
+  Orbit,
+  PenLine,
+  Puzzle,
+} from '@lucide/vue'
 import { api } from '@/lib/api'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import type { AgentPermission, OrganizationAgent } from '@/lib/api/agents/interfaces'
@@ -239,6 +265,8 @@ import AgentLevel from '@/components/agents/AgentLevel.vue'
 import AgentMemory from '@/components/agents/AgentMemory.vue'
 import AgentRole from '@/components/agents/AgentRole.vue'
 import AgentOrbits from '@/components/agents/AgentOrbits.vue'
+import AgentSkills from '@/components/agents/AgentSkills.vue'
+import AgentSecrets from '@/components/agents/AgentSecrets.vue'
 import AgentProfileDialog, {
   type AgentProfileAction,
 } from '@/components/agents/AgentProfileDialog.vue'
@@ -263,6 +291,16 @@ const organizationAdmin = computed(
   () =>
     inOrganization.value &&
     !!store.currentOrganization?.permissions.agent?.includes(PermissionEnum.update),
+)
+const skillsAdmin = computed(
+  () =>
+    inOrganization.value &&
+    !!store.currentOrganization?.permissions.skill?.includes(PermissionEnum.update),
+)
+const secretsAdmin = computed(
+  () =>
+    inOrganization.value &&
+    !!store.currentOrganization?.permissions.agent_secret?.includes(PermissionEnum.update),
 )
 const permissions = computed<AgentPermission[]>(() =>
   inOrganization.value ? (agent.value?.permissions ?? []) : [],
@@ -329,7 +367,7 @@ const actionPermissions: Record<AgentProfileAction, AgentPermission> = {
 
 watch([permissions, () => agent.value?.status], () => {
   if (
-    (tab.value === 'role' && !can('role')) ||
+    (['role', 'skills', 'secrets'].includes(tab.value) && !can('role')) ||
     (tab.value === 'memory' && !can('memory')) ||
     (tab.value === 'orbits' && !permissions.value.length)
   )

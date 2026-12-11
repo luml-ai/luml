@@ -43,13 +43,14 @@ class BucketType(StrEnum):
 
 class CollectionType(StrEnum):
     """
-    Options: "model", "dataset", "experiment", "model_dataset",
+    Options: "model", "dataset", "experiment", "skill", "model_dataset",
     "dataset_experiment", "model_experiment", "mixed".
     """
 
     MODEL = "model"
     DATASET = "dataset"
     EXPERIMENT = "experiment"
+    SKILL = "skill"
     MODEL_DATASET = "model_dataset"
     DATASET_EXPERIMENT = "dataset_experiment"
     MODEL_EXPERIMENT = "model_experiment"
@@ -58,23 +59,25 @@ class CollectionType(StrEnum):
 
 class CollectionTypeFilter(StrEnum):
     """
-    Options: "model", "dataset", "experiment", "mixed".
+    Options: "model", "dataset", "experiment", "skill", "mixed".
     """
 
     MODEL = "model"
     DATASET = "dataset"
     EXPERIMENT = "experiment"
+    SKILL = "skill"
     MIXED = "mixed"
 
 
 class ArtifactType(StrEnum):
     """
-    Options: "model", "experiment", "dataset"
+    Options: "model", "experiment", "dataset", "skill"
     """
 
     MODEL = "model"
     EXPERIMENT = "experiment"
     DATASET = "dataset"
+    SKILL = "skill"
 
 
 class ArtifactStatus(StrEnum):
@@ -229,7 +232,7 @@ class CollectionsList(PaginatedList[Collection]):
 
 class Artifact(BaseModel, BaseOrmConfig):
     id: str
-    collection_id: str
+    collection_id: str | None
     file_name: str
     name: str
     description: str | None = None
@@ -445,6 +448,134 @@ class TrackEntriesList(BaseModel):
 class TracksList(BaseModel):
     items: list[Track]
     cursor: str | None = None
+
+
+class SkillsBucket(BaseModel):
+    bucket_secret_id: str
+
+
+class SkillAgent(BaseModel):
+    """An active agent that has a skill and the version it gets now.
+
+    ``stage_id`` is set when the agent follows a stage, and is ``None`` when it
+    is pinned to ``version_id``.
+    """
+
+    agent_id: str
+    name: str
+    character: str
+    color: str
+    stage_id: str | None = None
+    stage_name: str | None = None
+    version_id: str | None = None
+    version: int | None = None
+    created_at: str
+
+
+class Skill(BaseModel):
+    id: str
+    name: str
+    description: str | None = None
+    created_at: str
+    updated_at: str
+    total_versions: int
+    latest_version: int | None = None
+    stages: list[Stage]
+    agents: list[SkillAgent]
+
+
+class SkillVersion(BaseModel):
+    id: str
+    skill_id: str
+    version: int
+    stage_id: str | None = None
+    stage_name: str | None = None
+    added_by: str
+    created_at: str
+    artifact: Artifact
+    used_by: list[SkillAgent]
+
+
+class CreatedSkill(BaseModel):
+    skill: Skill
+    version: SkillVersion
+    upload_details: UploadDetails
+
+
+class CreatedSkillVersion(BaseModel):
+    version: SkillVersion
+    upload_details: UploadDetails
+
+
+class SkillAgentIn(BaseModel):
+    """An agent that keeps or gets a skill in ``client.skills.update``.
+
+    Set ``stage_id`` to follow a stage or ``version_id`` to pin a version. With
+    neither, an agent that has the skill keeps its choice and a new one gets
+    the default: Production if a version has it, else the latest version.
+    """
+
+    agent_id: str
+    stage_id: UUID | None = None
+    version_id: str | None = None
+
+
+class AgentSkillIn(BaseModel):
+    """A skill to give to an agent; the same choice as ``SkillAgentIn``."""
+
+    skill_id: str
+    stage_id: UUID | None = None
+    version_id: str | None = None
+
+
+class AgentSkill(BaseModel):
+    skill_id: str
+    name: str
+    description: str | None = None
+    stage_id: str | None = None
+    stage_name: str | None = None
+    version_id: str | None = None
+    version: int | None = None
+    created_at: str
+
+
+class SecretAgent(BaseModel):
+    agent_id: str
+    name: str
+    character: str
+    color: str
+    retired: bool
+    created_at: str
+
+
+class AgentSecret(BaseModel):
+    """A secret of the organization for agents; its value is never returned."""
+
+    id: str
+    name: str
+    tags: list[str]
+    agents: list[SecretAgent]
+    created_at: str
+    updated_at: str
+
+
+class OwnAgentSecret(BaseModel):
+    """A secret of one agent only; its value is never returned."""
+
+    id: str
+    name: str
+    tags: list[str]
+    created_by: str
+    created_at: str
+    updated_at: str
+
+
+class GivenAgentSecret(BaseModel):
+    """A secret of the organization that an agent has."""
+
+    secret_id: str
+    name: str
+    created_at: str
 
 
 class Deployment(BaseModel):

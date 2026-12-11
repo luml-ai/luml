@@ -51,6 +51,8 @@ import { LiveSessionsApi } from './live-sessions'
 import { RelaysApi } from './relays'
 import { AgentsApi } from './agents'
 import { FlowsApi } from './flows'
+import { OrganizationSkillsApi } from './organization-skills'
+import { AgentSecretsApi } from './agent-secrets'
 
 export class ApiClass {
   private api: AxiosInstance
@@ -68,6 +70,8 @@ export class ApiClass {
   public relays: RelaysApi
   public agents: AgentsApi
   public flows: FlowsApi
+  public organizationSkills: OrganizationSkillsApi
+  public agentSecrets: AgentSecretsApi
 
   constructor() {
     this.api = axios.create({
@@ -92,6 +96,8 @@ export class ApiClass {
     this.relays = new RelaysApi(this.api)
     this.agents = new AgentsApi(this.api)
     this.flows = new FlowsApi(this.api)
+    this.organizationSkills = new OrganizationSkillsApi(this.api)
+    this.agentSecrets = new AgentSecretsApi(this.api)
   }
 
   public async signUp(data: IPostSignupRequest): Promise<IPostSignupResponse> {

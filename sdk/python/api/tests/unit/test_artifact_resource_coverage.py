@@ -136,6 +136,20 @@ def test_list_with_all_params(
     assert params["types"] == ["model"]
 
 
+def test_list_skill_artifacts(
+    mock_sync_client: Mock, sample_artifact: Artifact
+) -> None:
+    mock_sync_client.get.return_value = {
+        "items": [sample_artifact.model_dump() | {"type": "skill"}],
+        "cursor": None,
+    }
+
+    listed = ArtifactResource(mock_sync_client).list(types=[ArtifactType.SKILL])
+
+    assert mock_sync_client.get.call_args.kwargs["params"]["types"] == ["skill"]
+    assert listed.items[0].type == ArtifactType.SKILL
+
+
 @pytest.mark.asyncio
 async def test_async_list_with_all_params(
     mock_async_client: AsyncMock, sample_artifact: Artifact

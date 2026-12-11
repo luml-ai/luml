@@ -10,6 +10,8 @@ export const allAgentPermissions: AgentPermission[] = [
   'edit',
   'role',
   'memory',
+  'own_skills',
+  'own_secrets',
   'pair',
   'update_client',
   'orbits',

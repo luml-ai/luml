@@ -101,7 +101,7 @@ class InsufficientPermissionsError(ApplicationError):
 class BucketSecretInUseError(ApplicationError):
     def __init__(
         self,
-        message: str = "Cannot delete a bucket used by an orbit or agent",
+        message: str = "Cannot delete a bucket used by an orbit, an agent or skills",
     ) -> None:
         super().__init__(message, status.HTTP_409_CONFLICT)
 
@@ -269,6 +269,13 @@ class ArtifactTypeMismatchError(ApplicationError):
         message: str = "Artifact type is not allowed for this collection type",
     ) -> None:
         super().__init__(message, status.HTTP_400_BAD_REQUEST)
+
+
+class InvalidSkillArtifactError(ApplicationError):
+    def __init__(self, message: str) -> None:
+        super().__init__(
+            f"Not a skill artifact: {message}", status.HTTP_400_BAD_REQUEST
+        )
 
 
 class BucketConnectionError(ApplicationError):

@@ -142,6 +142,8 @@ class PermissionsHandler:
                 Resource.ORBIT,
                 Resource.RELAY,
                 Resource.AGENT,
+                Resource.SKILL,
+                Resource.AGENT_SECRET,
             ],
         )
         if Action.CREATE in permissions.get(Resource.ORBIT, []):

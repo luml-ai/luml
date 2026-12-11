@@ -25,7 +25,9 @@ class CollectionRepository(RepositoryBase, CrudMixin):
             )
             return db_collection.to_collection()
 
-    async def get_collection(self, collection_id: UUID) -> Collection | None:
+    async def get_collection(self, collection_id: UUID | None) -> Collection | None:
+        if collection_id is None:
+            return None
         async with self._get_session() as session:
             db_collection = await self.get_model(
                 session,

@@ -15,6 +15,7 @@ export enum ArtifactTypeEnum {
   model = 'model',
   dataset = 'dataset',
   experiment = 'experiment',
+  skill = 'skill',
 }
 
 export interface CreateArtifactPayload {

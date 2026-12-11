@@ -21,6 +21,9 @@ class MockHarness:
         default=None, init=False, repr=False, compare=False
     )
     setup: dict[str, object] = field(default_factory=dict, init=False)
+    # What the client handed over: the skill folders by name, and the secrets.
+    skills: dict[str, Path] = field(default_factory=dict, init=False)
+    secrets: dict[str, str] = field(default_factory=dict, init=False, repr=False)
     work: WorkGate = field(
         default_factory=WorkGate, init=False, repr=False, compare=False
     )

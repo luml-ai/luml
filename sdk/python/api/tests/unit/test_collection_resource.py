@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from luml_api._types import Collection, CollectionType
+from luml_api._types import Collection, CollectionType, CollectionTypeFilter
 from luml_api.resources.collections import (
     AsyncCollectionResource,
     CollectionResource,
@@ -163,6 +163,20 @@ def test_collection_create_no_tags(
         json=expected_json,
     )
     assert isinstance(collection, Collection)
+
+
+def test_collection_skill_type(
+    mock_sync_client: Mock, sample_collection: Collection
+) -> None:
+    mock_sync_client.get.return_value = {"items": [], "cursor": None}
+    mock_sync_client.post.return_value = sample_collection
+    resource = CollectionResource(mock_sync_client)
+
+    resource.list(types=[CollectionTypeFilter.SKILL])
+    resource.create(description="", name="Skills", type=CollectionType.SKILL)
+
+    assert mock_sync_client.get.call_args.kwargs["params"]["types"] == ["skill"]
+    assert mock_sync_client.post.call_args.kwargs["json"]["type"] == "skill"
 
 
 def test_collection_update(

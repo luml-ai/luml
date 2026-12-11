@@ -24,6 +24,8 @@ class Resource(StrEnum):
     LIVE_SESSION = "live_session"
     RELAY = "relay"
     AGENT = "agent"
+    SKILL = "skill"
+    AGENT_SECRET = "agent_secret"
 
 
 class Action(StrEnum):
@@ -154,6 +156,20 @@ organization_permissions = {
             Action.UPDATE,
             Action.DELETE,
         ],
+        Resource.SKILL: [
+            Action.LIST,
+            Action.READ,
+            Action.CREATE,
+            Action.UPDATE,
+            Action.DELETE,
+        ],
+        Resource.AGENT_SECRET: [
+            Action.LIST,
+            Action.READ,
+            Action.CREATE,
+            Action.UPDATE,
+            Action.DELETE,
+        ],
         Resource.BILLING: [Action.READ, Action.UPDATE],
     },
     OrgRole.ADMIN: {
@@ -247,6 +263,20 @@ organization_permissions = {
             Action.DELETE,
         ],
         Resource.RELAY: [
+            Action.LIST,
+            Action.READ,
+            Action.CREATE,
+            Action.UPDATE,
+            Action.DELETE,
+        ],
+        Resource.SKILL: [
+            Action.LIST,
+            Action.READ,
+            Action.CREATE,
+            Action.UPDATE,
+            Action.DELETE,
+        ],
+        Resource.AGENT_SECRET: [
             Action.LIST,
             Action.READ,
             Action.CREATE,

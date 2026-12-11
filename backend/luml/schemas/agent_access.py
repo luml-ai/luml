@@ -7,7 +7,7 @@ from luml.schemas.organization import OrgRole
 
 ALL_AGENT_PERMISSIONS: tuple[AgentPermission, ...] = get_args(AgentPermission.__value__)
 ORBIT_ADMIN_PERMISSIONS: frozenset[AgentPermission] = frozenset(
-    {"role", "memory", "pair"}
+    {"role", "memory", "own_skills", "own_secrets", "pair"}
 )
 
 
@@ -17,18 +17,31 @@ class AgentViewer:
     org_role: OrgRole | None
     admin_orbit_ids: frozenset[UUID]
 
+    def manages(self, agent: Agent) -> bool:
+        """Organization owners and admins, the admins of an orbit-level agent's
+        orbit, and the user of a personal agent."""
+        if self.org_role is None:
+            return False
+        if self.org_role in (OrgRole.OWNER, OrgRole.ADMIN):
+            return True
+        if agent.level == "orbit":
+            return agent.owner_id in self.admin_orbit_ids
+        return agent.level == "personal" and agent.owner_id == self.user_id
+
     def permissions(self, agent: Agent) -> list[AgentPermission]:
         """The rights of "Who may do what", in a fixed order."""
         if self.org_role is None:
             return []
         is_org_admin = self.org_role in (OrgRole.OWNER, OrgRole.ADMIN)
         granted: set[AgentPermission] = set()
-        if is_org_admin or (
-            agent.level == "personal" and agent.owner_id == self.user_id
-        ):
+        is_user = agent.level == "personal" and agent.owner_id == self.user_id
+        if is_org_admin or is_user:
             granted.update(ALL_AGENT_PERMISSIONS)
             if not is_org_admin:
                 granted.discard("orbits")
+            # What a personal agent's user adds is theirs: admins only read it.
+            if agent.level == "personal" and not is_user:
+                granted.difference_update({"own_skills", "own_secrets"})
         elif agent.level == "orbit" and agent.owner_id in self.admin_orbit_ids:
             granted.update(ORBIT_ADMIN_PERMISSIONS)
         # Orbit admins add organization-level and personal agents to their orbits.

@@ -61,6 +61,7 @@ class ArtifactType(StrEnum):
     MODEL = "model"
     EXPERIMENT = "experiment"
     DATASET = "dataset"
+    SKILL = "skill"
 
 
 class ArtifactDeleteReason(StrEnum):
@@ -224,7 +225,7 @@ class ArtifactCreateIn(ArtifactIn):
 
 class ArtifactCreate(ArtifactIn):
     type: ArtifactType  # ty: ignore[incompatible-mutable-override]
-    collection_id: UUID
+    collection_id: UUID | None
     bucket_location: str
     unique_identifier: str
     status: ArtifactStatus = ArtifactStatus.PENDING_UPLOAD
@@ -241,7 +242,7 @@ class ArtifactBase(BaseModel, BaseOrmConfig):
     tags: list[str] | None = None
     id: UUID
     type: ArtifactType
-    collection_id: UUID
+    collection_id: UUID | None
     bucket_location: str
     unique_identifier: str
     status: ArtifactStatus
