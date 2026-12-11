@@ -26,9 +26,16 @@ from sklearn.linear_model import LinearRegression
 
 from luml.experiments.tracker import ExperimentTracker
 from luml.integrations.function import save_function
-from tests.integrations._utils import _run
+from tests.conftest import LocalProject
+from tests.integrations._utils import _bundled, _run
 
 pytest_plugins = ["tests.integrations._function_fixtures"]
+
+
+@pytest.fixture(autouse=True)
+def _work_outside_the_sdk(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # extra_code_modules="auto" would otherwise bundle the `tests` package
+    monkeypatch.chdir(tmp_path)
 
 
 def _archive_json(path: str, member: str) -> dict:
@@ -327,12 +334,7 @@ def test_pyfunc_subclass_keeps_source_path(
     np.testing.assert_array_equal(_run(ref.path, {"x": [3]})["y"], [5])
 
 
-def test_auto_local_modules(
-    function_script: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(
-        "luml.utils.packaging.find_dependencies", lambda: ([], ["local_features.py"])
-    )
+def test_auto_local_modules(function_script: ModuleType, tmp_path: Path) -> None:
     Path("offset.txt").write_text("5")
     ref = save_function(
         function_script.with_state,
@@ -342,6 +344,7 @@ def test_auto_local_modules(
         extra_code_modules="auto",
         path=str(tmp_path / "auto.luml"),
     )
+    assert _bundled(ref.path) == {"local_features.py"}
     Path("local_features.py").unlink()
     sys.modules.pop("local_features", None)
     np.testing.assert_array_equal(_run(ref.path, {"x": [2]})["y"], [7])
@@ -833,3 +836,284 @@ def test_pydantic_output_runs_in_fresh_environment(tmp_path: Path) -> None:
         extra_dependencies=[f"pydantic=={pydantic.VERSION}"],
     )
     assert _run(ref.path, {"payload": {"value": 2}}) == {"answer": _ANSWER_JSON}
+
+
+_TRAIN_SCRIPT = (
+    "from {module} import double\n"
+    "def predict(inputs, state):\n"
+    "    return {{'y': double(inputs['x'])}}\n"
+)
+_DOUBLE = "def double(x):\n    return x * 2\n"
+
+
+def _save_script_predict(
+    local_project: LocalProject, sources: dict[str, str], module: str
+) -> str:
+    local_project.write({"train.py": _TRAIN_SCRIPT.format(module=module), **sources})
+    script = local_project.run_as_main("train.py")
+    path = local_project.root.parent / "model.luml"
+    save_function(script.predict, inputs={"x": np.array([1, 2])}, path=str(path))
+    local_project.remove()
+    return str(path)
+
+
+def test_default_bundles_flat_package_not_the_script(
+    local_project: LocalProject,
+) -> None:
+    path = _save_script_predict(
+        local_project,
+        {"mypkg/__init__.py": "", "mypkg/utils.py": _DOUBLE},
+        "mypkg.utils",
+    )
+    assert _bundled(path) == {"mypkg", "mypkg/__init__.py", "mypkg/utils.py"}
+    np.testing.assert_array_equal(_run(path, {"x": [3, 4]})["y"], [6, 8])
+
+
+@pytest.mark.parametrize(
+    ("sources", "module", "path_entry"),
+    [
+        (
+            {"src/mypkg/__init__.py": "", "src/mypkg/utils.py": _DOUBLE},
+            "mypkg.utils",
+            "src",
+        ),
+        ({"nspkg/utils.py": _DOUBLE}, "nspkg.utils", "."),
+    ],
+    ids=["src-layout", "namespace"],
+)
+def test_default_bundles_src_layout_and_namespace_packages(
+    local_project: LocalProject,
+    sources: dict[str, str],
+    module: str,
+    path_entry: str,
+) -> None:
+    local_project.monkeypatch.syspath_prepend(str(local_project.root / path_entry))
+    path = _save_script_predict(local_project, sources, module)
+    package = module.split(".")[0]
+    assert _bundled(path) >= {package, f"{package}/utils.py"}
+    assert "train.py" not in _bundled(path)
+    assert _local_compute(path) == [2]
+
+
+def test_default_bundles_state_class_from_sibling_module(
+    local_project: LocalProject, tmp_path: Path
+) -> None:
+    local_project.write(
+        {
+            "mypkg/__init__.py": "",
+            "mypkg/state.py": "class Offset:\n    value = 4\n",
+            "mypkg/model.py": (
+                "from mypkg.state import Offset\n"
+                "def load(context):\n"
+                "    return Offset()\n"
+                "def predict(inputs, state):\n"
+                "    return {'y': inputs['x'] + state.value}\n"
+            ),
+        }
+    )
+    model = local_project.load("mypkg.model")
+    ref = save_function(
+        model.predict,
+        load=model.load,
+        inputs={"x": np.array([1])},
+        path=str(tmp_path / "state.luml"),
+    )
+    local_project.remove()
+    assert _bundled(ref.path) == {
+        "mypkg",
+        "mypkg/__init__.py",
+        "mypkg/model.py",
+        "mypkg/state.py",
+    }
+    assert _local_compute(ref.path) == [5]
+
+
+def test_default_bundles_package_data_with_a_warning(
+    local_project: LocalProject, tmp_path: Path
+) -> None:
+    local_project.write(
+        {
+            "mypkg/__init__.py": "",
+            "mypkg/table.json": '{"offset": 7}',
+            "mypkg/lookup.py": (
+                "import json\n"
+                "from pathlib import Path\n"
+                "def offset():\n"
+                "    table = Path(__file__).parent / 'table.json'\n"
+                "    return json.loads(table.read_text())['offset']\n"
+            ),
+            "train_lookup.py": (
+                "from mypkg.lookup import offset\n"
+                "def predict(inputs, state):\n"
+                "    return {'y': inputs['x'] + offset()}\n"
+            ),
+        }
+    )
+    train = local_project.load("train_lookup")
+    with pytest.warns(UserWarning, match=r"mypkg \(1 files: table.json\)"):
+        ref = save_function(
+            train.predict, inputs={"x": np.array([1])}, path=str(tmp_path / "d.luml")
+        )
+    local_project.remove()
+    assert "mypkg/table.json" in _bundled(ref.path)
+    np.testing.assert_array_equal(_run(ref.path, {"x": [1, 2]})["y"], [8, 9])
+
+
+def test_default_leaves_out_the_functions_own_module(
+    local_project: LocalProject, tmp_path: Path
+) -> None:
+    local_project.write(
+        {
+            "features.py": _DOUBLE,
+            "train_mod.py": _TRAIN_SCRIPT.format(module="features"),
+        }
+    )
+    train = local_project.load("train_mod")
+    ref = save_function(
+        train.predict, inputs={"x": np.array([1])}, path=str(tmp_path / "m.luml")
+    )
+    local_project.remove()
+    assert _bundled(ref.path) == {"features.py"}
+    assert _local_compute(ref.path) == [2]
+
+
+@pytest.mark.parametrize("disabled", [None, []])
+def test_disabled_local_modules_bundle_nothing(
+    local_project: LocalProject, tmp_path: Path, disabled: list[str] | None
+) -> None:
+    local_project.write({"features.py": _DOUBLE})
+    features = local_project.load("features")
+
+    def predict(inputs: dict, state: object) -> dict:
+        return {"y": features.double(inputs["x"])}
+
+    ref = save_function(
+        predict,
+        inputs={"x": np.array([1])},
+        extra_code_modules=disabled,
+        path=str(tmp_path / "none.luml"),
+    )
+    assert _bundled(ref.path) == set()
+
+
+def test_explicit_src_package(local_project: LocalProject, tmp_path: Path) -> None:
+    local_project.write(
+        {"src/mypkg/__init__.py": "", "src/mypkg/utils.py": _DOUBLE, "data.csv": ""}
+    )
+    utils = local_project.load("mypkg.utils", path_entry="src")
+    double = utils.double
+
+    def predict(inputs: dict, state: object) -> dict:
+        return {"y": double(inputs["x"])}
+
+    ref = save_function(
+        predict,
+        inputs={"x": np.array([1])},
+        extra_code_modules=["src/mypkg"],
+        path=str(tmp_path / "explicit.luml"),
+    )
+    local_project.remove()
+    assert _bundled(ref.path) == {"mypkg", "mypkg/__init__.py", "mypkg/utils.py"}
+    assert _local_compute(ref.path) == [2]
+
+
+@pytest.mark.parametrize(
+    ("modules", "error"),
+    [
+        (["missing.py"], FileNotFoundError),
+        (["a/mypkg", "b/mypkg"], ValueError),
+        (["/nowhere/at/all"], FileNotFoundError),
+    ],
+)
+def test_bad_extra_code_modules_leave_no_artifact(
+    local_project: LocalProject,
+    tmp_path: Path,
+    modules: list[str],
+    error: type[Exception],
+) -> None:
+    local_project.write({"a/mypkg/__init__.py": "", "b/mypkg/__init__.py": ""})
+    with pytest.raises(error):
+        save_function(
+            _sync_predict,
+            inputs={"x": np.array([1])},
+            extra_code_modules=modules,
+            path=str(tmp_path / "bad.luml"),
+        )
+    assert not (tmp_path / "bad.luml").exists()
+
+
+def test_pyfunc_subclass_bundles_sibling_module(
+    local_project: LocalProject, tmp_path: Path
+) -> None:
+    local_project.write(
+        {
+            "offsets.py": "OFFSET = 3\n",
+            "custom_model.py": (
+                "from fnnx.variants.pyfunc import PyFunc\n"
+                "from fnnx.utils import to_thread\n"
+                "from offsets import OFFSET\n"
+                "class SiblingFunc(PyFunc):\n"
+                "    def warmup(self):\n"
+                "        pass\n"
+                "    def compute(self, inputs, dynamic_attributes):\n"
+                "        return {'y': inputs['x'] + OFFSET}\n"
+                "    async def compute_async(self, inputs, dynamic_attributes):\n"
+                "        return await to_thread(\n"
+                "            self.fnnx_context.executor, self.compute,\n"
+                "            inputs, dynamic_attributes\n"
+                "        )\n"
+            ),
+        }
+    )
+    module = local_project.load("custom_model")
+    ref = save_function(
+        module.SiblingFunc,
+        inputs={"x": np.array([1])},
+        path=str(tmp_path / "sibling.luml"),
+    )
+    local_project.remove()
+    assert _bundled(ref.path) == {"offsets.py"}
+    assert _local_compute(ref.path) == [4]
+
+
+def test_explicit_file_in_namespace_package(
+    local_project: LocalProject, tmp_path: Path
+) -> None:
+    local_project.write({"utils/helpers.py": _DOUBLE})
+    helpers = local_project.load("utils.helpers")
+    double = helpers.double
+
+    def predict(inputs: dict, state: object) -> dict:
+        return {"y": double(inputs["x"])}
+
+    ref = save_function(
+        predict,
+        inputs={"x": np.array([1])},
+        extra_code_modules=["utils/helpers.py"],
+        path=str(tmp_path / "namespace.luml"),
+    )
+    local_project.remove()
+    assert _bundled(ref.path) == {"utils", "utils/helpers.py"}
+    assert _local_compute(ref.path) == [2]
+
+
+@pytest.mark.parametrize("extra_code_modules", ["auto", None])
+def test_main_without_a_file(
+    local_project: LocalProject,
+    tmp_path: Path,
+    extra_code_modules: str | None,
+) -> None:
+    main = ModuleType("__main__")
+    local_project.monkeypatch.setitem(sys.modules, "__main__", main)
+    exec(
+        "def predict(inputs, state):\n    return {'y': inputs['x'] * 2}\n",
+        vars(main),
+    )
+    ref = save_function(
+        main.predict,
+        inputs={"x": np.array([1])},
+        extra_code_modules=extra_code_modules,  # ty: ignore[invalid-argument-type]
+        path=str(tmp_path / "notebook.luml"),
+    )
+    assert _bundled(ref.path) == set()
+    assert _local_compute(ref.path) == [2]

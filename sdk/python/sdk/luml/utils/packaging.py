@@ -4,7 +4,7 @@ import os
 import stat
 import tarfile
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import suppress
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -28,11 +28,8 @@ except ImportError:  # pragma: no cover - optional dependency
     pd = None
 
 
-from luml.utils.deps import find_dependencies
-from luml.utils.imports import (
-    extract_top_level_modules,
-    get_version,
-)
+from luml.utils.deps import add_local_modules, find_dependencies
+from luml.utils.imports import get_version
 
 if TYPE_CHECKING:
     from luml.utils.reference_profile import TaskType
@@ -176,15 +173,10 @@ def add_dependencies(
     extra_dependencies: list[str] | None,
     extra_code_modules: list[str] | Literal["auto"] | None,
     default_packages: list[str],
+    exclude_modules: Iterable[str] = (),
 ) -> None:
-    auto_pip_dependencies: list[str] = []
-    auto_local_dependencies: list[str] = []
-
-    if dependencies == "all" or extra_code_modules == "auto":
-        auto_pip_dependencies, auto_local_dependencies = find_dependencies()
-
     if dependencies == "all":
-        pip_deps = auto_pip_dependencies
+        pip_deps, _ = find_dependencies()
 
     elif dependencies == "default":
         pip_deps = [
@@ -195,14 +187,6 @@ def add_dependencies(
     else:  # explicit list
         pip_deps = dependencies
 
-    local_dependencies: list[str] = []
-
-    if extra_code_modules == "auto":
-        local_dependencies.extend(auto_local_dependencies)
-
-    elif isinstance(extra_code_modules, list):
-        local_dependencies.extend(extra_code_modules)
-
     for dep in pip_deps:
         builder.add_runtime_dependency(dep)
 
@@ -210,10 +194,7 @@ def add_dependencies(
         for dep in extra_dependencies:
             builder.add_runtime_dependency(dep)
 
-    local_dependencies = extract_top_level_modules(local_dependencies)
-
-    for module in local_dependencies:
-        builder.add_module(module)
+    add_local_modules(builder, extra_code_modules, exclude=exclude_modules)
 
 
 def is_sklearn_estimator(obj: object, estimator_cls: type | None) -> bool:

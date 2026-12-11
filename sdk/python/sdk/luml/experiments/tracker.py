@@ -817,7 +817,8 @@ class ExperimentTracker:
                 to include beyond those captured by ``dependencies``.
             extra_code_modules (list[str] | Literal["auto"] | None): Extra Python
                 modules to bundle with the model. ``"auto"`` attempts automatic
-                detection.
+                detection, ``None`` keeps the flavor's default and ``[]`` bundles
+                nothing.
             manifest_model_name (str | None): Model name for the artifact manifest.
             manifest_model_version (str | None): Model version for the artifact
                 manifest.

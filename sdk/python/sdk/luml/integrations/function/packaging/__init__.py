@@ -198,7 +198,7 @@ def save_function(  # noqa: C901
     kind: Literal["tabular", "llm"] | None = None,
     dependencies: Literal["default", "all"] | list[str] = "default",
     extra_dependencies: list[str] | None = None,
-    extra_code_modules: list[str] | Literal["auto"] | None = None,
+    extra_code_modules: list[str] | Literal["auto"] | None = "auto",
     manifest_model_name: str | None = None,
     manifest_model_version: str | None = None,
     manifest_model_description: str | None = None,
@@ -220,8 +220,11 @@ def save_function(  # noqa: C901
     Pydantic instances returned at run time are converted to JSON.
     Predict receives the runtime mapping, including ``payload`` for JSON data.
 
-    Functions are pickled by value. Imported local classes still need
-    ``extra_code_modules`` and third-party packages need ``extra_dependencies``.
+    Functions are pickled by value. ``extra_code_modules="auto"`` (the default)
+    bundles the local packages and modules they import from under the working
+    directory, but not the calling script or the function's own single-file
+    module; pass a list of paths to choose, or ``[]``/``None`` to bundle nothing.
+    Third-party packages need ``extra_dependencies``.
     A PyFunc subclass keeps its usual warmup/compute contract and its whole
     source file is copied. ``load`` cannot be supplied with a PyFunc subclass.
     Environment variables declare runtime secret names; values are never read.
@@ -299,12 +302,27 @@ def save_function(  # noqa: C901
             JSON(name="payload", content_type="JSON", dtype="ext::payload")
         )
 
+    modules = set()
+    for function in (predict_sync, predict_async, load):
+        while isinstance(function, partial | _lru_cache_wrapper):
+            function = (
+                function.func if isinstance(function, partial) else function.__wrapped__
+            )
+        if function is not None:
+            modules.add(inspect.getmodule(function))
+    # these already travel in the artifact: pickled by value, or copied by the builder
+    travelling_files = (
+        [inspect.getfile(predict)]
+        if is_pyfunc
+        else [file for module in modules if (file := getattr(module, "__file__", None))]
+    )
     add_dependencies(
         builder,
         dependencies,
         extra_dependencies,
         extra_code_modules,
         default_packages=["cloudpickle", "numpy"],
+        exclude_modules=travelling_files,
     )
     for name in env_vars or []:
         builder.add_env_var(
@@ -340,16 +358,6 @@ def save_function(  # noqa: C901
                 outputs = instance.compute(example, {})
         else:
             registered = cloudpickle.list_registry_pickle_by_value()
-            modules = set()
-            for function in (predict_sync, predict_async, load):
-                while isinstance(function, partial | _lru_cache_wrapper):
-                    function = (
-                        function.func
-                        if isinstance(function, partial)
-                        else function.__wrapped__
-                    )
-                if function is not None:
-                    modules.add(inspect.getmodule(function))
             added = [
                 module
                 for module in modules

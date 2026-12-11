@@ -1,11 +1,23 @@
 """Dependency auto-detection: what a packaged model declares it needs at runtime."""
 
 import importlib
+import os
 import sys
+import sysconfig
 from importlib.metadata import version
 from pathlib import Path
 
-from luml.utils.deps import _owning_distribution, find_dependencies
+import pytest
+
+import luml
+from luml.utils.deps import (
+    _owning_distribution,
+    find_dependencies,
+    find_local_modules,
+)
+from tests.conftest import LocalProject
+
+SDK_DIR = Path(__file__).resolve().parents[2]
 
 
 class TestFindDependencies:
@@ -66,3 +78,228 @@ class TestFindDependencies:
         assert "langgraph" in names
         assert "langgraph-prebuilt" in names
         assert f"langgraph=={version('langgraph')}" in pip_requirements
+
+
+class TestFindLocalModules:
+    def test_flat_package(self, local_project: LocalProject) -> None:
+        local_project.write(
+            {
+                "mypkg/__init__.py": "",
+                "mypkg/utils.py": "",
+                "mypkg/sub/__init__.py": "",
+                "mypkg/sub/deep.py": "",
+            }
+        )
+        local_project.load("mypkg.utils")
+        local_project.load("mypkg.sub.deep")
+
+        assert find_local_modules() == ["mypkg"]
+
+    def test_src_layout(self, local_project: LocalProject) -> None:
+        local_project.write({"src/mypkg/__init__.py": "", "src/mypkg/utils.py": ""})
+        local_project.load("mypkg.utils", path_entry="src")
+
+        assert find_local_modules() == ["src/mypkg"]
+
+    def test_src_that_is_itself_the_package(self, local_project: LocalProject) -> None:
+        local_project.write(
+            {
+                "src/__init__.py": "",
+                "src/features/__init__.py": "",
+                "src/features/build.py": "",
+            }
+        )
+        local_project.load("src.features.build")
+
+        assert find_local_modules() == ["src"]
+
+    def test_namespace_package(self, local_project: LocalProject) -> None:
+        local_project.write({"nspkg/helpers.py": ""})
+        local_project.load("nspkg.helpers")
+
+        assert find_local_modules() == ["nspkg"]
+
+    def test_single_file_module(self, local_project: LocalProject) -> None:
+        local_project.write({"helpers.py": ""})
+        local_project.load("helpers")
+
+        assert find_local_modules() == ["helpers.py"]
+
+    def test_module_in_a_subfolder_on_the_path(
+        self, local_project: LocalProject
+    ) -> None:
+        local_project.write({"lib/helpers.py": ""})
+        local_project.load("helpers", path_entry="lib")
+
+        assert find_local_modules() == ["lib/helpers.py"]
+
+    def test_main_only_when_asked(
+        self, local_project: LocalProject, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        local_project.write({"scripts/train.py": "", "helpers.py": ""})
+        local_project.load("helpers")
+        main = type(sys)("__main__")
+        main.__file__ = str(local_project.root / "scripts" / "train.py")
+        monkeypatch.setitem(sys.modules, "__main__", main)
+
+        assert find_local_modules() == ["helpers.py"]
+        assert find_local_modules(include_main=True) == [
+            "helpers.py",
+            "scripts/train.py",
+        ]
+
+    def test_outside_hidden_and_installed_modules_are_ignored(
+        self, local_project: LocalProject
+    ) -> None:
+        outside = local_project.root.parent / "outside"
+        outside.mkdir()
+        (outside / "faraway.py").write_text("")
+        local_project.write({".hidden/secret.py": "", "helpers.py": ""})
+        local_project.load("faraway", path_entry="../outside")
+        local_project.load("secret", path_entry=".hidden")
+        local_project.load("helpers")
+        importlib.import_module("numpy")
+        try:
+            assert find_local_modules() == ["helpers.py"]
+        finally:
+            sys.modules.pop("faraway", None)
+
+    def test_the_sdk_never_bundles_itself(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(SDK_DIR)
+        assert Path(luml.__file__).resolve().is_relative_to(SDK_DIR)
+
+        assert "luml" not in find_local_modules(include_main=True)
+
+    def test_find_dependencies_reports_the_same_local_modules(
+        self, local_project: LocalProject
+    ) -> None:
+        local_project.write({"src/mypkg/__init__.py": "", "helpers.py": ""})
+        local_project.load("mypkg", path_entry="src")
+        local_project.load("helpers")
+
+        pip_requirements, local_modules = find_dependencies()
+
+        assert local_modules == find_local_modules() == ["helpers.py", "src/mypkg"]
+        assert f"numpy=={version('numpy')}" in pip_requirements
+
+    def test_nested_namespace_package(self, local_project: LocalProject) -> None:
+        local_project.write({"a/b/c.py": ""})
+        local_project.load("a.b.c")
+
+        assert find_local_modules() == ["a"]
+
+    def test_standard_library_is_found_by_location(
+        self, local_project: LocalProject, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delitem(sys.modules, "colorsys", raising=False)
+        local_project.write({"pylib/stdmod.py": "", "colorsys.py": ""})
+        local_project.load("stdmod", path_entry="pylib")
+        local_project.load("colorsys")
+
+        assert find_local_modules() == ["colorsys.py", "pylib/stdmod.py"]
+
+        stdlib = str(local_project.root / "pylib")
+        monkeypatch.setattr(
+            sysconfig, "get_paths", lambda: {"stdlib": stdlib, "platstdlib": stdlib}
+        )
+        assert find_local_modules() == ["colorsys.py"]
+
+    def test_multiprocessing_copy_of_the_script(
+        self, local_project: LocalProject, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        local_project.write({"train.py": "", "helpers.py": ""})
+        local_project.load("helpers")
+        script = str(local_project.root / "train.py")
+        for name in ("__main__", "__mp_main__"):
+            module = type(sys)(name)
+            module.__file__ = script
+            monkeypatch.setitem(sys.modules, name, module)
+
+        assert find_local_modules() == ["helpers.py"]
+        assert find_local_modules(include_main=True) == ["helpers.py", "train.py"]
+
+        local_project.load("train")
+        assert find_local_modules() == ["helpers.py", "train.py"]
+
+
+_needs_symlinks = pytest.mark.skipif(
+    sys.platform == "win32", reason="symlinks need privileges on Windows"
+)
+
+
+@_needs_symlinks
+def test_working_directory_reached_through_a_symlink(
+    local_project: LocalProject, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    local_project.write({"helpers.py": ""})
+    link = local_project.root.parent / "link"
+    os.symlink(local_project.root, link, target_is_directory=True)
+    monkeypatch.chdir(link)
+    local_project.load("helpers", path_entry=str(link))
+    assert sys.modules["helpers"].__file__ == str(link / "helpers.py")
+
+    assert find_local_modules() == ["helpers.py"]
+
+
+@_needs_symlinks
+def test_path_entry_that_links_into_the_working_directory(
+    local_project: LocalProject, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    local_project.write({"lib/helpers.py": ""})
+    link = local_project.root.parent / "liblink"
+    os.symlink(local_project.root / "lib", link, target_is_directory=True)
+    monkeypatch.syspath_prepend(str(link))
+    importlib.import_module("helpers")
+    try:
+        assert find_local_modules() == ["lib/helpers.py"]
+    finally:
+        sys.modules.pop("helpers", None)
+
+
+class TestLocalityGuards:
+    def test_working_directory_that_is_the_package(
+        self, local_project: LocalProject, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        local_project.write({"mypkg/__init__.py": "", "mypkg/m.py": ""})
+        local_project.load("mypkg.m")
+        monkeypatch.chdir(local_project.root / "mypkg")
+
+        assert find_local_modules() == []
+
+    def test_site_packages_reported_inside_the_working_directory(
+        self, local_project: LocalProject, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        local_project.write({"deps/installed.py": ""})
+        local_project.load("installed", path_entry="deps")
+        assert find_local_modules() == ["deps/installed.py"]
+
+        deps = str(local_project.root / "deps")
+        monkeypatch.setattr("luml.utils.deps._site_packages", lambda: {deps})
+        assert find_local_modules() == []
+
+    def test_site_packages_folder_in_the_working_directory(
+        self, local_project: LocalProject
+    ) -> None:
+        site = "venv/lib/python3.12/site-packages"
+        local_project.write({f"{site}/vendored.py": "", "helpers.py": ""})
+        local_project.load("vendored", path_entry=site)
+        local_project.load("helpers")
+
+        assert find_local_modules() == ["helpers.py"]
+
+    @pytest.mark.parametrize("file_name", ["ext.so", "mod.pyc"])
+    def test_module_file_that_is_not_python_source(
+        self,
+        file_name: str,
+        local_project: LocalProject,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        local_project.write({file_name: "", "helpers.py": ""})
+        local_project.load("helpers")
+        module = type(sys)("compiled_ext")
+        module.__file__ = str(local_project.root / file_name)
+        monkeypatch.setitem(sys.modules, "compiled_ext", module)
+
+        assert find_local_modules() == ["helpers.py"]
