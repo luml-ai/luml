@@ -45,6 +45,8 @@ class _FunctionPickler(cloudpickle.CloudPickler):
 
 
 def _json_schema(value: Any) -> dict:  # noqa: ANN401
+    if isinstance(value, type) and issubclass(value, BaseModel):
+        return value.model_json_schema(mode="serialization", by_alias=False)
     if isinstance(value, BaseModel):
         return type(value).model_json_schema(mode="serialization", by_alias=False)
     if isinstance(value, dict):
@@ -190,6 +192,7 @@ def save_function(  # noqa: C901
     path: str | None = None,
     *,
     load: Callable[[Context], Any] | None = None,
+    outputs: Mapping[str, Any] | None = None,
     artifacts: Mapping[str, str] | None = None,
     env_vars: list[str] | None = None,
     kind: Literal["tabular", "llm"] | None = None,
@@ -211,6 +214,10 @@ def save_function(  # noqa: C901
     state is None. It also runs once while saving to infer outputs from the example.
     ``inputs`` is a DataFrame or mapping of names to numpy arrays for tabular
     data, or a JSON object/pydantic instance for a single ``payload`` input.
+    ``outputs`` declares the output signature instead, so nothing user-supplied
+    runs at save: each value is a pydantic model class or an example returned
+    value. With ``outputs``, ``inputs`` may also be a pydantic model class.
+    Pydantic instances returned at run time are converted to JSON.
     Predict receives the runtime mapping, including ``payload`` for JSON data.
 
     Functions are pickled by value. Imported local classes still need
@@ -230,6 +237,8 @@ def save_function(  # noqa: C901
         raise ValueError("kind must be 'tabular', 'llm', or None")
     if inputs is None:
         raise ValueError("inputs is required to infer the model schema")
+    if outputs is not None and (not isinstance(outputs, Mapping) or not outputs):
+        raise TypeError("outputs must be a nonempty mapping of output names to values")
 
     builder = PyfuncBuilder(
         predict if is_pyfunc else FunctionFunc,
@@ -256,6 +265,14 @@ def save_function(  # noqa: C901
     ):
         example = dict(inputs)
         tabular = True
+    elif isinstance(inputs, type) and issubclass(inputs, BaseModel):
+        if outputs is None:
+            raise TypeError(
+                "inputs must be a pydantic instance, not a class, unless outputs "
+                "is given: the example is needed to infer outputs"
+            )
+        example = {}
+        tabular = False
     elif isinstance(inputs, dict | BaseModel):
         payload = (
             inputs.model_dump(mode="json", by_alias=False)
@@ -317,9 +334,10 @@ def save_function(  # noqa: C901
             builder.add_file(str(target), target_path=name)
         context = Context(directory, {}, executor, "cpu")
         if is_pyfunc:
-            instance = predict(context)
-            instance.warmup()
-            outputs = instance.compute(example, {})
+            if outputs is None:
+                instance = predict(context)
+                instance.warmup()
+                outputs = instance.compute(example, {})
         else:
             registered = cloudpickle.list_registry_pickle_by_value()
             modules = set()
@@ -347,10 +365,11 @@ def save_function(  # noqa: C901
                 for module in added:
                     cloudpickle.unregister_pickle_by_value(module)
             builder.add_file(str(function_path), target_path="_luml_function.pkl")
-            state = load(context) if load is not None else None
-            outputs = _infer_outputs(
-                predict_sync, predict_async, example, state, executor
-            )
+            if outputs is None:
+                state = load(context) if load is not None else None
+                outputs = _infer_outputs(
+                    predict_sync, predict_async, example, state, executor
+                )
         if not isinstance(outputs, Mapping) or not outputs:
             raise TypeError(
                 "predict must return a nonempty mapping of output names to values"

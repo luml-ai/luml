@@ -1,4 +1,5 @@
 import asyncio
+import sys
 import threading
 import weakref
 from collections.abc import Mapping
@@ -60,4 +61,14 @@ class FunctionFunc(PyFunc):
     def _as_dict(outputs: object) -> dict:
         if not isinstance(outputs, Mapping):
             raise TypeError("predict must return a mapping of output names to values")
-        return dict(outputs)
+        # pydantic is optional in the model environment; an instance implies it
+        # is already imported.
+        pydantic = sys.modules.get("pydantic")
+        if pydantic is None:
+            return dict(outputs)
+        return {
+            name: value.model_dump(mode="json", by_alias=False)
+            if isinstance(value, pydantic.BaseModel)
+            else value
+            for name, value in outputs.items()
+        }

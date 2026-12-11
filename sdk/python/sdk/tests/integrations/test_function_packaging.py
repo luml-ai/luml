@@ -1,10 +1,13 @@
 import asyncio
 import gc
+import importlib.util
 import json
+import os
 import sys
 import tarfile
 import threading
 import warnings
+from datetime import UTC, datetime
 from functools import lru_cache, partial
 from pathlib import Path
 from types import ModuleType
@@ -13,6 +16,7 @@ from typing import Any
 import cloudpickle
 import numpy as np
 import pandas as pd
+import pydantic
 import pytest
 from fnnx.runtime import Runtime
 from pydantic import BaseModel, ConfigDict, Field, Json
@@ -607,3 +611,218 @@ def test_tracker_logs_async_function(tmp_path: Path) -> None:
             inputs={"x": np.array([1])},
         )
     assert _local_compute(ref.path) == [1]
+
+
+class _Answer(BaseModel):
+    value: int = Field(alias="v")
+    at: datetime
+
+
+_ANSWER_SCHEMA = _Answer.model_json_schema(mode="serialization", by_alias=False)
+
+
+def _answer_predict(inputs: dict, state: object) -> dict:
+    return {
+        "answer": _Answer(
+            v=inputs["payload"]["value"] + 1, at=datetime(2026, 1, 2, tzinfo=UTC)
+        )
+    }
+
+
+_ANSWER_JSON = {"value": 3, "at": "2026-01-02T00:00:00Z"}
+
+
+def test_outputs_skip_load_and_predict_at_save(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+
+    def load(context: object) -> int:
+        calls.append("load")
+        return int(os.environ["LUML_TEST_OFFSET"])
+
+    def predict(inputs: dict, state: int) -> dict:
+        calls.append("predict")
+        return {"y": inputs["x"] + state}
+
+    monkeypatch.delenv("LUML_TEST_OFFSET", raising=False)
+    ref = save_function(
+        predict,
+        inputs={"x": np.array([1])},
+        load=load,
+        outputs={"y": np.array([1])},
+        path=str(tmp_path / "declared.luml"),
+    )
+    assert calls == []
+    monkeypatch.setenv("LUML_TEST_OFFSET", "5")
+    assert _local_compute(ref.path) == [6]
+
+
+@pytest.mark.parametrize("declared", [True, False])
+def test_pydantic_output_is_returned_as_json(tmp_path: Path, declared: bool) -> None:
+    ref = save_function(
+        _answer_predict,
+        inputs={"value": 1},
+        outputs={"answer": _Answer} if declared else None,
+        path=str(tmp_path / "answer.luml"),
+    )
+    assert _archive_json(ref.path, "dtypes.json")["ext::output_answer"] == (
+        _ANSWER_SCHEMA
+    )
+    result = Runtime(ref.path).compute({"payload": {"value": 2}}, dynamic_attributes={})
+    expected = _Answer(v=3, at=datetime(2026, 1, 2, tzinfo=UTC))
+    assert result == {"answer": expected.model_dump(mode="json", by_alias=False)}
+    assert result == {"answer": _ANSWER_JSON}
+
+
+def test_outputs_array_example_and_class(tmp_path: Path) -> None:
+    def predict(inputs: dict, state: object) -> dict:
+        raise AssertionError("predict must not run at save")
+
+    ref = save_function(
+        predict,
+        inputs={"value": 1},
+        outputs={"scores": np.zeros((1, 3)), "answer": _Answer},
+        path=str(tmp_path / "mixed.luml"),
+    )
+    scores, answer = ref.get_manifest()["outputs"]
+    assert (scores["name"], scores["content_type"], scores["shape"]) == (
+        "scores",
+        "NDJSON",
+        ["batch", 3],
+    )
+    assert (answer["name"], answer["content_type"]) == ("answer", "JSON")
+    assert _archive_json(ref.path, "dtypes.json")[answer["dtype"]] == _ANSWER_SCHEMA
+
+
+def test_inputs_class_with_outputs(tmp_path: Path) -> None:
+    ref = save_function(
+        _answer_predict,
+        inputs=_Payload,
+        outputs={"answer": _Answer},
+        path=str(tmp_path / "class.luml"),
+    )
+    assert _archive_json(ref.path, "dtypes.json")["ext::payload"] == (
+        _Payload.model_json_schema(mode="serialization", by_alias=False)
+    )
+    runtime = Runtime(ref.path)
+    result = runtime.compute({"payload": {"value": 2}}, dynamic_attributes={})
+    assert result == {"answer": _ANSWER_JSON}
+    with pytest.raises(ValueError, match="integer"):
+        runtime.compute({"payload": {"value": "x"}}, dynamic_attributes={})
+
+
+def test_inputs_class_without_outputs_is_rejected(tmp_path: Path) -> None:
+    with pytest.raises(TypeError, match="unless outputs is given"):
+        save_function(_answer_predict, inputs=_Payload, path=str(tmp_path / "bad.luml"))
+    assert not (tmp_path / "bad.luml").exists()
+
+
+@pytest.mark.parametrize("outputs", [{}, [("y", 1)], 1])
+def test_invalid_declared_outputs_are_rejected(
+    tmp_path: Path,
+    outputs: Any,  # noqa: ANN401
+) -> None:
+    with pytest.raises(TypeError, match="outputs must be a nonempty mapping"):
+        save_function(
+            _sync_predict,
+            inputs={"x": np.array([1])},
+            outputs=outputs,
+            path=str(tmp_path / "bad.luml"),
+        )
+    assert not (tmp_path / "bad.luml").exists()
+
+
+def test_pyfunc_subclass_with_outputs_is_not_instantiated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.delenv("LUML_TEST_OFFSET", raising=False)
+    source = tmp_path / "declared_pyfunc.py"
+    source.write_text(
+        "import os\n"
+        "from fnnx.variants.pyfunc import PyFunc\n"
+        "from fnnx.utils import to_thread\n"
+        "created = []\n"
+        "class DeclaredFunc(PyFunc):\n"
+        "    def __init__(self, *args, **kwargs):\n"
+        "        created.append(self)\n"
+        "        super().__init__(*args, **kwargs)\n"
+        "    def warmup(self):\n"
+        "        self.offset = int(os.environ['LUML_TEST_OFFSET'])\n"
+        "    def compute(self, inputs, dynamic_attributes):\n"
+        "        return {'y': inputs['x'] + self.offset}\n"
+        "    async def compute_async(self, inputs, dynamic_attributes):\n"
+        "        return await to_thread(\n"
+        "            self.fnnx_context.executor, self.compute,\n"
+        "            inputs, dynamic_attributes\n"
+        "        )\n"
+    )
+    spec = importlib.util.spec_from_file_location("declared_pyfunc", source)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    try:
+        spec.loader.exec_module(module)
+        ref = save_function(
+            module.DeclaredFunc,
+            inputs={"x": np.array([1])},
+            outputs={"y": np.array([1])},
+            path=str(tmp_path / "declared.luml"),
+        )
+        assert module.created == []
+    finally:
+        sys.modules.pop(spec.name, None)
+    monkeypatch.setenv("LUML_TEST_OFFSET", "2")
+    assert _local_compute(ref.path) == [3]
+
+
+@pytest.mark.asyncio
+async def test_async_predict_with_outputs_is_not_awaited_at_save(
+    tmp_path: Path,
+) -> None:
+    calls: list[str] = []
+
+    async def predict(inputs: dict, state: object) -> dict:
+        calls.append("predict")
+        await asyncio.sleep(0)
+        return {"y": inputs["x"] + 1}
+
+    ref = save_function(
+        predict,
+        inputs={"x": np.array([0])},
+        outputs={"y": np.array([0])},
+        path=str(tmp_path / "async.luml"),
+    )
+    assert calls == []
+    runtime = Runtime(ref.path)
+    assert runtime.compute({"x": [1]}, dynamic_attributes={})["y"].tolist() == [2]
+    result = await runtime.compute_async({"x": [1]}, dynamic_attributes={})
+    assert result["y"].tolist() == [2]
+
+
+def test_tracker_forwards_outputs(tmp_path: Path) -> None:
+    tracker = ExperimentTracker(f"sqlite://{tmp_path / 'store'}")
+    with tracker:
+        tracker.start_experiment()
+        ref = tracker.log_model(
+            _answer_predict,
+            flavor="function",
+            inputs=_Payload,
+            outputs={"answer": _Answer},
+        )
+    assert _archive_json(ref.path, "dtypes.json")["ext::output_answer"] == (
+        _ANSWER_SCHEMA
+    )
+
+
+def test_pydantic_output_runs_in_fresh_environment(tmp_path: Path) -> None:
+    ref = save_function(
+        _answer_predict,
+        inputs=_Payload,
+        outputs={"answer": _Answer},
+        path=str(tmp_path / "fresh.luml"),
+        extra_dependencies=[f"pydantic=={pydantic.VERSION}"],
+    )
+    assert _run(ref.path, {"payload": {"value": 2}}) == {"answer": _ANSWER_JSON}
