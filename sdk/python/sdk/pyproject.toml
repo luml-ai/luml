@@ -58,6 +58,9 @@ packages = ["luml"]
 
 
 [dependency-groups]
+torch = [
+    "torch>=2.5.1",
+]
 function = [
     "pandas>=2.0.0,<3.0.0",
     "scikit-learn>=1.8.0",
@@ -156,3 +159,10 @@ include = ["luml"]
 
 [tool.ty.terminal]
 error-on-warning = true
+
+# optional framework imports are checked with torch installed in its CI job
+[[tool.ty.overrides]]
+include = ["luml/integrations/torch/**"]
+
+[tool.ty.overrides.rules]
+import-not-found = "ignore"

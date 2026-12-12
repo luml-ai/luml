@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import re
 import stat
 import tarfile
 import tempfile
@@ -187,12 +188,11 @@ def add_dependencies(
     else:  # explicit list
         pip_deps = dependencies
 
-    for dep in pip_deps:
-        builder.add_runtime_dependency(dep)
-
-    if extra_dependencies:
-        for dep in extra_dependencies:
-            builder.add_runtime_dependency(dep)
+    for dep in [*pip_deps, *(extra_dependencies or [])]:
+        # local wheel tags are unavailable from the default package index
+        builder.add_runtime_dependency(
+            re.sub(r"(==\s*[^;\s,+]+)\+[^;\s,]+", r"\1", dep)
+        )
 
     add_local_modules(builder, extra_code_modules, exclude=exclude_modules)
 

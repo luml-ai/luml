@@ -14,6 +14,7 @@ Either way, check the result in a fresh environment
 | XGBoost | `luml.integrations.xgboost.save_xgboost(estimator, inputs, ...)` | sklearn-API estimators go through `save_sklearn`. |
 | LightGBM | `luml.integrations.lightgbm.save_lightgbm(estimator, inputs, ...)` | Same. |
 | CatBoost | `luml.integrations.catboost.save_catboost(estimator, inputs, ...)` | |
+| PyTorch | `luml.integrations.torch.save_torch(model, inputs, ...)` | Module by default; `format="exported"` requires eval mode and a dynamic batch. CPU and CUDA inference. |
 | Custom function | `luml.integrations.function.save_function(predict, inputs=..., ...)` | Explicit `flavor="function"` with `tracker.log_model`. |
 | LangGraph | `luml.integrations.langgraph.save_langgraph(graph, ...)` | `env_vars=["OPENAI_API_KEY"]` declares secrets the deployment must supply. |
 
@@ -49,8 +50,8 @@ and passes the arguments below through.
   name that in a list.
 - `extra_code_modules=None` or `[]`: bundle nothing. A local class that is not
   bundled is the most common reason an artifact fails elsewhere.
-- The default is `"auto"` for `save_function` and `save_langgraph`, and `None`
-  for the other functions. Through `tracker.log_model`, `None` keeps the
+- The default is `"auto"` for `save_function`, `save_torch` and `save_langgraph`,
+  and `None` for the other functions. Through `tracker.log_model`, `None` keeps the
   function's default; pass `[]` to bundle nothing.
 
 ## Custom models (save_function)
@@ -165,7 +166,7 @@ file small and free of import-time side effects.
 
 ## Advanced custom models (PyfuncBuilder)
 
-Use a custom `PyFunc` for any model without a `save_*` function: PyTorch, a
+Use a custom `PyFunc` for any model without a `save_*` function: a
 statistical model, an ensemble, an LLM chain, a rules engine.
 
 How it works:
