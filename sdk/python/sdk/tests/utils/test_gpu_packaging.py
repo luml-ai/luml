@@ -5,7 +5,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 from fnnx.envs._common import select_pip_deps
-from fnnx.extras.builder import PyfuncBuilder as FnnxPyfuncBuilder
+from fnnx.extras.builder import (
+    PYTHON_VERSION,
+    PyfuncBuilder as FnnxPyfuncBuilder,
+)
 
 from luml.integrations.function import save_function
 from luml.integrations.function.packaging._templates.pyfunc import FunctionFunc
@@ -70,6 +73,25 @@ def test_plain_dependencies_keep_the_existing_environment() -> None:
         builder.add_build_dependency("pip")
         builder.add_fnnx_runtime_dependency()
     assert old._make_env() == new._make_env()
+
+
+def test_builder_without_python_version_uses_the_interpreter_version(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    builder = PyfuncBuilder(FunctionFunc)
+    # fnnx 0.0.8 does not set this attribute
+    monkeypatch.delattr(builder, "_python_version", raising=False)
+    builder.add_runtime_dependency("numpy==2.0.0")
+    environment = builder._make_env()["python3::conda_pip"]
+    assert environment["python_version"] == PYTHON_VERSION
+    assert environment["dependencies"] == [
+        {"package": "numpy==2.0.0", "condition": None, "extra_pip_args": None}
+    ]
+
+
+def test_builder_preserves_an_explicit_python_version() -> None:
+    builder = PyfuncBuilder(FunctionFunc, python_version="3.11.9")
+    assert builder._make_env()["python3::conda_pip"]["python_version"] == "3.11.9"
 
 
 @pytest.mark.parametrize(

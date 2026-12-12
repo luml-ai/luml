@@ -438,33 +438,34 @@ def test_verify_script_installs_from_the_selected_local_index(
     dependencies = []
     for device, wheel_version in [("cpu", "1"), ("cuda", "2")]:
         index = tmp_path / device
-        package_index = index / "accelerator-check"
-        package_index.mkdir(parents=True)
-        filename = f"accelerator_check-{wheel_version}-py3-none-any.whl"
-        with zipfile.ZipFile(package_index / filename, "w") as wheel:
-            metadata = f"accelerator_check-{wheel_version}.dist-info"
-            wheel.writestr("accelerator_check.py", f"VERSION = '{wheel_version}'\n")
-            wheel.writestr(
-                f"{metadata}/METADATA",
-                "Metadata-Version: 2.1\nName: accelerator-check\n"
-                f"Version: {wheel_version}\n",
+        for package in ("accelerator_check", "accelerator_companion"):
+            package_index = index / package.replace("_", "-")
+            package_index.mkdir(parents=True)
+            filename = f"{package}-{wheel_version}-py3-none-any.whl"
+            with zipfile.ZipFile(package_index / filename, "w") as wheel:
+                metadata = f"{package}-{wheel_version}.dist-info"
+                wheel.writestr(f"{package}.py", f"VERSION = '{wheel_version}'\n")
+                wheel.writestr(
+                    f"{metadata}/METADATA",
+                    f"Metadata-Version: 2.1\nName: {package}\n"
+                    f"Version: {wheel_version}\n",
+                )
+                wheel.writestr(
+                    f"{metadata}/WHEEL",
+                    "Wheel-Version: 1.0\nGenerator: test\n"
+                    "Root-Is-Purelib: true\nTag: py3-none-any\n",
+                )
+                wheel.writestr(f"{metadata}/RECORD", "")
+            (package_index / "index.html").write_text(
+                f'<a href="{filename}">{filename}</a>'
             )
-            wheel.writestr(
-                f"{metadata}/WHEEL",
-                "Wheel-Version: 1.0\nGenerator: test\n"
-                "Root-Is-Purelib: true\nTag: py3-none-any\n",
+            dependencies.append(
+                {
+                    "package": f"{package}=={wheel_version}",
+                    "condition": {"accelerator": [device]},
+                    "extra_pip_args": f"--index-url {index.as_uri()}",
+                }
             )
-            wheel.writestr(f"{metadata}/RECORD", "")
-        (package_index / "index.html").write_text(
-            f'<a href="{filename}">{filename}</a>'
-        )
-        dependencies.append(
-            {
-                "package": f"accelerator-check=={wheel_version}",
-                "condition": {"accelerator": [device]},
-                "extra_pip_args": f"--index-url {index.as_uri()}",
-            }
-        )
     spec = {"dependencies": dependencies}
     requirements = tmp_path / "requirements.txt"
     requirements.write_text(script.requirements_text(spec, accelerator))
@@ -476,14 +477,15 @@ def test_verify_script_installs_from_the_selected_local_index(
             str(python),
             "-I",
             "-c",
-            "import accelerator_check; print(accelerator_check.VERSION)",
+            "import accelerator_check, accelerator_companion; "
+            "print(accelerator_check.VERSION, accelerator_companion.VERSION)",
         ],
     ]:
         result = subprocess.run(
             command, cwd=tmp_path, capture_output=True, text=True, check=False
         )
         assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == version
+    assert result.stdout.strip() == f"{version} {version}"
 
 
 def test_verify_script_rejects_device_indices(tmp_path: Path) -> None:

@@ -52,6 +52,7 @@ def requirements_text(spec: dict[str, Any], accelerator: str = "cpu") -> str:
     system = platform.system().lower()
     machine = platform.machine().lower()
     lines = []
+    pip_arguments: set[str] = set()
     dependencies: list[dict[str, Any]] = spec.get("dependencies") or [
         {"package": "fnnx[core]"}
     ]
@@ -69,9 +70,12 @@ def requirements_text(spec: dict[str, Any], accelerator: str = "cpu") -> str:
             value.lower() for value in condition["accelerator"]
         ]:
             continue
-        if arguments := dependency.get("extra_pip_args"):
+        if (
+            arguments := dependency.get("extra_pip_args")
+        ) and arguments not in pip_arguments:
             # index options apply only on their own requirement-file lines
             lines.append(arguments)
+            pip_arguments.add(arguments)
         lines.append(dependency["package"])
     return "\n".join(lines) + "\n"
 

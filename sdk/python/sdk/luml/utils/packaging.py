@@ -92,7 +92,7 @@ class PyfuncBuilder(FnnxPyfuncBuilder):
                 dependencies.append(PipDependency(package=dep))
         return {
             "python3::conda_pip": Python3_CondaPip(
-                python_version=self._python_version or PYTHON_VERSION,
+                python_version=getattr(self, "_python_version", None) or PYTHON_VERSION,
                 build_dependencies=self._build_dependencies,
                 dependencies=dependencies,
             ).model_dump()
