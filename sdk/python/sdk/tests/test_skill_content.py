@@ -10,6 +10,7 @@ import importlib
 import importlib.util
 import inspect
 import json
+import os
 import re
 import sys
 import tarfile
@@ -308,17 +309,15 @@ def _verify_script() -> ModuleType:
     return _load_module("verify_artifact", SKILL_DIR / "scripts/verify_artifact.py")
 
 
-def test_verify_script_builds_an_isolated_uv_command() -> None:
+def test_verify_script_builds_an_isolated_environment() -> None:
     script = _verify_script()
-    spec = {
-        "python_version": "3.12.4",
-        "dependencies": [{"package": "fnnx==0.0.13"}, {"package": "numpy==2.3.0"}],
-    }
-
-    assert script.uv_command(spec) == [
-        "uv", "run", "--no-project", "--isolated", "--python", "3.12",
-        "--with", "fnnx==0.0.13", "--with", "numpy==2.3.0",
-    ]  # fmt: skip
+    spec = {"python_version": "3.12.4"}
+    venv = Path("fresh-env")
+    python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    assert script.uv_commands(spec, Path("requirements.txt"), venv) == [
+        ["uv", "venv", "--python", "3.12", str(venv)],
+        ["uv", "pip", "install", "--python", str(python), "-r", "requirements.txt"],
+    ]
 
 
 def test_verify_script_reads_the_artifact_environment(
@@ -343,3 +342,213 @@ def test_verify_script_usage_without_arguments(
 ) -> None:
     assert _verify_script().main([]) == 2
     assert "verify_artifact.py model.luml inputs.json" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("accelerator", ["cpu", "cuda"])
+def test_verify_script_selects_conditions_and_keeps_index_options_separate(
+    accelerator: str,
+) -> None:
+    import platform
+
+    script = _verify_script()
+    spec = {
+        "dependencies": [
+            {"package": "fnnx"},
+            {
+                "package": "torch==1",
+                "condition": {"accelerator": ["cpu"]},
+                "extra_pip_args": "--index-url https://example.org/cpu",
+            },
+            {
+                "package": "torch==2",
+                "condition": {"accelerator": ["cuda"]},
+                "extra_pip_args": "--index-url https://example.org/cuda",
+            },
+            {"package": "wrong-os", "condition": {"os": ["other"]}},
+            {"package": "wrong-platform", "condition": {"platform": ["other"]}},
+            {
+                "package": "host",
+                "condition": {
+                    "os": [platform.system().upper()],
+                    "platform": [platform.machine().upper()],
+                },
+            },
+        ]
+    }
+    version = "1" if accelerator == "cpu" else "2"
+    assert script.requirements_text(spec, accelerator).splitlines() == [
+        "fnnx",
+        f"--index-url https://example.org/{accelerator}",
+        f"torch=={version}",
+        "host",
+    ]
+    if accelerator == "cpu":
+        assert script.requirements_text(spec) == script.requirements_text(spec, "cpu")
+
+
+def test_verify_script_uses_selected_requirements_and_runtime_device(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import subprocess
+
+    script = _verify_script()
+    artifact = tmp_path / "model.luml"
+    inputs = tmp_path / "inputs.json"
+    inputs.write_text('{"x": [1]}')
+    spec = {
+        "dependencies": [
+            {"package": "cpu-only", "condition": {"accelerator": ["cpu"]}},
+            {
+                "package": "cuda-only",
+                "condition": {"accelerator": ["cuda"]},
+                "extra_pip_args": "--extra-index-url https://example.org/wheels",
+            },
+        ]
+    }
+    monkeypatch.setattr(script, "environment_spec", lambda path: spec)
+    monkeypatch.setattr(script.shutil, "which", lambda command: "/bin/uv")
+
+    commands = []
+
+    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        commands.append(command)
+        if command[:3] == ["uv", "pip", "install"]:
+            requirements = Path(command[command.index("-r") + 1])
+            assert requirements.read_text().splitlines() == [
+                "--extra-index-url https://example.org/wheels",
+                "cuda-only",
+            ]
+        return subprocess.CompletedProcess(command, 0, stdout="{}", stderr="")
+
+    monkeypatch.setattr(script.subprocess, "run", run)
+    assert script.main([str(artifact), str(inputs), "--accelerator", "cuda"]) == 0
+    assert len(commands) == 3
+    assert commands[-1][-3:] == [str(artifact), str(inputs), "cuda"]
+    assert "device_map=sys.argv[3]" in script.RUNNER
+
+
+@pytest.mark.parametrize(("accelerator", "version"), [("cpu", "1"), ("cuda", "2")])
+def test_verify_script_installs_from_the_selected_local_index(
+    accelerator: str, version: str, tmp_path: Path
+) -> None:
+    import subprocess
+    import zipfile
+
+    script = _verify_script()
+    dependencies = []
+    for device, wheel_version in [("cpu", "1"), ("cuda", "2")]:
+        index = tmp_path / device
+        package_index = index / "accelerator-check"
+        package_index.mkdir(parents=True)
+        filename = f"accelerator_check-{wheel_version}-py3-none-any.whl"
+        with zipfile.ZipFile(package_index / filename, "w") as wheel:
+            metadata = f"accelerator_check-{wheel_version}.dist-info"
+            wheel.writestr("accelerator_check.py", f"VERSION = '{wheel_version}'\n")
+            wheel.writestr(
+                f"{metadata}/METADATA",
+                "Metadata-Version: 2.1\nName: accelerator-check\n"
+                f"Version: {wheel_version}\n",
+            )
+            wheel.writestr(
+                f"{metadata}/WHEEL",
+                "Wheel-Version: 1.0\nGenerator: test\n"
+                "Root-Is-Purelib: true\nTag: py3-none-any\n",
+            )
+            wheel.writestr(f"{metadata}/RECORD", "")
+        (package_index / "index.html").write_text(
+            f'<a href="{filename}">{filename}</a>'
+        )
+        dependencies.append(
+            {
+                "package": f"accelerator-check=={wheel_version}",
+                "condition": {"accelerator": [device]},
+                "extra_pip_args": f"--index-url {index.as_uri()}",
+            }
+        )
+    spec = {"dependencies": dependencies}
+    requirements = tmp_path / "requirements.txt"
+    requirements.write_text(script.requirements_text(spec, accelerator))
+    venv = tmp_path / "venv"
+    python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    for command in [
+        *script.uv_commands(spec, requirements, venv),
+        [
+            str(python),
+            "-I",
+            "-c",
+            "import accelerator_check; print(accelerator_check.VERSION)",
+        ],
+    ]:
+        result = subprocess.run(
+            command, cwd=tmp_path, capture_output=True, text=True, check=False
+        )
+        assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == version
+
+
+def test_verify_script_rejects_device_indices(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit) as error:
+        _verify_script().main(["model.luml", "inputs.json", "--accelerator", "cuda:0"])
+    assert error.value.code == 2
+
+
+def test_verify_script_reports_environment_installation_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import subprocess
+
+    script = _verify_script()
+    monkeypatch.setattr(script, "environment_spec", lambda path: {"dependencies": []})
+    monkeypatch.setattr(script.shutil, "which", lambda command: "/bin/uv")
+    commands = []
+
+    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        commands.append(command)
+        failed = "install" in command
+        return subprocess.CompletedProcess(
+            command,
+            int(failed),
+            stdout="",
+            stderr="package unavailable" if failed else "",
+        )
+
+    monkeypatch.setattr(script.subprocess, "run", run)
+    assert script.main(["model.luml", "inputs.json"]) == 1
+    assert len(commands) == 2
+    assert "package unavailable" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("wrapped", [False, True])
+@pytest.mark.parametrize("device", ["cpu", "CPU", "cuda", "CUDA"])
+def test_documented_device_snippet_accepts_both_context_shapes(
+    wrapped: bool, device: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(
+        sys.modules,
+        "torch",
+        SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: True)),
+    )
+    namespace = {}
+    exec(_block("references/packaging.md", "def resolve_device"), namespace)
+    context = SimpleNamespace(
+        accelerator=SimpleNamespace(accelerator=device) if wrapped else device
+    )
+    assert namespace["resolve_device"](context) == device.lower()
+
+
+@pytest.mark.parametrize("device", ["cuda", "gpu", "auto", "mps", "cuda:0", None])
+def test_documented_device_snippet_refuses_unavailable_or_invalid_accelerators(
+    device: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(
+        sys.modules,
+        "torch",
+        SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: False)),
+    )
+    namespace = {}
+    exec(_block("references/packaging.md", "def resolve_device"), namespace)
+    expected = RuntimeError if device == "cuda" else ValueError
+    with pytest.raises(
+        expected, match="environment" if device == "cuda" else "cpu or cuda"
+    ):
+        namespace["resolve_device"](SimpleNamespace(accelerator=device))
