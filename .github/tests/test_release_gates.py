@@ -8,6 +8,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 import yaml
@@ -637,6 +638,83 @@ class ReleaseGateTests(unittest.TestCase):
         self.assertIn("import $IMPORT_NAME", command)
         self.assertNotIn("continue-on-error", steps[check])
         self.assertNotIn("if", steps[check])
+
+    def run_install_check(self, failures, failure):
+        steps = load("[python-packages] publish.yml")["jobs"]["publish"]["steps"]
+        script = steps[
+            [step.get("name") for step in steps].index(
+                "Install the wheel from the public index"
+            )
+        ]["run"]
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            (work / "dist").mkdir()
+            with zipfile.ZipFile(
+                work / "dist" / "pkg-1.0-py3-none-any.whl", "w"
+            ) as wheel:
+                wheel.writestr(
+                    "pkg-1.0.dist-info/METADATA", "Name: pkg\nVersion: 1.0\n"
+                )
+            bin_dir = work / "bin"
+            bin_dir.mkdir()
+            (bin_dir / "uv").write_text(
+                "#!/bin/bash\n"
+                'if [[ "$1" == venv ]]; then\n'
+                '  target="${@: -1}"; mkdir -p "$target/bin"\n'
+                "  printf '#!/bin/sh\\nexit 0\\n' > \"$target/bin/python\"\n"
+                '  chmod +x "$target/bin/python"; exit 0\n'
+                "fi\n"
+                'count=$(( $(cat "$UV_CALLS" 2>/dev/null || echo 0) + 1 ))\n'
+                'echo "$count" > "$UV_CALLS"\n'
+                'if (( count <= FAILURES )); then echo "$FAILURE" >&2; exit 1; fi\n'
+            )
+            (bin_dir / "sleep").write_text('#!/bin/bash\necho "$1" >> "$SLEEPS"\n')
+            for tool in ("uv", "sleep"):
+                (bin_dir / tool).chmod(0o755)
+            runner_temp = work / "runner"
+            runner_temp.mkdir()
+            result, _ = run_step(
+                script,
+                {
+                    "PATH": f"{bin_dir}:{os.environ['PATH']}",
+                    "RUNNER_TEMP": str(runner_temp),
+                    "IMPORT_NAME": "pkg",
+                    "UV_CALLS": str(work / "uv-calls"),
+                    "SLEEPS": str(work / "sleeps"),
+                    "FAILURES": str(failures),
+                    "FAILURE": failure,
+                },
+                cwd=work,
+            )
+            calls = int((work / "uv-calls").read_text())
+            sleeps = (
+                (work / "sleeps").read_text().split()
+                if (work / "sleeps").exists()
+                else []
+            )
+            return result, calls, sleeps
+
+    def test_the_install_check_waits_for_a_sibling_release_to_reach_the_index(self):
+        result, calls, sleeps = self.run_install_check(
+            2, "No solution found when resolving dependencies"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls, 3)
+        self.assertEqual(sleeps, ["60", "60"])
+
+    def test_the_install_check_fails_at_once_on_any_other_error(self):
+        result, calls, sleeps = self.run_install_check(1, "error: Failed to build")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(calls, 1)
+        self.assertEqual(sleeps, [])
+
+    def test_the_install_check_gives_up_after_ten_attempts(self):
+        result, calls, sleeps = self.run_install_check(
+            99, "No solution found when resolving dependencies"
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(calls, 10)
+        self.assertEqual(len(sleeps), 9)
 
     def test_the_chart_publishes_only_after_the_kubernetes_checks(self):
         jobs = load("[satellite-kubernetes] publish-chart.yml")["jobs"]
