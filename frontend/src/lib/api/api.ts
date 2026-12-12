@@ -7,6 +7,7 @@ import type {
   IPostSignInResponse,
   IPostSignupRequest,
   IPostSignupResponse,
+  ITerms,
   TDeleteAccountResponse,
   IPostChangePasswordResponse,
   IPostChangePasswordRequest,
@@ -100,6 +101,16 @@ export class ApiClass {
     })
 
     return responseData
+  }
+
+  public async getTerms(): Promise<ITerms | null> {
+    const { data } = await this.api.get('/v1/auth/terms', { skipInterceptors: true })
+
+    return data
+  }
+
+  public async acceptTerms(version: string): Promise<void> {
+    await this.api.post('/v1/auth/terms/accept', { version })
   }
 
   public async signIn(data: IPostSignInRequest): Promise<IPostSignInResponse> {

@@ -43,6 +43,7 @@ class UserOut(BaseModel, BaseOrmConfig):
 class CurrentUserOut(UserOut):
     auth_method: AuthProvider
     hashed_password: str | None = Field(default=None, exclude=True)
+    terms_acceptance_required: bool = False
 
 
 class CreateUserIn(BaseModel):
@@ -50,6 +51,7 @@ class CreateUserIn(BaseModel):
     password: str
     full_name: str | None = Field(default=None, max_length=100)
     photo: str | None = Field(default=None, max_length=2048)
+    terms_version: str | None = Field(default=None, max_length=64)
 
     @field_validator("email")
     @classmethod

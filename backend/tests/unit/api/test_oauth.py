@@ -179,7 +179,28 @@ def test_callback_accepts_matching_state_and_clears_cookie(
     assert response.cookies["refresh_token"] == "refresh"
     assert f"__Host-oauth_{provider}_state" not in oauth_client.cookies
     assert replay.status_code == 400
-    handle_oauth.assert_awaited_once_with("code")
+    handle_oauth.assert_awaited_once_with("code", None)
+
+
+def test_callback_forwards_the_terms_version_the_client_showed(
+    oauth_client: TestClient, provider: str
+) -> None:
+    state = _start_login(oauth_client, provider)
+    handler: AuthHandler = getattr(auth, f"{provider}_auth_handler")
+    with patch.object(handler, "handle_oauth", new_callable=AsyncMock) as handle_oauth:
+        handle_oauth.return_value = OAuthLogin(
+            user_id=USER_ID,
+            token=Token(
+                access_token="access", refresh_token="refresh", token_type="bearer"
+            ),
+        )
+        response = oauth_client.get(
+            f"/v1/auth/{provider}/callback",
+            params={"code": "code", "state": state, "terms_version": "2026-12-06"},
+        )
+
+    assert response.status_code == 200
+    handle_oauth.assert_awaited_once_with("code", "2026-12-06")
 
 
 def test_callback_with_valid_state_still_requires_code(

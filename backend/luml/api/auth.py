@@ -22,6 +22,7 @@ from luml.infra.auth_rate_limits import limit_auth_attempts
 from luml.infra.dependencies import UserAuthentication
 from luml.infra.exceptions import AuthError, RefreshTokenReusedError
 from luml.schemas.auth import ForgotPasswordIn, Token
+from luml.schemas.terms import TermsAcceptIn, TermsOut
 from luml.schemas.user import (
     ChangeEmailIn,
     ChangePasswordIn,
@@ -133,11 +134,12 @@ async def google_callback(
     response: Response,
     state: Annotated[str | None, Query(max_length=4096)] = None,
     code: Annotated[str | None, Query(max_length=4096)] = None,
+    terms_version: Annotated[str | None, Query(max_length=64)] = None,
 ) -> SignInAPIResponse:
     google_auth_handler.validate_oauth_state(
         state, request.cookies.get("__Host-oauth_google_state")
     )
-    signin_response = await google_auth_handler.handle_oauth(code)
+    signin_response = await google_auth_handler.handle_oauth(code, terms_version)
     response.delete_cookie(
         "__Host-oauth_google_state",
         httponly=True,
@@ -173,6 +175,21 @@ async def refresh(
     return {"detail": "Tokens refreshed successfully"}
 
 
+@auth_router.get("/terms", response_model=TermsOut | None)
+async def get_terms() -> TermsOut | None:
+    return auth_handler.terms()
+
+
+@auth_router.post("/terms/accept", response_model=DetailResponse)
+async def accept_terms(
+    request: Request,
+    data: TermsAcceptIn,
+    _: Annotated[None, Depends(is_user_authenticated)],
+) -> dict[str, str]:
+    await auth_handler.handle_accept_terms(request.user.id, data.version)
+    return {"detail": "Terms of Service accepted"}
+
+
 @auth_router.post("/forgot-password", response_model=DetailResponse)
 async def forgot_password(request: Request, data: ForgotPasswordIn) -> dict[str, str]:
     await limit_auth_attempts(request, data.email)
@@ -187,7 +204,7 @@ async def get_current_user_info(request: Request) -> CurrentUserOut:
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Session refresh required"
         )
     is_user_authenticated(request)
-    return await auth_handler.handle_get_current_user(request.user.id)
+    return await auth_handler.handle_get_profile(request.user.id)
 
 
 @auth_router.delete("/users/me", response_model=DetailResponse)
@@ -311,11 +328,12 @@ async def microsoft_callback(
     response: Response,
     state: Annotated[str | None, Query(max_length=4096)] = None,
     code: Annotated[str | None, Query(max_length=4096)] = None,
+    terms_version: Annotated[str | None, Query(max_length=64)] = None,
 ) -> SignInAPIResponse:
     microsoft_auth_handler.validate_oauth_state(
         state, request.cookies.get("__Host-oauth_microsoft_state")
     )
-    signin_response = await microsoft_auth_handler.handle_oauth(code)
+    signin_response = await microsoft_auth_handler.handle_oauth(code, terms_version)
     response.delete_cookie(
         "__Host-oauth_microsoft_state",
         httponly=True,

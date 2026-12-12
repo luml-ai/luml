@@ -89,7 +89,7 @@ class TestAuth:
         assert response.status_code == 422
         mock_change_password.assert_not_awaited()
 
-    @patch("luml.api.auth.auth_handler.handle_get_current_user", new_callable=AsyncMock)
+    @patch("luml.api.auth.auth_handler.handle_get_profile", new_callable=AsyncMock)
     def test_get_current_user_returns_auth_method(
         self, mock_get_current_user: AsyncMock, client: TestClient
     ) -> None:
@@ -107,7 +107,54 @@ class TestAuth:
 
         assert response.status_code == 200
         assert response.json()["auth_method"] == "EMAIL"
+        assert response.json()["terms_acceptance_required"] is False
         mock_get_current_user.assert_awaited_once_with(USER_ID)
+
+    @pytest.mark.parametrize("principal", [ANONYMOUS], indirect=True)
+    def test_terms_are_public_and_empty_until_set_up(self, client: TestClient) -> None:
+        response = client.get("/v1/auth/terms")
+
+        assert response.status_code == 200
+        assert response.json() is None
+
+    @patch("luml.api.auth.auth_handler.handle_accept_terms", new_callable=AsyncMock)
+    def test_accept_terms(
+        self, mock_accept_terms: AsyncMock, client: TestClient
+    ) -> None:
+        response = client.post("/v1/auth/terms/accept", json={"version": "2026-12-06"})
+
+        assert response.status_code == 200
+        assert response.json() == {"detail": "Terms of Service accepted"}
+        mock_accept_terms.assert_awaited_once_with(USER_ID, "2026-12-06")
+
+    @pytest.mark.parametrize(
+        ("principal", "status_code"),
+        [(ANONYMOUS, 401), (API_KEY_USER, 403)],
+        indirect=["principal"],
+    )
+    @patch("luml.api.auth.auth_handler.handle_accept_terms", new_callable=AsyncMock)
+    def test_accept_terms_requires_a_signed_in_session(
+        self, mock_accept_terms: AsyncMock, status_code: int, client: TestClient
+    ) -> None:
+        response = client.post("/v1/auth/terms/accept", json={"version": "2026-12-06"})
+
+        assert response.status_code == status_code
+        mock_accept_terms.assert_not_awaited()
+
+    @pytest.mark.parametrize(
+        "payload", [{}, {"version": ""}, {"version": "2026-12-06", "user_id": "x"}]
+    )
+    @patch("luml.api.auth.auth_handler.handle_accept_terms", new_callable=AsyncMock)
+    def test_accept_terms_rejects_a_malformed_request(
+        self,
+        mock_accept_terms: AsyncMock,
+        payload: dict[str, str],
+        client: TestClient,
+    ) -> None:
+        response = client.post("/v1/auth/terms/accept", json=payload)
+
+        assert response.status_code == 422
+        mock_accept_terms.assert_not_awaited()
 
 
 @pytest.mark.parametrize("path", ["/v1/auth/refresh", "/v1/auth/logout"])
@@ -196,7 +243,7 @@ def test_cookie_profile_mutation_requires_trusted_origin(
 
 @pytest.mark.parametrize("principal", [ANONYMOUS], indirect=True)
 @pytest.mark.parametrize("refresh_cookie", [None, "", "unvalidated-cookie"])
-@patch("luml.api.auth.auth_handler.handle_get_current_user", new_callable=AsyncMock)
+@patch("luml.api.auth.auth_handler.handle_get_profile", new_callable=AsyncMock)
 def test_session_check_signals_refresh_without_granting_access(
     mock_get_current_user: AsyncMock,
     refresh_cookie: str | None,
@@ -215,7 +262,7 @@ def test_session_check_signals_refresh_without_granting_access(
 
 
 @pytest.mark.parametrize("principal", [API_KEY_USER], indirect=True)
-@patch("luml.api.auth.auth_handler.handle_get_current_user", new_callable=AsyncMock)
+@patch("luml.api.auth.auth_handler.handle_get_profile", new_callable=AsyncMock)
 def test_session_check_still_requires_jwt_scope(
     mock_get_current_user: AsyncMock, client: TestClient
 ) -> None:
@@ -248,7 +295,7 @@ def test_profile_mutations_do_not_offer_session_refresh(
 @pytest.mark.parametrize(
     ("method", "path", "payload", "handler"),
     [
-        ("get", UPDATE_PROFILE_PATH, None, "handle_get_current_user"),
+        ("get", UPDATE_PROFILE_PATH, None, "handle_get_profile"),
         ("delete", UPDATE_PROFILE_PATH, None, "handle_delete_account"),
         ("patch", UPDATE_PROFILE_PATH, {"full_name": "Changed"}, "update_user"),
         (
@@ -262,6 +309,12 @@ def test_profile_mutations_do_not_offer_session_refresh(
             "/v1/auth/change-email",
             {"current_password": "test_password", "new_email": "new@example.com"},
             "handle_change_email",
+        ),
+        (
+            "post",
+            "/v1/auth/terms/accept",
+            {"version": "2026-12-06"},
+            "handle_accept_terms",
         ),
     ],
 )
@@ -282,7 +335,7 @@ def test_account_routes_act_on_the_authenticated_user_id(
             mocked.return_value = Token(
                 access_token="new", refresh_token="new", token_type="bearer"
             )
-        elif handler == "handle_get_current_user":
+        elif handler == "handle_get_profile":
             mocked.return_value = CurrentUserOut(
                 id=USER_ID, email=CALLER_EMAIL, auth_method=AuthProvider.EMAIL
             )
