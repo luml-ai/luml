@@ -18,7 +18,8 @@
           v-if="isDeployButtonVisible"
           variant="text"
           severity="secondary"
-          v-tooltip="'Deploy'"
+          v-tooltip="organizationStore.readOnlyReason ?? 'Deploy'"
+          :disabled="!!organizationStore.readOnlyReason"
           @click="initDeploy"
         >
           <template #icon>
@@ -81,6 +82,7 @@ import { FnnxService } from '@/lib/fnnx/FnnxService'
 import { Button, useToast } from 'primevue'
 import { Bolt, Rocket, Download } from '@lucide/vue'
 import { useOrbitsStore } from '@/stores/orbits'
+import { useOrganizationStore } from '@/stores/organization'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import { useCollectionsStore } from '@/stores/collections'
 import { simpleErrorToast } from '@/lib/primevue/data/toasts'
@@ -96,6 +98,7 @@ const artifactsStore = useArtifactsStore()
 const route = useRoute()
 const router = useRouter()
 const orbitsStore = useOrbitsStore()
+const organizationStore = useOrganizationStore()
 const collectionsStore = useCollectionsStore()
 const toast = useToast()
 const datasetsStore = useDatasetsStore()

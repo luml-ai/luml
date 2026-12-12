@@ -1,11 +1,16 @@
 import { flushPromises, shallowMount } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ArtifactListed } from '@/lib/api/artifacts/interfaces'
 import TableToolbar from './TableToolbar.vue'
 
 const mocks = vi.hoisted(() => ({ toast: vi.fn(), downloadArtifact: vi.fn() }))
+const organization = vi.hoisted(() => ({ readOnlyReason: null as string | null }))
+const orbits = vi.hoisted(() => ({
+  getCurrentOrbitPermissions: undefined as { artifact: string[] } | undefined,
+}))
 
-vi.mock('@/stores/orbits', () => ({ useOrbitsStore: () => ({}) }))
+vi.mock('@/stores/organization', () => ({ useOrganizationStore: () => organization }))
+vi.mock('@/stores/orbits', () => ({ useOrbitsStore: () => orbits }))
 vi.mock('@/stores/collections', () => ({
   useCollectionsStore: () => ({ currentCollection: { type: 'model' } }),
 }))
@@ -93,6 +98,54 @@ describe('artifact download', () => {
       expect.objectContaining({ severity: 'error', detail: 'Failed to download artifact' }),
     )
     expect(wrapper.emitted('clearSelectedArtifacts')).toHaveLength(1)
+    wrapper.unmount()
+  })
+})
+
+describe('read-only organization', () => {
+  afterEach(() => {
+    organization.readOnlyReason = null
+    orbits.getCurrentOrbitPermissions = undefined
+  })
+
+  function mountToolbar() {
+    orbits.getCurrentOrbitPermissions = { artifact: ['delete', 'update'] }
+    return shallowMount(TableToolbar, {
+      props: {
+        selectedArtifacts: [{ id: 'a1', status: 'uploaded', type: 'model' }] as ArtifactListed[],
+        metrics: [],
+      },
+      global: {
+        directives: {
+          tooltip: (el: HTMLElement, binding: { value: string | null }) => {
+            if (binding.value) el.setAttribute('data-tooltip', binding.value)
+          },
+        },
+        stubs: {
+          Button: {
+            props: ['disabled'],
+            template: '<button :disabled="disabled"><slot /></button>',
+          },
+        },
+      },
+    })
+  }
+
+  it('disables deploying with the reason and keeps deletion', () => {
+    organization.readOnlyReason = 'The organization is read-only'
+    const wrapper = mountToolbar()
+
+    const deploy = wrapper.get('[data-tooltip="The organization is read-only"]')
+    expect(deploy.attributes()).toHaveProperty('disabled')
+    expect(wrapper.get('[aria-label="Delete"]').attributes()).not.toHaveProperty('disabled')
+    expect(wrapper.get('[data-tooltip="Settings"]').attributes()).not.toHaveProperty('disabled')
+    wrapper.unmount()
+  })
+
+  it('keeps deploying available when the organization is not read-only', () => {
+    const wrapper = mountToolbar()
+
+    expect(wrapper.get('[data-tooltip="Deploy"]').attributes()).not.toHaveProperty('disabled')
     wrapper.unmount()
   })
 })

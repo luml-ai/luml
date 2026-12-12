@@ -437,6 +437,26 @@ describe('lineage store', () => {
     )
   })
 
+  it('tells moves and removals apart from new connections', async () => {
+    apiMocks.getGraph.mockResolvedValue(connectedGraph())
+    const store = useLineageStore()
+    await store.load()
+    expect(store.addsLinks).toBe(false)
+
+    const model = flow().nodes.value.find(
+      (node) => (node as { id: string }).id === 'node-model',
+    ) as { position: { x: number; y: number } }
+    model.position = { x: 40, y: 10 }
+    flow().nodeChangeHandlers[0]([{ type: 'position' }])
+    store.unlinkArtifact('node-output')
+    expect(store.hasEdits).toBe(true)
+    expect(store.addsLinks).toBe(false)
+
+    store.addArtifact(artifact('dataset', 'datasets', 'Datasets'))
+    flow().connectHandlers[0]({ source: 'artifact:dataset', target: 'node-model' })
+    expect(store.addsLinks).toBe(true)
+  })
+
   it('records moving, reset positions, unlink, and undo as edits', async () => {
     apiMocks.getGraph.mockResolvedValue(connectedGraph())
     const store = useLineageStore()

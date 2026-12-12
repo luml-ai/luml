@@ -60,6 +60,7 @@ import type { TrackStage, TrackUpdateIn } from '@/lib/api/orbit-tracks/interface
 import { InputText, Message, Textarea, useToast, useConfirm } from 'primevue'
 import { useTracksStore } from '@/stores/tracks'
 import { useOrbitsStore } from '@/stores/orbits'
+import { useOrganizationStore } from '@/stores/organization'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import { Bolt } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
@@ -74,6 +75,7 @@ import UiTagsSelect from '../ui/UiTagsSelect.vue'
 
 const tracksStore = useTracksStore()
 const orbitsStore = useOrbitsStore()
+const organizationStore = useOrganizationStore()
 const canDelete = computed(
   () => !!orbitsStore.getCurrentOrbitPermissions?.track?.includes(PermissionEnum.delete),
 )
@@ -126,10 +128,21 @@ const footerActions = computed<FooterActions>(() => {
         type: 'submit',
         form: 'track-edit-form',
         loading: saveLoading.value,
+        disabled: saveLoading.value || !!readOnlySaveReason.value,
       },
+      tooltip: readOnlySaveReason.value,
     },
   }
 })
+
+const addsStages = computed(() => {
+  const existing = new Set(tracksStore.editableTrack?.stages.map((stage) => stage.name) ?? [])
+  return initialValues.value.stages.some((name) => !existing.has(name))
+})
+
+const readOnlySaveReason = computed(() =>
+  addsStages.value ? organizationStore.readOnlyReason : null,
+)
 
 const stagesTooltips = computed(() => {
   return lockedStages.value.reduce(
@@ -193,7 +206,7 @@ async function deleteTrack() {
 }
 
 async function submit({ values, valid, reset }: FormSubmitEvent) {
-  if (!valid) return
+  if (!valid || readOnlySaveReason.value) return
   const { name, description, stages } = values
   const track = tracksStore.editableTrack
   const sendsStages = !!track && stagesChanged(stages)

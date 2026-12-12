@@ -5,6 +5,7 @@ import PrimeVue from 'primevue/config'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, reactive } from 'vue'
 import { ArtifactTypeEnum } from '@/lib/api/artifacts/interfaces'
+import { useOrganizationStore } from '@/stores/organization'
 import { useTracksStore } from '@/stores/tracks'
 import TrackEditor from './TrackEditor.vue'
 import TracksList from './TracksList.vue'
@@ -77,7 +78,12 @@ function mountPanel(initialTrack = track) {
       attachTo: document.body,
       global: {
         plugins: [pinia, [PrimeVue, { unstyled: true }]],
-        directives: { tooltip: {} },
+        directives: {
+          tooltip: (el: HTMLElement, binding: { value?: string | null }) => {
+            if (binding.value) el.setAttribute('data-tooltip', binding.value)
+            else el.removeAttribute('data-tooltip')
+          },
+        },
         stubs: {
           Dialog: {
             props: ['visible'],
@@ -357,5 +363,80 @@ describe('TrackEditor stages', () => {
     orbitStore.getCurrentOrbitPermissions = { track: ['update', 'delete'] }
     await flushPromises()
     expect(labels()).toContain('Delete track')
+  })
+})
+
+describe('TrackEditor in a read-only organization', () => {
+  const REASON = 'The organization is read-only'
+
+  beforeEach(() => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }))
+    orbitStore.getCurrentOrbitPermissions = { track: ['update'] }
+    mocks.updateTrack.mockReset().mockResolvedValue(track)
+    mocks.toastAdd.mockReset()
+  })
+
+  async function openReadOnly() {
+    const panel = mountPanel()
+    const organizationStore = useOrganizationStore()
+    organizationStore.setCurrentOrganizationId('org-1')
+    organizationStore.setReadOnly('org-1', REASON)
+    await openPanel(panel.wrapper)
+    return panel
+  }
+
+  function saveButton(wrapper: ReturnType<typeof mountPanel>['wrapper']) {
+    return wrapper.get('button[form="track-edit-form"]')
+  }
+
+  async function addStage(wrapper: ReturnType<typeof mountPanel>['wrapper'], name: string) {
+    const input = wrapper.get('input[role="combobox"]')
+    await input.trigger('focus')
+    await input.setValue(name)
+    await vi.waitFor(() => {
+      expect(wrapper.find(`[role="option"][aria-label="${name}"]`).exists()).toBe(true)
+    })
+    await wrapper.get(`[role="option"][aria-label="${name}"]`).trigger('click')
+    await flushPromises()
+  }
+
+  it('saves edits and removed stages', async () => {
+    const { wrapper } = await openReadOnly()
+    await wrapper.findAll('.remove-icon')[1].trigger('click')
+    await wrapper.get('#description').setValue('New description')
+
+    expect(saveButton(wrapper).attributes()).not.toHaveProperty('disabled')
+    expect(saveButton(wrapper).attributes('data-tooltip')).toBeUndefined()
+
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(mocks.updateTrack).toHaveBeenCalledExactlyOnceWith('org-1', 'orbit-1', 'track-1', {
+      name: 'Release track',
+      description: 'New description',
+      stages: [{ id: 'stage-1', name: 'Review' }],
+      expected_stage_ids: ['stage-1', 'stage-2'],
+    })
+  })
+
+  it('disables saving with the reason while a new stage is added', async () => {
+    const { wrapper } = await openReadOnly()
+    await addStage(wrapper, 'Canary')
+
+    expect(saveButton(wrapper).attributes()).toHaveProperty('disabled')
+    expect(saveButton(wrapper).attributes('data-tooltip')).toBe(REASON)
+
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.updateTrack).not.toHaveBeenCalled()
+
+    await wrapper.findAll('.remove-icon')[2].trigger('click')
+
+    expect(saveButton(wrapper).attributes()).not.toHaveProperty('disabled')
+    expect(saveButton(wrapper).attributes('data-tooltip')).toBeUndefined()
   })
 })

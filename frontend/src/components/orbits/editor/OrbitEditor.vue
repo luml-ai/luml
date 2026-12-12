@@ -140,6 +140,7 @@ const footerActions = computed<FooterActions>(() => {
         type: 'submit',
         form: 'orbit-edit-form',
         loading: loading.value,
+        disabled: loading.value,
       },
     },
   }
