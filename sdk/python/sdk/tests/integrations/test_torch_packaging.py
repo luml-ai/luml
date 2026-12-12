@@ -30,6 +30,11 @@ class FixedDevice(nn.Module):
         return x + torch.ones(x.shape, device="cpu")
 
 
+class FixedDeviceMatmul(nn.Module):
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return x @ torch.ones((2, 2), device="cpu")
+
+
 class DataDependent(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return x * 2 if x.sum().item() > 0 else x - 1
@@ -123,9 +128,15 @@ def test_meta_maps_entire_graph_and_preserves_tied_weights(
     } == {"meta"}
 
 
-def test_fixed_device_refused(torch_project: LocalProject, artifact_path: str) -> None:
-    with pytest.raises(ValueError, match="device of the input or.*parameter"):
-        save_torch(FixedDevice(), torch.ones(2, 2), path=artifact_path)
+@pytest.mark.parametrize("model", [FixedDevice(), FixedDeviceMatmul()])
+def test_fixed_device_refused(
+    model: nn.Module, torch_project: LocalProject, artifact_path: str
+) -> None:
+    with (
+        patch.object(torch.cuda, "is_available", return_value=False),
+        pytest.raises(ValueError, match="device of the input or.*parameter"),
+    ):
+        save_torch(model, torch.ones(2, 2), path=artifact_path)
     assert not Path(artifact_path).exists()
 
 
@@ -350,7 +361,10 @@ def test_exported_mismatch_refused(
         )
 
 
-def test_cuda_oom_uses_meta(torch_project: LocalProject, artifact_path: str) -> None:
+@pytest.mark.parametrize("model", [FixedDevice(), FixedDeviceMatmul()])
+def test_cuda_oom_uses_meta(
+    model: nn.Module, torch_project: LocalProject, artifact_path: str
+) -> None:
     from luml.integrations.torch import packaging
 
     original = packaging._run_copy
@@ -367,7 +381,7 @@ def test_cuda_oom_uses_meta(torch_project: LocalProject, artifact_path: str) -> 
         patch.object(packaging, "_run_copy", run_copy),
         pytest.raises(ValueError, match="device of the input"),
     ):
-        save_torch(FixedDevice(), torch.ones(2, 2), path=artifact_path)
+        save_torch(model, torch.ones(2, 2), path=artifact_path)
     assert devices == ["cpu", "cuda", "meta"]
 
 

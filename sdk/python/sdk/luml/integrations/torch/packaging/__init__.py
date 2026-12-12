@@ -1,5 +1,6 @@
 import tempfile
 from collections.abc import Mapping
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, Literal
 
@@ -9,6 +10,7 @@ import torch
 from fnnx.extras.builder import PyfuncBuilder
 from fnnx.extras.pydantic_models.manifest import NDJSON
 from torch import nn
+from torch._subclasses.fake_tensor import FakeTensorMode
 
 from luml._constants import FNNX_PRODUCER_NAME
 from luml.artifacts.model import ModelReference
@@ -78,7 +80,13 @@ def _check_other_device(path: str, sample: dict, style: str) -> None:
     devices = ("cuda", "meta") if torch.cuda.is_available() else ("meta",)
     for device in devices:
         try:
-            _run_copy(path, sample, style, device)
+            # fake tensors validate devices even where meta kernels accept a mismatch
+            with (
+                FakeTensorMode(allow_non_fake_inputs=True)
+                if device == "meta"
+                else nullcontext()
+            ):
+                _run_copy(path, sample, style, device)
             return
         except torch.cuda.OutOfMemoryError:
             if device == "cuda":
