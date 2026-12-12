@@ -121,10 +121,11 @@ def repaired(payload: dict[str, Any]) -> list[str]:
     ]
 
 
-def cells(payload: dict[str, Any]) -> list[str]:
+def cells(payload: dict[str, Any], *, stale: bool = False) -> list[str]:
     listed = payload.get("cells") or []
     if not listed:
-        return [f"no cells on `{payload['branch']}`"]
+        nothing = "nothing is stale" if stale else "no cells"
+        return [f"{nothing} on `{payload['branch']}`"]
     return [f"{payload['flow']} · {payload['branch']}", *cell_lines(listed)]
 
 

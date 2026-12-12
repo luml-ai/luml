@@ -356,6 +356,21 @@ def test_sliced_queries_answer_the_narrow_question(cli: Invoke, workspace: Path)
     _no_internals(near)
 
 
+def test_listing_stale_cells_when_none_are_stale_says_so(cli: Invoke, workspace: Path):
+    cli("init", "churn")
+    write_cell(workspace / "churn.flow", "score", SCORE_CELL)
+    cli("run", "score")
+
+    stale = cli("cells", "list", "--stale")
+    empty = cli("init", "fresh")
+    listed = cli("cells", "list", "--flow", "fresh")
+
+    assert stale.exit_code == 0
+    assert stale.output.strip() == "nothing is stale on `main`"
+    assert empty.exit_code == 0
+    assert listed.output.strip() == "no cells on `main`"
+
+
 def test_diff_separates_an_edit_from_a_result_that_merely_moved(
     cli: Invoke, workspace: Path
 ):
