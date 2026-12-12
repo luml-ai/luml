@@ -1419,6 +1419,46 @@ def test_export_writes_a_file_import_reads_back_into_another_flow(
         _no_internals(result)
 
 
+def _export_of(*slugs: str) -> str:
+    blocks = [
+        f"# %% cell: {slug}\n"
+        f"class {slug.title()}:\n"
+        f'    """The {slug} cell."""\n'
+        f'    produces = {{"{slug}": "asset"}}\n\n'
+        "    def materialize(self, ctx):\n"
+        f'        return {{"{slug}": 1}}\n'
+        for slug in slugs
+    ]
+    return "# lumlflow file export\n\n" + "\n\n".join(blocks)
+
+
+def _listed(cli: Invoke, flow: str) -> list[str]:
+    listed = json.loads(cli("cells", "list", "--flow", flow, "--json").output)
+    return [cell["slug"] for cell in listed["cells"]]
+
+
+def test_import_keeps_the_order_of_the_file(cli: Invoke, tmp_path: Path):
+    carried = write_file(tmp_path / "carried.py", _export_of("zeta", "alpha", "mid"))
+    cli("init", "copy")
+
+    cli("import", str(carried), "--flow", "copy")
+
+    assert _listed(cli, "copy") == ["zeta", "alpha", "mid"]
+
+
+def test_import_adds_new_cells_after_the_lane_in_the_order_of_the_file(
+    cli: Invoke, tmp_path: Path
+):
+    first = write_file(tmp_path / "first.py", _export_of("omega", "beta"))
+    second = write_file(tmp_path / "second.py", _export_of("beta", "zeta", "alpha"))
+    cli("init", "copy")
+    cli("import", str(first), "--flow", "copy")
+
+    cli("import", str(second), "--flow", "copy")
+
+    assert _listed(cli, "copy") == ["omega", "beta", "zeta", "alpha"]
+
+
 def test_export_says_when_the_file_it_wrote_is_workspace_code(
     cli: Invoke, workspace: Path
 ):
