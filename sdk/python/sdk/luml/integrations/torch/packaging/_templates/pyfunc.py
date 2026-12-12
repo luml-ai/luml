@@ -79,7 +79,7 @@ class TorchFunc(PyFunc):
             outputs = run_model(self.model, tensors, self.input_style)
             result = {}
             for name, value in tensor_outputs(outputs).items():
-                value = value.detach().cpu()
+                value = value.detach().to("cpu", copy=True)
                 if value.is_floating_point() and value.dtype not in (
                     torch.float16,
                     torch.float32,

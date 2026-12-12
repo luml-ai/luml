@@ -1,3 +1,4 @@
+import asyncio
 import json
 import sys
 import tarfile
@@ -11,6 +12,7 @@ import pytest
 # torch belongs to its own test job
 
 torch = pytest.importorskip("torch")
+from fnnx.handlers.local import LocalHandlerConfig  # noqa: E402
 from fnnx.runtime import Runtime  # noqa: E402
 from torch import nn  # noqa: E402
 
@@ -43,6 +45,21 @@ class DataDependent(nn.Module):
 class DeviceAware(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return x + torch.arange(x.shape[0], device=x.device).unsqueeze(1)
+
+
+class ReusedOutput(nn.Module):
+    def __init__(self, style: str) -> None:
+        super().__init__()
+        self.style = style
+        self.register_buffer("output", torch.zeros(2, 2))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor | tuple | dict:
+        self.output.copy_(x)
+        if self.style == "tuple":
+            return self.output, self.output[:, :1]
+        if self.style == "mapping":
+            return {"scores": self.output, "first": self.output[:, :1]}
+        return self.output
 
 
 def _json(path: str, member: str) -> dict:
@@ -360,6 +377,28 @@ def test_mapping_outputs_and_runtime_dtype(
         {"input": np.ones((2, 2), dtype=np.float64)}, {}
     )
     np.testing.assert_allclose(outputs["scores"], 2)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("style", ["single", "tuple", "mapping"])
+async def test_concurrent_requests_keep_reused_outputs(
+    style: str, torch_project: LocalProject, artifact_path: str
+) -> None:
+    ref = save_torch(ReusedOutput(style), torch.ones(2, 2), path=artifact_path)
+    runtime = Runtime(ref.path, handler_config=LocalHandlerConfig(n_workers=4))
+    results = await asyncio.gather(
+        *(
+            runtime.compute_async({"input": np.full((2, 2), value)}, {})
+            for value in range(1, 5)
+        )
+    )
+    # delay serialization until overlapping requests have reused the model buffer
+    for value, result in enumerate(results, start=1):
+        serialized = json.dumps(
+            {name: output.tolist() for name, output in result.items()}
+        )
+        for output in json.loads(serialized).values():
+            np.testing.assert_array_equal(output, np.full(np.shape(output), value))
 
 
 def test_cpu_failure_and_scriptmodule_refused(
