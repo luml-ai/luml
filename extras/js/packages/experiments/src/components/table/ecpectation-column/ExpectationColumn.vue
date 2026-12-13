@@ -11,7 +11,8 @@
       :positive="false"
       :count="data?.negative"
     ></UiFeedbackResult>
-    <div v-tooltip.top="String(data?.value)" class="first-value">{{ data?.value }}</div>
+    <div v-if="inline" class="first-value">{{ data.value }}</div>
+    <div v-else v-tooltip.top="String(data?.value)" class="first-value">{{ data?.value }}</div>
     <Tag v-if="tagText" :value="tagText" class="tag" />
   </div>
 </template>
@@ -43,7 +44,7 @@ const tagText = computed(() => {
 .first-value {
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: inherit;
   flex: 1 1 80px;
 }
 

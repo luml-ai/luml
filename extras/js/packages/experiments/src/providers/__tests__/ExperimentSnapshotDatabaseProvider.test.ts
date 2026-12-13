@@ -480,3 +480,65 @@ describe('ExperimentSnapshotDatabaseProvider paging after a failed read', () => 
     db.close()
   })
 })
+
+describe('comparison score paging', () => {
+  it('orders complete groups by the first model across pages and refreshes', async () => {
+    const first = await memoryDatabase()
+    const second = await memoryDatabase()
+    const provider = new ExperimentSnapshotDatabaseProvider()
+    const snapshots = [
+      { modelId: 'z', database: first },
+      { modelId: 'a', database: second },
+    ]
+    Object.assign(provider, { _modelsSnapshots: snapshots, modelOrder: ['z', 'a'] })
+    const params = {
+      dataset_id: 'd1',
+      sort_by: 'quality.v1',
+      order: 'asc' as const,
+      limit: 2,
+      search: '',
+      filters: [],
+    }
+    try {
+      for (const { database } of snapshots) {
+        database.run(`
+          CREATE TABLE evals (
+            id TEXT, dataset_id TEXT, inputs TEXT, outputs TEXT, refs TEXT, scores TEXT, metadata TEXT
+          );
+        `)
+        for (const [id, score] of Object.entries(
+          database === first ? { a: 10, b: 2, c: 2 } : { a: 0, b: 50, c: 30, d: 1 },
+        )) {
+          database.run('INSERT INTO evals (id, dataset_id, scores) VALUES (?, ?, ?)', [
+            id,
+            'd1',
+            JSON.stringify({ 'quality.v1': score }),
+          ])
+        }
+      }
+      const ids = (items: { id: string }[]) => items.map((item) => item.id)
+      expect(ids(await provider.getNextEvalsByDatasetId(params))).toEqual(['b', 'b', 'c', 'c'])
+      expect(ids(await provider.getNextEvalsByDatasetId(params))).toEqual(['a', 'a', 'd'])
+      expect(await provider.getNextEvalsByDatasetId(params)).toEqual([])
+      expect(ids(await provider.getFreshEvalsByDatasetId(params))).toEqual([
+        'b',
+        'b',
+        'c',
+        'c',
+        'a',
+        'a',
+        'd',
+      ])
+      await provider.resetDatasetPage('d1')
+      expect(ids(await provider.getNextEvalsByDatasetId({ ...params, order: 'desc' }))).toEqual([
+        'a',
+        'a',
+        'b',
+        'b',
+      ])
+    } finally {
+      first.close()
+      second.close()
+    }
+  })
+})

@@ -292,7 +292,7 @@ export async function expectAverageScores(page: Page, averages: Record<string, n
 }
 
 export function evalRows(page: Page): Locator {
-  return page.locator('.evals-table tbody tr')
+  return page.locator('.evals-table tbody tr.data')
 }
 
 /** Narrows the evals table to one eval by its search box; resolves to its rows. */

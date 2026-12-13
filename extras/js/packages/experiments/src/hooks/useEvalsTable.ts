@@ -1,9 +1,8 @@
 import type { AnnotationSummary } from '@/components/annotations/annotations.interface'
-import type { SortParams } from '@/components/evals/evals.interface'
 import type { ExpectationColumnData } from '@/components/table/ecpectation-column/interface'
 import type { FeedbackColumnData } from '@/components/table/feedback-column/interface'
 import type { EvalsInfo, GetEvalsByDatasetParams } from '@/interfaces/interfaces'
-import type { DataTableSortEvent } from 'primevue'
+import type { SortParams } from '@/components/evals/evals.interface'
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
 import { useEvalsStore } from '@/store/evals/index'
 import { showReadErrorToast } from '@/lib/primevue/data/toasts'
@@ -20,70 +19,62 @@ export const useEvalsTable = (
   datasetId: string,
   visibleColumns: Ref<string[]>,
   filters: Ref<string[]>,
+  models: Ref<string[]> = ref([]),
 ) => {
   const evalsStore = useEvalsStore()
   const toast = useToast()
 
   const selectedColumns = ref<string[]>([])
-  const sortParams = ref<SortParams>({
-    sortField: 'created_at',
-    sortOrder: 'desc',
-  })
+  const sortParams = ref<SortParams>()
   const exportLoading = ref(false)
 
   const data = computed(() => getViewData(evals.value))
 
-  function hasRealId(item: EvalsInfo) {
-    return item.id != null && item.id !== ''
-  }
-
-  function getViewData(evals: EvalsInfo[]) {
-    const groups = new Map<string, EvalsInfo[]>()
-    for (const item of evals) {
-      const key = hasRealId(item) ? String(item.id) : ''
-      const bucket = groups.get(key)
-      if (bucket) {
-        bucket.push(item)
-      } else {
-        groups.set(key, [item])
-      }
+  function getViewData(items: EvalsInfo[], sort?: SortParams): Record<string, unknown>[] {
+    if (models.value.length < 2) return items.map(getEvalInfo)
+    const groups = new Map<string | number, EvalsInfo[]>()
+    const order = new Map(models.value.map((id, index) => [id, index]))
+    for (const item of items) {
+      const key = item.id || groups.size
+      const group = groups.get(key)
+      if (group) group.push(item)
+      else groups.set(key, [item])
     }
-    const flat = Array.from(groups.values()).flat()
-    return flat.map((item, idx) => {
-      const prev = flat[idx - 1]
-      const next = flat[idx + 1]
-      const isFirstInGroup = !hasRealId(item) || !prev || prev.id !== item.id
-      const hasNextInGroup = hasRealId(item) && !!next && next.id === item.id
-      return getEvalInfo(item, idx, isFirstInGroup, hasNextInGroup)
-    })
+    const ordered = Array.from(groups.values())
+    if (sort) {
+      // CSV reads each model separately, unlike the already ordered comparison pages.
+      const first = models.value[0]
+      const score = (group: EvalsInfo[]) =>
+        group.find((item) => item.modelId === first)?.scores?.[sort.sortField]
+      ordered.sort((left, right) => {
+        const a = score(left)
+        const b = score(right)
+        if (a == null || b == null || a === b) {
+          if ((a == null) !== (b == null)) return a == null ? 1 : -1
+          return left[0]!.id < right[0]!.id ? -1 : 1
+        }
+        return (a < b ? -1 : 1) * (sort.sortOrder === 'asc' ? 1 : -1)
+      })
+    }
+    return ordered.flatMap((group) =>
+      group
+        .sort((a, b) => (order.get(a.modelId) ?? Infinity) - (order.get(b.modelId) ?? Infinity))
+        .map(getEvalInfo),
+    )
   }
 
-  function getEvalInfo(
-    item: EvalsInfo,
-    idx: number,
-    isFirstInGroup: boolean,
-    hasNextInGroup: boolean,
-  ) {
-    const feedbackObject = getFeedbackObject(item.annotations)
-    const expectationObject = getExpectationObject(item.annotations)
-
-    const id = hasRealId(item) ? item.id : `__no_id_${idx}`
-    const rowKey = `${String(id)}::${item.modelId || ''}::${idx}`
-
+  function getEvalInfo(item: EvalsInfo): Record<string, unknown> {
     return {
       ...prefixKeys(item.inputs, 'inputs'),
       ...prefixKeys(item.outputs, 'outputs'),
       ...prefixKeys(item.refs, 'refs'),
       ...prefixKeys(item.scores, 'scores'),
       ...prefixKeys(item.metadata, 'metadata'),
-      ...feedbackObject,
-      ...expectationObject,
-      id,
+      ...getFeedbackObject(item.annotations),
+      ...getExpectationObject(item.annotations),
+      id: item.id || null,
       modelId: item.modelId,
       dataset_id: item.dataset_id,
-      __rowKey: rowKey,
-      __isFirstInGroup: isFirstInGroup,
-      __hasNextInGroup: hasNextInGroup,
     }
   }
 
@@ -129,24 +120,23 @@ export const useEvalsTable = (
   }
 
   async function exportCSV() {
-    const params = JSON.parse(
-      JSON.stringify({
-        dataset_id: datasetId,
-        search: search.value,
-        sort_by: sortParams.value.sortField,
-        order: sortParams.value.sortOrder,
-        filters: filters.value,
-      }),
-    )
+    const sort = sortParams.value
+    const params: Omit<GetEvalsByDatasetParams, 'limit'> = {
+      dataset_id: datasetId,
+      search: search.value,
+      sort_by: models.value.length > 1 ? 'created_at' : (sort?.sortField ?? 'created_at'),
+      order: sort?.sortOrder ?? 'desc',
+      filters: [...filters.value],
+    }
     try {
       exportLoading.value = true
       const data = await evalsStore.getProvider.getAllDatasetEvals(params)
-      const viewData = getViewData(data)
+      const viewData = getViewData(data, sort)
       const columns = visibleColumns.value
       const formattedData = viewData.map((item) => {
         const row: Record<string, string | number | null> = {}
         for (const key of columns) {
-          row[key] = tableCellToString((item as Record<string, unknown>)[key])
+          row[key] = tableCellToString(item[key])
         }
         return row
       })
@@ -166,21 +156,12 @@ export const useEvalsTable = (
     selectedColumns.value = columns
   }
 
-  function onSort(event: DataTableSortEvent) {
-    const { sortField, sortOrder } = event
-    sortParams.value = {
-      sortField: sortField as GetEvalsByDatasetParams['sort_by'],
-      sortOrder: sortOrder === 1 ? 'asc' : 'desc',
-    }
-  }
-
   return {
     exportCSV,
     setSelectedColumns,
     selectedColumns,
     data,
     sortParams,
-    onSort,
     exportLoading,
   }
 }

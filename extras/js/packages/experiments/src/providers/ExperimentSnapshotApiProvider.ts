@@ -383,6 +383,8 @@ export class ExperimentSnapshotApiProvider implements ExperimentSnapshotProvider
     if (currentCursor === null) return []
     const { items, cursor: newCursor } = await this.getBatchExperimentEvals({
       experiment_ids: this.artifacts.map((artifact) => artifact.id),
+      score: params.sort_by === 'created_at' ? undefined : params.sort_by,
+      order: params.order,
       limit: params.limit,
       cursor: currentCursor,
       dataset_id: params.dataset_id,
@@ -402,6 +404,8 @@ export class ExperimentSnapshotApiProvider implements ExperimentSnapshotProvider
     const promises = cursorsList.map(async (cursor) => {
       const { items } = await this.getBatchExperimentEvals({
         experiment_ids: this.artifacts.map((artifact) => artifact.id),
+        score: params.sort_by === 'created_at' ? undefined : params.sort_by,
+        order: params.order,
         limit: params.limit,
         cursor,
         dataset_id: params.dataset_id,

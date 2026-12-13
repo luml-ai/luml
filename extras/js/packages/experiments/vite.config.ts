@@ -27,6 +27,7 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: {
         '@': fileURLToPath(new URL('./src', import.meta.url)),
+        '@luml/lui': fileURLToPath(new URL('../lui/src/index.ts', import.meta.url)),
       },
     },
     build: {

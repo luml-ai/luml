@@ -44,7 +44,7 @@ The pilot delivers:
 
 - [x] Add the lui table package
   `@luml/lui` builds, has unit tests, and its table renders with every capability listed in Proposals on generated data in a dev page of the package.
-- [ ] Rebuild the evals table on lui
+- [x] Rebuild the evals table on lui
   The evals table in the experiments package uses the lui table in the single-model and the comparison view, with no PrimeVue table import left in it. Its existing tests pass, and the platform and Flow show it.
 - [ ] Add a benchmark page for the evals table
   A dev page renders the previous PrimeVue evals table, kept as a copy for this page only, and the lui evals table side by side on the same generated data of 10,000 evals and 300 columns, and shows time to first render and scroll frame rate for each.

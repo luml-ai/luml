@@ -1239,7 +1239,8 @@ for (const storageName of Object.keys(data.storages)) {
       const rows = await searchEval(page, evalId, 2)
       const [first, second] = [await rowCells(rows.nth(0)), await rowCells(rows.nth(1))]
       // The id and experiment cells differ by design (the id is shown once per group).
-      expect(first.slice(2)).toEqual(second.slice(2))
+      await expect(rows.first().locator('td').first()).toHaveAttribute('rowspan', '2')
+      expect(first.slice(2)).toEqual(second.slice(1))
       expect(first).toEqual(expect.arrayContaining(scoreTexts(expected.scores)))
 
       await rows.first().getByRole('button').first().click()

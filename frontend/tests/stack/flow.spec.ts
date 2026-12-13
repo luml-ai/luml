@@ -271,8 +271,7 @@ const CHARTS_PER_PAGE = 50
 const EVALS_VIEW_READS = {
   'evals/dataset-ids': 1,
   'evals/typed-columns': 1,
-  // The first page, then the next one, which the table reads ahead as its view nears the end.
-  evals: 2,
+  evals: 1,
   'evals/average-scores': 1,
   'evals/annotations/summary': 1,
 }
@@ -523,7 +522,7 @@ for (const [format, key] of [
     await expectAverageScores(page, TRACES.averages)
     await expect(evalRows(page).first()).toBeVisible()
     await expect.poll(() => reads.pending).toBe(0)
-    // One dataset: the dataset ids once, then for it its columns, two pages of rows, its score
+    // One dataset: the dataset ids once, then for it its columns, one page of rows, its score
     // averages and its annotation summary; a read per dataset more would be a reload.
     expect(reads.counts).toEqual(EVALS_VIEW_READS)
 
@@ -828,7 +827,7 @@ test.describe('paging while a list reloads in Flow', () => {
     await expectAverageScores(page, TRACES.averages)
     await expect.poll(async () => (await reads()).some((item) => item.endedAt === 0)).toBe(false)
     await PROXY.configure({ stallMatching: `^${listRead}\\?` })
-    await page.getByRole('columnheader', { name: 'accuracy' }).click()
+    await page.getByRole('columnheader', { name: 'accuracy' }).getByRole('button').click()
     await expect
       .poll(
         async () => (await reads()).filter((item) => item.stalled && item.endedAt === 0).length,
@@ -837,11 +836,16 @@ test.describe('paging while a list reloads in Flow', () => {
         },
       )
       .toBe(1)
-    await scrollToEndOnce(page.locator('.evals-table .p-virtualscroller'))
+    await scrollToEndOnce(page.locator('.evals-table .viewport'))
+    const secondPage = page.waitForResponse((response) => {
+      const url = new URL(response.url())
+      return url.pathname === listRead && url.searchParams.has('cursor')
+    })
     await PROXY.configure({ stallMatching: null })
     const rows = evalRows(page)
+    const firstOnSecondPage = (await (await secondPage).json()).items[0].id
     await expect(
-      rows.and(page.locator('[data-p-index="20"]')),
+      rows.getByRole('button', { name: firstOnSecondPage, exact: true }),
       'the second page, with no more scrolling',
     ).toHaveCount(1)
     await expect.poll(async () => (await reads()).some((item) => item.endedAt === 0)).toBe(false)
@@ -1129,7 +1133,12 @@ function recordExperimentRequests(page: Page): { path: string; ids: string[] }[]
 /** The score averages, and rows of these evals only. */
 async function expectEvalsOf(page: Page, ids: string[], averages: Record<string, number>) {
   await expectAverageScores(page, averages)
-  await expect(evalRows(page)).toHaveCount(Math.min(ids.length, 20), { timeout: 60_000 })
+  await expect(evalRows(page).first()).toBeVisible({ timeout: 60_000 })
+  const loaded = await page.locator('.evals-table tbody').evaluate((body) => {
+    const rowHeight = body.querySelector('tr.data')!.getBoundingClientRect().height
+    return Math.round(body.getBoundingClientRect().height / rowHeight)
+  })
+  expect(loaded).toBe(Math.min(ids.length, 20))
   const shown = await firstButtons(evalRows(page))
   expect(
     shown.every((id) => ids.includes(id)),
@@ -1644,7 +1653,7 @@ test.describe('Flow functions on a store', () => {
       const rows = await searchEval(page, evalId)
       await expect(page.locator('.evals-table thead')).toContainText(name)
       await expect(rows.first()).toContainText(/False\s*\(1\)/)
-      // The header's last row names the leaf columns; the ID column spans both rows before them.
+      // The header's last row names the leaf columns.
       const leaves = (
         await page.locator('.evals-table thead tr').last().locator('th').allInnerTexts()
       ).map((text) => text.trim())

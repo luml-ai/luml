@@ -1,10 +1,12 @@
 import re
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import asdict
 from math import ceil
 from pathlib import Path, PureWindowsPath
+from typing import cast
 
+from luml.experiments.backends import SQLiteBackend
 from luml.experiments.backends._exceptions import (
     ExperimentReaderTooOldError,
     InvalidBucketLevelError,
@@ -57,7 +59,7 @@ MAX_BUCKETS_PER_REQUEST = 200_000
 
 
 @contextmanager
-def _metric_read_errors() -> Iterator[None]:
+def _metric_read_errors() -> Generator[None, None, None]:
     try:
         yield
     except ExperimentReaderTooOldError as e:
@@ -211,8 +213,8 @@ class ExperimentsHandler:
                 experiment_id,
                 limit=limit,
                 cursor_str=cursor,
-                sort_by=sort_by,
-                order=order,
+                sort_by=sort_by.value,
+                order=order.value,
                 search=search,
                 filters=filters,
                 states=sdk_states,
@@ -256,8 +258,8 @@ class ExperimentsHandler:
             sdk_states = [SdkTraceState(s.value) for s in states] if states else None
             result = self.tracker.get_experiment_traces_all(
                 experiment_id,
-                sort_by=sort_by,
-                order=order,
+                sort_by=sort_by.value,
+                order=order.value,
                 search=search,
                 filters=filters,
                 states=sdk_states,
@@ -372,7 +374,7 @@ class ExperimentsHandler:
                 limit=limit,
                 cursor_str=cursor,
                 sort_by=sort_by,
-                order=order,
+                order=order.value,
                 dataset_id=dataset_id,
                 json_sort_column=json_sort_column,
                 search=search,
@@ -396,6 +398,8 @@ class ExperimentsHandler:
         dataset_id: str | None = None,
         search: str | None = None,
         filters: list[str] | None = None,
+        score: str | None = None,
+        order: SortOrder = SortOrder.ASC,
     ) -> PaginatedBatchEvals:
         try:
             self.tracker.check_experiments_exists(experiment_ids)
@@ -408,6 +412,8 @@ class ExperimentsHandler:
                 limit=limit,
                 cursor_str=cursor,
                 dataset_id=dataset_id,
+                score=score,
+                order=order.value,
                 search=search,
                 filters=filters,
             )
@@ -445,7 +451,7 @@ class ExperimentsHandler:
             result = self.tracker.get_experiment_evals_all(
                 experiment_id,
                 sort_by=sort_by,
-                order=order,
+                order=order.value,
                 dataset_id=dataset_id,
                 json_sort_column=json_sort_column,
                 search=search,
@@ -575,7 +581,7 @@ class ExperimentsHandler:
         if not self.tracker.get_experiment_record(experiment_id):
             raise NotFound("Experiment not found")
         try:
-            store = self.tracker.backend.base_path.resolve()
+            store = cast(SQLiteBackend, self.tracker.backend).base_path.resolve()
             # An experiment folder may link elsewhere in the store, e.g. archive/.
             root = (store / experiment_id / "attachments").resolve()
             path = (root / file_path).resolve()

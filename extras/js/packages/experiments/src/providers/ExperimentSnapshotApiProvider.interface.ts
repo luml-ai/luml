@@ -6,6 +6,7 @@ import type {
 } from '@/components/annotations/annotations.interface'
 import type {
   EvalsInfo,
+  GetBatchExperimentEvalsParams,
   GetEvalsByDatasetParams,
   GetTracesParams,
   ScoreInfo,
@@ -206,14 +207,7 @@ export interface SpanFromApi {
   annotation_count: number
 }
 
-export interface GetBatchExperimentsEvalsParams {
-  experiment_ids: string[]
-  limit?: number
-  cursor?: string | null
-  dataset_id?: string
-  search?: string
-  filters?: string[]
-}
+export type GetBatchExperimentsEvalsParams = GetBatchExperimentEvalsParams
 
 /** JSON has no infinities: non-finite numbers travel as these strings. */
 export type WireNumber = number | 'Infinity' | '-Infinity' | null

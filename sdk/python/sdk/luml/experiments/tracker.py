@@ -1449,6 +1449,8 @@ class ExperimentTracker:
         dataset_id: str | None = None,
         search: str | None = None,
         filters: list[str] | None = None,
+        score: str | None = None,
+        order: Literal["asc", "desc"] = "asc",
     ) -> PaginatedResponse[BatchEvalRecord]:
         return self.backend.get_batch_experiment_evals(
             experiment_ids,
@@ -1457,6 +1459,8 @@ class ExperimentTracker:
             dataset_id=dataset_id,
             search=search,
             filters=filters,
+            score=score,
+            order=order,
         )
 
     def get_experiment_evals_all(

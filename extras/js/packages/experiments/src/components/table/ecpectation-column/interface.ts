@@ -3,5 +3,6 @@ import type { AnnotationSummaryExpectationItem } from '@/components/annotations/
 export type ExpectationColumnData = Omit<AnnotationSummaryExpectationItem, 'name'>
 
 export interface ExpectationColumnProps {
+  inline?: boolean
   data: ExpectationColumnData | undefined
 }

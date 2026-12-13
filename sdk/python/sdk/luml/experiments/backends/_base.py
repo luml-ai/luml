@@ -474,6 +474,8 @@ class Backend(ABC):
         dataset_id: str | None = None,
         search: str | None = None,
         filters: list[str] | None = None,
+        score: str | None = None,
+        order: Literal["asc", "desc"] = "asc",
     ) -> PaginatedResponse[BatchEvalRecord]:
         pass
 
