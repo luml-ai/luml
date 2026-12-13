@@ -1,0 +1,591 @@
+<script setup lang="ts">
+import '@luml/design-tokens/index.css'
+import { computed, onMounted, onUnmounted, ref, useId, watch } from 'vue'
+import { functionalUpdate, getCoreRowModel, useVueTable, type Row } from '@tanstack/vue-table'
+import { useVirtualizer } from '@tanstack/vue-virtual'
+import {
+  DialogRoot,
+  DialogPortal,
+  DialogOverlay,
+  DialogContent,
+  DialogTitle,
+  DialogClose,
+} from 'reka-ui'
+import type { TableColumn, TableRow, TableSort } from './types'
+import { cellText, columnSize, distributeWidths, readWidths, resizeWidth } from './widths'
+
+const props = defineProps<{
+  name: string
+  columns: TableColumn[]
+  rows: TableRow[]
+  groupBy?: string
+  sort?: TableSort
+  hasMore?: boolean
+  loading?: boolean
+}>()
+const emit = defineEmits<{
+  sort: [sort: TableSort]
+  loadMore: []
+}>()
+defineSlots<{
+  cell?(props: { row: TableRow; column: TableColumn; text: string }): unknown
+  group?(props: { label: string }): unknown
+  subheader?(props: { column: TableColumn }): unknown
+  empty?(): unknown
+}>()
+
+const viewport = ref<HTMLDivElement>()
+const grid = ref<HTMLTableElement>()
+const wrapped = ref(false)
+const rowHeight = computed(() => (wrapped.value ? 80 : 44))
+const definitions = computed(() =>
+  props.columns.map((column) => ({
+    id: column.key,
+    accessorFn: (row: TableRow) => row[column.key],
+    enableSorting: !!column.sortable,
+  })),
+)
+// TanStack invalidates its row model by identity, including for pages appended in place.
+const data = computed(() => props.rows.slice())
+const table = useVueTable({
+  get data() {
+    return data.value
+  },
+  get columns() {
+    return definitions.value
+  },
+  getCoreRowModel: getCoreRowModel(),
+  manualSorting: true,
+  sortDescFirst: false,
+  enableSortingRemoval: false,
+  state: {
+    get sorting() {
+      return props.sort ? [{ id: props.sort.key, desc: props.sort.direction === 'desc' }] : []
+    },
+  },
+  onSortingChange(update) {
+    const [sort] = functionalUpdate(update, table.getState().sorting)
+    if (sort) emit('sort', { key: sort.id, direction: sort.desc ? 'desc' : 'asc' })
+  },
+})
+
+const groups = computed(() => {
+  const result: Row<TableRow>[][] = []
+  let previous: unknown
+  for (const row of table.getRowModel().rows) {
+    const key = props.groupBy ? row.original[props.groupBy] : undefined
+    if (key == null || key !== previous) result.push([])
+    result[result.length - 1].push(row)
+    previous = key
+  }
+  return result
+})
+const vertical = useVirtualizer(
+  computed(() => {
+    const items = groups.value
+    const height = rowHeight.value
+    return {
+      count: items.length,
+      getScrollElement: () => viewport.value ?? null,
+      getItemKey: (index: number) => items[index][0].id,
+      estimateSize: (index: number) => items[index].length * height,
+      overscan: 1,
+    }
+  }),
+)
+const visibleGroups = computed(() => vertical.value.getVirtualItems())
+const top = computed(() => visibleGroups.value[0]?.start ?? 0)
+const bottom = computed(
+  () => vertical.value.getTotalSize() - (visibleGroups.value.at(-1)?.end ?? 0),
+)
+const atEnd = computed(() => visibleGroups.value.at(-1)?.index === groups.value.length - 1)
+let requestedLength = 0
+watch([atEnd, () => props.rows.length, () => props.hasMore, () => props.loading], () => {
+  if (!atEnd.value || !props.hasMore) requestedLength = 0
+  else if (!props.loading && requestedLength !== props.rows.length) {
+    requestedLength = props.rows.length
+    emit('loadMore')
+  }
+})
+
+const available = ref(0)
+let observer: ResizeObserver
+onMounted(() => {
+  const element = viewport.value!
+  observer = new ResizeObserver(() => {
+    available.value = element.clientWidth
+  })
+  observer.observe(element)
+  available.value = element.clientWidth
+})
+onUnmounted(() => observer.disconnect())
+
+const measure = computed(() => {
+  const context = viewport.value && document.createElement('canvas').getContext('2d')
+  const style = viewport.value && getComputedStyle(viewport.value)
+  const font = style && `${style.fontSize} ${style.fontFamily}`
+  return (value: string, header = false): number => {
+    if (!context || !font) return value.length * 8
+    context.font = header ? '600 ' + font : font
+    return context.measureText(value).width
+  }
+})
+const sizes = computed(() => {
+  const sample = props.rows.slice(0, 32)
+  return props.columns.map((column) => columnSize(column, sample, measure.value))
+})
+function storageKey(key: string): string {
+  return 'lui:width:' + JSON.stringify([props.name, key])
+}
+
+const saved = ref(new Map<string, number>())
+watch(
+  [() => props.name, () => props.columns.map((column) => column.key)],
+  ([name, keys], [previousName]) => {
+    if (name !== previousName) saved.value = new Map()
+    try {
+      // Older tables stored all widths in one entry.
+      if (name !== previousName)
+        saved.value = readWidths(localStorage.getItem('lui:widths:' + name))
+      for (const key of keys) {
+        const width = Number(localStorage.getItem(storageKey(key)))
+        if (resizeWidth(width) === width) saved.value.set(key, width)
+      }
+    } catch {
+      // Keep session widths when storage is disabled.
+    }
+  },
+  { immediate: true },
+)
+const widths = computed(() => distributeWidths(sizes.value, saved.value, available.value))
+const totalWidth = computed(() => widths.value.reduce((sum, width) => sum + width, 0))
+
+function saveWidth(key: string, width: number): void {
+  saved.value.set(key, width)
+  try {
+    localStorage.setItem(storageKey(key), String(width))
+  } catch {
+    // Keep the session width when storage is disabled or full.
+  }
+}
+
+function startResize(event: PointerEvent, index: number): void {
+  const handle = event.currentTarget as HTMLElement
+  const element = viewport.value!
+  const key = props.columns[index].key
+  const initial = widths.value[index]
+  // Keep double-clicks on the handle, then transfer capture before a drag can unmount it.
+  handle.setPointerCapture(event.pointerId)
+  let width: number | undefined
+  element.onpointermove = (move) => {
+    if (move.pointerId !== event.pointerId) return
+    if (width === undefined) element.setPointerCapture(event.pointerId)
+    width = resizeWidth(initial + move.clientX - event.clientX)
+    saved.value.set(key, width)
+  }
+  element.onlostpointercapture = (lost) => {
+    if (lost.pointerId !== event.pointerId || element.hasPointerCapture(event.pointerId)) return
+    element.onpointermove = null
+    element.onlostpointercapture = null
+    if (width !== undefined) saveWidth(key, width)
+  }
+}
+
+const horizontal = useVirtualizer(
+  computed(() => {
+    const sizes = widths.value
+    return {
+      horizontal: true,
+      count: Math.max(sizes.length - 1, 0),
+      getScrollElement: () => viewport.value ?? null,
+      getItemKey: (index: number) => props.columns[index + 1].key,
+      estimateSize: (index: number) => sizes[index + 1],
+      overscan: 0,
+      // The pinned column occupies part of the scroll viewport at every offset.
+      observeElementRect: (
+        _instance: unknown,
+        update: (rect: { width: number; height: number }) => void,
+      ) =>
+        watch(
+          () => available.value - (widths.value[0] ?? 0),
+          (width) => {
+            update({ width: Math.max(1, width), height: 0 })
+          },
+          { immediate: true },
+        ),
+    }
+  }),
+)
+const moving = computed(() => horizontal.value.getVirtualItems())
+const left = computed(() => moving.value[0]?.start ?? 0)
+const right = computed(() => horizontal.value.getTotalSize() - (moving.value.at(-1)?.end ?? 0))
+const visible = computed(() => {
+  if (!props.columns.length) return []
+  return [0, ...moving.value.map((item) => item.index + 1)].map((index) => ({
+    index,
+    column: props.columns[index],
+    width: widths.value[index],
+    sort: table.getColumn(props.columns[index].key)?.getIsSorted(),
+  }))
+})
+const hasGroups = computed(() => props.columns.some((column) => column.group))
+const bands = computed(() => {
+  const result: { label?: string; count: number; index: number }[] = []
+  for (const { column, index } of visible.value) {
+    const last = result.at(-1)
+    if (last && last.index !== 0 && last.label === column.group) last.count++
+    else result.push({ label: column.group, count: 1, index })
+  }
+  return result
+})
+
+const gridId = useId()
+const active = ref({ row: 0, col: 0 })
+const detail = ref<{ label: string; text: string }>()
+const activeId = computed(() => `${gridId}-${active.value.row}-${active.value.col}`)
+function select(row: number, col: number): void {
+  active.value = { row, col }
+  grid.value?.focus({ preventScroll: true })
+}
+
+function openCell(row: number, column: TableColumn): void {
+  detail.value = { label: column.label, text: cellText(column, props.rows[row][column.key]) }
+}
+
+function onKey(event: KeyboardEvent): void {
+  let { row, col } = active.value
+  const column = props.columns[col]
+  if (!props.rows[row] || !column) return
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    openCell(row, column)
+    return
+  }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'c') {
+    event.preventDefault()
+    const value = cellText(column, props.rows[row][column.key])
+    if (!navigator.clipboard) openCell(row, column)
+    else navigator.clipboard.writeText(value).catch(() => openCell(row, column))
+    return
+  }
+  const spans = (index: number): boolean =>
+    !!props.groupBy &&
+    !!props.columns[col].span &&
+    props.rows[index]?.[props.groupBy] != null &&
+    props.rows[index][props.groupBy] === props.rows[index - 1]?.[props.groupBy]
+  switch (event.key) {
+    case 'ArrowLeft':
+      col = Math.max(0, col - 1)
+      break
+    case 'ArrowRight':
+      col = Math.min(props.columns.length - 1, col + 1)
+      break
+    case 'ArrowUp':
+      row = Math.max(0, row - 1)
+      break
+    case 'ArrowDown':
+      do {
+        row++
+      } while (spans(row))
+      row = Math.min(row, props.rows.length - 1)
+      break
+    default:
+      return
+  }
+  event.preventDefault()
+  while (spans(row)) row--
+  active.value = { row, col }
+  if (col > 0) horizontal.value.scrollToIndex(col - 1, { align: 'auto' })
+  const element = viewport.value!
+  const start = row * rowHeight.value
+  const height = element.clientHeight - grid.value!.tHead!.offsetHeight
+  if (start < element.scrollTop) element.scrollTop = start
+  else if (start + rowHeight.value > element.scrollTop + height)
+    element.scrollTop = start + rowHeight.value - height
+}
+
+watch([() => props.columns, () => props.rows.length, () => props.groupBy], () => {
+  if (!props.columns[active.value.col] || !props.rows[active.value.row])
+    active.value = { row: 0, col: 0 }
+})
+</script>
+
+<template>
+  <div class="lui-table">
+    <label class="wrap"><input v-model="wrapped" type="checkbox" /> Wrap text</label>
+    <div ref="viewport" class="viewport" :class="{ wrapped }">
+      <table
+        ref="grid"
+        role="grid"
+        tabindex="0"
+        :aria-label="name"
+        :aria-colcount="columns.length"
+        :aria-activedescendant="activeId"
+        :style="{ width: totalWidth + 'px', '--row-height': rowHeight + 'px' }"
+        @keydown.self="onKey"
+      >
+        <colgroup>
+          <template v-for="({ column, width }, i) in visible" :key="column.key">
+            <col v-if="i === 1 && left" :style="{ width: left + 'px' }" />
+            <col :style="{ width: width + 'px' }" />
+          </template>
+          <col v-if="right" :style="{ width: right + 'px' }" />
+        </colgroup>
+        <thead>
+          <tr v-if="hasGroups">
+            <template v-for="(band, i) in bands" :key="band.index">
+              <th v-if="i === 1 && left" aria-hidden="true" />
+              <th scope="colgroup" :class="{ pinned: !i }" :colspan="band.count">
+                <slot v-if="band.label" name="group" :label="band.label">{{ band.label }}</slot>
+              </th>
+            </template>
+          </tr>
+          <tr>
+            <template v-for="({ column, index, sort }, i) in visible" :key="column.key">
+              <th v-if="i === 1 && left" aria-hidden="true" />
+              <th
+                scope="col"
+                :aria-label="column.label"
+                :aria-colindex="index + 1"
+                :class="{ pinned: !i }"
+                :aria-sort="sort ? (sort === 'asc' ? 'ascending' : 'descending') : undefined"
+              >
+                <button
+                  v-if="column.sortable"
+                  @click="table.getColumn(column.key)?.toggleSorting()"
+                >
+                  {{ column.label }} {{ sort === 'asc' ? '↑' : sort === 'desc' ? '↓' : '↕' }}
+                </button>
+                <span v-else>{{ column.label }}</span>
+                <div
+                  class="resize"
+                  role="separator"
+                  aria-orientation="vertical"
+                  :aria-label="'Resize ' + column.label"
+                  @pointerdown.prevent="startResize($event, index)"
+                  @dblclick="saveWidth(column.key, columnSize(column, rows, measure, true).width)"
+                />
+              </th>
+            </template>
+          </tr>
+          <tr v-if="$slots.subheader">
+            <template v-for="({ column }, i) in visible" :key="column.key">
+              <th v-if="i === 1 && left" aria-hidden="true" />
+              <th :class="{ pinned: !i }"><slot name="subheader" :column="column" /></th>
+            </template>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-if="top" aria-hidden="true" :style="{ height: top + 'px' }" />
+          <template v-for="item in visibleGroups" :key="item.index">
+            <tr v-for="(row, offset) in groups[item.index]" :key="row.id" class="data">
+              <template v-for="({ column, index }, i) in visible" :key="column.key">
+                <td v-if="i === 1 && left" aria-hidden="true" />
+                <td
+                  v-if="!column.span || offset === 0"
+                  :id="`${gridId}-${row.index}-${index}`"
+                  :rowspan="column.span ? groups[item.index].length : 1"
+                  :aria-colindex="index + 1"
+                  :class="{ pinned: !i, active: active.col === index && active.row === row.index }"
+                  @click="select(row.index, index)"
+                  @dblclick="openCell(row.index, column)"
+                >
+                  <div class="value">
+                    <slot
+                      name="cell"
+                      :row="row.original"
+                      :column="column"
+                      :text="cellText(column, row.original[column.key])"
+                    >
+                      {{ cellText(column, row.original[column.key]) }}
+                    </slot>
+                  </div>
+                </td>
+              </template>
+            </tr>
+          </template>
+          <tr v-if="bottom" aria-hidden="true" :style="{ height: bottom + 'px' }" />
+        </tbody>
+      </table>
+      <slot v-if="!rows.length" name="empty" />
+    </div>
+    <DialogRoot :open="!!detail" @update:open="detail = undefined">
+      <DialogPortal>
+        <DialogOverlay class="mask" />
+        <DialogContent
+          class="detail"
+          :aria-describedby="undefined"
+          @close-auto-focus.prevent="grid?.focus({ preventScroll: true })"
+        >
+          <DialogTitle>{{ detail?.label }}</DialogTitle>
+          <DialogClose aria-label="Close">×</DialogClose>
+          <pre>{{ detail?.text }}</pre>
+        </DialogContent>
+      </DialogPortal>
+    </DialogRoot>
+  </div>
+</template>
+
+<style scoped>
+.lui-table,
+.detail {
+  font-size: var(--p-app-font-size);
+  color: var(--p-datatable-row-color);
+}
+.wrap {
+  display: flex;
+  align-items: center;
+  gap: var(--p-datatable-header-cell-gap);
+  width: fit-content;
+  margin-bottom: var(--p-form-field-padding-y);
+  cursor: pointer;
+}
+input {
+  accent-color: var(--p-primary-color);
+}
+.viewport {
+  max-height: 100%;
+  overflow: auto;
+  border: 1px solid var(--p-datatable-border-color);
+  border-radius: var(--p-content-border-radius);
+  overflow-anchor: none;
+}
+.lui-table {
+  display: flex;
+  flex-direction: column;
+  max-height: 65vh;
+  min-width: 0;
+}
+table {
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  outline: none;
+}
+thead {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+th,
+td {
+  box-sizing: border-box;
+  background: var(--p-datatable-row-background);
+  border-right: 1px solid var(--p-datatable-border-color);
+  border-bottom: 1px solid var(--p-datatable-border-color);
+  padding: 0 var(--p-overlay-popover-padding);
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+th {
+  position: relative;
+  height: 36px;
+  background: var(--p-datatable-header-cell-background);
+  color: var(--p-datatable-header-cell-color);
+  font-weight: var(--p-datatable-column-title-font-weight);
+}
+th[scope='colgroup'] {
+  font-size: var(--p-app-sm-font-size);
+  color: var(--p-text-muted-color);
+  text-align: center;
+}
+th[aria-hidden],
+td[aria-hidden] {
+  border: none;
+  padding: 0;
+}
+.pinned {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  border-right-color: var(--p-form-field-border-color);
+}
+button {
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+button:hover,
+th[aria-sort] {
+  color: var(--p-primary-color);
+}
+.resize {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: var(--p-datatable-column-resizer-width);
+  cursor: col-resize;
+  touch-action: none;
+}
+.resize:hover,
+.resize:active {
+  border-right: 2px solid var(--p-datatable-resize-indicator-color);
+}
+.data {
+  height: var(--row-height);
+}
+.data:hover td {
+  background: var(--p-datatable-row-hover-background);
+}
+table:focus .active {
+  outline: 2px solid var(--p-datatable-row-focus-ring-color);
+  outline-offset: -2px;
+}
+.value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: var(--p-app-lg-line-height);
+  max-height: calc(var(--row-height) - 2px);
+}
+.wrapped .value {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: var(--p-mask-background);
+}
+.detail {
+  position: fixed;
+  z-index: 1001;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(640px, 80vw);
+  background: var(--p-overlay-modal-background);
+  padding: var(--p-overlay-modal-padding);
+  border-radius: var(--p-overlay-modal-border-radius);
+  box-shadow: var(--p-overlay-modal-shadow);
+}
+.detail h2 {
+  margin: 0 var(--p-form-field-padding-x) 0 0;
+  font-size: var(--p-app-lg-font-size);
+  overflow-wrap: anywhere;
+}
+.detail button {
+  position: absolute;
+  top: var(--p-overlay-modal-padding);
+  right: var(--p-overlay-modal-padding);
+  font-size: var(--p-overlay-title-font-size);
+}
+pre {
+  max-height: 65vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  line-height: var(--p-app-lg-line-height);
+  margin-bottom: 0;
+}
+</style>
