@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createApp, defineComponent } from 'vue'
+import { createApp, defineComponent, inject } from 'vue'
 import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
-import { installExtensions } from '.'
+import { installExtensions, sidebarRegistryKey, type SidebarEntry } from '.'
 
 const Empty = defineComponent({ render: () => null })
 
@@ -39,6 +39,36 @@ describe('installExtensions', () => {
         { routes: [{ parent: 'missing', route: { path: 'child', component: Empty } }] },
       ]),
     ).toThrow('Extension route parent "missing" is not a registered route name')
+  })
+
+  it('provides the sidebar entries of all extensions in order', () => {
+    const app = createApp(Empty)
+    const router = createTestRouter()
+    const entry = (id: string): SidebarEntry => ({
+      id,
+      label: id,
+      icon: Empty,
+      section: 'apps',
+      route: 'parent',
+      orbit: true,
+    })
+    installExtensions(app, router, createPinia(), [
+      { sidebar: [entry('a')] },
+      { sidebar: [entry('b')] },
+    ])
+    const provided = app.runWithContext(() => inject(sidebarRegistryKey))
+    expect(provided?.map((item) => item.id)).toEqual(['a', 'b'])
+  })
+
+  it('throws when a sidebar entry names an unknown route', () => {
+    const router = createTestRouter()
+    expect(() =>
+      installExtensions(createApp(Empty), router, createPinia(), [
+        {
+          sidebar: [{ id: 'x', label: 'X', icon: Empty, section: 'core', route: 'missing' }],
+        },
+      ]),
+    ).toThrow('Sidebar entry "x" names an unknown route "missing"')
   })
 
   it('calls install with the app, router and pinia instances', () => {
