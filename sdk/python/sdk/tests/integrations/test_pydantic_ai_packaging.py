@@ -16,7 +16,7 @@ from fnnx.variants.pyfunc import Context
 
 pytest.importorskip("pydantic_ai")
 
-from pydantic_ai import Agent  # noqa: E402
+from pydantic_ai import Agent, RunContext  # noqa: E402
 from pydantic_ai.models.test import TestModel  # noqa: E402
 
 from luml.experiments.tracker import ExperimentTracker  # noqa: E402
@@ -158,6 +158,40 @@ def test_factory_builds_injected_dependencies(
         save_pydantic_ai(agent, path=str(tmp_path / "invalid.luml"))
     with pytest.raises(ValueError, match="factory.*dependencies"):
         save_pydantic_ai(lambda: agent, path=str(tmp_path / "missing.luml"))
+
+
+def test_factory_builds_integer_dependencies(tmp_path: Path) -> None:
+    def factory() -> tuple[Agent, int]:
+        agent = Agent(TestModel(), deps_type=int)
+
+        @agent.tool
+        def read_value(ctx: RunContext[int]) -> int:
+            return ctx.deps
+
+        return agent, int()  # noqa: UP018
+
+    agent, deps = factory()
+    expected = agent.run_sync("first", deps=deps)
+    ref = save_pydantic_ai(factory, path=str(tmp_path / "integer-dependencies.luml"))
+    result = _run(ref.path, {"payload": {"user_prompt": "first"}})
+    assert result["result"] == expected.output
+    assert any(
+        part["part_kind"] == "tool-return" and part["content"] == deps
+        for message in result["message_history"]
+        for part in message["parts"]
+    )
+
+
+def test_factory_cannot_capture_integer_dependencies(tmp_path: Path) -> None:
+    captured_deps = 0
+
+    def factory() -> tuple[Agent, int]:
+        return Agent(TestModel(), deps_type=int), captured_deps
+
+    path = tmp_path / "captured-integer-dependencies.luml"
+    with pytest.raises(ValueError, match="factory.*construct.*dependencies"):
+        save_pydantic_ai(factory, path=str(path))
+    assert not path.exists()
 
 
 @pytest.mark.parametrize("source", [None, 42, lambda: None, lambda: (None, {})])

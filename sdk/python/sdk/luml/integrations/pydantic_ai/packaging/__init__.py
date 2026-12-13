@@ -1,10 +1,12 @@
 import inspect
+import marshal
 import re
 import tempfile
 from collections.abc import Callable
 from functools import partial
 from importlib.metadata import requires, version
 from pathlib import Path
+from types import CodeType
 from typing import Any, BinaryIO, Literal
 
 import cloudpickle
@@ -44,6 +46,9 @@ class _FactoryPickler(cloudpickle.CloudPickler):
             raise TypeError(
                 "The factory must construct the Agent, not capture an instance"
             )
+        if isinstance(obj, CodeType):
+            # code metadata can share interned values with constructed dependencies
+            return marshal.loads, (marshal.dumps(obj),)
         return super().reducer_override(obj)
 
 
