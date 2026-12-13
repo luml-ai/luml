@@ -80,6 +80,13 @@ def _add_dependencies(
     if isinstance(extra_dependencies, list):
         pip_dependencies.extend(extra_dependencies)
 
+    if not has_dependency(pip_dependencies, "langgraph"):
+        warn(
+            "The runtime dependency list does not contain `langgraph`; the saved "
+            "graph may fail to load. Add it with `extra_dependencies`.",
+            stacklevel=2,
+        )
+
     for dep in pip_dependencies:
         builder.add_runtime_dependency(dep)
     # a graph object is imported again at load by `module::name`, even from the script

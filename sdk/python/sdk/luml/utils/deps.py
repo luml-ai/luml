@@ -472,7 +472,6 @@ def find_dependencies() -> tuple[list[str], list[str]]:  # noqa: C901
                         if top_module not in module_to_dist:
                             module_to_dist[top_module] = dist_name
 
-    site_packages = _site_packages()
     pip_packages: dict[str, Dependency] = {}
 
     for mod_name, mod in sys.modules.items():
@@ -483,42 +482,45 @@ def find_dependencies() -> tuple[list[str], list[str]]:  # noqa: C901
 
         mod_path = Path(mod.__file__)
 
-        is_site_package = any(str(mod_path).startswith(sp) for sp in site_packages)
+        top_level = mod_name.split(".")[0]
 
-        if is_site_package:
-            top_level = mod_name.split(".")[0]
+        owner = _owning_distribution(mod_path, top_level, file_to_dist, module_to_dist)
+        if owner is None:
+            continue
 
-            owner = _owning_distribution(
-                mod_path, top_level, file_to_dist, module_to_dist
-            )
-
-            pkg_version = None
-            for name in [owner, top_level]:
-                if name is None:
-                    continue
-                try:
-                    pkg_version = version(name)
-                    dist_name = name
-                    break
-                except Exception:
-                    pass
-
-            if pkg_version is None or dist_name is None:
+        pkg_version = None
+        for name in [owner, top_level]:
+            if name is None:
                 continue
+            try:
+                pkg_version = version(name)
+                dist_name = name
+                break
+            except Exception:
+                pass
 
-            key = dist_name.lower().replace("_", "-")
+        if pkg_version is None or dist_name is None:
+            continue
 
-            if key not in pip_packages:
-                marker = _get_platform_marker(dist_name)
-                pip_packages[key] = Dependency(
-                    name=dist_name,
-                    version=pkg_version,
-                    marker=marker,
-                )
+        key = dist_name.lower().replace("_", "-")
+
+        if key not in pip_packages:
+            marker = _get_platform_marker(dist_name)
+            pip_packages[key] = Dependency(
+                name=dist_name,
+                version=pkg_version,
+                marker=marker,
+            )
 
     pip_requirements = sorted(
         dep.to_requirement_string() for dep in pip_packages.values()
     )
+
+    if not pip_requirements:
+        _warn_user(
+            "No runtime dependencies were discovered; the saved artifact may fail "
+            "to load in another environment. Provide explicit dependencies."
+        )
 
     return pip_requirements, find_local_modules()
 
