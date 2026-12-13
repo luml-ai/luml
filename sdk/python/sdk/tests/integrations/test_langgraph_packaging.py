@@ -1,15 +1,18 @@
 import subprocess
 import sys
 from pathlib import Path
+from textwrap import indent
 from typing import TypedDict
 
+import pytest
 from fnnx.runtime import Runtime
 from langgraph.graph import StateGraph
 from langgraph.pregel import Pregel
 
 from luml.integrations.langgraph import save_langgraph
 from tests.conftest import LocalProject
-from tests.integrations._utils import _bundled
+from tests.integrations import _langgraph_fixtures
+from tests.integrations._utils import _bundled, _run
 
 
 class _State(TypedDict):
@@ -123,3 +126,158 @@ def test_importing_the_integration_loads_no_heavy_packages(tmp_path: Path) -> No
         check=True,
     )
     assert result.stdout.strip() == "[]"
+
+
+@pytest.mark.parametrize("kind", ["instance", "factory", "import_path"])
+def test_partial_state_in_fresh_environment(
+    kind: str, local_project: LocalProject, tmp_path: Path
+) -> None:
+    local_project.write({"agent.py": Path(_langgraph_fixtures.__file__).read_text()})
+    agent = local_project.load("agent")
+    source = {
+        "instance": agent.graph,
+        "factory": agent.build_graph,
+        "import_path": "agent::graph",
+    }[kind]
+    path = str(tmp_path / "agent.luml")
+    save_langgraph(
+        source,
+        path=path,
+        dependencies=["fnnx>=0.0.11", "langgraph>=1.0.7", "cloudpickle>=3.1.2"],
+    )
+    expected = agent.graph.invoke({"question": "hello"})
+    local_project.remove()
+
+    assert (
+        _run(path, {"payload": {"graph_input": {"question": "hello"}}})["graph_output"][
+            "result"
+        ]
+        == expected
+    )
+
+
+@pytest.mark.parametrize(("message_key", "role"), [("role", "user"), ("type", "human")])
+def test_chat_messages_in_fresh_environment(
+    message_key: str, role: str, local_project: LocalProject, tmp_path: Path
+) -> None:
+    local_project.write({"agent.py": Path(_langgraph_fixtures.__file__).read_text()})
+    agent = local_project.load("agent")
+    path = str(tmp_path / "chat.luml")
+    save_langgraph(
+        agent.build_chat_graph,
+        path=path,
+        dependencies=["fnnx>=0.0.11", "langgraph>=1.0.7", "cloudpickle>=3.1.2"],
+    )
+    local_project.remove()
+
+    result = _run(
+        path,
+        {
+            "payload": {
+                "graph_input": {"messages": [{message_key: role, "content": "ping"}]}
+            }
+        },
+    )["graph_output"]["result"]
+    assert [(m["type"], m["content"]) for m in result["messages"]] == [
+        ("human", "ping"),
+        ("ai", "pong"),
+    ]
+
+
+def test_explicit_input_schema_retains_required_keys(
+    local_project: LocalProject, tmp_path: Path
+) -> None:
+    local_project.write({"agent.py": Path(_langgraph_fixtures.__file__).read_text()})
+    agent = local_project.load("agent")
+    path = str(tmp_path / "explicit.luml")
+    save_langgraph(agent.build_explicit_graph, path=path)
+    local_project.remove()
+
+    assert _run(path, {"payload": {"graph_input": {"question": "hello"}}})[
+        "graph_output"
+    ]["result"] == {"question": "hello", "answer": "HELLO"}
+    with pytest.raises(RuntimeError, match="does not match"):
+        _run(path, {"payload": {"graph_input": {}}})
+
+
+def test_unneeded_calling_script_is_not_bundled(local_project: LocalProject) -> None:
+    local_project.write(
+        {
+            "agent.py": _GRAPH.format(nodes="agent_nodes"),
+            "agent_nodes.py": _NODES,
+            "package_agent.py": (
+                "from agent import graph\n"
+                "if __name__ == '__main__':\n"
+                "    from luml.integrations.langgraph import save_langgraph\n"
+                "    save_langgraph(graph, path='packaged.luml')\n"
+            ),
+        }
+    )
+    local_project.run_as_main("package_agent.py")
+    path = str(local_project.root / "packaged.luml")
+    assert "package_agent.py" not in _bundled(path)
+
+
+@pytest.mark.parametrize("kind", ["instance", "factory"])
+def test_graph_defined_in_calling_script(
+    kind: str, local_project: LocalProject
+) -> None:
+    local_project.write(
+        {
+            "agent_nodes.py": _NODES,
+            "package_agent.py": "def create_graph():\n"
+            + indent(_GRAPH.format(nodes="agent_nodes"), "    ")
+            + "    return graph\n"
+            + "graph = create_graph()\n"
+            + "if __name__ == '__main__':\n"
+            + "    from luml.integrations.langgraph import save_langgraph\n"
+            + "    save_langgraph("
+            + ("graph" if kind == "instance" else "create_graph")
+            + ", path='../packaged.luml')\n",
+        }
+    )
+    local_project.run_as_main("package_agent.py")
+    path = str(local_project.root.parent / "packaged.luml")
+    assert ("package_agent.py" in _bundled(path)) == (kind == "instance")
+    local_project.remove()
+
+    assert _run(path, {"payload": {"graph_input": {"value": 1}}})["graph_output"][
+        "result"
+    ] == {"value": 2}
+
+
+@pytest.mark.parametrize(
+    ("payload", "error"),
+    [
+        ({"graph_input": {"question": 123}}, "does not match"),
+        (
+            {"graph_input": {"question": "hello"}, "command": {"update": {}}},
+            "Provide either command or graph_input",
+        ),
+    ],
+)
+def test_invalid_inputs_are_rejected(payload: dict, error: str, tmp_path: Path) -> None:
+    path = str(tmp_path / "agent.luml")
+    save_langgraph(
+        _langgraph_fixtures.build_graph,
+        path=path,
+        dependencies=["fnnx>=0.0.11"],
+        extra_code_modules=None,
+    )
+    with pytest.raises(ValueError, match=error):
+        Runtime(path).compute({"payload": payload}, dynamic_attributes={})
+
+
+def test_invalid_messages_are_rejected(tmp_path: Path) -> None:
+    path = str(tmp_path / "chat.luml")
+    save_langgraph(
+        _langgraph_fixtures.build_chat_graph,
+        path=path,
+        dependencies=["fnnx>=0.0.11"],
+        extra_code_modules=None,
+    )
+    with pytest.raises(ValueError, match="role.*content"):
+        Runtime(path).compute(
+            {"payload": {"graph_input": {"messages": [{"invalid": "ping"}]}}},
+            dynamic_attributes={},
+        )
