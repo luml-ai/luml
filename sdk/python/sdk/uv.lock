@@ -590,11 +590,11 @@ wheels = [
 
 [[package]]
 name = "fnnx"
-version = "0.0.13"
+version = "0.1.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/25/79/cbe579a3ae3fa80ca6bc198fea47250d7808f79c7653e9d321bdae4e708f/fnnx-0.0.13.tar.gz", hash = "sha256:eff5bddabe029c15784755b86b2c7b226413a072b56769c9347346a8f6753286", size = 492377, upload-time = "2026-08-19T11:36:46.743Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/cb/d6/1d317dd72086eec240c9dace83e03e88dc950c27831e103a69546b36f5ee/fnnx-0.1.0.tar.gz", hash = "sha256:ab88669e10d5c09278977ca14c3651f21a5cc1bdee3ab3154c158e0a6ec2aa10", size = 513431, upload-time = "2026-08-22T19:09:18.873Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ff/a1/b1b3a7e3b03235237c4a8289678ccfa65f0aee8afec611b4f984333783e8/fnnx-0.0.13-py3-none-any.whl", hash = "sha256:e2f781161bb8cf174cab434998495c2bef22e047dcf6636e7cafc3bd57ce4bf5", size = 319516, upload-time = "2026-08-19T11:36:45.31Z" },
+    { url = "https://files.pythonhosted.org/packages/8c/75/e92fdf508037e3c5523cc7f587291d6bcb2c382b7efe0e081ef6f92b68d1/fnnx-0.1.0-py3-none-any.whl", hash = "sha256:29224ef7e59b107dba6f749efff42b96af8569388619e37fff8b739ad4fbc3f0", size = 327231, upload-time = "2026-08-22T19:09:17.408Z" },
 ]
 
 [[package]]
@@ -1232,7 +1232,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "cloudpickle", specifier = ">=3.1.2,<4.0.0" },
-    { name = "fnnx", specifier = ">=0.0.8,<0.1.0" },
+    { name = "fnnx", specifier = ">=0.0.8,<0.2.0" },
     { name = "httpx2", specifier = ">=2.16.0,<3.0.0" },
     { name = "pydantic", specifier = ">=2.11.7,<3.0.0" },
     { name = "pyfnx-utils", specifier = ">=0.0.1,<1.0.0" },
@@ -1364,7 +1364,7 @@ function = [
 requires-dist = [
     { name = "cloudpickle", specifier = ">=3.1.2,<4.0.0" },
     { name = "datasets", marker = "extra == 'datasets-hf'", specifier = ">=2.14.0,<6.0.0" },
-    { name = "fnnx", specifier = ">=0.0.8,<0.1.0" },
+    { name = "fnnx", specifier = ">=0.0.8,<0.2.0" },
     { name = "luml-api", marker = "extra == 'flow'", editable = "../api" },
     { name = "luml-relay", extras = ["luml"], marker = "extra == 'flow'", editable = "../../../relay" },
     { name = "numpy", specifier = ">=2.0.0,<3.0.0" },
