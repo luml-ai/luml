@@ -2,6 +2,7 @@ import os
 import sys
 import tempfile
 from collections.abc import Callable, Sequence
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal, cast
 from warnings import warn
@@ -77,13 +78,23 @@ def _build_schemas(graph: Pregel) -> tuple[dict, type[BaseModel]]:
         ):
             # state updates may omit keys populated by the graph
             graph_schema.pop("required", None)
+        configured_reducer = add_messages()  # ty: ignore[missing-argument]
         for name, channel in graph.channels.items():
-            if (
-                isinstance(channel, BinaryOperatorAggregate)
-                and channel.operator is add_messages
-                and name in graph_schema.get("properties", {})
+            if not isinstance(channel, BinaryOperatorAggregate):
+                continue
+            reducer = (
+                channel.operator.func
+                if isinstance(channel.operator, partial)
+                else channel.operator
+            )
+            if reducer is not add_messages and reducer is not getattr(
+                configured_reducer, "func", None
             ):
-                # the message reducer validates and converts all native message forms
+                continue
+            # the message reducer validates and converts all native message forms
+            if name == "__root__" and "properties" not in graph_schema:
+                graph_schema.clear()
+            elif name in graph_schema.get("properties", {}):
                 graph_schema["properties"][name] = {}
 
     return input_jsonschema, output_schema

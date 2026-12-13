@@ -157,28 +157,39 @@ def test_partial_state_in_fresh_environment(
 
 
 @pytest.mark.parametrize(("message_key", "role"), [("role", "user"), ("type", "human")])
+@pytest.mark.parametrize(
+    "factory",
+    ["build_chat_graph", "build_formatted_chat_graph", "build_root_chat_graph"],
+)
 def test_chat_messages_in_fresh_environment(
-    message_key: str, role: str, local_project: LocalProject, tmp_path: Path
+    message_key: str,
+    role: str,
+    factory: str,
+    local_project: LocalProject,
+    tmp_path: Path,
 ) -> None:
     local_project.write({"agent.py": Path(_langgraph_fixtures.__file__).read_text()})
     agent = local_project.load("agent")
     path = str(tmp_path / "chat.luml")
     save_langgraph(
-        agent.build_chat_graph,
+        getattr(agent, factory),
         path=path,
         dependencies=["fnnx>=0.0.11", "langgraph>=1.0.7", "cloudpickle>=3.1.2"],
     )
     local_project.remove()
 
+    messages = [{message_key: role, "content": "ping"}]
+    graph_input = (
+        messages if factory == "build_root_chat_graph" else {"messages": messages}
+    )
     result = _run(
         path,
-        {
-            "payload": {
-                "graph_input": {"messages": [{message_key: role, "content": "ping"}]}
-            }
-        },
+        {"payload": {"graph_input": graph_input}},
     )["graph_output"]["result"]
-    assert [(m["type"], m["content"]) for m in result["messages"]] == [
+    output_messages = (
+        result if factory == "build_root_chat_graph" else result["messages"]
+    )
+    assert [(m["type"], m["content"]) for m in output_messages] == [
         ("human", "ping"),
         ("ai", "pong"),
     ]
@@ -268,16 +279,24 @@ def test_invalid_inputs_are_rejected(payload: dict, error: str, tmp_path: Path) 
         Runtime(path).compute({"payload": payload}, dynamic_attributes={})
 
 
-def test_invalid_messages_are_rejected(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "factory",
+    ["build_chat_graph", "build_formatted_chat_graph", "build_root_chat_graph"],
+)
+def test_invalid_messages_are_rejected(factory: str, tmp_path: Path) -> None:
     path = str(tmp_path / "chat.luml")
     save_langgraph(
-        _langgraph_fixtures.build_chat_graph,
+        getattr(_langgraph_fixtures, factory),
         path=path,
         dependencies=["fnnx>=0.0.11"],
         extra_code_modules=None,
     )
+    messages = [{"invalid": "ping"}]
+    graph_input = (
+        messages if factory == "build_root_chat_graph" else {"messages": messages}
+    )
     with pytest.raises(ValueError, match="role.*content"):
         Runtime(path).compute(
-            {"payload": {"graph_input": {"messages": [{"invalid": "ping"}]}}},
+            {"payload": {"graph_input": graph_input}},
             dynamic_attributes={},
         )
