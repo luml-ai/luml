@@ -30,7 +30,7 @@ from luml.models import (
     TokenBlackListOrm,
     UserOrm,
 )
-from luml.repositories.agents import retire_agents
+from luml.repositories.agents import gateway_unreached_agents, retire_agents
 from luml.repositories.base import (
     CrudMixin,
     RepositoryBase,
@@ -149,6 +149,7 @@ class UserRepository(RepositoryBase, CrudMixin):
     async def delete_user(self, user_id: UUID) -> None:
         deleted_organizations: list[UUID] = []
         retired: list[AgentTarget] = []
+        released: list[AgentTarget] = []
         async with self._get_session() as session, session.begin():
             if (
                 await session.scalar(select(UserOrm.id).where(UserOrm.id == user_id))
@@ -199,6 +200,7 @@ class UserRepository(RepositoryBase, CrudMixin):
                     and not any(member.role == OrgRole.OWNER for member in remaining)
                 ):
                     deleted_organizations.append(organization.id)
+                    released += await gateway_unreached_agents(session, organization.id)
                     await session.delete(organization)
 
             await session.flush()
@@ -206,7 +208,7 @@ class UserRepository(RepositoryBase, CrudMixin):
             await session.execute(delete(UserOrm).where(UserOrm.id == user_id))
         for organization_id in deleted_organizations:
             await disconnect_organization(organization_id)
-        for target in retired:
+        for target in [*released, *retired]:
             await agent_transports.release(target)
 
     async def delete_signup(self, user_id: UUID) -> None:
@@ -400,9 +402,12 @@ class UserRepository(RepositoryBase, CrudMixin):
                     "Organization has members and cant be deleted"
                 )
 
+            released = await gateway_unreached_agents(session, organization_id)
             await session.delete(organization)
             await session.commit()
         await disconnect_organization(organization_id)
+        for target in released:
+            await agent_transports.release(target)
         return True
 
     async def get_organization_members_count(self, organization_id: UUID) -> int:

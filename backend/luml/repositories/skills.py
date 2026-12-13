@@ -4,12 +4,12 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from fastapi import status
-from sqlalchemy import ColumnElement, and_, delete, func, select, update
+from sqlalchemy import ColumnElement, and_, delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from luml.infra import agent_transports
-from luml.infra.agent_transports import AgentTarget
+from luml.infra.agent_transports import PRISMA_CLIENT, AgentTarget
 from luml.infra.exceptions import (
     ApplicationError,
     BucketSecretNotFoundError,
@@ -89,7 +89,8 @@ async def wake(agents: Wake) -> None:
 
 
 async def setup_changed(session: AsyncSession, agent_ids: Collection[UUID]) -> Wake:
-    """Tell each active, paired agent that what it gets changed."""
+    """Tell each active agent that what it gets changed; a Prisma client only
+    once paired."""
     if not agent_ids:
         return []
     agents = await session.scalars(
@@ -97,8 +98,13 @@ async def setup_changed(session: AsyncSession, agent_ids: Collection[UUID]) -> W
         .where(
             AgentOrm.id.in_(agent_ids),
             AgentOrm.retired_at.is_(None),
-            AgentOrm.paired_at.is_not(None),
-            AgentOrm.api_key_hash.is_not(None),
+            or_(
+                AgentOrm.transport != PRISMA_CLIENT,
+                and_(
+                    AgentOrm.paired_at.is_not(None),
+                    AgentOrm.api_key_hash.is_not(None),
+                ),
+            ),
         )
         .order_by(AgentOrm.id)
         .with_for_update()

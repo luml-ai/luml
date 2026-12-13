@@ -58,7 +58,7 @@ def installed(monkeypatch: pytest.MonkeyPatch) -> SandboxTransport:
     return sandbox
 
 
-def _agent(transport: str = PRISMA_CLIENT, **values: object) -> AgentOrm:
+def _agent(transport: str = PRISMA_CLIENT, /, **values: object) -> AgentOrm:
     return AgentOrm(id=uuid7(), transport=transport, **values)
 
 
@@ -88,27 +88,20 @@ def test_broken_transports_are_skipped(
 
 
 @pytest.mark.parametrize(
-    ("values", "expected"),
+    ("ages", "expected"),
     [
         ({}, "not_paired"),
-        ({"paired_at": datetime.now(UTC)}, "offline"),
-        (
-            {"paired_at": datetime.now(UTC), "last_seen_at": datetime.now(UTC)},
-            "online",
-        ),
-        (
-            {
-                "paired_at": datetime.now(UTC),
-                "last_seen_at": datetime.now(UTC) - timedelta(minutes=3),
-            },
-            "offline",
-        ),
-        ({"retired_at": datetime.now(UTC)}, "retired"),
+        ({"paired_at": 0}, "offline"),
+        ({"paired_at": 0, "last_seen_at": 0}, "online"),
+        ({"paired_at": 5, "last_seen_at": 3}, "offline"),
+        ({"retired_at": 0}, "retired"),
     ],
 )
 def test_prisma_client_status_keeps_the_last_seen_rule(
-    values: dict[str, datetime], expected: str
+    ages: dict[str, int], expected: str
 ) -> None:
+    now = datetime.now(UTC)
+    values = {name: now - timedelta(minutes=age) for name, age in ages.items()}
     assert _agent(PRISMA_CLIENT, **values).status == expected
 
 

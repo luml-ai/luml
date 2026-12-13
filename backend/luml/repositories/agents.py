@@ -78,6 +78,21 @@ async def retire_agents(
     return [AgentTarget.of(agent) for agent in agents]
 
 
+async def gateway_unreached_agents(
+    session: AsyncSession, organization_id: UUID
+) -> list[AgentTarget]:
+    """Active agents of the organization that the gateway's organization-wide
+    disconnect does not reach. Read them before deleting the organization."""
+    agents = await session.scalars(
+        select(AgentOrm).where(
+            AgentOrm.organization_id == organization_id,
+            AgentOrm.retired_at.is_(None),
+            AgentOrm.transport != agent_transports.PRISMA_CLIENT,
+        )
+    )
+    return [AgentTarget.of(agent) for agent in agents]
+
+
 async def _lock_owner(
     session: AsyncSession, organization_id: UUID, data: AgentCreateIn
 ) -> None:
