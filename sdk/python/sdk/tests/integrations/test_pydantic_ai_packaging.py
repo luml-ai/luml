@@ -1,7 +1,9 @@
 import asyncio
 import json
+import subprocess
 import sys
 import tarfile
+import textwrap
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
@@ -173,6 +175,101 @@ def test_factory_cannot_pickle_an_agent_instance(tmp_path: Path) -> None:
     agent = Agent(TestModel())
     with pytest.raises(TypeError, match="factory.*build|factory.*construct"):
         save_pydantic_ai(lambda: agent, path=str(tmp_path / "captured.luml"))
+
+
+@pytest.mark.parametrize("capture", ["closure", "default", "partial"])
+def test_factory_cannot_capture_injected_dependencies(
+    tmp_path: Path, capture: str
+) -> None:
+    captured_deps = {"api_key": "dummy-credential-for-regression-test"}
+
+    def factory() -> tuple[Agent, dict]:
+        return Agent(TestModel(), deps_type=dict), captured_deps
+
+    def default_factory(deps: dict = captured_deps) -> tuple[Agent, dict]:
+        return Agent(TestModel(), deps_type=dict), deps
+
+    source = {
+        "closure": factory,
+        "default": default_factory,
+        "partial": partial(default_factory, captured_deps),
+    }[capture]
+    path = tmp_path / "captured-dependencies.luml"
+    with pytest.raises(ValueError, match="factory.*construct.*dependencies"):
+        save_pydantic_ai(source, path=str(path), env_vars=["TEST_API_KEY"])
+    assert not path.exists()
+
+
+def test_factory_constructs_dependencies_from_runtime_secret(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TEST_DEPENDENCY_SECRET", "unused-test-value")
+
+    def factory() -> tuple[Agent, dict]:
+        import os
+
+        return Agent(TestModel(custom_output_text="ok"), deps_type=dict), {
+            "api_key": os.environ["TEST_DEPENDENCY_SECRET"]
+        }
+
+    ref = save_pydantic_ai(
+        factory,
+        path=str(tmp_path / "runtime-dependencies.luml"),
+        env_vars=["TEST_DEPENDENCY_SECRET"],
+    )
+    with tarfile.open(ref.path) as archive:
+        file = archive.extractfile("variant_artifacts/extra_files/agent_factory.pkl")
+        assert file is not None
+        assert b"unused-test-value" not in file.read()
+    assert _run(ref.path, {"payload": {"user_prompt": "first"}})["result"] == "ok"
+
+
+def test_deferred_provider_sdk_runs_in_fresh_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    path = tmp_path / "deferred-provider.luml"
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            textwrap.dedent(
+                """
+                import sys
+                from pydantic_ai import Agent
+                from luml.integrations.pydantic_ai import save_pydantic_ai
+
+                def factory():
+                    class OfflineAgent(Agent):
+                        def run_sync(self, *args, **kwargs):
+                            from pydantic_ai.models import infer_model
+                            from pydantic_ai.models.test import TestModel
+
+                            self.model = infer_model(self.model)
+                            offline = TestModel(custom_output_text="offline")
+                            with self.override(model=offline):
+                                return super().run_sync(*args, **kwargs)
+
+                    return OfflineAgent("openai:gpt-4o", defer_model_check=True)
+
+                assert "openai" not in sys.modules
+                save_pydantic_ai(factory, path=sys.argv[1], env_vars=["OPENAI_API_KEY"])
+                """
+            ),
+            str(path),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    dependencies = _archive_json(str(path), "env.json")["python3::conda_pip"][
+        "dependencies"
+    ]
+    assert any(dep["package"].startswith("openai==") for dep in dependencies)
+    monkeypatch.setenv("OPENAI_API_KEY", "unused-test-value")
+    assert (
+        _run(str(path), {"payload": {"user_prompt": "offline"}})["result"] == "offline"
+    )
 
 
 def test_provider_sdk_is_captured_without_network(

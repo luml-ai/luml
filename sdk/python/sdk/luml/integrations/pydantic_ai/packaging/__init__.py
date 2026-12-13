@@ -5,13 +5,14 @@ from collections.abc import Callable
 from functools import partial
 from importlib.metadata import requires, version
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, BinaryIO, Literal
 
 import cloudpickle
 from fnnx.extras.builder import PyfuncBuilder
 from fnnx.extras.pydantic_models.manifest import JSON, Var
 from pydantic_ai import Agent
 from pydantic_ai.messages import ModelMessagesTypeAdapter
+from pydantic_ai.models import infer_model_profile
 
 from luml._constants import FNNX_PRODUCER_NAME
 from luml.artifacts.model import ModelReference
@@ -27,6 +28,17 @@ from luml.utils.time import get_epoch
 
 
 class _FactoryPickler(cloudpickle.CloudPickler):
+    def __init__(self, file: BinaryIO, dependencies: object) -> None:
+        super().__init__(file)
+        self._dependencies = dependencies
+
+    def persistent_id(self, obj: object) -> None:
+        if self._dependencies is not None and obj is self._dependencies:
+            raise ValueError(
+                "The factory must construct injected dependencies inside the artifact, "
+                "not capture an existing instance"
+            )
+
     def reducer_override(self, obj: object) -> Any:  # noqa: ANN401
         if isinstance(obj, Agent):
             raise TypeError(
@@ -64,7 +76,7 @@ def save_pydantic_ai(  # noqa: C901
     agent_path = agent if isinstance(agent, str) else None
     source = dyn_import(agent) if isinstance(agent, str) else agent
     factory = source if callable(source) and not isinstance(source, Agent) else None
-    restored, _ = unpack_agent(
+    restored, injected_dependencies = unpack_agent(
         factory() if factory else source, factory=factory is not None
     )
     if factory is None and agent_path is None:
@@ -103,6 +115,9 @@ def save_pydantic_ai(  # noqa: C901
         factory_source = factory_source.func
     module = inspect.getmodule(factory_source) if factory_source is not None else None
     module_file = getattr(module, "__file__", None)
+    if isinstance(restored.model, str) and dependencies in ("default", "all"):
+        # import deferred provider SDKs without creating clients or requiring secrets
+        infer_model_profile(restored.model)
     add_dependencies(
         builder,
         dependencies,
@@ -148,7 +163,7 @@ def save_pydantic_ai(  # noqa: C901
                     cloudpickle.register_pickle_by_value(module)
                 factory_path = Path(directory) / "agent_factory.pkl"
                 with factory_path.open("wb") as file:
-                    _FactoryPickler(file).dump(factory)
+                    _FactoryPickler(file, injected_dependencies).dump(factory)
             finally:
                 if register:
                     cloudpickle.unregister_pickle_by_value(module)
