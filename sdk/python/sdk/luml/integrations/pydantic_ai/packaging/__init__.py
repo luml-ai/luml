@@ -1,0 +1,157 @@
+import inspect
+import re
+import tempfile
+from collections.abc import Callable
+from functools import partial
+from importlib.metadata import requires, version
+from pathlib import Path
+from typing import Any, Literal
+
+import cloudpickle
+from fnnx.extras.builder import PyfuncBuilder
+from fnnx.extras.pydantic_models.manifest import JSON, Var
+from pydantic_ai import Agent
+from pydantic_ai.messages import ModelMessagesTypeAdapter
+
+from luml._constants import FNNX_PRODUCER_NAME
+from luml.artifacts.model import ModelReference
+from luml.integrations.pydantic_ai.packaging._templates.pyfunc import (
+    AgentInput,
+    PydanticAIFunc,
+    unpack_agent,
+)
+from luml.utils.deps import add_local_modules, find_dependencies
+from luml.utils.imports import dyn_import, get_object_path, get_version
+from luml.utils.packaging import add_dependencies
+from luml.utils.time import get_epoch
+
+
+class _FactoryPickler(cloudpickle.CloudPickler):
+    def reducer_override(self, obj: object) -> Any:  # noqa: ANN401
+        if isinstance(obj, Agent):
+            raise TypeError(
+                "The factory must construct the Agent, not capture an instance"
+            )
+        return super().reducer_override(obj)
+
+
+def save_pydantic_ai(  # noqa: C901
+    agent: Agent | Callable[[], Agent | tuple[Agent, Any]] | str,
+    path: str | None = None,
+    dependencies: Literal["default", "all"] | list[str] = "default",
+    extra_dependencies: list[str] | None = None,
+    extra_code_modules: list[str] | Literal["auto"] | None = "auto",
+    env_vars: list[str] | None = None,
+    manifest_model_name: str | None = None,
+    manifest_model_version: str | None = None,
+    manifest_model_description: str | None = None,
+    manifest_extra_producer_tags: list[str] | None = None,
+) -> ModelReference:
+    """Package an agent's code without serializing the agent instance.
+
+    Pass an import path (``module::agent``), an importable Agent instance, or
+    a zero-argument factory. Factories are pickled by value. For injected
+    dependencies, the factory must build and return ``(agent, dependencies)``.
+    Local tool and output classes travel through ``extra_code_modules``.
+
+    Input ``payload`` is ``{"user_prompt": str, "message_history": [...]}``;
+    history is optional. Outputs are ``result`` and JSON ``message_history``,
+    which can be passed to the next call. The result schema comes from the
+    agent's output type; saving makes no model calls. Declare API key names
+    with ``env_vars``. Defaults pin the framework and its imported provider
+    packages; add other tool dependencies with ``extra_dependencies``.
+    """
+    agent_path = agent if isinstance(agent, str) else None
+    source = dyn_import(agent) if isinstance(agent, str) else agent
+    factory = source if callable(source) and not isinstance(source, Agent) else None
+    restored, _ = unpack_agent(
+        factory() if factory else source, factory=factory is not None
+    )
+    if factory is None and agent_path is None:
+        try:
+            _, agent_path = get_object_path(restored)
+        except ValueError as exc:
+            raise ValueError(
+                "Pass an import path or a factory that builds the Agent"
+            ) from exc
+
+    builder = PyfuncBuilder(
+        PydanticAIFunc,
+        model_name=manifest_model_name,
+        model_description=manifest_model_description,
+        model_version=manifest_model_version,
+    )
+    builder.set_producer_info(
+        name=FNNX_PRODUCER_NAME,
+        version=get_version("luml"),
+        tags=[
+            FNNX_PRODUCER_NAME + "::pydantic_ai:v1",
+            FNNX_PRODUCER_NAME + "::kind_llm:v1",
+            *(manifest_extra_producer_tags or []),
+        ],
+    )
+    builder.define_dtype("ext::input", AgentInput.model_json_schema())
+    builder.define_dtype("ext::output", restored.output_json_schema())
+    builder.define_dtype("ext::history", ModelMessagesTypeAdapter.json_schema())
+    builder.add_input(JSON(name="payload", content_type="JSON", dtype="ext::input"))
+    builder.add_output(JSON(name="result", content_type="JSON", dtype="ext::output"))
+    builder.add_output(
+        JSON(name="message_history", content_type="JSON", dtype="ext::history")
+    )
+    factory_source = factory
+    while isinstance(factory_source, partial):
+        factory_source = factory_source.func
+    module = inspect.getmodule(factory_source) if factory_source is not None else None
+    module_file = getattr(module, "__file__", None)
+    add_dependencies(
+        builder,
+        dependencies,
+        extra_dependencies,
+        extra_code_modules if factory else None,
+        default_packages=["pydantic", "cloudpickle"],
+        exclude_modules=[module_file] if module_file else [],
+    )
+    if dependencies == "default":
+        builder.add_runtime_dependency(
+            f"pydantic-ai-slim=={version('pydantic-ai-slim').split('+')[0]}"
+        )
+        framework_packages = {
+            re.split(r"[\s\[<>=!~;]", requirement, maxsplit=1)[0]
+            .replace("_", "-")
+            .lower()
+            for requirement in requires("pydantic-ai-slim") or []
+        }
+        framework_packages.discard("pydantic")
+        imported_dependencies, _ = find_dependencies()
+        for dependency in imported_dependencies:
+            package, _, installed_version = dependency.partition("==")
+            if package.replace("_", "-").lower() in framework_packages:
+                builder.add_runtime_dependency(
+                    f"{package}=={installed_version.split('+')[0]}"
+                )
+    if factory is None:
+        add_local_modules(builder, extra_code_modules, include_main=True)
+    for name in env_vars or []:
+        builder.add_env_var(
+            Var(name=name, description="", tags=["dataforce.studio::runtime_secret:v1"])
+        )
+
+    path = path or f"pydantic_ai_model_{get_epoch()}.luml"
+    with tempfile.TemporaryDirectory() as directory:
+        if factory is None:
+            builder.set_extra_values({"agent_path": agent_path})
+        else:
+            registered = cloudpickle.list_registry_pickle_by_value()
+            register = module is not None and module.__name__ not in registered
+            try:
+                if register:
+                    cloudpickle.register_pickle_by_value(module)
+                factory_path = Path(directory) / "agent_factory.pkl"
+                with factory_path.open("wb") as file:
+                    _FactoryPickler(file).dump(factory)
+            finally:
+                if register:
+                    cloudpickle.unregister_pickle_by_value(module)
+            builder.add_file(str(factory_path), target_path="agent_factory.pkl")
+        builder.save(path)
+    return ModelReference(path)

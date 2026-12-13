@@ -16,6 +16,7 @@ Either way, check the result in a fresh environment
 | CatBoost | `luml.integrations.catboost.save_catboost(estimator, inputs, ...)` | |
 | Custom function | `luml.integrations.function.save_function(predict, inputs=..., ...)` | Explicit `flavor="function"` with `tracker.log_model`. |
 | LangGraph | `luml.integrations.langgraph.save_langgraph(graph, ...)` | `env_vars=["OPENAI_API_KEY"]` declares secrets the deployment must supply. |
+| Pydantic AI | `luml.integrations.pydantic_ai.save_pydantic_ai(agent, ...)` | Import path or factory; injected dependencies require a factory returning `(agent, deps)`. Input `payload` contains `user_prompt` and optional `message_history`; outputs are `result` and reusable `message_history`. Defaults include imported provider packages. Declare secret names with `env_vars`. |
 
 `tracker.log_model(model, inputs=...)` picks the function by the model's module
 and passes the arguments below through.
@@ -49,7 +50,7 @@ and passes the arguments below through.
   name that in a list.
 - `extra_code_modules=None` or `[]`: bundle nothing. A local class that is not
   bundled is the most common reason an artifact fails elsewhere.
-- The default is `"auto"` for `save_function` and `save_langgraph`, and `None`
+- The default is `"auto"` for `save_function`, `save_langgraph` and `save_pydantic_ai`, and `None`
   for the other functions. Through `tracker.log_model`, `None` keeps the
   function's default; pass `[]` to bundle nothing.
 

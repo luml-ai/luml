@@ -94,6 +94,9 @@ dev = [
     "luml-relay[luml]>=0.1.1,<0.2.0",
     "luml-api>=0.6.0,<0.7.0",
 ]
+pydantic-ai = [
+    "pydantic-ai-slim[openai]>=1.107.12,<2.0.0",
+]
 
 [tool.uv.sources]
 luml-relay = { path = "../../../relay", editable = true }
