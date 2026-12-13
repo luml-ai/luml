@@ -16,7 +16,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [
       vue(),
-      vueDevTools(),
+      vueDevTools({ appendTo: '/src/demo/main.ts' }),
       !browser &&
         dts({
           entryRoot: 'src',

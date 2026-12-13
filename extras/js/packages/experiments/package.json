@@ -13,6 +13,7 @@
     "pretype-check": "npm run build -w @luml/lui",
     "type-check": "vue-tsc --build",
     "test": "vitest",
+    "test:browser": "playwright test",
     "test:ci": "node --test ../../tests/package.test.mjs && vitest run",
     "lint": "eslint . --fix --cache",
     "format": "prettier --write --experimental-cli src/",
