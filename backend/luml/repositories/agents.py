@@ -6,7 +6,8 @@ from sqlalchemy import ColumnElement, delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
-from luml.infra import agent_gateway
+from luml.infra import agent_transports
+from luml.infra.agent_transports import AgentTarget
 from luml.infra.exceptions import (
     ApplicationError,
     BucketSecretNotFoundError,
@@ -27,6 +28,7 @@ from luml.repositories.agent_access import (
     agent_for_key,
     organization_agent,
     require_active,
+    require_prisma_client,
 )
 from luml.repositories.agent_messages import cancel_memory_operation, stage_message
 from luml.repositories.base import RepositoryBase
@@ -58,10 +60,10 @@ async def _retire(session: AsyncSession, agent: AgentOrm) -> None:
 
 async def retire_agents(
     session: AsyncSession, *conditions: ColumnElement[bool]
-) -> list[UUID]:
+) -> list[AgentTarget]:
     """Retire the active agents that lost their owner, in the caller's transaction.
 
-    The caller disconnects the returned agents from the gateway after commit.
+    The caller releases the returned agents from their transports after commit.
     """
     agents = (
         await session.scalars(
@@ -73,7 +75,7 @@ async def retire_agents(
     ).all()
     for agent in agents:
         await _retire(session, agent)
-    return [agent.id for agent in agents]
+    return [AgentTarget.of(agent) for agent in agents]
 
 
 async def _lock_owner(
@@ -144,12 +146,12 @@ class AgentRepository(RepositoryBase):
             for name, value in data.model_dump(exclude_unset=True).items():
                 setattr(agent, name, value)
             changed = session.is_modified(agent)
-            key_hash = agent.api_key_hash
+            target = AgentTarget.of(agent)
             if changed:
                 await stage_message(session, agent.id, "setup changed", {})
             result = Agent.model_validate(agent)
-        if changed and key_hash is not None:
-            await agent_gateway.wake_agent(agent_id, key_hash)
+        if changed:
+            await agent_transports.wake(target)
         return result
 
     async def get_role(self, organization_id: UUID, agent_id: UUID) -> str:
@@ -168,9 +170,7 @@ class AgentRepository(RepositoryBase):
                 raise ApplicationError(
                     "Agent does not support updates", status.HTTP_409_CONFLICT
                 )
-            if agent.status != "online" and not await agent_gateway.connected_agents(
-                [agent_id]
-            ):
+            if not await agent_transports.reachable(agent):
                 raise ApplicationError("Agent is offline", status.HTTP_409_CONFLICT)
             requested = agent.client_update
             if requested is None or requested.version != version:
@@ -189,11 +189,11 @@ class AgentRepository(RepositoryBase):
                 agent.update_message_id = message.id
                 agent.update_version = requested.version
                 agent.update_failure = None
-            key_hash = agent.api_key_hash
+            target = AgentTarget.of(agent)
             result = Agent.model_validate(agent)
             result.status = "online"
-        if requested.status != "updating" and key_hash is not None:
-            await agent_gateway.wake_agent(agent_id, key_hash)
+        if requested.status != "updating":
+            await agent_transports.wake(target)
         return result
 
     async def re_pair(
@@ -210,7 +210,7 @@ class AgentRepository(RepositoryBase):
             await cancel_memory_operation(session, agent)
             agent.next_backup_at = None
             agent.memory_error = None
-            previous_key_hash = agent.api_key_hash
+            previous = AgentTarget.of(agent)
             await session.execute(
                 delete(AgentMessageOrm).where(
                     AgentMessageOrm.agent_id == agent_id,
@@ -222,8 +222,8 @@ class AgentRepository(RepositoryBase):
             agent.api_key_hash = key_hash
             agent.paired_at = None
             result = Agent.model_validate(agent)
-        if previous_key_hash is not None:
-            await agent_gateway.disconnect_agent(agent_id, previous_key_hash)
+        if previous.key_hash is not None:
+            await agent_transports.release(previous)
         return result
 
     async def retire(self, organization_id: UUID, agent_id: UUID) -> Agent:
@@ -236,7 +236,9 @@ class AgentRepository(RepositoryBase):
                     "Agent is already retired", status.HTTP_409_CONFLICT
                 )
             await _retire(session, agent)
-            return Agent.model_validate(agent)
+            result = Agent.model_validate(agent)
+        await agent_transports.release(AgentTarget(agent_id, result.transport))
+        return result
 
     async def delete(self, organization_id: UUID, agent_id: UUID) -> RemovedFiles:
         async with self._get_session() as session, session.begin():
@@ -245,8 +247,10 @@ class AgentRepository(RepositoryBase):
             )
             await cancel_memory_operation(session, agent)
             removed = await delete_own_skills(session, agent)
+            target = AgentTarget(agent_id, agent.transport)
             await session.delete(agent)
-            return removed
+        await agent_transports.release(target)
+        return removed
 
     async def list_agents(self, organization_id: UUID) -> list[Agent]:
         async with self._get_session() as session:
@@ -319,16 +323,20 @@ class AgentRepository(RepositoryBase):
                     AgentOrm.id == agent_id,
                     AgentOrm.paired_at.is_not(None),
                     AgentOrm.retired_at.is_(None),
+                    AgentOrm.transport == agent_transports.PRISMA_CLIENT,
                 )
             )
 
     async def get_setup(self, key_hash: str) -> AgentSetup:
         async with self._get_session() as session:
-            return AgentSetup.model_validate(await agent_for_key(session, key_hash))
+            agent = await agent_for_key(session, key_hash)
+            require_prisma_client(agent)
+            return AgentSetup.model_validate(agent)
 
     async def pair(self, key_hash: str, declaration: AgentDeclaration) -> Agent:
         async with self._get_session() as session, session.begin():
             agent = await agent_for_key(session, key_hash, pairing=True)
+            require_prisma_client(agent)
             now = datetime.now(UTC)
             if agent.harness != declaration.harness or agent.capabilities.get(
                 "memory"

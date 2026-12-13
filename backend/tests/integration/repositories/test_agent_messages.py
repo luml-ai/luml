@@ -4,6 +4,8 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta, tzinfo
 
 import pytest
+from luml.infra import agent_transports
+from luml.infra.agent_transports import AgentTarget
 from luml.infra.exceptions import ApplicationError, AuthError, NotFoundError
 from luml.models import (
     AgentMessageOrm,
@@ -444,3 +446,78 @@ async def test_outcome_of_an_unregistered_type_is_dropped_once(
     assert caplog.records[0].exc_info is None
     async with AsyncSession(engine) as session:
         assert await session.get(AgentMessageOutcomeOrm, message.id) is None
+
+
+async def test_claim_and_settle_need_no_key_and_wake_through_the_transport(
+    engine: AsyncEngine,
+    agents: tuple[AuthAgent, AuthAgent],
+    outcomes: list[MessageOutcome],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    auth, _ = agents
+    async with AsyncSession(engine) as session, session.begin():
+        await session.execute(
+            update(AgentOrm)
+            .where(AgentOrm.id == auth.id)
+            .values(transport="sandbox", api_key_hash=None, paired_at=None)
+        )
+    woken: list[AgentTarget] = []
+
+    async def wake(target: AgentTarget) -> None:
+        woken.append(target)
+
+    monkeypatch.setattr(agent_transports, "wake", wake)
+    queue = AgentMessageQueue(engine)
+    first = await queue.enqueue(auth.id, "test", {"step": 1})
+    second = await queue.enqueue(auth.id, "test", {"step": 2})
+    assert woken == [AgentTarget(auth.id, "sandbox")] * 2
+    assert await queue.claim(auth.id, limit=1) == [first]
+    assert await queue.claim(auth.id) == [first, second]
+    done = MessageConfirmation(status="done")
+    await queue.settle(auth.id, first.id, done)
+    await queue.settle(auth.id, first.id, done)
+    with pytest.raises(ApplicationError, match="already confirmed"):
+        await queue.settle(
+            auth.id, first.id, MessageConfirmation(status="not supported")
+        )
+    assert [o.id for o in outcomes] == [first.id]
+    assert await queue.claim(auth.id) == [second]
+
+
+async def test_prisma_client_poll_and_confirm_refuse_other_transports(
+    engine: AsyncEngine, agents: tuple[AuthAgent, AuthAgent]
+) -> None:
+    auth, _ = agents
+    queue = AgentMessageQueue(engine)
+    message = await queue.enqueue(auth.id, "setup changed", {})
+    async with AsyncSession(engine) as session, session.begin():
+        await session.execute(
+            update(AgentOrm).where(AgentOrm.id == auth.id).values(transport="sandbox")
+        )
+    with pytest.raises(ApplicationError, match="Prisma client"):
+        await queue.poll(auth)
+    with pytest.raises(ApplicationError, match="Prisma client"):
+        await queue.confirm(auth, message.id, MessageConfirmation(status="done"))
+
+
+async def test_claim_and_settle_refuse_unknown_and_retired_agents(
+    engine: AsyncEngine,
+    agents: tuple[AuthAgent, AuthAgent],
+    outcomes: list[MessageOutcome],
+) -> None:
+    auth, other = agents
+    queue = AgentMessageQueue(engine)
+    message = await queue.enqueue(auth.id, "test", {})
+    with pytest.raises(NotFoundError):
+        await queue.settle(other.id, message.id, MessageConfirmation(status="done"))
+    async with AsyncSession(engine) as session, session.begin():
+        await session.execute(
+            update(AgentOrm)
+            .where(AgentOrm.id == auth.id)
+            .values(retired_at=datetime.now(UTC))
+        )
+    with pytest.raises(NotFoundError):
+        await queue.claim(auth.id)
+    with pytest.raises(NotFoundError):
+        await queue.settle(auth.id, message.id, MessageConfirmation(status="done"))
+    assert not outcomes

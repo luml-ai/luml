@@ -9,7 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from luml.clients.azure_storage_client import AzureBlobClient
 from luml.clients.base_storage_client import BaseStorageClient, StorageRange
 from luml.constants import USE_MULTIPART_BYTES
-from luml.infra import agent_gateway
+from luml.infra import agent_transports
+from luml.infra.agent_transports import AgentTarget
 from luml.infra.exceptions import ApplicationError, BucketConnectionError, NotFoundError
 from luml.models import AgentCheckpointOrm, AgentMessageOrm, AgentOrm, BucketSecretOrm
 from luml.repositories.agent_access import (
@@ -234,10 +235,7 @@ class AgentMemoryRepository(RepositoryBase):
             require_memory(agent)
             if checkpoint_id is not None:
                 checkpoint = await get_checkpoint(session, agent, checkpoint_id)
-                if (
-                    agent.status != "online"
-                    and not await agent_gateway.connected_agents([agent_id])
-                ):
+                if not await agent_transports.reachable(agent):
                     raise ApplicationError("Agent is offline", 409)
                 if bucket_recently_unavailable(agent):
                     raise ApplicationError("Bucket unavailable", 409)
@@ -251,9 +249,8 @@ class AgentMemoryRepository(RepositoryBase):
             elif agent.backup_schedule is None or agent.memory_error != "backup_failed":
                 raise ApplicationError("No failed backup to retry", 409)
             await stage_memory_operation(session, agent, checkpoint_id)
-            key_hash = agent.api_key_hash
-        if key_hash:
-            await agent_gateway.wake_agent(agent_id, key_hash)
+            target = AgentTarget.of(agent)
+        await agent_transports.wake(target)
 
     async def transfer(
         self, key_hash: str, message_id: UUID, upload: CheckpointReceipt | None

@@ -29,6 +29,7 @@ from luml.handlers.organizations import OrganizationHandler
 from luml.handlers.permissions import PermissionsHandler
 from luml.handlers.relay_worker import RelayWorkerHandler
 from luml.handlers.skills import SkillHandler
+from luml.infra.agent_gateway import pairing_fingerprint
 from luml.infra.encryption import encrypt
 from luml.infra.exceptions import NotFoundError
 from luml.models import (
@@ -520,6 +521,61 @@ async def test_worker_key_is_scoped_and_declarations_are_validated(
     assert (await client.get(path)).json()[0]["status"] == "retired"
 
 
+async def test_prisma_client_routes_refuse_agents_on_other_transports(
+    client: AsyncClient,
+    seeded_organization: OrganizationFixtureData,
+    payload: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = f"/v1/organizations/{seeded_organization.organization.id}/agents"
+    created = (await client.post(path, json=payload)).json()
+    agent_id = UUID(created["agent"]["id"])
+    worker = {"Authorization": f"Bearer {created['pairing_key']}"}
+    pair = "/agents/v1/pair"
+    assert (
+        await client.post(pair, headers=worker, json=MOCK_DECLARATION)
+    ).status_code == 200
+    message = await agent_api.message_queue.enqueue(agent_id, "setup changed", {})
+    secret = "local-test-gateway-signing-secret"
+    monkeypatch.setattr(config, "AGENT_GATEWAY_SECRET", SecretStr(secret))
+    key_hash = hmac.digest(
+        config.AUTH_SECRET_KEY.encode(), created["pairing_key"].encode(), "sha256"
+    ).hex()
+    identity = await client.post(
+        f"/agents/v1/gateway/identities/{agent_id}",
+        params={"pairing": pairing_fingerprint(key_hash)},
+        headers={"X-Agent-Gateway-Secret": secret},
+    )
+    assert identity.status_code == 204
+    async with AsyncSession(seeded_organization.engine) as session, session.begin():
+        await session.execute(
+            update(AgentOrm).where(AgentOrm.id == agent_id).values(transport="sandbox")
+        )
+
+    requests = [
+        client.post(pair, headers=worker, json=MOCK_DECLARATION),
+        client.get("/agents/v1/setup", headers=worker),
+        client.get("/agents/v1/gateway", headers=worker),
+        client.post("/agents/v1/poll", headers=worker),
+        client.post(
+            f"/agents/v1/messages/{message.id}/confirm",
+            headers=worker,
+            json={"status": "done"},
+        ),
+    ]
+    for request in requests:
+        assert (await request).status_code == 403
+    identity = await client.post(
+        f"/agents/v1/gateway/identities/{agent_id}",
+        params={"pairing": pairing_fingerprint(key_hash)},
+        headers={"X-Agent-Gateway-Secret": secret},
+    )
+    assert identity.status_code == 404
+    listed = (await client.get(f"{path}/{agent_id}")).json()
+    assert listed["status"] == "offline"
+    assert "transport" not in listed
+
+
 async def test_profile_edits_are_limited_to_active_agents_and_reach_the_worker(
     client: AsyncClient,
     seeded_organization: OrganizationFixtureData,
@@ -551,7 +607,7 @@ async def test_profile_edits_are_limited_to_active_agents_and_reach_the_worker(
     ):
         assert (await client.patch(profile, json=bad)).status_code == 422
     with monkeypatch.context() as clock:
-        clock.setattr("luml.models.organization.datetime", AfterMissedPolls)
+        clock.setattr("luml.infra.agent_transports.datetime", AfterMissedPolls)
         assert (await client.get(profile)).json() == {**paired, "status": "offline"}
         revised = await client.patch(profile, json={"name": " Renamed "})
         assert revised.json() == {**paired, "name": "Renamed", "status": "offline"}
@@ -822,7 +878,7 @@ async def test_live_prisma_client_pairs_polls_goes_offline_and_restarts(
             env.pop("LUML_PRISMA_PAIRING_KEY", None)
 
             with monkeypatch.context() as clock:
-                clock.setattr("luml.models.organization.datetime", AfterMissedPolls)
+                clock.setattr("luml.infra.agent_transports.datetime", AfterMissedPolls)
                 [offline] = (await admin.get(path)).json()
                 assert offline == {**online, "status": "offline"}
 
@@ -1118,7 +1174,7 @@ async def test_package_message_reaches_live_client_and_is_confirmed(
         await polled.wait()
         # Move past the last-contact window to observe actual socket presence.
         with monkeypatch.context() as clock:
-            clock.setattr("luml.models.organization.datetime", AfterMissedPolls)
+            clock.setattr("luml.infra.agent_transports.datetime", AfterMissedPolls)
             while (await client.get(members)).json()[0]["status"] != "online":
                 await asyncio.sleep(0.02)
 

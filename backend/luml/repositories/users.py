@@ -9,7 +9,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
-from luml.infra.agent_gateway import disconnect_agent, disconnect_organization
+from luml.infra import agent_transports
+from luml.infra.agent_gateway import disconnect_organization
+from luml.infra.agent_transports import AgentTarget
 from luml.infra.exceptions import (
     AccountDeleteError,
     AuthError,
@@ -146,7 +148,7 @@ class UserRepository(RepositoryBase, CrudMixin):
 
     async def delete_user(self, user_id: UUID) -> None:
         deleted_organizations: list[UUID] = []
-        retired: list[UUID] = []
+        retired: list[AgentTarget] = []
         async with self._get_session() as session, session.begin():
             if (
                 await session.scalar(select(UserOrm.id).where(UserOrm.id == user_id))
@@ -204,8 +206,8 @@ class UserRepository(RepositoryBase, CrudMixin):
             await session.execute(delete(UserOrm).where(UserOrm.id == user_id))
         for organization_id in deleted_organizations:
             await disconnect_organization(organization_id)
-        for agent_id in retired:
-            await disconnect_agent(agent_id)
+        for target in retired:
+            await agent_transports.release(target)
 
     async def delete_signup(self, user_id: UUID) -> None:
         async with self._get_session() as session, session.begin():
@@ -629,7 +631,7 @@ class UserRepository(RepositoryBase, CrudMixin):
         )
 
     async def delete_organization_member_where(self, *where_conditions: Any) -> None:  # noqa: ANN401
-        retired: list[UUID] = []
+        retired: list[AgentTarget] = []
         async with self._get_session() as session:
             result = await session.execute(
                 select(OrganizationMemberOrm).where(*where_conditions)
@@ -667,8 +669,8 @@ class UserRepository(RepositoryBase, CrudMixin):
                 )
                 await session.delete(member)
                 await session.commit()
-        for agent_id in retired:
-            await disconnect_agent(agent_id)
+        for target in retired:
+            await agent_transports.release(target)
 
     async def delete_organization_member_by_user_id(
         self, user_id: UUID, organization_id: UUID

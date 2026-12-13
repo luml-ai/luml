@@ -6,7 +6,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
-from luml.infra import agent_gateway
+from luml.infra import agent_transports
 from luml.infra.exceptions import (
     DatabaseConstraintError,
     InsufficientPermissionsError,
@@ -283,8 +283,8 @@ class OrbitRepository(RepositoryBase, CrudMixin):
             retired = await retire_agents(session, AgentOrm.orbit_id == orbit_id)
             await session.delete(db_orbit)
             await session.commit()
-        for agent_id in retired:
-            await agent_gateway.disconnect_agent(agent_id)
+        for target in retired:
+            await agent_transports.release(target)
         return True
 
     async def get_orbit_members(self, orbit_id: UUID) -> list[OrbitMember]:

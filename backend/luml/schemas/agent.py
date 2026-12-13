@@ -14,6 +14,7 @@ from pydantic import (
     model_validator,
 )
 
+from luml.infra.agent_transports import PRISMA_CLIENT
 from luml.schemas.base import BaseOrmConfig
 from luml.schemas.satellite import CapabilityEnvelope, CapabilityVersion
 
@@ -142,6 +143,7 @@ class Agent(BaseModel, BaseOrmConfig):
     owner_id: UUID | None
     owner_name: str | None
     permissions: list[AgentPermission] = Field(default_factory=list)
+    transport: str = Field(default=PRISMA_CLIENT, exclude=True)
 
 
 class SetupSkill(BaseModel):

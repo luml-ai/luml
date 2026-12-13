@@ -1,6 +1,6 @@
 import uuid
 from collections.abc import Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from packaging.version import InvalidVersion, Version
@@ -23,6 +23,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 
+from luml.infra.agent_transports import PRISMA_CLIENT, agent_status
 from luml.models import BucketSecretOrm
 from luml.models.base import Base, TimestampMixin
 from luml.schemas.agent import (
@@ -151,6 +152,9 @@ class AgentOrm(TimestampMixin, Base):
     paired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    transport: Mapped[str] = mapped_column(
+        String, default=PRISMA_CLIENT, server_default=PRISMA_CLIENT
+    )
     level: Mapped[AgentLevel] = mapped_column(String, server_default="organization")
     orbit_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("orbits.id", ondelete="SET NULL"), index=True
@@ -250,13 +254,7 @@ class AgentOrm(TimestampMixin, Base):
     def status(self) -> AgentStatus:
         if self.retired_at is not None:
             return "retired"
-        if self.paired_at is None:
-            return "not_paired"
-        if self.last_seen_at and datetime.now(UTC) - self.last_seen_at < timedelta(
-            minutes=2
-        ):
-            return "online"
-        return "offline"
+        return agent_status(self)
 
 
 class OrganizationMemberOrm(TimestampMixin, Base):

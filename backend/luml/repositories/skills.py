@@ -8,7 +8,8 @@ from sqlalchemy import ColumnElement, and_, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from luml.infra import agent_gateway
+from luml.infra import agent_transports
+from luml.infra.agent_transports import AgentTarget
 from luml.infra.exceptions import (
     ApplicationError,
     BucketSecretNotFoundError,
@@ -45,7 +46,7 @@ from luml.schemas.tracks import Stage
 DEFAULT_STAGES = ("Production", "Staging")
 DEFAULT_FOLLOWED_STAGE = "Production"
 
-type Wake = list[tuple[UUID, str]]
+type Wake = list[AgentTarget]
 
 
 @dataclass(frozen=True)
@@ -83,8 +84,8 @@ class SkillScope:
 
 
 async def wake(agents: Wake) -> None:
-    for agent_id, key_hash in agents:
-        await agent_gateway.wake_agent(agent_id, key_hash)
+    for target in agents:
+        await agent_transports.wake(target)
 
 
 async def setup_changed(session: AsyncSession, agent_ids: Collection[UUID]) -> Wake:
@@ -105,8 +106,7 @@ async def setup_changed(session: AsyncSession, agent_ids: Collection[UUID]) -> W
     woken: Wake = []
     for agent in agents:
         await stage_message(session, agent.id, "setup changed", {})
-        if agent.api_key_hash is not None:
-            woken.append((agent.id, agent.api_key_hash))
+        woken.append(AgentTarget.of(agent))
     return woken
 
 

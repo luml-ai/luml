@@ -4,11 +4,8 @@ from uuid import UUID
 
 from luml.handlers.permissions import PermissionsHandler
 from luml.handlers.skills import SkillHandler
-from luml.infra.agent_gateway import (
-    connected_agents,
-    disconnect_agent,
-    pairing_fingerprint,
-)
+from luml.infra import agent_transports
+from luml.infra.agent_gateway import pairing_fingerprint
 from luml.infra.db import engine
 from luml.infra.exceptions import InsufficientPermissionsError
 from luml.models.auth import AuthAgent
@@ -44,7 +41,9 @@ WORK_TOKEN_PREFIX = "work_"
 
 
 async def update_agent_presence(agents: list[Agent]) -> None:
-    connected = await connected_agents([a.id for a in agents if a.status == "offline"])
+    connected = await agent_transports.present(
+        (a.id, a.transport) for a in agents if a.status == "offline"
+    )
     for agent in agents:
         if agent.id in connected:
             agent.status = "online"
@@ -174,7 +173,6 @@ class AgentHandler:
         granted = await self.require(user_id, organization_id, agent_id, "retire")
         agent = await self._repository.retire(organization_id, agent_id)
         agent.permissions = granted
-        await disconnect_agent(agent_id)
         return agent
 
     async def update_client(
@@ -192,7 +190,6 @@ class AgentHandler:
     ) -> None:
         await self.require(user_id, organization_id, agent_id, "delete")
         removed = await self._repository.delete(organization_id, agent_id)
-        await disconnect_agent(agent_id)
         await SkillHandler().remove_files(removed)
 
     async def create_agent(

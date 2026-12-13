@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
+from luml.infra.agent_transports import PRISMA_CLIENT
 from luml.infra.exceptions import ApplicationError, AuthError, NotFoundError
 from luml.models import AgentOrm
 
@@ -13,6 +14,13 @@ def require_active(agent: AgentOrm) -> None:
     if agent.retired_at is not None or agent.paired_at is None:
         raise ApplicationError(
             "Only a paired, active agent can be changed", status.HTTP_409_CONFLICT
+        )
+
+
+def require_prisma_client(agent: AgentOrm) -> None:
+    if agent.transport != PRISMA_CLIENT:
+        raise ApplicationError(
+            "The agent does not use the Prisma client", status.HTTP_403_FORBIDDEN
         )
 
 

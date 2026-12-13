@@ -11,7 +11,8 @@ from fastapi import status
 from sqlalchemy import ColumnElement, delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from luml.infra import agent_gateway
+from luml.infra import agent_transports
+from luml.infra.agent_transports import AgentTarget
 from luml.infra.exceptions import ApplicationError, AuthError, NotFoundError
 from luml.models import (
     AgentCheckpointOrm,
@@ -20,7 +21,7 @@ from luml.models import (
     AgentOrm,
 )
 from luml.models.auth import AuthAgent
-from luml.repositories.agent_access import agent_for_key
+from luml.repositories.agent_access import agent_for_key, require_prisma_client
 from luml.repositories.base import RepositoryBase
 from luml.repositories.checkpoint_storage import revoke_restore
 from luml.schemas.agent_message import (
@@ -168,6 +169,18 @@ async def _paired_agent(session: AsyncSession, auth: AuthAgent) -> AgentOrm:
     agent = await agent_for_key(session, auth.key_hash)
     if agent.id != auth.id:
         raise AuthError()
+    require_prisma_client(agent)
+    return agent
+
+
+async def _lock_active_agent(session: AsyncSession, agent_id: UUID) -> AgentOrm:
+    agent = await session.scalar(
+        select(AgentOrm)
+        .where(AgentOrm.id == agent_id, AgentOrm.retired_at.is_(None))
+        .with_for_update()
+    )
+    if agent is None:
+        raise NotFoundError("Active agent not found")
     return agent
 
 
@@ -257,6 +270,74 @@ async def mark_abandoned(
     )
 
 
+async def claim_messages(
+    session: AsyncSession, agent_id: UUID, limit: int | None = None
+) -> tuple[list[AgentMessage], list[UUID]]:
+    """Hand out the agent's unconfirmed messages in a transaction that holds its
+    row lock. Also returns the expired messages to notify after commit."""
+    now = datetime.now(UTC)
+    await mark_abandoned(session, now, AgentMessageOrm.agent_id == agent_id)
+    expired = list(
+        await session.scalars(
+            delete(AgentMessageOrm)
+            .where(
+                AgentMessageOrm.agent_id == agent_id,
+                AgentMessageOrm.expires_at <= now,
+            )
+            .returning(AgentMessageOrm.id)
+        )
+    )
+    rows = await session.scalars(
+        select(AgentMessageOrm)
+        .where(
+            AgentMessageOrm.agent_id == agent_id,
+            AgentMessageOrm.confirmed_at.is_(None),
+        )
+        .order_by(AgentMessageOrm.position)
+        .limit(limit)
+        .with_for_update()
+    )
+    definitions = registered_message_types()
+    messages = []
+    for row in rows:
+        row.handed_out_at = now
+        if definition := definitions.get(row.type):
+            row.expires_at = now + definition.lifetime
+        messages.append(AgentMessage.model_validate(row))
+    return messages, expired
+
+
+async def settle_message(
+    session: AsyncSession, agent_id: UUID, message_id: UUID, body: MessageConfirmation
+) -> None:
+    """Record the outcome in a transaction that holds the agent row lock.
+
+    Settling again with the same outcome does nothing; a different one conflicts.
+    """
+    row = await session.scalar(
+        select(AgentMessageOrm)
+        .where(AgentMessageOrm.id == message_id, AgentMessageOrm.agent_id == agent_id)
+        .with_for_update()
+    )
+    now = datetime.now(UTC)
+    if row is None or (row.handed_out_at is None and row.expires_at <= now):
+        raise NotFoundError("Agent message not found")
+    if row.confirmed_at is None:
+        row.confirmed_at = now
+        row.status = body.status
+        row.reason = body.reason
+        session.add(
+            AgentMessageOutcomeOrm(
+                **AgentMessage.model_validate(row).model_dump(),
+                agent_id=agent_id,
+                package=row.package,
+                **body.model_dump(),
+            )
+        )
+    elif row.status != body.status or row.reason != body.reason:
+        raise ApplicationError("Message already confirmed", status.HTTP_409_CONFLICT)
+
+
 class AgentMessageQueue(RepositoryBase):
     async def enqueue(
         self,
@@ -266,21 +347,31 @@ class AgentMessageQueue(RepositoryBase):
         key: str | None = None,
     ) -> AgentMessage:
         async with self._get_session() as session, session.begin():
-            agent = await session.scalar(
-                select(AgentOrm)
-                .where(AgentOrm.id == agent_id, AgentOrm.retired_at.is_(None))
-                .with_for_update()
-            )
-            if agent is None:
-                raise NotFoundError("Active agent not found")
+            agent = await _lock_active_agent(session, agent_id)
             message, replaced = await stage_message(
                 session, agent_id, message_type, content, key
             )
-            key_hash = agent.api_key_hash if agent.paired_at is not None else None
-        if key_hash is not None:
-            await agent_gateway.wake_agent(agent_id, key_hash)
+            target = AgentTarget.of(agent)
+        await agent_transports.wake(target)
         await self._notify(replaced)
         return message
+
+    async def claim(
+        self, agent_id: UUID, limit: int | None = None
+    ) -> list[AgentMessage]:
+        async with self._get_session() as session, session.begin():
+            await _lock_active_agent(session, agent_id)
+            messages, expired = await claim_messages(session, agent_id, limit)
+        await self._notify(expired)
+        return messages
+
+    async def settle(
+        self, agent_id: UUID, message_id: UUID, body: MessageConfirmation
+    ) -> None:
+        async with self._get_session() as session, session.begin():
+            await _lock_active_agent(session, agent_id)
+            await settle_message(session, agent_id, message_id, body)
+        await self._notify([message_id])
 
     async def poll(self, auth: AuthAgent) -> list[AgentMessage]:
         async with self._get_session() as session, session.begin():
@@ -293,33 +384,7 @@ class AgentMessageQueue(RepositoryBase):
                 elif agent.next_backup_at <= now and agent.memory_message_id is None:
                     await stage_memory_operation(session, agent)
                     agent.advance_backup_schedule(now)
-            await mark_abandoned(session, now, AgentMessageOrm.agent_id == agent.id)
-            expired = list(
-                await session.scalars(
-                    delete(AgentMessageOrm)
-                    .where(
-                        AgentMessageOrm.agent_id == agent.id,
-                        AgentMessageOrm.expires_at <= now,
-                    )
-                    .returning(AgentMessageOrm.id)
-                )
-            )
-            rows = await session.scalars(
-                select(AgentMessageOrm)
-                .where(
-                    AgentMessageOrm.agent_id == agent.id,
-                    AgentMessageOrm.confirmed_at.is_(None),
-                )
-                .order_by(AgentMessageOrm.position)
-                .with_for_update()
-            )
-            definitions = registered_message_types()
-            messages = []
-            for row in rows:
-                row.handed_out_at = now
-                if definition := definitions.get(row.type):
-                    row.expires_at = now + definition.lifetime
-                messages.append(AgentMessage.model_validate(row))
+            messages, expired = await claim_messages(session, agent.id)
         await self._notify(expired)
         return messages
 
@@ -328,33 +393,7 @@ class AgentMessageQueue(RepositoryBase):
     ) -> None:
         async with self._get_session() as session, session.begin():
             agent = await _paired_agent(session, auth)
-            row = await session.scalar(
-                select(AgentMessageOrm)
-                .where(
-                    AgentMessageOrm.id == message_id,
-                    AgentMessageOrm.agent_id == agent.id,
-                )
-                .with_for_update()
-            )
-            now = datetime.now(UTC)
-            if row is None or (row.handed_out_at is None and row.expires_at <= now):
-                raise NotFoundError("Agent message not found")
-            if row.confirmed_at is None:
-                row.confirmed_at = now
-                row.status = body.status
-                row.reason = body.reason
-                session.add(
-                    AgentMessageOutcomeOrm(
-                        **AgentMessage.model_validate(row).model_dump(),
-                        agent_id=agent.id,
-                        package=row.package,
-                        **body.model_dump(),
-                    )
-                )
-            elif row.status != body.status or row.reason != body.reason:
-                raise ApplicationError(
-                    "Message already confirmed", status.HTTP_409_CONFLICT
-                )
+            await settle_message(session, agent.id, message_id, body)
         await self._notify([message_id])
 
     async def withdraw(self, agent_id: UUID, package: str, key: str | None) -> None:
