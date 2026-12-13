@@ -6,8 +6,7 @@ from unittest.mock import patch
 
 import httpx2
 import pytest
-import respx
-from respx import MockResponse
+from httpx2_respx import MockResponse, MockRouter
 
 from conda_manager import ModelCondaManager
 
@@ -53,10 +52,10 @@ def test_health_check_reaches_local_worker_despite_proxy_environment(
 
 
 def test_health_check_retries_connection_errors_and_unhealthy_responses(
-    httpx2_mock: respx.MockRouter,
+    respx_mock: MockRouter,
 ) -> None:
     manager = ModelCondaManager("env", SimpleNamespace(_exe="micromamba"), "/model")
-    route = httpx2_mock.get("http://127.0.0.1:8080/healthz").mock(
+    route = respx_mock.get("http://127.0.0.1:8080/healthz").mock(
         side_effect=[httpx2.ConnectError("starting"), MockResponse(503), MockResponse(200)]
     )
 
@@ -68,10 +67,10 @@ def test_health_check_retries_connection_errors_and_unhealthy_responses(
 
 
 def test_health_check_reports_timeout_for_an_unhealthy_worker(
-    httpx2_mock: respx.MockRouter,
+    respx_mock: MockRouter,
 ) -> None:
     manager = ModelCondaManager("env", SimpleNamespace(_exe="micromamba"), "/model")
-    route = httpx2_mock.get("http://127.0.0.1:8080/healthz").respond(503)
+    route = respx_mock.get("http://127.0.0.1:8080/healthz").respond(503)
 
     with (
         patch("conda_manager.time.sleep"),
