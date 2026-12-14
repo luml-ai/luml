@@ -1,21 +1,21 @@
 <template>
   <section aria-label="Ownership transfer requests">
-    <p v-if="error">Could not load ownership requests. <Button label="Retry" @click="load" /></p>
+    <p v-if="error">Could not load ownership requests. <LuiButton label="Retry" @click="load" /></p>
     <article v-for="request in requests" :key="request.id" class="request">
       <h4>Ownership of {{ request.organization_name }}</h4>
       <p>
         {{ request.sender_email }} asks you to become the owner. Expires
         {{ new Date(request.expires_at).toLocaleString() }}.
       </p>
-      <Button
+      <LuiButton
         label="Decline"
         severity="secondary"
         :disabled="loading"
         @click="respond(request, 'decline')"
       />
-      <Button label="Accept ownership" :disabled="loading" @click="selected = request" />
+      <LuiButton label="Accept ownership" :disabled="loading" @click="selected = request" />
     </article>
-    <Dialog
+    <LuiDialog
       :visible="!!selected"
       modal
       header="Accept organization ownership?"
@@ -29,27 +29,32 @@
         Ownership can include responsibility for payments. Review the organization before accepting.
       </p>
       <template #footer>
-        <Button label="Cancel" severity="secondary" :disabled="loading" @click="selected = null" />
-        <Button
+        <LuiButton
+          label="Cancel"
+          severity="secondary"
+          :disabled="loading"
+          @click="selected = null"
+        />
+        <LuiButton
           label="Confirm acceptance"
           :loading="loading"
           @click="selected && respond(selected, 'accept')"
         />
       </template>
-    </Dialog>
+    </LuiDialog>
   </section>
 </template>
 
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
 import { storeToRefs } from 'pinia'
-import { Button, Dialog, useToast } from 'primevue'
+import { LuiButton, LuiDialog, useToast } from '@luml/lui'
 import { api } from '@/lib/api'
 import type { OwnershipTransfer } from '@/lib/api/api.interfaces'
 import { useInvitationsStore } from '@/stores/invitations'
 import { useOrganizationStore } from '@/stores/organization'
 import { useOrganizationSwitch } from '@/hooks/useOrganizationSwitch'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 
 const invitationsStore = useInvitationsStore()
@@ -61,11 +66,11 @@ const toast = useToast()
 const organizationStore = useOrganizationStore()
 const { switchOrganization } = useOrganizationSwitch()
 
-async function load() {
+async function load(): Promise<void> {
   await invitationsStore.getOwnershipTransfers().catch(() => undefined)
 }
 
-async function respond(request: OwnershipTransfer, action: 'accept' | 'decline') {
+async function respond(request: OwnershipTransfer, action: 'accept' | 'decline'): Promise<void> {
   loading.value = true
   try {
     const response = await api.respondToOwnershipTransfer(request, action)

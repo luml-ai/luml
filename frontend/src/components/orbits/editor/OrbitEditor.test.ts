@@ -1,6 +1,6 @@
 import { mount, flushPromises } from '@vue/test-utils'
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { createPinia } from 'pinia'
+import { assert, describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { LuiSelect } from '@luml/lui'
 import OrbitSettingsDialog from './OrbitEditor.vue'
 import { OrbitRoleEnum } from '../orbits.interfaces'
 import { PermissionEnum, type Orbit } from '@/lib/api/api.interfaces'
@@ -55,7 +55,7 @@ vi.mock('@/stores/orbits', () => ({
   }),
 }))
 
-vi.mock('primevue', async (importOriginal) => {
+vi.mock('@luml/lui', async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>
   return {
     ...actual,
@@ -64,33 +64,8 @@ vi.mock('primevue', async (importOriginal) => {
   }
 })
 
-vi.mock('@/lib/primevue/data/toasts', () => ({
-  simpleErrorToast: vi.fn((msg: string) => ({ severity: 'error', summary: msg })),
-  simpleSuccessToast: vi.fn((msg: string) => ({ severity: 'success', summary: msg })),
-}))
-
-vi.mock('@/lib/primevue/data/confirm', () => ({
-  deleteOrbitConfirmOptions: vi.fn((callback) => ({ accept: callback })),
-}))
-
-vi.mock('@primevue/forms/resolvers/zod', () => ({
-  zodResolver: vi.fn(() => vi.fn()),
-}))
-
-vi.mock('@lucide/vue', () => ({
-  Orbit: {
-    name: 'Orbit',
-    props: ['size', 'color'],
-    template:
-      '<svg data-testid="orbit-icon" :style="{ width: size + \'px\', height: size + \'px\', color }"><circle /></svg>',
-  },
-  Plus: { template: '<span>+</span>' },
-}))
-
 describe('OrbitSettingsDialog', () => {
-  let wrapper: ReturnType<typeof mount>
-
-  const pinia = createPinia()
+  let wrapper: ReturnType<typeof mountEditor>
 
   const orbit: Orbit = {
     id: 'orbit-aaaa-bbbb-cccc-dddd-000000000001',
@@ -116,110 +91,37 @@ describe('OrbitSettingsDialog', () => {
   function mountEditor() {
     return mount(OrbitSettingsDialog, {
       global: {
-        plugins: [pinia],
-
         stubs: {
           LuiDialog: {
             template:
-              '<div v-if="visible"><slot name="header"></slot><slot></slot><slot name="footer"></slot></div>',
-            props: ['visible', 'position', 'draggable', 'pt'],
-          },
-
-          Form: {
-            template: '<form id="orbit-edit-form" @submit.prevent="onSubmit"><slot></slot></form>',
-            props: ['id', 'initialValues', 'resolver'],
-            emits: ['submit'],
-            data() {
-              return {
-                values: { ...(this.initialValues || {}) },
-              }
-            },
-            provide() {
-              return {
-                formValues: this.values,
-                setFormValue: (name: string, value: unknown) => {
-                  this.values[name] = value
-                },
-              }
-            },
-            methods: {
-              onSubmit() {
-                this.$emit('submit', { valid: true, values: { ...this.values } })
-              },
-            },
-          },
-          InputText: {
-            template: '<input :id="id" :name="name" :value="localValue" @input="onInput" />',
-            props: ['id', 'name'],
-            inject: {
-              formValues: { default: () => ({}) },
-              setFormValue: { default: () => () => {} },
-            },
-            computed: {
-              localValue(): string {
-                return this.formValues?.[this.name] ?? ''
-              },
-            },
-            methods: {
-              onInput(e: Event) {
-                this.setFormValue(this.name, (e.target as HTMLInputElement).value)
-              },
-            },
-          },
-          Select: {
-            template:
-              '<div><select :id="id" :name="name" :disabled="disabled" :value="localValue" @change="onChange">' +
-              '<option value=""></option>' +
-              '<option v-for="opt in options" :key="opt[optionValue]" :value="opt[optionValue]">{{ opt[optionLabel] }}</option>' +
-              '</select><slot name="footer"></slot></div>',
-            props: [
-              'options',
-              'optionLabel',
-              'optionValue',
-              'id',
-              'name',
-              'disabled',
-              'defaultValue',
-            ],
-            inject: {
-              formValues: { default: () => ({}) },
-              setFormValue: { default: () => () => {} },
-            },
-            computed: {
-              localValue(): string {
-                return this.formValues?.[this.name] ?? this.defaultValue ?? ''
-              },
-            },
-            methods: {
-              onChange(e: Event) {
-                this.setFormValue(this.name, (e.target as HTMLSelectElement).value || null)
-              },
-            },
+              '<div v-if="visible"><slot name="header" /><slot /><slot name="footer" /></div>',
+            props: ['visible'],
           },
           RouterLink: {
-            template: '<a :data-route="to.name"><slot></slot></a>',
             props: ['to'],
-          },
-          'd-button': {
-            template: '<span><slot :class="\'\'"></slot></span>',
-          },
-          LuiButton: {
-            template:
-              '<button :type="type" :form="form" :disabled="disabled || loading" :variant="variant" :severity="severity" @click="$emit(\'click\', $event)"><slot></slot></button>',
-            props: ['type', 'form', 'loading', 'disabled', 'variant', 'severity'],
-            emits: ['click'],
+            template: '<slot :href="to.name" :navigate="() => {}" />',
           },
         },
       },
-
-      props: {
-        orbit,
-        visible: true,
-      },
+      props: { orbit, visible: true },
     })
   }
 
+  function relaySelect() {
+    const select = wrapper
+      .findAllComponents(LuiSelect)
+      .find((component) => component.find('#relay').exists())
+    assert.isDefined(select)
+    return select
+  }
+
+  async function submitOrbit(): Promise<void> {
+    await wrapper.get('form#orbit-edit-form').trigger('submit')
+    await vi.runAllTimersAsync()
+  }
+
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     vi.clearAllMocks()
     relaysStore.relays = [
       makeRelay('lab', RelayKindEnum.own, RelayStatusEnum.enabled),
@@ -230,26 +132,23 @@ describe('OrbitSettingsDialog', () => {
   })
 
   afterEach(() => {
-    wrapper?.unmount()
+    wrapper.unmount()
+    vi.useRealTimers()
   })
 
   it('renders dialog with initial values', async () => {
     await flushPromises()
     expect(wrapper.find('input#name').exists()).toBe(true)
     expect((wrapper.find('input#name').element as HTMLInputElement).value).toBe('Test Orbit')
-    expect(wrapper.find('select#bucket').exists()).toBe(true)
-    expect((wrapper.find('select#bucket').element as HTMLSelectElement).value).toBe(
-      'bucket-1111-aaaa-bbbb-cccc-000000000001',
-    )
+    expect(wrapper.find('input#bucket').exists()).toBe(true)
+    expect((wrapper.find('input#bucket').element as HTMLInputElement).value).toBe('Bucket One')
   })
 
   it('submits form and calls updateOrbit with edited values', async () => {
     await flushPromises()
     const nameInput = wrapper.find('input#name')
     await nameInput.setValue('New Orbit Name')
-    const form = wrapper.find('form#orbit-edit-form')
-    await form.trigger('submit')
-    await flushPromises()
+    await submitOrbit()
 
     expect(updateOrbitMock).toHaveBeenCalledTimes(1)
     expect(updateOrbitMock).toHaveBeenCalledWith(
@@ -266,22 +165,23 @@ describe('OrbitSettingsDialog', () => {
   it('shows delete button when user has delete permission', async () => {
     await flushPromises()
 
-    const deleteButton = wrapper.find('button[severity="warn"]')
-    expect(deleteButton.exists()).toBe(true)
-    expect(deleteButton.attributes().label).toBe('Delete Orbit')
+    expect(wrapper.text()).toContain('Delete Orbit')
   })
 
   it('renders without the delete action when the orbit has no permissions', async () => {
-    await wrapper.setProps({ orbit: { ...orbit, permissions: null } })
+    await wrapper.setProps({ orbit: { ...orbit, permissions: null } as unknown as Orbit })
     await flushPromises()
 
     expect(wrapper.find('input#name').exists()).toBe(true)
-    expect(wrapper.find('button[severity="warn"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Delete Orbit')
   })
 
   it('handles delete orbit action', async () => {
     await flushPromises()
-    const deleteButton = wrapper.find('button[severity="warn"]')
+    const deleteButton = wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Delete Orbit')
+    assert.isDefined(deleteButton)
     await deleteButton.trigger('click')
     await flushPromises()
     expect(confirmRequireMock).toHaveBeenCalledTimes(1)
@@ -295,7 +195,7 @@ describe('OrbitSettingsDialog', () => {
   it('disables bucket select field', async () => {
     await flushPromises()
 
-    const bucketSelect = wrapper.find('select#bucket')
+    const bucketSelect = wrapper.find('input#bucket')
     expect(bucketSelect.exists()).toBe(true)
     expect(bucketSelect.attributes('disabled')).toBeDefined()
   })
@@ -312,9 +212,7 @@ describe('OrbitSettingsDialog', () => {
     updateOrbitMock.mockRejectedValueOnce(new Error('API Error'))
 
     await flushPromises()
-    const form = wrapper.find('form#orbit-edit-form')
-    await form.trigger('submit')
-    await flushPromises()
+    await submitOrbit()
 
     expect(updateOrbitMock).toHaveBeenCalled()
     expect(toastAddMock).toHaveBeenCalled()
@@ -322,25 +220,27 @@ describe('OrbitSettingsDialog', () => {
 
   it('shows the assigned draining relay as the current value marked as draining', async () => {
     await flushPromises()
-    const relaySelect = wrapper.find('select#relay')
-    const options = relaySelect.findAll('option').map((option) => option.text())
-    expect(options).toEqual(['', 'lab', 'old (draining)', 'eu (managed)'])
-    expect((relaySelect.element as HTMLSelectElement).value).toBe('old')
-    expect(relaySelect.attributes('disabled')).toBeUndefined()
+    expect(
+      relaySelect()
+        .props('options')
+        .map((option) => option.label),
+    ).toEqual(['lab', 'old (draining)', 'eu (managed)'])
+    expect(wrapper.get<HTMLInputElement>('#relay').element.value).toBe('old (draining)')
+    expect(wrapper.get('#relay').attributes('disabled')).toBeUndefined()
   })
 
   it('hides draining relays that are not assigned', async () => {
     await wrapper.setProps({ orbit: { ...orbit, relay_id: null } })
-    await flushPromises()
-    const options = wrapper.findAll('select#relay option').map((option) => option.text())
-    expect(options).toEqual(['', 'lab', 'eu (managed)'])
+    expect(
+      relaySelect()
+        .props('options')
+        .map((option) => option.label),
+    ).toEqual(['lab', 'eu (managed)'])
   })
 
   it('saves a changed relay', async () => {
-    await flushPromises()
-    await wrapper.find('select#relay').setValue('eu')
-    await wrapper.find('form#orbit-edit-form').trigger('submit')
-    await flushPromises()
+    relaySelect().vm.$emit('update:modelValue', 'eu')
+    await submitOrbit()
     expect(updateOrbitMock).toHaveBeenCalledWith(
       ORGANIZATION_ID,
       expect.objectContaining({ id: orbit.id, relay_id: 'eu' }),
@@ -348,18 +248,28 @@ describe('OrbitSettingsDialog', () => {
   })
 
   it('clears the relay', async () => {
-    await flushPromises()
-    await wrapper.find('select#relay').setValue('')
-    await wrapper.find('form#orbit-edit-form').trigger('submit')
-    await flushPromises()
+    await relaySelect().get('button[aria-label="Clear selection"]').trigger('click')
+    await submitOrbit()
     expect(updateOrbitMock).toHaveBeenCalledWith(
       ORGANIZATION_ID,
       expect.objectContaining({ id: orbit.id, relay_id: null }),
     )
   })
 
+  it('blocks saving an empty name and resets errors when reopened', async () => {
+    await wrapper.get('#name').setValue('')
+    await submitOrbit()
+    expect(updateOrbitMock).not.toHaveBeenCalled()
+    expect(wrapper.get('#name').attributes('aria-invalid')).toBe('true')
+    await wrapper.setProps({ visible: false })
+    await wrapper.setProps({ visible: true })
+    expect(wrapper.get('#name').attributes('aria-invalid')).toBe('false')
+    expect(wrapper.get<HTMLInputElement>('#name').element.value).toBe(orbit.name)
+  })
+
   it('loads relays when mounted already open on an empty store', () => {
     wrapper.unmount()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     vi.clearAllMocks()
     relaysStore.relays = []
     wrapper = mountEditor()
@@ -379,7 +289,10 @@ describe('OrbitSettingsDialog', () => {
     relaysStore.relays = []
     wrapper = mountEditor()
     await flushPromises()
-    expect(wrapper.text()).toContain('Add a relay')
-    expect(wrapper.find('a[data-route="organization-relays"]').exists()).toBe(true)
+    await relaySelect().get('button[aria-label="Show options"]').trigger('click')
+    await flushPromises()
+    expect(document.querySelector('a[href="organization-relays"]')?.textContent).toContain(
+      'Add a relay',
+    )
   })
 })

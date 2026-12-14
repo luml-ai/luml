@@ -149,6 +149,20 @@ test('rejects invalid picker input and allows reselecting a removed file', async
   }
 })
 
+for (const mode of ['all', 'virtual']) {
+  test(
+    'searches additional text without changing the displayed label for ' + mode + ' options',
+    async ({ page }) => {
+      await page.goto('/tests/select.html?' + mode)
+      const select = page.getByRole('combobox')
+      await select.fill('USER3@')
+      await expect(page.getByRole('option')).toHaveText(['Option 3'])
+      await page.getByRole('option').click()
+      await expect(select).toHaveValue('Option 3')
+    },
+  )
+}
+
 test('virtualizes grouped options, pages at the end and filters the loaded choices', async ({
   page,
 }) => {

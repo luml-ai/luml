@@ -1,42 +1,36 @@
 <template>
-  <Form
-    id="bucketForm"
-    v-slot="$form"
-    :initialValues="initialValues"
-    :resolver="resolver"
-    @submit="onSubmit"
-  >
+  <form id="bucketForm" @submit="onSubmit">
     <div class="inputs">
       <div class="field">
         <label for="endpoint" class="label required">Endpoint</label>
-        <InputText
-          v-model="initialValues.endpoint"
+        <LuiInput
+          v-model="endpoint"
+          :invalid="!!errors.endpoint"
           id="endpoint"
           name="endpoint"
           type="text"
           placeholder="e.g. s3.amazonaws.com"
           fluid
         />
-        <div v-if="$form.endpoint?.invalid" class="message">Please enter a valid endpoint URL</div>
+        <div v-if="errors.endpoint" class="message">Please enter a valid endpoint URL</div>
       </div>
       <div class="field">
         <label for="bucket_name" class="label required">Bucket name</label>
-        <InputText
-          v-model="initialValues.bucket_name"
+        <LuiInput
+          v-model="bucketName"
+          :invalid="!!errors.bucket_name"
           id="bucket_name"
           name="bucket_name"
           type="text"
           placeholder="e.g. luml-storage"
           fluid
         />
-        <div v-if="$form.bucket_name?.invalid" class="message">
-          Please enter a name for the bucket
-        </div>
+        <div v-if="errors.bucket_name" class="message">Please enter a name for the bucket</div>
       </div>
       <div class="field">
         <label for="access_key" class="label">Access key</label>
-        <InputText
-          v-model="initialValues.access_key"
+        <LuiInput
+          v-model="accessKey"
           id="access_key"
           name="access_key"
           type="text"
@@ -46,8 +40,8 @@
       </div>
       <div class="field">
         <label for="secret_key" class="label">Secret key</label>
-        <InputText
-          v-model="initialValues.secret_key"
+        <LuiInput
+          v-model="secretKey"
           id="secret_key"
           name="secret_key"
           type="password"
@@ -60,13 +54,13 @@
           Region
           <div
             v-tooltip.left="'If your provider doesn’t require a region, you may enter any value.'"
-            :autoHide="false"
           >
             <circle-help :size="15" class="tooltip-icon" />
           </div>
         </label>
-        <InputText
-          v-model="initialValues.region"
+        <LuiInput
+          v-model="region"
+          :invalid="!!errors.region"
           id="region"
           name="region"
           type="text"
@@ -77,23 +71,24 @@
     </div>
 
     <div class="field field--protocol">
-      <label class="label">Secure (http/https)</label>
-      <ToggleSwitch v-model="initialValues.secure" name="secure" />
+      <label for="secure" class="label">Secure (http/https)</label>
+      <LuiSwitch v-model="secure" name="secure" id="secure" />
     </div>
 
     <slot name="default"></slot>
 
-    <Button v-if="showSubmitButton" type="submit" fluid rounded :loading="loading">Create</Button>
-  </Form>
+    <LuiButton v-if="showSubmitButton" type="submit" fluid rounded :loading="loading"
+      >Create</LuiButton
+    >
+  </form>
 </template>
 
 <script setup lang="ts">
 import { BucketTypeEnum, type S3BucketFormData } from '@/lib/api/bucket-secrets/interfaces'
-import { ref, watch, computed } from 'vue'
+import { watch, computed } from 'vue'
+import { useForm } from 'vee-validate'
 import { z } from 'zod'
-import { Form, type FormSubmitEvent } from '@primevue/forms'
-import { Button, InputText, ToggleSwitch } from 'primevue'
-import { zodResolver } from '@primevue/forms/resolvers/zod'
+import { LuiButton, LuiInput, LuiSwitch } from '@luml/lui'
 import { CircleHelp } from '@lucide/vue'
 
 type Props = {
@@ -112,8 +107,7 @@ const props = withDefaults(defineProps<Props>(), {
 })
 const emits = defineEmits<Emits>()
 
-const initialValues = ref<S3BucketFormData>({
-  type: BucketTypeEnum.s3,
+const initialValues = computed(() => ({
   endpoint: props.initialData?.endpoint || '',
   bucket_name: props.initialData?.bucket_name || '',
   access_key: props.initialData?.access_key || '',
@@ -121,73 +115,47 @@ const initialValues = ref<S3BucketFormData>({
   session_token: props.initialData?.session_token || '',
   secure: props.initialData?.secure ?? true,
   region: props.initialData?.region || '',
-})
+}))
 
-watch(
-  () => props.initialData,
-  (data) => {
-    if (data) {
-      initialValues.value.endpoint = data.endpoint || ''
-      initialValues.value.bucket_name = data.bucket_name || ''
-      initialValues.value.access_key = data.access_key || ''
-      initialValues.value.secret_key = data.secret_key || ''
-      initialValues.value.session_token = data.session_token || ''
-      initialValues.value.secure = data.secure ?? true
-      initialValues.value.region = data.region || ''
-    }
-  },
-)
-
-const createBucketResolver = zodResolver(
-  z.object({
-    endpoint: z.string().min(1),
-    bucket_name: z.string().min(1),
+const validationSchema = computed(() => {
+  const required = props.update ? z.string().optional() : z.string().min(1)
+  return z.object({
+    endpoint: required,
+    bucket_name: required,
     access_key: z.string(),
     secret_key: z.string(),
     session_token: z.string(),
-    region: z.string().min(1),
-  }),
-)
+    secure: z.boolean(),
+    region: required,
+  })
+})
 
-const updateBucketResolver = zodResolver(
-  z.object({
-    endpoint: z.string().optional(),
-    bucket_name: z.string().optional(),
-    access_key: z.string().optional(),
-    secret_key: z.string().optional(),
-    session_token: z.string().optional(),
-    region: z.string().optional(),
-  }),
-)
+const { defineField, errors, handleSubmit, resetForm } = useForm({
+  initialValues: initialValues.value,
+  validationSchema,
+})
+const [endpoint] = defineField('endpoint')
+const [bucketName] = defineField('bucket_name')
+const [accessKey] = defineField('access_key')
+const [secretKey] = defineField('secret_key')
+const [region] = defineField('region')
+const [secure] = defineField('secure')
 
-const resolver = computed(() => (props.update ? updateBucketResolver : createBucketResolver))
+watch(initialValues, (values) => resetForm({ values }))
 
-function onSubmit({ valid }: FormSubmitEvent) {
-  if (!valid) return
-
-  if (props.update) {
-    const formData: S3BucketFormData = {
-      type: BucketTypeEnum.s3,
-      endpoint: initialValues.value.endpoint || props.initialData?.endpoint || '',
-      bucket_name: initialValues.value.bucket_name || props.initialData?.bucket_name || '',
-      region: initialValues.value.region || props.initialData?.region || '',
-      secure: initialValues.value.secure,
-    }
-    if (initialValues.value.access_key && initialValues.value.access_key.trim() !== '') {
-      formData.access_key = initialValues.value.access_key
-    }
-    if (initialValues.value.secret_key && initialValues.value.secret_key.trim() !== '') {
-      formData.secret_key = initialValues.value.secret_key
-    }
-    if (initialValues.value.session_token && initialValues.value.session_token.trim() !== '') {
-      formData.session_token = initialValues.value.session_token
-    }
-
-    emits('submit', formData)
-  } else {
-    emits('submit', { ...initialValues.value })
+const onSubmit = handleSubmit((values): void => {
+  const formData: S3BucketFormData = {
+    type: BucketTypeEnum.s3,
+    endpoint: values.endpoint || initialValues.value.endpoint,
+    bucket_name: values.bucket_name || initialValues.value.bucket_name,
+    region: values.region || initialValues.value.region,
+    secure: values.secure,
   }
-}
+  for (const key of ['access_key', 'secret_key', 'session_token'] as const) {
+    if (!props.update || values[key].trim()) formData[key] = values[key]
+  }
+  emits('submit', formData)
+})
 </script>
 
 <style scoped>

@@ -2,7 +2,7 @@
   <form :id="formId" class="form" @submit.prevent="emit('submit')">
     <div class="field">
       <label :for="`${formId}-label`" class="label required">Label</label>
-      <InputText
+      <LuiInput
         :id="`${formId}-label`"
         v-model="model.label"
         name="label"
@@ -13,7 +13,7 @@
     </div>
     <div class="field">
       <label :for="`${formId}-base-domain`" class="label required">Base domain</label>
-      <InputText
+      <LuiInput
         :id="`${formId}-base-domain`"
         v-model="model.base_domain"
         name="base_domain"
@@ -25,7 +25,7 @@
     </div>
     <div class="field">
       <label :for="`${formId}-agent-url`" class="label required">Connection address</label>
-      <InputText
+      <LuiInput
         :id="`${formId}-agent-url`"
         v-model="model.agent_url"
         name="agent_url"
@@ -40,7 +40,7 @@
 
 <script setup lang="ts">
 import type { RelayCreatePayload } from '@/lib/api/relays/interfaces'
-import { InputText } from 'primevue'
+import { LuiInput } from '@luml/lui'
 
 type Props = {
   formId: string

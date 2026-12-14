@@ -1,9 +1,9 @@
 <template>
-  <Button severity="secondary" variant="text" aria-label="Relay settings" @click="open">
+  <LuiButton severity="secondary" variant="text" aria-label="Relay settings" @click="open">
     <template #icon>
       <Bolt :size="14" />
     </template>
-  </Button>
+  </LuiButton>
   <UiDialogRight
     v-model:visible="visible"
     :icon="Bolt"
@@ -17,7 +17,7 @@
           <div class="setting-title">Draining</div>
           <div class="setting-hint">Takes no new sessions.</div>
         </div>
-        <ToggleSwitch
+        <LuiSwitch
           :model-value="relay.status === RelayStatusEnum.draining"
           :disabled="loading"
           @update:model-value="setDraining"
@@ -25,7 +25,7 @@
       </div>
       <div class="setting">
         <div class="setting-title">Token</div>
-        <Button
+        <LuiButton
           label="Rotate"
           severity="secondary"
           variant="outlined"
@@ -47,14 +47,11 @@ import {
   type RelayUpdatePayload,
 } from '@/lib/api/relays/interfaces'
 import { computed, ref } from 'vue'
-import { Button, ToggleSwitch, useConfirm, useToast } from 'primevue'
+import { LuiButton, LuiSwitch, useConfirm, useToast } from '@luml/lui'
 import { Bolt } from '@lucide/vue'
 import { useRelaysStore } from '@/stores/relays'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
-import {
-  deleteRelayConfirmOptions,
-  rotateRelayTokenConfirmOptions,
-} from '@/lib/primevue/data/confirm'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
+import { deleteRelayConfirmOptions, rotateRelayTokenConfirmOptions } from '@/constants/confirm'
 import { getErrorMessage } from '@/helpers/helpers'
 import UiDialogRight, { type FooterActions } from '@/components/ui/dialogs/UiDialogRight.vue'
 import RelayForm from './RelayForm.vue'

@@ -133,10 +133,6 @@ body.p-overflow-hidden {
   flex: 1 1 auto;
 }
 
-.p-dialog-footer.organization-edit-footer {
-  justify-content: space-between;
-}
-
 .p-avatar,
 .lui-avatar {
   background:

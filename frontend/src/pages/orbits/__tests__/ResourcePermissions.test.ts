@@ -1,5 +1,6 @@
 import { enableAutoUnmount, flushPromises, mount, shallowMount } from '@vue/test-utils'
 import { nextTick, reactive } from 'vue'
+import { LuiServices } from '@luml/lui'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PermissionEnum as P } from '@/lib/api/api.interfaces'
 import { ArtifactTypeEnum } from '@/lib/api/artifacts/interfaces'
@@ -76,8 +77,10 @@ vi.mock('primevue', async (importOriginal) => ({
   useConfirm: () => ({ require: vi.fn() }),
 }))
 
+const buttonStub = { props: ['label'], template: '<button>{{ label }}</button>' }
 const global = {
-  stubs: { Button: { props: ['label'], template: '<button>{{ label }}</button>' } },
+  plugins: [LuiServices],
+  stubs: { Button: buttonStub, LuiButton: buttonStub },
 }
 const trackProps = {
   id: 'track',
@@ -231,14 +234,14 @@ describe('secret access', () => {
     const wrapper = shallowMount(SecretsList, {
       props: { organizationId: 'organization', editAvailable: false, copyAvailable: false },
     })
-    expect(wrapper.find('.actions button-stub').exists()).toBe(false)
-    expect(wrapper.find('.eye-button').exists()).toBe(false)
+    expect(wrapper.find('[aria-label="Edit secret"]').exists()).toBe(false)
+    expect(wrapper.find('[aria-label="Show secret"]').exists()).toBe(false)
     expect(wrapper.findComponent(SecretsEditor).exists()).toBe(false)
     expect(wrapper.findComponent(SecretModal).exists()).toBe(false)
     await wrapper.setProps({ editAvailable: true })
-    expect(wrapper.find('.actions button-stub').exists()).toBe(true)
-    expect(wrapper.find('.eye-button').exists()).toBe(false)
-    await wrapper.get('.actions button-stub').trigger('click')
+    expect(wrapper.find('[aria-label="Edit secret"]').exists()).toBe(true)
+    expect(wrapper.find('[aria-label="Show secret"]').exists()).toBe(false)
+    await wrapper.get('[aria-label="Edit secret"]').trigger('click')
     expect(wrapper.getComponent(SecretsEditor).props('visible')).toBe(true)
     expect(wrapper.getComponent(SecretsEditor).props('deleteAvailable')).toBe(false)
     orbit.getCurrentOrbitPermissions = { orbit_secret: [P.delete] }
@@ -246,7 +249,7 @@ describe('secret access', () => {
     expect(wrapper.getComponent(SecretsEditor).props('deleteAvailable')).toBe(true)
     await wrapper.setProps({ editAvailable: false, copyAvailable: true })
     expect(wrapper.findComponent(SecretsEditor).exists()).toBe(false)
-    await wrapper.get('.eye-button').trigger('click')
+    await wrapper.get('[aria-label="Show secret"]').trigger('click')
     expect(wrapper.getComponent(SecretModal).props('visible')).toBe(true)
     await wrapper.setProps({ copyAvailable: false })
     expect(wrapper.findComponent(SecretModal).exists()).toBe(false)
@@ -277,12 +280,6 @@ it('masks the S3 secret key while leaving the access key readable', () => {
     props: { loading: false },
     global: {
       directives: { tooltip: () => undefined },
-      stubs: {
-        Form: { template: '<form><slot :endpoint="{}" :bucket_name="{}" :region="{}" /></form>' },
-        InputText: { template: '<input />' },
-        ToggleSwitch: true,
-        Button: true,
-      },
     },
   })
   expect(wrapper.get('#secret_key').attributes('type')).toBe('password')

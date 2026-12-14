@@ -1,12 +1,12 @@
 <template>
   <OwnershipTransferInvitations />
   <div v-if="!invitationsStore.isLoaded || invitationsStore.isLoading" class="status">
-    <ProgressSpinner class="spinner" aria-label="Loading invitations" />
+    <LuiProgressSpinner class="spinner" aria-label="Loading invitations" />
     <span>Loading invitations...</span>
   </div>
   <div v-else-if="invitationsStore.loadError" class="status">
     <span>Failed to load invitations.</span>
-    <d-button label="Retry" size="small" :loading="invitationsStore.isLoading" @click="retry" />
+    <LuiButton label="Retry" size="small" :loading="invitationsStore.isLoading" @click="retry" />
   </div>
   <div v-else-if="invitationsStore.invitations.length" class="table">
     <div class="table-header">
@@ -29,7 +29,7 @@
         <div class="cell">{{ invitation.invited_by_user.full_name }}</div>
         <div class="cell">{{ new Date(invitation.created_at).toLocaleDateString() }}</div>
         <div class="buttons">
-          <d-button
+          <LuiButton
             severity="secondary"
             variant="outlined"
             :disabled="loading"
@@ -39,8 +39,8 @@
             <template #icon>
               <Trash2 :size="12" />
             </template>
-          </d-button>
-          <d-button
+          </LuiButton>
+          <LuiButton
             :disabled="loading"
             aria-label="Accept invitation"
             @click="accept(invitation.id, invitation.organization_id)"
@@ -48,7 +48,7 @@
             <template #icon>
               <Check :size="12" />
             </template>
-          </d-button>
+          </LuiButton>
         </div>
       </div>
     </div>
@@ -59,19 +59,18 @@
 </template>
 
 <script setup lang="ts">
-import DButton from 'primevue/button'
 import { ref } from 'vue'
 import OwnershipTransferInvitations from './OwnershipTransferInvitations.vue'
 import { Trash2, Check } from '@lucide/vue'
-import { ProgressSpinner, useToast } from 'primevue'
+import { LuiButton, LuiProgressSpinner, useToast } from '@luml/lui'
 import { useInvitationsStore } from '@/stores/invitations'
-import { simpleErrorToast, simpleSuccessToast, simpleWardToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast, simpleSuccessToast, simpleWardToast } from '@/constants/toasts'
 
 const invitationsStore = useInvitationsStore()
 const toast = useToast()
 const loading = ref(false)
 
-async function retry() {
+async function retry(): Promise<void> {
   try {
     await invitationsStore.getInvitations()
   } catch {
@@ -79,7 +78,7 @@ async function retry() {
   }
 }
 
-async function accept(inviteId: string, organizationId: string) {
+async function accept(inviteId: string, organizationId: string): Promise<void> {
   loading.value = true
 
   try {
@@ -92,7 +91,7 @@ async function accept(inviteId: string, organizationId: string) {
   }
 }
 
-async function reject(inviteId: string) {
+async function reject(inviteId: string): Promise<void> {
   loading.value = true
 
   try {

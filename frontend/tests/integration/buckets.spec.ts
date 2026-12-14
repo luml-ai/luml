@@ -123,7 +123,7 @@ test.describe('Bucket Secrets', () => {
         access_key: 'AKIATEST',
         secret_key: 'SECRETTEST',
       })
-      await expect(page.getByText('New bucket has been added.')).toBeVisible()
+      await expect(page.getByText('New bucket has been added.', { exact: true })).toBeVisible()
     })
 
     test('blocks create with empty required fields', async ({ page, apiMocks }) => {
@@ -173,7 +173,9 @@ test.describe('Bucket Secrets', () => {
       await dialog.getByLabel('Region').fill('us-east-1')
       await dialog.getByRole('button', { name: 'Create', exact: true }).click()
 
-      await expect(page.getByText(/Range requests are not supported/i)).toBeVisible()
+      await expect(
+        page.locator('[data-severity="error"]').getByText(/Range requests are not supported/i),
+      ).toBeVisible()
       expect(createCalled).toBe(false)
     })
   })
@@ -208,7 +210,7 @@ test.describe('Bucket Secrets', () => {
         type: 'azure',
         bucket_name: 'new-container',
       })
-      await expect(page.getByText('New bucket has been added.')).toBeVisible()
+      await expect(page.getByText('New bucket has been added.', { exact: true })).toBeVisible()
     })
 
     test('blocks Azure create with empty required fields', async ({ page, apiMocks }) => {
@@ -264,7 +266,7 @@ test.describe('Bucket Secrets', () => {
       await expect.poll(() => patchPayload).toMatchObject({
         bucket_name: 'renamed-bucket',
       })
-      await expect(page.getByText('Bucket has been updated.')).toBeVisible()
+      await expect(page.getByText('Bucket has been updated.', { exact: true })).toBeVisible()
     })
   })
 
@@ -296,7 +298,7 @@ test.describe('Bucket Secrets', () => {
       await confirmBtn.click()
 
       await expect.poll(() => deleteCalled).toBe(true)
-      await expect(page.getByText(/was deleted\./i)).toBeVisible()
+      await expect(page.locator('[data-severity="success"]').getByText(/was deleted\./i)).toBeVisible()
     })
   })
 })

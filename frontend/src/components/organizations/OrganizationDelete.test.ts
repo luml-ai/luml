@@ -8,8 +8,8 @@ import OrganizationDelete from './OrganizationDelete.vue'
 const harness = vi.hoisted(() => ({ routerReplace: vi.fn(), toastAdd: vi.fn() }))
 
 vi.mock('vue-router', () => ({ useRouter: () => ({ replace: harness.routerReplace }) }))
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: harness.toastAdd }),
 }))
 vi.mock('@/lib/api', () => ({ api: {} }))
@@ -19,8 +19,8 @@ function mountDelete() {
     global: {
       directives: { tooltip: () => undefined },
       stubs: {
-        Button: { template: '<button :disabled="$attrs.disabled"><slot /></button>' },
-        Dialog: { template: '<div><slot /><slot name="footer" /></div>' },
+        LuiButton: { template: '<button :disabled="$attrs.disabled"><slot /></button>' },
+        LuiDialog: { template: '<div><slot /><slot name="footer" /></div>' },
       },
     },
   })
@@ -28,7 +28,7 @@ function mountDelete() {
 
 async function confirmDeletion() {
   const wrapper = mountDelete()
-  await wrapper.findComponent({ name: 'Checkbox' }).vm.$emit('update:modelValue', true)
+  await wrapper.findComponent({ name: 'LuiCheckbox' }).vm.$emit('update:modelValue', true)
   await wrapper.findAll('button')[2].trigger('click')
   await flushPromises()
   return wrapper

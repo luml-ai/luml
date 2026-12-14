@@ -24,8 +24,8 @@ vi.mock('vue-router', async (importOriginal) => {
     useRouter: () => ({ push: harness.routerPush, replace: harness.routerReplace }),
   }
 })
-vi.mock('primevue', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('primevue')>()
+vi.mock('@luml/lui', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@luml/lui')>()
   return { ...actual, useToast: () => ({ add: harness.toastAdd }) }
 })
 vi.mock('@/lib/api', () => ({

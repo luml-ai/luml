@@ -35,6 +35,7 @@ const locked = ref(false)
     <LuiTagsInput
       v-model="tags"
       aria-label="Run tags"
+      searchable
       placeholder="Type to add tags"
       :items="['production', 'baseline', 'trial']"
       :disabled-values="['production']"

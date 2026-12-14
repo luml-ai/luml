@@ -1,32 +1,26 @@
 <template>
   <div class="info">
-    <Avatar size="large" :label="avatarLabel" class="avatar" />
+    <LuiAvatar size="large" :label="avatarLabel" class="avatar" />
     <div class="name">{{ organizationStore.currentOrganization?.name }}</div>
-    <Button severity="secondary" variant="text" @click="visible = true" class="edit-button">
+    <LuiButton severity="secondary" variant="text" @click="visible = true" class="edit-button">
       <template #icon>
         <PenLine :size="14" />
       </template>
-    </Button>
+    </LuiButton>
     <div class="id-row" v-if="organizationStore.currentOrganization?.id">
       <UiId :id="organizationStore.currentOrganization.id" variant="button"></UiId>
     </div>
     <UiDialogRight v-model:visible="visible" :icon="UserCog" title="Organization settings">
       <div class="dialog-content">
-        <Avatar size="xlarge" :label="avatarLabel" />
-        <Form
-          id="editOrganizationForm"
-          :initialValues
-          :resolver
-          @submit="onFormSubmit"
-          class="body"
-        >
+        <LuiAvatar size="xlarge" :label="avatarLabel" />
+        <form id="editOrganizationForm" @submit="onFormSubmit" class="body">
           <label for="name" class="label">Name</label>
-          <InputText v-model="initialValues.name" name="name" id="name" class="input" />
-        </Form>
+          <LuiInput v-model="name" :invalid="!!errors.name" name="name" id="name" class="input" />
+        </form>
       </div>
       <template #footer>
         <div class="organization-edit-footer">
-          <Button type="submit" form="editOrganizationForm">Save changes</Button>
+          <LuiButton type="submit" form="editOrganizationForm">Save changes</LuiButton>
         </div>
       </template>
     </UiDialogRight>
@@ -35,73 +29,47 @@
 
 <script setup lang="ts">
 import { getErrorMessage } from '@/helpers/helpers'
-import type { FormSubmitEvent } from '@primevue/forms'
-import { computed, onMounted, ref, watch } from 'vue'
-import { zodResolver } from '@primevue/forms/resolvers/zod'
+import { computed, ref, watch } from 'vue'
+import { useForm } from 'vee-validate'
 import { z } from 'zod'
-import { Form } from '@primevue/forms'
 import { PenLine, UserCog } from '@lucide/vue'
 import { useOrganizationStore } from '@/stores/organization'
-import { Avatar, Button, useToast, InputText } from 'primevue'
+import { LuiAvatar, LuiButton, useToast, LuiInput } from '@luml/lui'
 import UiId from '../ui/UiId.vue'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import UiDialogRight from '@/components/ui/dialogs/UiDialogRight.vue'
 
 const organizationStore = useOrganizationStore()
 const toast = useToast()
 
-const resolver = zodResolver(
-  z.object({
-    name: z.string().min(3).max(100),
-  }),
-)
-
-const initialValues = ref({
-  name: '',
+const { defineField, errors, handleSubmit, resetForm } = useForm({
+  initialValues: { name: '' },
+  validationSchema: z.object({ name: z.string().min(3).max(100) }),
 })
-const visible = ref(false)
-const loading = ref(false)
+const [name] = defineField('name')
 
+const visible = ref(false)
 const avatarLabel = computed(() => {
   return organizationStore.currentOrganization?.name.charAt(0).toUpperCase()
 })
 
-async function onFormSubmit({ values, valid }: FormSubmitEvent) {
-  if (!valid) return
+const onFormSubmit = handleSubmit(async (values): Promise<void> => {
   const payload = {
     logo: organizationStore.currentOrganization?.logo,
     name: values.name,
   }
   try {
-    loading.value = true
     if (!organizationStore.currentOrganization) throw new Error('Current organization not found')
     await organizationStore.updateOrganization(organizationStore.currentOrganization.id, payload)
     toast.add(simpleSuccessToast('All changes have been saved.'))
     visible.value = false
   } catch (e: unknown) {
     toast.add(simpleErrorToast(getErrorMessage(e, 'Could not update organization')))
-  } finally {
-    loading.value = false
-  }
-}
-
-function setOrganizationData() {
-  initialValues.value.name = organizationStore.currentOrganization?.name || ''
-}
-
-watch(
-  () => organizationStore.currentOrganization,
-  () => setOrganizationData(),
-)
-
-watch(visible, (value) => {
-  if (value) {
-    initialValues.value.name = organizationStore.currentOrganization?.name || ''
   }
 })
 
-onMounted(() => {
-  setOrganizationData()
+watch([visible, () => organizationStore.currentOrganization], ([open, organization]) => {
+  if (open) resetForm({ values: { name: organization?.name ?? '' } })
 })
 </script>
 

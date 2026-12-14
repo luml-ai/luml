@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
+import { LuiServices } from '@luml/lui'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import OrbitDeploymentsView from './OrbitDeploymentsView.vue'
 
@@ -31,10 +32,6 @@ vi.mock('@/stores/orbits', () => ({
     getCurrentOrbitPermissions: { deployment: ['create'], orbit_secret: ['create'] },
   }),
 }))
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
-  useToast: () => ({ add: vi.fn() }),
-}))
 
 async function mountRoute(name = 'orbit-secrets') {
   const router = createRouter({
@@ -58,7 +55,7 @@ async function mountRoute(name = 'orbit-secrets') {
     { template: '<router-view />' },
     {
       global: {
-        plugins: [router],
+        plugins: [router, LuiServices],
         stubs: {
           'd-button': {
             props: ['label'],

@@ -1,13 +1,10 @@
 <template>
-  <Button severity="secondary" @click="visible = true">Manage invites</Button>
-  <Dialog
+  <LuiButton severity="secondary" @click="visible = true">Manage invites</LuiButton>
+  <LuiDialog
     v-model:visible="visible"
-    modal
-    header="Manage invites"
-    :draggable="false"
-    style="width: 938px; max-width: 100%"
-    :pt="dialogPT"
+    style="width: 938px; padding: 24px; --p-dialog-header-padding: 12px"
   >
+    <template #header><span class="dialog-title">Manage invites</span></template>
     <div class="dialog-content">
       <p class="dialog-text">
         Organization members have access to all data within the organization.
@@ -30,7 +27,7 @@
               <div class="cell">{{ invitation.invited_by_user?.full_name ?? 'Unknown' }}</div>
               <div class="cell">{{ new Date(invitation.created_at).toLocaleDateString() }}</div>
               <div class="buttons">
-                <Button
+                <LuiButton
                   severity="secondary"
                   variant="outlined"
                   :disabled="loading"
@@ -39,7 +36,7 @@
                   <template #icon>
                     <Trash2 :size="12" />
                   </template>
-                </Button>
+                </LuiButton>
               </div>
             </div>
           </div>
@@ -49,26 +46,17 @@
         There are currently no pending invitations for this organization.
       </div>
     </div>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Button, Dialog, useToast } from 'primevue'
+import { LuiButton, LuiDialog, useToast } from '@luml/lui'
 import { Trash2 } from '@lucide/vue'
 import { useOrganizationStore } from '@/stores/organization'
 import { useInvitationsStore } from '@/stores/invitations'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
-
-const dialogPT = {
-  root: {
-    style: 'padding: 18px;',
-  },
-  header: {
-    style: 'font-size: 20px; font-weight: 600; text-transform: uppercase; padding-bottom: 12px;',
-  },
-}
 
 const organizationStore = useOrganizationStore()
 const invitationStore = useInvitationsStore()
@@ -94,6 +82,11 @@ async function reject(organizationId: string, inviteId: string) {
 </script>
 
 <style scoped>
+.dialog-title {
+  font-size: 20px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
 .dialog-text {
   color: var(--p-text-muted-color);
   margin-bottom: 28px;

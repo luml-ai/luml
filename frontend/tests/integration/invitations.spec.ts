@@ -58,8 +58,8 @@ test.describe('Invitation links', () => {
     await apiMocks.get('**/v1/users/me/invitations', [])
 
     await page.goto('/invitations')
-    await page.getByLabel('Email').fill('invitee@example.com')
-    await page.locator('#password input').fill('password123')
+    await page.getByLabel('Email', { exact: true }).fill('invitee@example.com')
+    await page.getByLabel('Password', { exact: true }).fill('password123')
     await page.getByRole('button', { name: 'Sign in', exact: true }).click()
 
     await expect(page).toHaveURL(/\/invitations$/)
@@ -120,9 +120,9 @@ test.describe('Invitation links', () => {
     await page.getByRole('link', { name: 'Sign up' }).click()
     await expect(page).toHaveURL(/\/sign-up\?redirect=\/invitations$/)
 
-    await page.getByLabel('Name').fill('Invitee')
-    await page.getByLabel('Email').fill('invitee@example.com')
-    await page.locator('#password input').fill('password123')
+    await page.getByLabel('Name', { exact: true }).fill('Invitee')
+    await page.getByLabel('Email', { exact: true }).fill('invitee@example.com')
+    await page.getByLabel('Password', { exact: true }).fill('password123')
     await page.getByRole('button', { name: 'Sign up', exact: true }).click()
     await expect(page).toHaveURL(/\/email-check\?redirect=\/invitations$/)
 
@@ -130,8 +130,8 @@ test.describe('Invitation links', () => {
     await page.getByRole('button', { name: 'Go to account' }).click()
     await expect(page).toHaveURL(/\/sign-in\?redirect=\/invitations$/)
 
-    await page.getByLabel('Email').fill('invitee@example.com')
-    await page.locator('#password input').fill('password123')
+    await page.getByLabel('Email', { exact: true }).fill('invitee@example.com')
+    await page.getByLabel('Password', { exact: true }).fill('password123')
     await page.getByRole('button', { name: 'Sign in', exact: true }).click()
     await expect(page).toHaveURL(/\/invitations$/)
   })
@@ -221,7 +221,7 @@ test.describe('Invitation links', () => {
     await page.goto('/invitations')
     await page.getByRole('button', { name: 'Accept invitation' }).click()
 
-    await expect(page.getByText('You’ve joined the organization successfully.')).toBeVisible()
+    await expect(page.getByText('You’ve joined the organization successfully.', { exact: true })).toBeVisible()
     await expect(
       page.getByText('There are currently no invitations awaiting response.'),
     ).toBeVisible()
@@ -237,7 +237,7 @@ test.describe('Invitation links', () => {
     await page.goto('/invitations')
     await page.getByRole('button', { name: 'Accept invitation' }).click()
 
-    await expect(page.getByText('Failed to accept the invitation')).toBeVisible()
+    await expect(page.getByText('Failed to accept the invitation', { exact: true })).toBeVisible()
     await expect(page.getByRole('dialog').getByText('Acme Corp')).toBeVisible()
   })
 
@@ -248,7 +248,7 @@ test.describe('Invitation links', () => {
     await page.goto('/invitations')
     await page.getByRole('button', { name: 'Decline invitation' }).click()
 
-    await expect(page.getByText('The invitation has been declined.')).toBeVisible()
+    await expect(page.getByText('The invitation has been declined.', { exact: true })).toBeVisible()
     await expect(
       page.getByText('There are currently no invitations awaiting response.'),
     ).toBeVisible()
@@ -264,7 +264,7 @@ test.describe('Invitation links', () => {
     await page.goto('/invitations')
     await page.getByRole('button', { name: 'Decline invitation' }).click()
 
-    await expect(page.getByText('Failed to reject the invitation')).toBeVisible()
+    await expect(page.getByText('Failed to reject the invitation', { exact: true })).toBeVisible()
     await expect(page.getByRole('dialog').getByText('Acme Corp')).toBeVisible()
   })
 })

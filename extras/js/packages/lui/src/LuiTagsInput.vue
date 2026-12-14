@@ -20,6 +20,7 @@ const props = defineProps<{
   placeholder?: string
   itemsTooltips?: Record<string, string>
   disabledValues?: string[]
+  searchable?: boolean
   disabled?: boolean
   invalid?: boolean
 }>()
@@ -68,7 +69,7 @@ function onEnter(event: KeyboardEvent): void {
     multiple
     open-on-focus
     open-on-click
-    ignore-filter
+    :ignore-filter="!searchable"
     :class="['lui-tags-input', $attrs.class]"
     :style="$attrs.style"
   >

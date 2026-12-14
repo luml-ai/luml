@@ -1,16 +1,14 @@
 <template>
-  <Button v-tooltip.top="inviteButtonTooltip" @click="visible = true">
+  <LuiButton v-tooltip.top="inviteButtonTooltip" @click="visible = true">
     <span>Invite member</span>
     <Plus :size="14" />
-  </Button>
-  <Dialog
+  </LuiButton>
+  <LuiDialog
     v-model:visible="visible"
-    modal
-    header="Invite member"
-    :draggable="false"
-    style="width: 604px"
-    :pt="dialogPT"
+    @hide="resetForm()"
+    style="width: 604px; padding: 24px; --p-dialog-header-padding: 12px"
   >
+    <template #header><span class="dialog-title">Invite member</span></template>
     <div class="dialog-content">
       <p class="dialog-text">Organization collaborators have access to specific orbits.</p>
       <div class="body">
@@ -21,73 +19,49 @@
         <p v-if="isMemberLimitExceeded" class="error-message limit-message" role="status">
           {{ memberLimitMessage }}
         </p>
-        <Form
-          id="createInviteForm"
-          :initialValues
-          :resolver
-          v-slot="{ email }"
-          :validateOnValueUpdate="false"
-          @submit="onFormSubmit"
-          class="form"
-        >
+        <form id="createInviteForm" @submit="onFormSubmit" class="form">
           <div class="form-field">
-            <InputText
+            <LuiInput
+              v-model="email"
+              v-bind="emailAttrs"
               name="email"
               placeholder="Email"
               class="form-input"
-              :invalid="email?.invalid"
+              :invalid="!!errors.email"
             />
-            <div v-if="email?.invalid" class="error-message">
-              Please enter a valid email address
-            </div>
+            <div v-if="errors.email" class="error-message">Please enter a valid email address</div>
           </div>
-          <Select
-            :options="roleOptions"
-            option-label="label"
-            option-value="value"
-            name="role"
-            class="form-select"
-          ></Select>
-        </Form>
+          <LuiSelect v-model="role" :options="roleOptions" name="role" class="form-select" />
+        </form>
       </div>
     </div>
     <template #footer>
-      <Button
+      <LuiButton
         type="submit"
         :disabled="loading || isMemberLimitExceeded"
         :loading="loading"
         form="createInviteForm"
-        >Invite</Button
+        >Invite</LuiButton
       >
     </template>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
 import { getErrorMessage } from '@/helpers/helpers'
 import { computed, ref } from 'vue'
-import { Button, Dialog, InputText, Select, useToast } from 'primevue'
+import { LuiButton, LuiDialog, LuiInput, LuiSelect, useToast } from '@luml/lui'
 import { Plus } from '@lucide/vue'
-import { zodResolver } from '@primevue/forms/resolvers/zod'
-import { Form, type FormSubmitEvent } from '@primevue/forms'
+import { useForm } from 'vee-validate'
 import { z } from 'zod'
 import { OrganizationRoleEnum } from './organization.interfaces'
 import { useInvitationsStore } from '@/stores/invitations'
 import { useOrganizationStore } from '@/stores/organization'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 
 const INITIAL_ROLE = OrganizationRoleEnum.member
 const memberLimitMessage =
   'The organization has no free member slots. Cancel pending invites or upgrade to invite more people.'
-
-const dialogPT = {
-  root: {
-    style: 'padding: 18px;',
-  },
-  header: {
-    style: 'font-size: 20px; font-weight: 600; text-transform: uppercase; padding-bottom: 12px;',
-  },
-}
 
 const OPTIONS = [
   {
@@ -110,7 +84,6 @@ const invitationsStore = useInvitationsStore()
 const organizationStore = useOrganizationStore()
 const toast = useToast()
 
-const initialValues = ref({ email: '', role: INITIAL_ROLE })
 const roleOptions = computed(() =>
   props.isOwner ? OPTIONS : OPTIONS.filter((option) => option.value !== OrganizationRoleEnum.admin),
 )
@@ -129,19 +102,25 @@ const inviteButtonTooltip = computed(() => {
   return memberLimitMessage
 })
 
-const resolver = zodResolver(
-  z.object({
+const {
+  defineField,
+  errors,
+  handleSubmit,
+  isSubmitting: loading,
+  resetForm,
+} = useForm({
+  initialValues: { email: '', role: INITIAL_ROLE },
+  validationSchema: z.object({
     email: z.string().email().max(254),
-    role: z.string().min(1),
+    role: z.enum(OrganizationRoleEnum),
   }),
-)
-
+})
+const [email, emailAttrs] = defineField('email', { validateOnModelUpdate: false })
+const [role] = defineField('role')
 const visible = ref(false)
-const loading = ref(false)
 
-async function onFormSubmit({ values, valid }: FormSubmitEvent) {
-  if (!valid || isMemberLimitExceeded.value) return
-  loading.value = true
+const onFormSubmit = handleSubmit(async (values): Promise<void> => {
+  if (isMemberLimitExceeded.value) return
   try {
     if (!organizationStore.currentOrganization) throw new Error('Current organization not found')
     const invite = await invitationsStore.createInvite(organizationStore.currentOrganization.id, {
@@ -153,13 +132,16 @@ async function onFormSubmit({ values, valid }: FormSubmitEvent) {
     toast.add(simpleSuccessToast('An email invitation was sent to the user.'))
   } catch (e: unknown) {
     toast.add(simpleErrorToast(getErrorMessage(e, 'Failed to create invite')))
-  } finally {
-    loading.value = false
   }
-}
+})
 </script>
 
 <style scoped>
+.dialog-title {
+  font-size: 20px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
 .dialog-text {
   color: var(--p-text-muted-color);
   margin-bottom: 28px;

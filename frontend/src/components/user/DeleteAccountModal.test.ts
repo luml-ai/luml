@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { LuiSelect } from '@luml/lui'
 import type { Member, Organization } from '@/lib/api/api.interfaces'
 import { OrganizationRoleEnum } from '@/components/organizations/organization.interfaces'
 import DeleteAccountModal from './DeleteAccountModal.vue'
@@ -28,8 +29,8 @@ vi.mock('@/stores/organization', () => ({
   useOrganizationStore: () => ({ getAvailableOrganizations: mocks.getAvailableOrganizations }),
 }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: mocks.push }) }))
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: mocks.toast }),
 }))
 
@@ -70,23 +71,10 @@ const mountModal = () =>
     props: { show: true },
     global: {
       stubs: {
-        Dialog: {
+        LuiDialog: {
           props: ['visible'],
           template: '<div v-if="visible"><slot /><slot name="footer" /></div>',
         },
-        Button: {
-          props: ['label', 'disabled', 'loading'],
-          emits: ['click'],
-          template:
-            '<button :disabled="disabled || loading" @click="$emit(\'click\')">{{ label }}</button>',
-        },
-        Select: {
-          name: 'Select',
-          props: ['modelValue', 'options'],
-          emits: ['update:modelValue'],
-          template: '<select />',
-        },
-        ProgressSpinner: true,
       },
     },
   })
@@ -133,10 +121,10 @@ describe('DeleteAccountModal', () => {
     await flushPromises()
 
     await findButton(wrapper, 'Transfer ownership').trigger('click')
-    const select = wrapper.findComponent({ name: 'Select' })
-    expect(select.props('options').map((option: Member) => option.user.id)).toEqual([
-      'alice',
-      'bob',
+    const select = wrapper.getComponent(LuiSelect)
+    expect(select.props('options')).toEqual([
+      { label: 'alice (alice@example.com)', value: 'member-alice' },
+      { label: 'bob (bob@example.com)', value: 'member-bob' },
     ])
     select.vm.$emit('update:modelValue', 'member-alice')
     await flushPromises()

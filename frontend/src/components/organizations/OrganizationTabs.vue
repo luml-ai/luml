@@ -1,63 +1,44 @@
 <template>
-  <Tabs :value="route.name as string">
-    <TabList :pt="tabsListPT">
-      <Tab
-        :pt="tabPT"
-        v-for="tab in items"
-        :key="tab.label"
-        :value="tab.routeName"
-        class="tab"
-        @click="$router.push({ name: tab.routeName })"
-      >
-        <component :is="tab.icon" :size="14" />
-        <span>{{ tab.label }}</span>
-      </Tab>
-    </TabList>
-  </Tabs>
+  <LuiTabs
+    :items="items"
+    :model-value="route.name as string"
+    aria-label="Organization settings"
+    @update:model-value="$router.push({ name: String($event) })"
+  >
+    <template #tab="{ item }">
+      <component :is="item.icon" :size="14" />
+      <span>{{ item.label }}</span>
+    </template>
+  </LuiTabs>
 </template>
 
 <script setup lang="ts">
-import { Tabs, TabList, Tab, type TabPassThroughOptions } from 'primevue'
+import { LuiTabs } from '@luml/lui'
 import { Users, Orbit, FolderDot, RadioTower } from '@lucide/vue'
 import { useRoute } from 'vue-router'
-
-const tabsListPT = {
-  tabList: { style: 'border-left: none; border-top: none; border-right: none;' },
-}
-
-const tabPT: TabPassThroughOptions = {}
 
 const items = [
   {
     label: 'Members',
-    routeName: 'organization-members',
+    value: 'organization-members',
     icon: Users,
   },
   {
     label: 'Orbits',
-    routeName: 'organization-orbits',
+    value: 'organization-orbits',
     icon: Orbit,
   },
   {
     label: 'Buckets',
-    routeName: 'organization-buckets',
+    value: 'organization-buckets',
     icon: FolderDot,
   },
   {
     label: 'Relays',
-    routeName: 'organization-relays',
+    value: 'organization-relays',
     icon: RadioTower,
   },
 ]
 
 const route = useRoute()
 </script>
-
-<style scoped>
-.tab {
-  border: none;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-</style>

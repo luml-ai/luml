@@ -37,7 +37,7 @@ describe('OrbitCard', () => {
     const wrapper = mount(OrbitCard, {
       props: { type: 'default', data: mockData, manageAvailable: true },
       global: {
-        stubs: ['Orbit', 'EllipsisVertical', 'Button', 'OrbitEditor', 'UiId'],
+        stubs: ['Orbit', 'EllipsisVertical', 'OrbitEditor', 'UiId'],
         mocks: {
           $router: { push: vi.fn() },
         },
@@ -53,12 +53,12 @@ describe('OrbitCard', () => {
     const wrapper = mount(OrbitCard, {
       props: { type: 'create', manageAvailable: true },
       global: {
-        stubs: ['Plus', 'Button'],
+        stubs: ['Plus'],
       },
     })
 
     expect(wrapper.text()).toContain('Add new Orbit')
-    expect(wrapper.findComponent({ name: 'Button' }).exists()).toBe(true)
+    expect(wrapper.find('button').exists()).toBe(true)
   })
 
   it('renders create card with manageAvailable = false', () => {
@@ -77,11 +77,11 @@ describe('OrbitCard', () => {
     const wrapper = mount(OrbitCard, {
       props: { type: 'create', manageAvailable: true },
       global: {
-        stubs: ['Plus', 'Button'],
+        stubs: ['Plus'],
       },
     })
 
-    await wrapper.findComponent({ name: 'Button' }).trigger('click')
+    await wrapper.find('button').trigger('click')
     expect(wrapper.emitted()).toHaveProperty('createNew')
   })
 })

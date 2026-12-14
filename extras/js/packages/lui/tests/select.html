@@ -10,7 +10,12 @@
   function loadMore() {
     const start = options.value.length
     for (let i = start; i < start + 40; i++) {
-      options.value.push({ label: 'Option ' + i, value: i, group: 'Group ' + start })
+      options.value.push({
+        label: 'Option ' + i,
+        searchText: 'Option ' + i + ' user' + i + '@example.com',
+        value: i,
+        group: 'Group ' + start,
+      })
     }
   }
   loadMore()
@@ -19,7 +24,7 @@
       options: options.value,
       modelValue: model.value,
       'onUpdate:modelValue': (value) => (model.value = value),
-      itemSize: 32,
+      itemSize: location.search === '?all' ? undefined : 32,
       searchable: true,
       openOnFocus: true,
       onLoadMore: loadMore,

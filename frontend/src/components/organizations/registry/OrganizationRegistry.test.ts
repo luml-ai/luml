@@ -1,7 +1,10 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { BucketTypeEnum } from '@/lib/api/bucket-secrets/interfaces'
 import OrganizationRegistry from './OrganizationRegistry.vue'
+import AzureBucketForm from './AzureBucketForm.vue'
+import S3BucketForm from './S3BucketForm.vue'
 
 const mocks = vi.hoisted(() => ({ getBucketSecretsList: vi.fn(), toast: vi.fn() }))
 
@@ -11,8 +14,8 @@ vi.mock('@/lib/api', () => ({
 vi.mock('@/stores/organization', () => ({
   useOrganizationStore: () => ({ currentOrganization: { id: 'org' } }),
 }))
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: mocks.toast }),
 }))
 
@@ -72,5 +75,77 @@ describe('organization buckets page', () => {
 
     expect(reloaded.text()).toContain('previous-bucket')
     expect(reloaded.text()).not.toContain('Failed to load buckets.')
+  })
+})
+
+describe('bucket forms', () => {
+  it('requires the Azure container and connection string before emitting the form', async () => {
+    const wrapper = mount(AzureBucketForm, { props: { loading: false } })
+    await wrapper.get('form').trigger('submit')
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Please enter a valid container name'))
+    expect(wrapper.text()).toContain('Please enter a valid connection string')
+    expect(wrapper.emitted('submit')).toBeUndefined()
+
+    await wrapper.get('#bucket_name').setValue('container')
+    await wrapper.get('#endpoint').setValue('connection')
+    await wrapper.get('form').trigger('submit')
+    await vi.waitFor(() =>
+      expect(wrapper.emitted('submit')).toEqual([
+        [{ type: BucketTypeEnum.azure, bucket_name: 'container', endpoint: 'connection' }],
+      ]),
+    )
+  })
+
+  it('requires an S3 region and preserves the selected protocol on creation', async () => {
+    const wrapper = mount(S3BucketForm, {
+      props: { loading: false },
+      global: { directives: { tooltip: {} } },
+    })
+    await wrapper.get('#bucket_name').setValue('storage')
+    await wrapper.get('#endpoint').setValue('s3.example.com')
+    await wrapper.get('#secure').trigger('click')
+    await wrapper.get('form').trigger('submit')
+    await vi.waitFor(() => expect(wrapper.get('#region').attributes('aria-invalid')).toBe('true'))
+    expect(wrapper.emitted('submit')).toBeUndefined()
+
+    await wrapper.get('#region').setValue('us-east-1')
+    await wrapper.get('form').trigger('submit')
+    await vi.waitFor(() =>
+      expect(wrapper.emitted('submit')).toEqual([
+        [
+          {
+            type: BucketTypeEnum.s3,
+            bucket_name: 'storage',
+            endpoint: 's3.example.com',
+            region: 'us-east-1',
+            secure: false,
+            access_key: '',
+            secret_key: '',
+            session_token: '',
+          },
+        ],
+      ]),
+    )
+  })
+
+  it('retains existing S3 settings and omits blank credentials on update', async () => {
+    const initialData = {
+      type: BucketTypeEnum.s3,
+      bucket_name: 'storage',
+      endpoint: 's3.example.com',
+      region: 'us-east-1',
+      secure: false,
+    } as const
+    const wrapper = mount(S3BucketForm, {
+      props: { initialData, loading: false, update: true },
+      global: { directives: { tooltip: {} } },
+    })
+    await wrapper.get('#endpoint').setValue('')
+    await wrapper.get('#secret_key').setValue(' ')
+    await wrapper.get('#access_key').setValue('new-key')
+    await wrapper.get('form').trigger('submit')
+    await vi.waitFor(() =>
+      expect(wrapper.emitted('submit')).toEqual([[{ ...initialData, access_key: 'new-key' }]]),
+    )
   })
 })

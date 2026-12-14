@@ -1,9 +1,9 @@
 <template>
-  <Button severity="secondary" variant="text" @click="visible = true">
+  <LuiButton severity="secondary" variant="text" @click="visible = true">
     <template #icon>
       <Bolt :size="14" />
     </template>
-  </Button>
+  </LuiButton>
   <UiDialogRight
     v-model:visible="visible"
     :icon="Bolt"
@@ -42,11 +42,11 @@ import {
   type S3BucketFormData,
 } from '@/lib/api/bucket-secrets/interfaces'
 import { computed, ref } from 'vue'
-import { Button, useConfirm, useToast } from 'primevue'
+import { LuiButton, useConfirm, useToast } from '@luml/lui'
 import { BucketValidationError, useBucketsStore } from '@/stores/buckets'
 import { Bolt } from '@lucide/vue'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
-import { deleteBucketConfirmOptions } from '@/lib/primevue/data/confirm'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
+import { deleteBucketConfirmOptions } from '@/constants/confirm'
 import { getErrorMessage } from '@/helpers/helpers'
 import S3BucketForm from './S3BucketForm.vue'
 import AzureBucketForm from './AzureBucketForm.vue'

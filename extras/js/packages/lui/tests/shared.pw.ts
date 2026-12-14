@@ -38,6 +38,8 @@ test('adds suggested and custom tags once and protects locked tags', async ({ pa
   const tags = page.getByRole('combobox', { name: 'Run tags' })
   await tags.focus()
   await expect(page.getByRole('option')).toHaveText(['baseline', 'trial'])
+  await tags.fill('RIA')
+  await expect(page.getByRole('option')).toHaveText(['RIA', 'trial'])
   await page.getByRole('option', { name: 'trial' }).click()
   await tags.fill('custom')
   await tags.press('Enter')

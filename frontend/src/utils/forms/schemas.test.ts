@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
-  resetPasswordResolver,
-  signInResolver,
-  signUpResolver,
-  userChangePasswordResolver,
-} from './resolvers'
+  resetPasswordSchema,
+  signInSchema,
+  signUpSchema,
+  userChangePasswordSchema,
+} from './schemas'
 
 const validPassword = 'a'.repeat(8)
 const rangeMessage = 'Password must be between 8 and 128 characters'
@@ -12,25 +12,25 @@ const rangeMessage = 'Password must be between 8 and 128 characters'
 describe.each([
   {
     name: 'sign in',
-    resolver: signInResolver,
+    schema: signInSchema,
     values: { email: 'user@example.com', password: validPassword },
     fields: ['password'],
   },
   {
     name: 'sign up',
-    resolver: signUpResolver,
+    schema: signUpSchema,
     values: { username: 'Test User', email: 'user@example.com', password: validPassword },
     fields: ['password'],
   },
   {
     name: 'reset password',
-    resolver: resetPasswordResolver,
+    schema: resetPasswordSchema,
     values: { password: validPassword, password_confirm: validPassword },
     fields: ['password', 'password_confirm'],
   },
   {
     name: 'change password',
-    resolver: userChangePasswordResolver,
+    schema: userChangePasswordSchema,
     values: {
       current_password: validPassword,
       new_password: validPassword,
@@ -38,20 +38,20 @@ describe.each([
     },
     fields: ['current_password', 'new_password', 'confirmPassword'],
   },
-])('$name password validation', ({ resolver, values, fields }) => {
-  it.each([8, 128])('accepts matching passwords of length %i', async (length) => {
+])('$name password validation', ({ schema, values, fields }) => {
+  it.each([8, 128])('accepts matching passwords of length %i', (length) => {
     const passwords = Object.fromEntries(fields.map((field) => [field, 'a'.repeat(length)]))
-    const result = await resolver({ values: { ...values, ...passwords } })
+    const result = schema.safeParse({ ...values, ...passwords })
 
-    expect(result.errors).toEqual({})
+    expect(result.success).toBe(true)
   })
 
   describe.each(fields)('%s', (field) => {
-    it.each([0, 7, 129])('rejects length %i with the allowed range', async (length) => {
-      const result = await resolver({ values: { ...values, [field]: 'a'.repeat(length) } })
+    it.each([0, 7, 129])('rejects length %i with the allowed range', (length) => {
+      const result = schema.safeParse({ ...values, [field]: 'a'.repeat(length) })
 
-      expect(result.errors[field]).toEqual(
-        expect.arrayContaining([expect.objectContaining({ message: rangeMessage })]),
+      expect(result.error?.issues).toEqual(
+        expect.arrayContaining([expect.objectContaining({ path: [field], message: rangeMessage })]),
       )
     })
   })
@@ -59,12 +59,12 @@ describe.each([
 
 it.each([
   {
-    resolver: resetPasswordResolver,
+    schema: resetPasswordSchema,
     values: { password: validPassword, password_confirm: 'different-password' },
     field: 'password_confirm',
   },
   {
-    resolver: userChangePasswordResolver,
+    schema: userChangePasswordSchema,
     values: {
       current_password: validPassword,
       new_password: validPassword,
@@ -72,10 +72,10 @@ it.each([
     },
     field: 'confirmPassword',
   },
-])('requires matching confirmation in $field', async ({ resolver, values, field }) => {
-  const result = await resolver({ values })
+])('requires matching confirmation in $field', ({ schema, values, field }) => {
+  const result = schema.safeParse(values)
 
-  expect(result.errors[field]).toEqual([
-    expect.objectContaining({ message: 'Passwords must match' }),
+  expect(result.error?.issues).toEqual([
+    expect.objectContaining({ path: [field], message: 'Passwords must match' }),
   ])
 })

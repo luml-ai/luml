@@ -180,7 +180,7 @@ test.describe('Organizations', () => {
       await page.getByRole('button', { name: 'Create', exact: true }).click()
 
       await expect.poll(() => createPayload).toMatchObject({ name: 'New Org' })
-      await expect(page.getByText('All changes have been saved.')).toBeVisible()
+      await expect(page.getByText('All changes have been saved.', { exact: true })).toBeVisible()
     })
 
     test('blocks create when name is shorter than 3 characters', async ({ page, apiMocks }) => {
@@ -197,7 +197,7 @@ test.describe('Organizations', () => {
       await page.getByLabel('Name').fill('ab')
       await page.getByRole('button', { name: 'Create', exact: true }).click()
 
-      await page.waitForTimeout(500)
+      await expect(page.getByLabel('Name')).toHaveAttribute('aria-invalid', 'true')
       expect(createCalled).toBe(false)
     })
   })
@@ -221,7 +221,7 @@ test.describe('Organizations', () => {
       await page.getByRole('button', { name: 'save changes' }).click()
 
       await expect.poll(() => patchPayload).toMatchObject({ name: 'Renamed Org' })
-      await expect(page.getByText('All changes have been saved.')).toBeVisible()
+      await expect(page.getByText('All changes have been saved.', { exact: true })).toBeVisible()
     })
   })
 
@@ -327,7 +327,7 @@ test.describe('Organizations', () => {
       await expect.poll(() => createPayload).toMatchObject({ email: 'new@example.com' })
       expect(createPayload).not.toHaveProperty('organization_id')
       await expect(
-        page.getByText('An email invitation was sent to the user.'),
+        page.getByText('An email invitation was sent to the user.', { exact: true }),
       ).toBeVisible()
     })
 
@@ -345,7 +345,6 @@ test.describe('Organizations', () => {
       await page.getByRole('button', { name: 'Invite', exact: true }).click()
 
       await expect(page.getByText('Please enter a valid email address')).toBeVisible()
-      await page.waitForTimeout(300)
       expect(createCalled).toBe(false)
     })
 

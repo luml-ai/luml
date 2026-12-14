@@ -1,17 +1,20 @@
 <template>
-  <Dialog v-model:visible="show" header="Delete account?" modal :draggable="false" :pt="dialogPt">
+  <LuiDialog v-model:visible="show" style="width: 600px; padding: 18px">
+    <template #header>
+      <span style="font-size: 20px; text-transform: uppercase">Delete account?</span>
+    </template>
     <div class="description">
       Deleting your account is permanent and irreversible.
       <template v-if="rows.length">Here is what happens to your organizations:</template>
     </div>
     <div v-if="loading" class="loader">
-      <ProgressSpinner style="width: 32px; height: 32px" />
+      <LuiProgressSpinner style="width: 32px; height: 32px" />
     </div>
     <ul v-else-if="rows.length" class="organizations">
       <li v-for="row in rows" :key="row.organization.id" class="organization">
         <div class="organization-header">
           <span class="organization-name">{{ row.organization.name }}</span>
-          <Button
+          <LuiButton
             v-if="row.kind === 'transfer' && !row.picking"
             label="Transfer ownership"
             size="small"
@@ -21,23 +24,21 @@
         </div>
         <div class="organization-note">{{ getNote(row) }}</div>
         <div v-if="row.kind === 'transfer' && row.picking" class="transfer">
-          <Select
+          <LuiSelect
             v-model="row.selectedMemberId"
             :options="row.candidates"
-            :optionLabel="getMemberLabel"
-            optionValue="id"
             placeholder="Select new owner"
             size="small"
             class="transfer-select"
           />
-          <Button
+          <LuiButton
             label="Transfer"
             size="small"
             :disabled="!row.selectedMemberId"
             :loading="row.transferring"
             @click="transfer(row)"
           />
-          <Button
+          <LuiButton
             label="Cancel"
             size="small"
             variant="text"
@@ -49,28 +50,34 @@
       </li>
     </ul>
     <template #footer>
-      <Button label="Cancel" severity="secondary" :disabled="deleting" @click="show = false" />
-      <Button
+      <LuiButton label="Cancel" severity="secondary" :disabled="deleting" @click="show = false" />
+      <LuiButton
         label="Yes, delete my account"
         severity="warn"
-        outlined
+        variant="outlined"
         :loading="deleting"
         :disabled="loading || isTransferring"
         @click="deleteAccount"
       />
     </template>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
-import type { DialogPassThroughOptions } from 'primevue'
-import { Button, Dialog, ProgressSpinner, Select, useToast } from 'primevue'
+import {
+  type Choice,
+  LuiButton,
+  LuiDialog,
+  LuiProgressSpinner,
+  LuiSelect,
+  useToast,
+} from '@luml/lui'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '@/lib/api'
 import type { Member, Organization } from '@/lib/api/api.interfaces'
 import { OrganizationRoleEnum } from '@/components/organizations/organization.interfaces'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import { useUserStore } from '@/stores/user'
 import { useOrganizationStore } from '@/stores/organization'
@@ -80,25 +87,10 @@ type RowKind = 'delete' | 'transfer' | 'leave' | 'requested'
 interface OrganizationRow {
   organization: Organization
   kind: RowKind
-  candidates: Member[]
+  candidates: Choice[]
   picking: boolean
   selectedMemberId: string | null
   transferring: boolean
-}
-
-const dialogPt: DialogPassThroughOptions = {
-  root: {
-    style: 'width: 100%; max-width: 600px',
-  },
-  header: {
-    style: 'text-transform: uppercase; font-size: 20px; padding: 36px 36px 12px;',
-  },
-  content: {
-    style: 'padding: 0 36px;',
-  },
-  footer: {
-    style: 'display: flex; justify-content: flex-end; gap: 8px; padding: 28px 36px 36px;',
-  },
 }
 
 const show = defineModel<boolean>('show')
@@ -114,13 +106,13 @@ const rows = ref<OrganizationRow[]>([])
 
 const isTransferring = computed(() => rows.value.some((row) => row.transferring))
 
-function getMemberLabel(member: Member) {
+function getMemberLabel(member: Member): string {
   return member.user.full_name
     ? `${member.user.full_name} (${member.user.email})`
     : member.user.email
 }
 
-function getNote(row: OrganizationRow) {
+function getNote(row: OrganizationRow): string {
   if (row.kind === 'delete') {
     return 'You are the only member. The organization will be deleted with all its orbits, collections, models, satellites, deployments and bucket secrets.'
   }
@@ -150,12 +142,12 @@ async function buildRow(organization: Organization): Promise<OrganizationRow> {
     row.kind = 'delete'
   } else if (!others.some((member) => member.role === OrganizationRoleEnum.owner)) {
     row.kind = 'transfer'
-    row.candidates = others
+    row.candidates = others.map((member) => ({ value: member.id, label: getMemberLabel(member) }))
   }
   return row
 }
 
-async function load() {
+async function load(): Promise<void> {
   loading.value = true
   rows.value = []
   try {
@@ -168,7 +160,7 @@ async function load() {
   }
 }
 
-async function transfer(row: OrganizationRow) {
+async function transfer(row: OrganizationRow): Promise<void> {
   if (!row.selectedMemberId) return
   row.transferring = true
   try {
@@ -206,7 +198,7 @@ watch(
   { immediate: true },
 )
 
-async function deleteAccount() {
+async function deleteAccount(): Promise<void> {
   deleting.value = true
   try {
     await userStore.deleteAccount()

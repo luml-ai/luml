@@ -48,7 +48,7 @@ const groups = computed(() => {
     if (
       props.itemSize &&
       props.searchable &&
-      !option.label.toLowerCase().includes(query.value.toLowerCase())
+      !(option.searchText ?? option.label).toLowerCase().includes(query.value.toLowerCase())
     )
       continue
     const key = option.group ?? ''
@@ -181,7 +181,7 @@ function search(event: Event): void {
             v-else
             class="option"
             :value="option"
-            :text-value="label(option)"
+            :text-value="byValue.get(option)?.searchText ?? label(option)"
             :disabled="byValue.get(option)?.disabled"
             :style="{ width: '100%', height: itemSize + 'px' }"
           >
@@ -197,7 +197,7 @@ function search(event: Event): void {
               :key="option.value"
               class="option"
               :value="option.value"
-              :text-value="option.label"
+              :text-value="option.searchText ?? option.label"
               :disabled="option.disabled"
             >
               <slot name="option" :option="option">{{ option.label }}</slot>

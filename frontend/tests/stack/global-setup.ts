@@ -144,8 +144,8 @@ export default async function globalSetup(): Promise<void> {
     if (await sessionAccepted(browser, statePath, process.env.E2E_BACKEND_URL)) return
     const page = await browser.newPage()
     await page.goto(`${frontend}/sign-in`)
-    await page.getByLabel('Email').fill(process.env.DEV_ADMIN_EMAIL ?? '')
-    await page.locator('#password input').fill(process.env.DEV_ADMIN_PASSWORD ?? '')
+    await page.getByLabel('Email', { exact: true }).fill(process.env.DEV_ADMIN_EMAIL ?? '')
+    await page.getByLabel('Password', { exact: true }).fill(process.env.DEV_ADMIN_PASSWORD ?? '')
     await page.getByRole('button', { name: 'Sign in', exact: true }).click()
     await page.waitForURL((url) => !url.pathname.startsWith('/sign-in'), { timeout: 60_000 })
     await page.context().storageState({ path: statePath })

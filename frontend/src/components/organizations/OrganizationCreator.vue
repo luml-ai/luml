@@ -1,24 +1,22 @@
 <template>
   <div class="content">
-    <Avatar size="xlarge" :label="avatarLabel" />
-    <Form :initialValues :resolver @submit="onFormSubmit" class="body">
+    <LuiAvatar size="xlarge" :label="avatarLabel" />
+    <form @submit="onFormSubmit" class="body">
       <label for="name" class="label">Name</label>
-      <InputText v-model="initialValues.name" name="name" id="name" class="input" />
-      <Button type="submit" rounded fluid :loading="loading">Create</Button>
-    </Form>
+      <LuiInput v-model="name" :invalid="!!errors.name" name="name" id="name" class="input" />
+      <LuiButton type="submit" rounded fluid :loading="loading">Create</LuiButton>
+    </form>
   </div>
 </template>
 
 <script setup lang="ts">
 import { getErrorMessage } from '@/helpers/helpers'
-import { InputText, Button, Avatar } from 'primevue'
-import { computed, reactive, ref } from 'vue'
-import { Form, type FormSubmitEvent } from '@primevue/forms'
-import { zodResolver } from '@primevue/forms/resolvers/zod'
+import { LuiInput, LuiButton, LuiAvatar, useToast } from '@luml/lui'
+import { computed } from 'vue'
+import { useForm } from 'vee-validate'
 import { z } from 'zod'
 import { useOrganizationStore } from '@/stores/organization'
-import { useToast } from 'primevue'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 
 type Emits = {
   close: []
@@ -29,37 +27,30 @@ const emits = defineEmits<Emits>()
 const organizationStore = useOrganizationStore()
 const toast = useToast()
 
-const resolver = zodResolver(
-  z.object({
-    name: z.string().min(3).max(100),
-  }),
-)
-
-const loading = ref(false)
-const initialValues = reactive({
-  name: '',
+const {
+  defineField,
+  errors,
+  handleSubmit,
+  isSubmitting: loading,
+} = useForm({
+  initialValues: { name: '' },
+  validationSchema: z.object({ name: z.string().min(3).max(100) }),
 })
+const [name] = defineField('name')
 
 const avatarLabel = computed(() => {
-  return initialValues.name.charAt(0).toUpperCase()
+  return name.value.charAt(0).toUpperCase()
 })
 
-async function onFormSubmit({ values, valid }: FormSubmitEvent) {
-  if (!valid) return
-  const payload = {
-    name: values.name,
-  }
+const onFormSubmit = handleSubmit(async (values): Promise<void> => {
   try {
-    loading.value = true
-    await organizationStore.createOrganization(payload)
+    await organizationStore.createOrganization(values)
     toast.add(simpleSuccessToast('All changes have been saved.'))
     emits('close')
   } catch (e: unknown) {
     toast.add(simpleErrorToast(getErrorMessage(e, 'Could not create organization')))
-  } finally {
-    loading.value = false
   }
-}
+})
 </script>
 
 <style scoped>

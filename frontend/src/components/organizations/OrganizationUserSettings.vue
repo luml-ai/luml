@@ -1,9 +1,9 @@
 <template>
-  <Button severity="secondary" variant="text" @click="visible = true">
+  <LuiButton severity="secondary" variant="text" @click="visible = true">
     <template #icon>
       <Bolt :size="14" />
     </template>
-  </Button>
+  </LuiButton>
   <UiDialogRight
     v-model:visible="visible"
     :icon="UserCog"
@@ -12,7 +12,7 @@
   >
     <div class="dialog-content">
       <div class="user-info">
-        <Avatar
+        <LuiAvatar
           :label="member.user.photo ? undefined : member.user.full_name[0]"
           shape="circle"
           size="xlarge"
@@ -23,17 +23,10 @@
           <div class="user-email">{{ member.user.email }}</div>
         </div>
       </div>
-      <Form id="editOrganizationForm" :initialValues :resolver @submit="onFormSubmit" class="body">
+      <form id="editOrganizationForm" @submit="onFormSubmit" class="body">
         <label for="role" class="label">Role</label>
-        <Select
-          :options="roleOptions"
-          option-label="label"
-          option-value="value"
-          name="role"
-          id="role"
-          fluid
-        ></Select>
-      </Form>
+        <LuiSelect v-model="role" :options="roleOptions" name="role" id="role" fluid />
+      </form>
     </div>
   </UiDialogRight>
 </template>
@@ -41,15 +34,14 @@
 <script setup lang="ts">
 import type { Member } from '@/lib/api/api.interfaces'
 import { computed, ref, watch } from 'vue'
-import { Button, Avatar, Select, useConfirm, useToast } from 'primevue'
-import { Form, type FormSubmitEvent } from '@primevue/forms'
+import { LuiButton, LuiAvatar, LuiSelect, useConfirm, useToast } from '@luml/lui'
 import { useOrganizationStore } from '@/stores/organization'
 import { Bolt, UserCog } from '@lucide/vue'
 import { OrganizationRoleEnum } from './organization.interfaces'
-import { zodResolver } from '@primevue/forms/resolvers/zod'
+import { useForm } from 'vee-validate'
 import { z } from 'zod'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
-import { removeOrganizationUserConfirmOptions } from '@/lib/primevue/data/confirm'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
+import { removeOrganizationUserConfirmOptions } from '@/constants/confirm'
 import { getErrorMessage } from '@/helpers/helpers'
 import UiDialogRight, { type FooterActions } from '../ui/dialogs/UiDialogRight.vue'
 
@@ -81,14 +73,11 @@ const toast = useToast()
 
 const visible = ref(false)
 const loading = ref(false)
-const initialValues = ref({
-  role: props.member.role,
+const { defineField, handleSubmit, resetForm } = useForm({
+  initialValues: { role: props.member.role },
+  validationSchema: z.object({ role: z.enum(OrganizationRoleEnum) }),
 })
-const resolver = zodResolver(
-  z.object({
-    role: z.string().min(1),
-  }),
-)
+const [role] = defineField('role')
 
 const footerActions = computed<FooterActions>(() => {
   return {
@@ -112,8 +101,7 @@ const footerActions = computed<FooterActions>(() => {
   }
 })
 
-async function onFormSubmit({ values, valid }: FormSubmitEvent) {
-  if (!valid) return
+const onFormSubmit = handleSubmit(async (values): Promise<void> => {
   try {
     visible.value = false
     loading.value = true
@@ -126,7 +114,7 @@ async function onFormSubmit({ values, valid }: FormSubmitEvent) {
   } finally {
     loading.value = false
   }
-}
+})
 function onDelete() {
   confirm.require(removeOrganizationUserConfirmOptions(deleteUser))
 }
@@ -143,12 +131,9 @@ async function deleteUser() {
   }
 }
 
-watch(
-  () => props.member.role,
-  (role) => {
-    initialValues.value.role = role
-  },
-)
+watch([visible, () => props.member.role], ([open, role]) => {
+  if (open) resetForm({ values: { role } })
+})
 </script>
 
 <style scoped>

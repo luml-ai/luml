@@ -3,23 +3,34 @@ import { useId } from 'vue'
 import { Field } from 'vee-validate'
 import LuiMessage from './LuiMessage.vue'
 
-defineProps<{ name: string; label?: string; floating?: boolean }>()
+withDefaults(
+  defineProps<{
+    name: string
+    label?: string
+    floating?: boolean
+    validateOnValueUpdate?: boolean
+  }>(),
+  { validateOnValueUpdate: true },
+)
 const id = useId()
 </script>
 
 <template>
-  <Field v-slot="{ value, handleChange, handleBlur, errorMessage }" :name="name">
-    <div
-      class="lui-field"
-      :class="{ floating, filled: value != null && value !== '', invalid: !!errorMessage }"
-    >
-      <label v-if="label" :for="id" :id="id + '-label'">{{ label }}</label>
+  <div class="lui-field" :class="{ floating }">
+    <Field v-slot="{ value, handleChange, handleInput, handleBlur, errorMessage }" :name="name">
+      <label
+        v-if="label"
+        :for="id"
+        :id="id + '-label'"
+        :class="{ filled: value != null && value !== '', invalid: !!errorMessage }"
+        >{{ label }}</label
+      >
       <slot
         :field="{
           id,
           name,
           modelValue: value,
-          'onUpdate:modelValue': handleChange,
+          'onUpdate:modelValue': validateOnValueUpdate ? handleChange : handleInput,
           onBlur: handleBlur,
           'aria-labelledby': label ? id + '-label' : undefined,
           'aria-invalid': !!errorMessage,
@@ -34,8 +45,8 @@ const id = useId()
         severity="error"
         >{{ errorMessage }}</LuiMessage
       >
-    </div>
-  </Field>
+    </Field>
+  </div>
 </template>
 <style scoped>
 .lui-field {
@@ -47,25 +58,30 @@ const id = useId()
 
 .floating {
   position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 .floating label {
   position: absolute;
+  grid-row: 1 / 2;
   z-index: 1;
-  top: var(--p-inputtext-padding-y);
+  top: 50%;
+  transform: translateY(-50%);
   left: 0.75rem;
+  font-weight: 500;
+  line-height: 1;
   color: var(--p-float-label-color);
   cursor: text;
 }
 .floating:focus-within label,
-.floating.filled label {
+.floating label.filled {
   top: 0;
-  transform: translateY(-50%);
   background: var(--p-inputtext-background);
   padding: 0 0.25rem;
   font-size: var(--p-app-sm-font-size);
   color: var(--p-float-label-focus-color);
 }
-.floating.invalid label {
+.floating label.invalid {
   color: var(--p-float-label-invalid-color);
 }
 </style>

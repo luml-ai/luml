@@ -5,15 +5,15 @@
       <h1 class="page-header__title">Flow</h1>
     </div>
 
-    <d-button label="Add flow" data-testid="add-flow" @click="addDialogVisible = true">
+    <LuiButton label="Add flow" data-testid="add-flow" @click="addDialogVisible = true">
       <template #icon>
         <Plus :size="14" />
       </template>
-    </d-button>
+    </LuiButton>
   </div>
 
   <div v-if="loading" class="list">
-    <Skeleton v-for="i in 3" :key="i" style="height: 149px" />
+    <LuiSkeleton v-for="i in 3" :key="i" style="height: 149px" />
   </div>
 
   <div v-else class="list">
@@ -50,15 +50,14 @@
 </template>
 
 <script setup lang="ts">
-import DButton from 'primevue/button'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { Skeleton, useToast } from 'primevue'
+import { LuiButton, LuiSkeleton, useToast } from '@luml/lui'
 import { ChartSpline, Plus } from '@lucide/vue'
 import { useFlowsStore } from '@/stores/flows'
 import { isLocalFlowReachable, localFlowKey, useLocalFlowsStore } from '@/stores/local-flows'
 import { useOrbitsStore } from '@/stores/orbits'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import UiCardAdd from '@/components/ui/UiCardAdd.vue'
 import FlowAddDialog from '@/components/flow/FlowAddDialog.vue'

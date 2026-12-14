@@ -1,6 +1,5 @@
-import { enableAutoUnmount, flushPromises, shallowMount } from '@vue/test-utils'
-import { Form } from '@primevue/forms'
-import { Dialog } from 'primevue'
+import { enableAutoUnmount, mount, shallowMount } from '@vue/test-utils'
+import { LuiDialog } from '@luml/lui'
 import { reactive } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import OrganizationCreateInvite from './OrganizationCreateInvite.vue'
@@ -28,8 +27,8 @@ vi.mock('@/stores/organization', () => ({ useOrganizationStore: () => organizati
 vi.mock('@/stores/invitations', () => ({
   useInvitationsStore: () => ({ createInvite: mocks.createInvite }),
 }))
-vi.mock('primevue', async (original) => ({
-  ...(await original<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (original) => ({
+  ...(await original<typeof import('@luml/lui')>()),
   useToast: () => ({ add: mocks.toast }),
 }))
 
@@ -42,12 +41,11 @@ beforeEach(() => {
 })
 
 function mountInvite() {
-  return shallowMount(OrganizationCreateInvite, {
+  return mount(OrganizationCreateInvite, {
     props: { isOwner: true },
     global: {
       stubs: {
-        Button: { props: ['disabled'], template: '<button :disabled="disabled"><slot /></button>' },
-        Dialog: { template: '<div><slot /><slot name="footer" /></div>' },
+        LuiDialog: { template: '<div><slot /><slot name="footer" /></div>' },
       },
       directives: { tooltip: {} },
     },
@@ -66,15 +64,15 @@ describe('organization member slots', () => {
       }))
       const wrapper = mountInvite()
       await wrapper.findAll('button')[0].trigger('click')
-      expect(wrapper.getComponent(Dialog).attributes('visible')).toBe('true')
+      expect(wrapper.getComponent(LuiDialog).attributes('visible')).toBe('true')
       expect(wrapper.text()).toContain(limitMessage)
       expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
 
-      wrapper.getComponent(Form).vm.$emit('submit', {
-        valid: true,
-        values: { email: 'invitee@example.com', role: 'member' },
-      })
-      await flushPromises()
+      await wrapper.get('input[name="email"]').setValue('invitee@example.com')
+      await wrapper.get('form').trigger('submit')
+      await vi.waitFor(() =>
+        expect(wrapper.get('button[type="submit"]').attributes('aria-busy')).toBeUndefined(),
+      )
       expect(mocks.createInvite).not.toHaveBeenCalled()
 
       organizationStore.organizationDetails.invites = []
@@ -95,17 +93,24 @@ describe('organization member slots', () => {
     expect(wrapper.text()).not.toContain(limitMessage)
   })
 
+  it('validates the email before sending an invite', async () => {
+    const wrapper = mountInvite()
+    await wrapper.get('input[name="email"]').setValue('invalid')
+    await wrapper.get('form').trigger('submit')
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Please enter a valid email address'))
+    expect(mocks.createInvite).not.toHaveBeenCalled()
+  })
+
   it('sends an invite when a member slot is free', async () => {
     const wrapper = mountInvite()
-    wrapper.getComponent(Form).vm.$emit('submit', {
-      valid: true,
-      values: { email: 'invitee@example.com', role: 'member' },
-    })
-    await flushPromises()
-    expect(mocks.createInvite).toHaveBeenCalledExactlyOnceWith('org', {
-      email: 'invitee@example.com',
-      role: 'member',
-    })
+    await wrapper.get('input[name="email"]').setValue('invitee@example.com')
+    await wrapper.get('form').trigger('submit')
+    await vi.waitFor(() =>
+      expect(mocks.createInvite).toHaveBeenCalledExactlyOnceWith('org', {
+        email: 'invitee@example.com',
+        role: 'member',
+      }),
+    )
   })
 
   it('counts pending invites in the usage ring and explains the count', async () => {

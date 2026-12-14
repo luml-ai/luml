@@ -1,43 +1,42 @@
 <template>
-  <Dialog
+  <LuiDialog
     :visible="true"
-    header="Relay token"
-    :pt="dialogPt"
-    modal
-    :draggable="false"
+    style="width: 640px; padding: 24px; --p-dialog-header-padding: 12px"
     @update:visible="emit('close')"
   >
+    <template #header><span class="dialog-title">Relay token</span></template>
     <div class="text">Copy the token now. You cannot see it again.</div>
-    <InputGroup>
-      <InputText :value="maskedToken" readonly />
-      <InputGroupAddon>
-        <Button variant="text" severity="secondary" size="small" @click="copy(token, 'Token')">
-          <Copy :size="14" />
-        </Button>
-      </InputGroupAddon>
-    </InputGroup>
+    <LuiInput :model-value="maskedToken" readonly fluid aria-label="Relay token">
+      <template #suffix>
+        <LuiCopyableValue
+          :value="token"
+          variant="icon"
+          label="Copy token"
+          :write-text="(text: string) => copy(text, 'Token')"
+          :icon-size="14"
+        />
+      </template>
+    </LuiInput>
     <div class="section-title">
       <span>Environment</span>
-      <Button
-        variant="text"
-        severity="secondary"
-        size="small"
-        @click="copy(environmentFor(token), 'Environment')"
-      >
-        <Copy :size="14" />
-      </Button>
+      <LuiCopyableValue
+        :value="environmentFor(token)"
+        variant="icon"
+        label="Copy environment"
+        :write-text="(text: string) => copy(text, 'Environment')"
+        :icon-size="14"
+      />
     </div>
     <pre class="code">{{ environmentFor(maskedToken) }}</pre>
     <div class="section-title">
       <span>Run command</span>
-      <Button
-        variant="text"
-        severity="secondary"
-        size="small"
-        @click="copy(commandFor(token), 'Command')"
-      >
-        <Copy :size="14" />
-      </Button>
+      <LuiCopyableValue
+        :value="commandFor(token)"
+        variant="icon"
+        label="Copy command"
+        :write-text="(text: string) => copy(text, 'Command')"
+        :icon-size="14"
+      />
     </div>
     <pre class="code">{{ commandFor(maskedToken) }}</pre>
     <div class="note">
@@ -45,17 +44,15 @@
       the relay.
     </div>
     <template #footer>
-      <Button label="Done" @click="emit('close')" />
+      <LuiButton label="Done" @click="emit('close')" />
     </template>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
-import type { DialogPassThroughOptions } from 'primevue'
-import { Dialog, InputText, InputGroup, InputGroupAddon, Button, useToast } from 'primevue'
-import { Copy } from '@lucide/vue'
-import { simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { LuiDialog, LuiInput, LuiCopyableValue, LuiButton, useToast } from '@luml/lui'
 import { computed } from 'vue'
+import { simpleSuccessToast } from '@/constants/toasts'
 
 const RELAY_IMAGE = 'ghcr.io/luml-ai/luml-relay:latest'
 const RELAY_PORT = 8080
@@ -64,25 +61,10 @@ type Props = {
   token: string
 }
 
-const dialogPt: DialogPassThroughOptions = {
-  root: {
-    style: 'width: 100%; max-width: 640px',
-  },
-  header: {
-    style: 'text-transform: uppercase; font-size: 20px; padding: 36px 36px 12px;',
-  },
-  content: {
-    style: 'padding: 0 36px;',
-  },
-  footer: {
-    style: 'display: flex; justify-content: flex-end; padding: 28px 36px 36px;',
-  },
-}
-
 const props = defineProps<Props>()
 const emit = defineEmits<{ close: [] }>()
-const toast = useToast()
 
+const toast = useToast()
 const lumlBaseUrl = import.meta.env.VITE_API_URL
 
 const maskedToken = computed(() => {
@@ -90,11 +72,11 @@ const maskedToken = computed(() => {
   return props.token.slice(0, 10) + '*******************' + props.token.slice(-6)
 })
 
-function environmentFor(token: string) {
+function environmentFor(token: string): string {
   return `LUML_BASE_URL=${lumlBaseUrl}\nLUML_RELAY_TOKEN=${token}`
 }
 
-function commandFor(token: string) {
+function commandFor(token: string): string {
   return (
     `docker run -d -p ${RELAY_PORT}:${RELAY_PORT} \\\n` +
     `  -e LUML_BASE_URL=${lumlBaseUrl} \\\n` +
@@ -103,13 +85,17 @@ function commandFor(token: string) {
   )
 }
 
-function copy(text: string, what: string) {
-  navigator.clipboard.writeText(text)
+async function copy(text: string, what: string): Promise<void> {
+  await navigator.clipboard.writeText(text)
   toast.add(simpleSuccessToast(`${what} copied to clipboard.`))
 }
 </script>
 
 <style scoped>
+.dialog-title {
+  text-transform: uppercase;
+  font-size: 20px;
+}
 .text {
   color: var(--p-text-muted-color);
   margin-bottom: 20px;
@@ -132,6 +118,7 @@ function copy(text: string, what: string) {
   word-break: break-all;
 }
 .note {
+  padding-bottom: 16px;
   padding-top: 12px;
   font-size: 12px;
   color: var(--p-text-muted-color);

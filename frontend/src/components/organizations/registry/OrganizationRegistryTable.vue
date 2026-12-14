@@ -36,9 +36,9 @@
 import { useBucketsStore } from '@/stores/buckets'
 import { useOrganizationStore } from '@/stores/organization'
 import { onMounted, ref } from 'vue'
-import { useToast } from 'primevue'
+import { useToast } from '@luml/lui'
 import { getErrorMessage } from '@/helpers/helpers'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 import UiPageLoader from '@/components/ui/UiPageLoader.vue'
 import BucketSettings from './BucketSettings.vue'
 

@@ -76,7 +76,7 @@ When the work is done, no package in the repository depends on `primevue` or any
 - [x] Move the Flow frontend to lui
 - [x] Move the platform's shared UI and app shell to lui
   The platform's shared components, its layout, navigation and global registration use lui.
-- [ ] Move the platform's organization, orbit and user screens to lui
+- [x] Move the platform's organization, orbit and user screens to lui
 - [ ] Move the platform's registry, deployment and task screens to lui
   Collections, artifacts, tracks, lineage, deployments, satellites, runtime, express tasks, notebooks and Prisma screens use lui.
 - [ ] Remove PrimeVue from the repository

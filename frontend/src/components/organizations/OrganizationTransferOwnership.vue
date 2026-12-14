@@ -5,16 +5,14 @@
       Sent {{ new Date(pending.created_at).toLocaleString() }}. Expires
       {{ new Date(pending.expires_at).toLocaleString() }}.
     </p>
-    <Button severity="secondary" :loading="loading" @click="cancel">Cancel transfer request</Button>
+    <LuiButton severity="secondary" :loading="loading" @click="cancel"
+      >Cancel transfer request</LuiButton
+    >
   </div>
-  <Button v-else severity="secondary" variant="outlined" @click="open">Transfer ownership</Button>
-  <Dialog
-    v-model:visible="visible"
-    modal
-    :draggable="false"
-    header="Transfer ownership?"
-    :style="{ width: '400px' }"
+  <LuiButton v-else severity="secondary" variant="outlined" @click="open"
+    >Transfer ownership</LuiButton
   >
+  <LuiDialog v-model:visible="visible" header="Transfer ownership?" :style="{ width: '400px' }">
     <div>
       <p v-if="candidates.length" class="text">
         The selected member will receive a request to become the owner of
@@ -27,40 +25,38 @@
         <span class="name">{{ organizationStore.currentOrganization?.name }}</span> before
         transferring ownership.
       </p>
-      <Select
+      <LuiSelect
         v-if="candidates.length"
         v-model="selectedMemberId"
         :options="candidates"
-        :optionLabel="getMemberLabel"
-        optionValue="id"
         placeholder="Select new owner"
         class="select"
       />
     </div>
     <template #footer>
-      <Button @click="visible = false" :disabled="loading">Cancel</Button>
-      <Button
+      <LuiButton @click="visible = false" :disabled="loading">Cancel</LuiButton>
+      <LuiButton
         severity="warn"
-        outlined
+        variant="outlined"
         :disabled="!selectedMemberId"
         :loading="loading"
         @click="transferOwnership"
-        >Send request</Button
+        >Send request</LuiButton
       >
     </template>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch, onUnmounted } from 'vue'
-import { Button, Dialog, Select, useToast } from 'primevue'
+import { LuiButton, LuiDialog, LuiSelect, useToast } from '@luml/lui'
 import { api } from '@/lib/api'
 import type { Member, OwnershipTransfer } from '@/lib/api/api.interfaces'
 import { OrganizationRoleEnum } from '@/components/organizations/organization.interfaces'
 import { useOrganizationStore } from '@/stores/organization'
 import { useUserStore } from '@/stores/user'
 import { getErrorMessage } from '@/helpers/helpers'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 
 const organizationStore = useOrganizationStore()
 const userStore = useUserStore()
@@ -103,13 +99,15 @@ const loading = ref(false)
 const selectedMemberId = ref<string | null>(null)
 
 const candidates = computed(() =>
-  (organizationStore.organizationDetails?.members ?? []).filter(
-    (member) =>
-      member.user.id !== userStore.getUserId && member.role !== OrganizationRoleEnum.owner,
-  ),
+  (organizationStore.organizationDetails?.members ?? [])
+    .filter(
+      (member) =>
+        member.user.id !== userStore.getUserId && member.role !== OrganizationRoleEnum.owner,
+    )
+    .map((member) => ({ value: member.id, label: getMemberLabel(member) })),
 )
 
-function getMemberLabel(member: Member) {
+function getMemberLabel(member: Member): string {
   return member.user.full_name
     ? `${member.user.full_name} (${member.user.email})`
     : member.user.email

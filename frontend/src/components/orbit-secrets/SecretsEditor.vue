@@ -6,63 +6,52 @@
     :footer-actions="footerActions"
     @update:visible="emit('update:visible', $event)"
   >
-    <Form
-      id="secret-edit-form"
-      :initial-values="formData"
-      :resolver="updateSecretResolver"
-      @submit="onSubmit"
-      class="form"
-      validate-on-submit
-    >
-      <div class="form-item">
+    <form id="secret-edit-form" class="form" novalidate @submit="onSubmit">
+      <LuiField v-slot="{ field }" name="name" class="form-item">
         <label for="name" class="label">Name</label>
-        <InputText v-model="formData.name" id="name" name="name" fluid />
-      </div>
+        <LuiInput v-bind="field" id="name" fluid />
+      </LuiField>
 
-      <div class="form-item">
+      <LuiField v-slot="{ field }" name="value" class="form-item">
         <label for="value" class="label">Secret key</label>
-        <Password
-          v-model="formData.value"
+        <LuiInput
+          v-bind="field"
           id="value"
-          name="value"
-          :feedback="false"
-          toggleMask
+          type="password"
+          toggle-mask
           fluid
           :placeholder="props.secret?.id ? SECRET_MASK : undefined"
           :key="props.secret?.id"
         />
-      </div>
+      </LuiField>
 
-      <div class="form-item">
+      <LuiField v-slot="{ field }" name="tags" class="form-item">
         <label for="tags" class="label">Tags</label>
-        <AutoComplete
-          v-model="formData.tags"
+        <LuiTagsInput
+          v-bind="field"
           id="tags"
-          name="tags"
+          :key="props.secret?.id"
           placeholder="Type to add tags"
-          fluid
-          multiple
-          :suggestions="autocompleteItems"
-          @complete="searchTags"
+          :items="secretsStore.existingTags"
+          searchable
         />
-      </div>
-    </Form>
+      </LuiField>
+    </form>
   </UiDialogRight>
 </template>
 
 <script setup lang="ts">
 import { getErrorMessage } from '@/helpers/helpers'
 import { computed, nextTick, ref, watch } from 'vue'
-import { InputText, AutoComplete, Password, useToast, useConfirm } from 'primevue'
-import { Form, type FormSubmitEvent } from '@primevue/forms'
+import { LuiField, LuiInput, LuiTagsInput, useToast, useConfirm } from '@luml/lui'
+import { useForm } from 'vee-validate'
 import { Bolt } from '@lucide/vue'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
-import { updateSecretResolver } from '@/utils/forms/resolvers'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
+import { updateSecretSchema } from '@/utils/forms/schemas'
 import { useSecretsStore } from '@/stores/orbit-secrets'
 import { useOrbitsStore } from '@/stores/orbits'
 import type { OrbitSecret, UpdateSecretPayload } from '@/lib/api/orbit-secrets/interfaces'
-import type { AutoCompleteCompleteEvent } from 'primevue'
-import { deleteSecretConfirmation } from '@/lib/primevue/data/confirm'
+import { deleteSecretConfirmation } from '@/constants/confirm'
 import UiDialogRight, { type FooterActions } from '../ui/dialogs/UiDialogRight.vue'
 import { SECRET_MASK } from './secretMask'
 
@@ -73,17 +62,16 @@ interface Props {
 }
 
 const props = defineProps<Props>()
-const emit = defineEmits(['update:visible'])
+const emit = defineEmits<{ 'update:visible': [visible: boolean] }>()
 
 const secretsStore = useSecretsStore()
 const orbitsStore = useOrbitsStore()
 const toast = useToast()
 
-const formData = ref<UpdateSecretPayload>({
-  id: '',
-  name: '',
-  value: '',
-  tags: [],
+const emptySecret = { name: '', value: '', tags: [] as string[] }
+const { handleSubmit, resetForm, isSubmitting } = useForm({
+  validationSchema: updateSecretSchema,
+  initialValues: emptySecret,
 })
 
 const loadedSecretId = ref<string | null>(null)
@@ -109,7 +97,7 @@ const footerActions = computed<FooterActions>(() => {
         label: 'Save changes',
         type: 'submit',
         form: 'secret-edit-form',
-        loading: updateLoading.value,
+        loading: isSubmitting.value,
         disabled: !canSave.value,
       },
     },
@@ -120,7 +108,7 @@ watch(
   [() => props.secret?.id, () => props.visible],
   async ([secretId, visible], _, onCleanup) => {
     loadedSecretId.value = null
-    formData.value = { id: '', name: '', value: '', tags: [] }
+    resetForm({ values: emptySecret })
 
     let current = true
     onCleanup(() => {
@@ -139,12 +127,13 @@ watch(
       const fullSecret = await secretsStore.getSecretById(orbit.organization_id, orbit.id, secretId)
       if (!current || !fullSecret || fullSecret.id !== secretId) return
 
-      formData.value = {
-        id: fullSecret.id,
-        name: fullSecret.name || '',
-        value: fullSecret.value || '',
-        tags: fullSecret.tags ? [...fullSecret.tags] : [],
-      }
+      resetForm({
+        values: {
+          name: fullSecret.name || '',
+          value: fullSecret.value || '',
+          tags: fullSecret.tags ? [...fullSecret.tags] : [],
+        },
+      })
       loadedSecretId.value = secretId
     } catch {
       if (current) toast.add(simpleErrorToast('Failed to load secret details'))
@@ -153,41 +142,29 @@ watch(
   { immediate: true, flush: 'sync' },
 )
 
-const updateLoading = ref(false)
 const deleteLoading = ref(false)
 
-const existingTags = computed(() => secretsStore.existingTags)
-const autocompleteItems = ref<string[]>([])
-
-function searchTags(event: AutoCompleteCompleteEvent) {
-  autocompleteItems.value = [
-    event.query,
-    ...existingTags.value.filter((tag) => tag.toLowerCase().includes(event.query.toLowerCase())),
-  ]
-}
-
-function getRequestInfo() {
+function getRequestInfo(): { organizationId: string; orbitId: string } | undefined {
   const orbit = orbitsStore.currentOrbitDetails
   if (orbit?.organization_id && orbit?.id) {
     return { organizationId: orbit.organization_id, orbitId: orbit.id }
   }
 }
 
-async function onSubmit({ valid }: FormSubmitEvent) {
-  if (!valid || !props.secret || !canSave.value) return
+const onSubmit = handleSubmit(async (formData) => {
+  if (!props.secret || !canSave.value) return
   try {
-    updateLoading.value = true
     const req = getRequestInfo()
     if (!req) throw new Error('Orbit info is missing')
 
     const updatePayload: UpdateSecretPayload = {
       id: props.secret.id,
-      name: formData.value.name?.trim() || props.secret.name || '',
-      tags: formData.value.tags,
+      name: formData.name?.trim() || props.secret.name || '',
+      tags: formData.tags,
     }
 
-    if (formData.value.value?.trim()) {
-      updatePayload.value = formData.value.value.trim()
+    if (formData.value?.trim()) {
+      updatePayload.value = formData.value.trim()
     }
 
     await secretsStore.updateSecret(req.organizationId, req.orbitId, updatePayload)
@@ -195,14 +172,12 @@ async function onSubmit({ valid }: FormSubmitEvent) {
     emit('update:visible', false)
   } catch (e: unknown) {
     toast.add(simpleErrorToast(getErrorMessage(e, 'Failed to update secret')))
-  } finally {
-    updateLoading.value = false
   }
-}
+})
 
 const confirm = useConfirm()
 
-function onComponentDelete() {
+function onComponentDelete(): void {
   if (!props.deleteAvailable) return
   confirm.require({
     ...deleteSecretConfirmation,
@@ -212,7 +187,7 @@ function onComponentDelete() {
   })
 }
 
-async function onDelete() {
+async function onDelete(): Promise<void> {
   if (!props.deleteAvailable || !props.secret) return
   try {
     deleteLoading.value = true

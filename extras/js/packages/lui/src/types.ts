@@ -26,6 +26,7 @@ export interface ControlProps {
 
 export interface Choice {
   label: string
+  searchText?: string
   value: string | number
   disabled?: boolean
   group?: string

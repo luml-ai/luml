@@ -14,7 +14,7 @@
           <Plus :size="14" />
         </template>
       </d-button>
-      <d-button
+      <LuiButton
         v-if="activeTab === 'secrets' && canCreateSecret"
         label="Create secret"
         @click="secretsStore.showCreator()"
@@ -22,7 +22,7 @@
         <template #icon>
           <Plus :size="14" />
         </template>
-      </d-button>
+      </LuiButton>
     </template>
   </div>
 
@@ -63,7 +63,7 @@
 
   <template v-else-if="activeTab === 'secrets'">
     <div v-if="secretsLoading" class="loading-container">
-      <Skeleton v-for="i in 3" :key="i" style="height: 60px" />
+      <LuiSkeleton v-for="i in 3" :key="i" style="height: 60px" />
     </div>
     <div v-else>
       <SecretsList
@@ -99,8 +99,9 @@ import { useSecretsStore } from '@/stores/orbit-secrets'
 import { useOrbitsStore } from '@/stores/orbits'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import { useAuthStore } from '@/stores/auth'
-import { Skeleton, useToast } from 'primevue'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { Skeleton } from 'primevue'
+import { LuiButton, LuiSkeleton, useToast } from '@luml/lui'
+import { simpleErrorToast } from '@/constants/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import { Rocket, Lock, Plus } from '@lucide/vue'
 import UiCardAdd from '@/components/ui/UiCardAdd.vue'

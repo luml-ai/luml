@@ -1,16 +1,14 @@
 <template>
-  <Button
+  <LuiButton
     severity="warn"
     variant="outlined"
     :disabled="isOnlyOrganization"
     v-tooltip.top="deleteButtonTooltip"
     @click="visible = true"
-    >Delete organization</Button
+    >Delete organization</LuiButton
   >
-  <Dialog
+  <LuiDialog
     v-model:visible="visible"
-    modal
-    :draggable="false"
     header="Delete this organization?"
     :style="{ width: '350px' }"
   >
@@ -27,31 +25,31 @@
         orbits and data. This action is final and cannot be undone.
       </p>
       <div class="flex items-center gap-2">
-        <Checkbox v-model="accept" inputId="deleteAccept" binary :disabled="!!otherMembersCount" />
+        <LuiCheckbox v-model="accept" id="deleteAccept" :disabled="!!otherMembersCount" />
         <label for="deleteAccept"> Yes, delete this organization. </label>
       </div>
     </div>
     <template #footer>
-      <Button @click="visible = false" :disabled="loading">Cancel</Button>
-      <Button
+      <LuiButton @click="visible = false" :disabled="loading">Cancel</LuiButton>
+      <LuiButton
         severity="warn"
-        outlined
+        variant="outlined"
         :disabled="!accept || !!otherMembersCount"
         :loading="loading"
         @click="deleteOrganization"
-        >Delete</Button
+        >Delete</LuiButton
       >
     </template>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
 import { getErrorMessage } from '@/helpers/helpers'
 import { computed, ref } from 'vue'
-import { Checkbox, Button, Dialog, useToast } from 'primevue'
+import { LuiCheckbox, LuiButton, LuiDialog, useToast } from '@luml/lui'
 import { useOrganizationStore } from '@/stores/organization'
 import { useRouter } from 'vue-router'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 
 const organizationStore = useOrganizationStore()
 const toast = useToast()

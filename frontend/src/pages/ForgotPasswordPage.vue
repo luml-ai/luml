@@ -6,34 +6,10 @@
     :hide-sso="true"
   >
     <template #form>
-      <d-form
-        class="form"
-        v-slot="$form"
-        :initialValues
-        :resolver
-        :validateOnValueUpdate="false"
-        :validateOnSubmit="true"
-        :validateOnBlur="true"
-        @submit="onFormSubmit"
-      >
-        <div class="input-wrapper">
-          <d-float-label variant="on">
-            <d-input-text
-              id="email"
-              name="email"
-              type="email"
-              autocomplete="off"
-              fluid
-              v-model="initialValues.email"
-            />
-            <label for="email" class="label">Email</label>
-          </d-float-label>
-          <d-message v-if="$form.email?.invalid" severity="error" size="small" variant="simple">
-            {{ $form.email.error?.message }}
-          </d-message>
-        </div>
-        <d-button type="submit" label="Send email" rounded />
-      </d-form>
+      <form class="form" novalidate @submit="onFormSubmit">
+        <AuthorizationField name="email" label="Email" type="email" />
+        <LuiButton type="submit" label="Send email" rounded />
+      </form>
     </template>
     <template #footer>
       <router-link :to="{ name: 'sign-in' }" class="link">Back to Sign in</router-link>
@@ -42,45 +18,35 @@
 </template>
 
 <script setup lang="ts">
-import DButton from 'primevue/button'
-import DFloatLabel from 'primevue/floatlabel'
-import DInputText from 'primevue/inputtext'
-import DMessage from 'primevue/message'
-import { Form as DForm } from '@primevue/forms'
-import { ref } from 'vue'
+import { LuiButton, useToast } from '@luml/lui'
+import { useForm } from 'vee-validate'
+import AuthorizationField from '@/components/authorization/AuthorizationField.vue'
 import AuthorizationWrapper from '@/components/authorization/AuthorizationWrapper.vue'
 
 import MainImage from '@/assets/img/form-bg.webp'
-import type { FormSubmitEvent } from '@primevue/forms'
 
-import { useToast } from 'primevue/usetoast'
 import { useAuthStore } from '@/stores/auth'
 
 import { forgotPasswordInitialValues } from '@/utils/forms/initialValues'
-import { forgotPasswordResolver } from '@/utils/forms/resolvers'
-import { emailSentVerifyToast, simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { forgotPasswordSchema } from '@/utils/forms/schemas'
+import { emailSentVerifyToast, simpleErrorToast } from '@/constants/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 
 const toast = useToast()
 const authStore = useAuthStore()
 
-const initialValues = ref({ ...forgotPasswordInitialValues })
-const resolver = ref(forgotPasswordResolver)
-
-const showSuccess = () => {
-  toast.add(emailSentVerifyToast)
-}
-
-const onFormSubmit = async ({ valid }: FormSubmitEvent) => {
-  if (!valid) return
-
+const { handleSubmit } = useForm({
+  initialValues: forgotPasswordInitialValues,
+  validationSchema: forgotPasswordSchema,
+})
+const onFormSubmit = handleSubmit(async ({ email }): Promise<void> => {
   try {
-    await authStore.forgotPassword(initialValues.value.email)
-    showSuccess()
+    await authStore.forgotPassword(email)
+    toast.add(emailSentVerifyToast)
   } catch (e: unknown) {
     toast.add(simpleErrorToast(getErrorMessage(e, 'An unknown error has occurred')))
   }
-}
+})
 </script>
 
 <style scoped>
@@ -90,9 +56,7 @@ const onFormSubmit = async ({ valid }: FormSubmitEvent) => {
   gap: 25px;
 }
 
-.input-wrapper {
-  display: flex;
-  flex-direction: column;
+.form > .auth-field {
   gap: 5px;
 }
 </style>

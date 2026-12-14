@@ -1,23 +1,21 @@
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { LuiServices } from '@luml/lui'
 import InvitationsList from '../InvitationsList.vue'
 import { useInvitationsStore } from '@/stores/invitations'
 import type { OwnershipTransfer } from '@/lib/api/api.interfaces'
 
 vi.mock('@/lib/api', () => ({ api: {} }))
 vi.mock('@/stores/organization', () => ({ useOrganizationStore: () => ({}) }))
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
-  useToast: () => ({ add: vi.fn() }),
-}))
 
 const placeholder = 'There are currently no invitations awaiting response.'
 
 function mountList() {
   return mount(InvitationsList, {
     global: {
-      stubs: { OwnershipTransferInvitations: true, ProgressSpinner: true, 'd-button': true },
+      plugins: [LuiServices],
+      stubs: { OwnershipTransferInvitations: true },
     },
   })
 }
