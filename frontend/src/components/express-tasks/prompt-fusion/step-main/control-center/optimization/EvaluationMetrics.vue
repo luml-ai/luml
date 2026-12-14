@@ -13,37 +13,37 @@
     <div v-if="mode === EvaluationModesEnum.llmBased" class="based-info">
       <ul class="criteria-list">
         <li v-for="criteria in criteriaList" :key="criteria.id" class="criteria-item">
-          <d-input-text
+          <LuiInput
             v-model="criteria.value"
             placeholder="Criteria"
             size="small"
             class="criteria-input"
           />
-          <d-button
+          <LuiButton
             severity="secondary"
             variant="text"
             rounded
+            aria-label="Remove criterion"
             class="criteria-trash"
             @click="() => removeCriteria(criteria.id)"
           >
             <template #icon>
               <trash2 :size="14" />
             </template>
-          </d-button>
+          </LuiButton>
         </li>
       </ul>
-      <d-button label="Add evaluation criteria" variant="text" size="small" @click="addCriteria">
+      <LuiButton label="Add evaluation criteria" variant="text" size="small" @click="addCriteria">
         <template #icon>
           <plus :size="14" />
         </template>
-      </d-button>
+      </LuiButton>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import DButton from 'primevue/button'
-import DInputText from 'primevue/inputtext'
+import { LuiButton, LuiInput } from '@luml/lui'
 import { computed, ref, watch } from 'vue'
 import { EvaluationModesEnum } from '@/lib/promt-fusion/prompt-fusion.interfaces'
 import { Trash2, Plus } from '@lucide/vue'

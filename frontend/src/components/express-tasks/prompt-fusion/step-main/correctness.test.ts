@@ -40,8 +40,8 @@ vi.mock('@/lib/analytics/AnalyticsService', () => ({
   AnalyticsService: { track: mocks.track },
   AnalyticsTrackKeysEnum: { run_optimization: 'run_optimization' },
 }))
-vi.mock('primevue', async (original) => ({
-  ...(await original<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (original) => ({
+  ...(await original<typeof import('@luml/lui')>()),
   useConfirm: () => ({ require: vi.fn() }),
   useToast: () => ({ add: vi.fn() }),
 }))

@@ -6,76 +6,53 @@
     :footer-actions="footerActions"
     @update:visible="updateVisible"
   >
-    <Form
-      v-slot="$form"
-      id="track-edit-form"
-      ref="form"
-      :initialValues
-      :resolver="resolver"
-      class="form"
-      @submit="submit"
-    >
+    <form id="track-edit-form" class="form" novalidate @submit="submit">
       <div class="inputs">
-        <div class="field">
+        <LuiField name="name" v-slot="{ field }" class="field">
           <label for="name" class="label">Name</label>
-          <InputText id="name" name="name" placeholder="Name your track" fluid />
-          <Message v-if="$form.name?.invalid" severity="error" size="small" variant="simple">
-            {{ $form.name.error?.message }}
-          </Message>
-        </div>
-        <div class="field">
+          <LuiInput v-bind="field" id="name" placeholder="Name your track" fluid />
+        </LuiField>
+        <LuiField name="description" v-slot="{ field }" class="field">
           <label for="description" class="label">Description</label>
-          <Textarea
-            name="description"
+          <LuiTextarea
+            v-bind="field"
             id="description"
             placeholder="Describe your track"
             class="textarea"
             fluid
-          ></Textarea>
-          <Message v-if="$form.description?.invalid" severity="error" size="small" variant="simple">
-            {{ $form.description.error?.message }}
-          </Message>
-        </div>
-        <div class="field">
+          />
+        </LuiField>
+        <LuiField name="stages" v-slot="{ field }" class="field">
           <label for="stages" class="label">Stages</label>
-          <FormField v-slot="stageField" name="stages" as-child>
-            <LuiTagsInput
-              :model-value="stageField.value"
-              @update:model-value="stageField.props.onInput({ value: $event })"
-              id="stages"
-              placeholder="Type to add stages"
-              :items="['Production', 'Pre-Production', 'Staging']"
-              :itemsTooltips="stagesTooltips"
-              :disabledValues="lockedStages"
-            />
-          </FormField>
-          <Message v-if="$form.stages?.invalid" severity="error" size="small" variant="simple">
-            {{ $form.stages.error?.message }}
-          </Message>
-        </div>
+          <LuiTagsInput
+            v-bind="field"
+            id="stages"
+            placeholder="Type to add stages"
+            :items="['Production', 'Pre-Production', 'Staging']"
+            :itemsTooltips="stagesTooltips"
+            :disabledValues="lockedStages"
+          />
+        </LuiField>
       </div>
-    </Form>
+    </form>
   </UiDialogRight>
 </template>
 
 <script setup lang="ts">
 import type { TrackStage, TrackUpdateIn } from '@/lib/api/orbit-tracks/interfaces'
-import { InputText, Message, Textarea, useToast, useConfirm } from 'primevue'
+import { LuiInput, LuiField, LuiTagsInput, LuiTextarea, useToast, useConfirm } from '@luml/lui'
 import { useTracksStore } from '@/stores/tracks'
 import { useOrbitsStore } from '@/stores/orbits'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import { Bolt } from '@lucide/vue'
-import { computed, ref, useTemplateRef, watch } from 'vue'
-import { Form, FormField, type FormInstance, type FormSubmitEvent } from '@primevue/forms'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { computed, ref, watch } from 'vue'
+import { useForm } from 'vee-validate'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import { getErrorMessage, type ApiError } from '@/helpers/helpers'
-import { deleteTrackConfirmOptions } from '@/lib/primevue/data/confirm'
-import { zodResolver } from '@primevue/forms/resolvers/zod'
+import { deleteTrackConfirmOptions } from '@/constants/confirm'
 import z from 'zod'
 import UiDialogRight, { type FooterActions } from '../ui/dialogs/UiDialogRight.vue'
-import { LuiTagsInput } from '@luml/lui'
 
-const form = useTemplateRef<FormInstance>('form')
 const tracksStore = useTracksStore()
 const orbitsStore = useOrbitsStore()
 const canDelete = computed(
@@ -84,32 +61,30 @@ const canDelete = computed(
 const toast = useToast()
 const confirm = useConfirm()
 
-const initialValues = ref<{ name: string; description: string; stages: string[] }>({
-  name: '',
-  description: '',
-  stages: [],
+const schema = z.object({
+  name: z.string().min(1, 'Name is required').max(100, 'Name must be at most 100 characters'),
+  description: z.string().max(1000, 'Description must be at most 1000 characters').optional(),
+  stages: z
+    .array(z.string())
+    .refine(
+      (stages) => stages.length > 0 || !stagesChanged(stages),
+      'At least one stage is required',
+    )
+    .refine((stages) => stages.every((stage) => stage.length > 0), 'Stage name is required')
+    .refine(
+      (stages) => stages.every((stage) => stage.length <= 100),
+      'Stage names must be at most 100 characters',
+    ),
 })
 
-const resolver = zodResolver(
-  z.object({
-    name: z.string().min(1, 'Name is required').max(100, 'Name must be at most 100 characters'),
-    description: z.string().max(1000, 'Description must be at most 1000 characters').optional(),
-    stages: z
-      .array(z.string())
-      .refine(
-        (stages) => stages.length > 0 || !stagesChanged(stages),
-        'At least one stage is required',
-      )
-      .refine((stages) => stages.every((stage) => stage.length > 0), 'Stage name is required')
-      .refine(
-        (stages) => stages.every((stage) => stage.length <= 100),
-        'Stage names must be at most 100 characters',
-      ),
-  }),
-)
+const {
+  handleSubmit,
+  resetForm,
+  setFieldValue,
+  isSubmitting: saveLoading,
+} = useForm({ validationSchema: schema })
 
 const deleteLoading = ref(false)
-const saveLoading = ref(false)
 
 const footerActions = computed<FooterActions>(() => {
   return {
@@ -169,7 +144,7 @@ function buildStagesPayload(snapshot: TrackStage[], names: string[]) {
 
 async function reloadStages(trackId: string) {
   const stages = await tracksStore.refreshTrackStages(trackId)
-  form.value?.setFieldValue(
+  setFieldValue(
     'stages',
     stages.map((stage) => stage.name),
   )
@@ -199,18 +174,15 @@ async function deleteTrack() {
   }
 }
 
-async function submit({ values, valid, reset }: FormSubmitEvent) {
-  if (!valid) return
+const submit = handleSubmit(async (values) => {
   const { name, description, stages } = values
   const track = tracksStore.editableTrack
   const sendsStages = !!track && stagesChanged(stages)
   try {
-    saveLoading.value = true
     if (!track?.id) throw new Error('Track ID is required')
     const payload: TrackUpdateIn = { name, description }
     if (sendsStages) Object.assign(payload, buildStagesPayload(track.stages, stages))
     await tracksStore.updateTrack(track.id, payload)
-    reset()
     tracksStore.hideEditor()
     toast.add(simpleSuccessToast('Track has been successfully updated'))
   } catch (error) {
@@ -218,34 +190,27 @@ async function submit({ values, valid, reset }: FormSubmitEvent) {
     if (sendsStages && track && (error as ApiError)?.response?.status === 409) {
       await reloadStages(track.id).catch(() => undefined)
     }
-  } finally {
-    saveLoading.value = false
   }
-}
+})
 
 watch(
-  () => tracksStore.editableTrack,
-  (track) => {
-    initialValues.value.name = track?.name ?? ''
-    initialValues.value.description = track?.description ?? ''
-    initialValues.value.stages = track?.stages.map((stage) => stage.name) ?? []
+  () => tracksStore.editableTrack?.id,
+  () => {
+    const track = tracksStore.editableTrack
+    if (!track) return
+    resetForm({
+      values: {
+        name: track.name,
+        description: track.description ?? '',
+        stages: track.stages.map((stage) => stage.name),
+      },
+    })
   },
   { immediate: true },
 )
 </script>
 
 <style scoped>
-.header-content {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.footer-actions {
-  width: 100%;
-  display: flex;
-  gap: 10px;
-  justify-content: space-between;
-}
 .inputs {
   display: flex;
   flex-direction: column;

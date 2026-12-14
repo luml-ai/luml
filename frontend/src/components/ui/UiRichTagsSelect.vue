@@ -9,11 +9,7 @@
     <template #trigger>
       <button type="button" class="trigger" aria-label="Tags">
         <span :class="{ placeholder: !model.length }">{{ model.join(', ') || 'Tags' }}</span>
-        <svg aria-hidden="true" viewBox="0 0 14 14" fill="currentColor">
-          <path
-            d="M7 10.4a.8.8 0 0 1-.56-.24L1.14 4.85a.8.8 0 0 1 1.12-1.1L7 8.47l4.77-4.72a.8.8 0 0 1 1.12 1.07l-5.31 5.31a.8.8 0 0 1-.58.27Z"
-          />
-        </svg>
+        <UiSelectChevron />
       </button>
     </template>
     <div class="picker">
@@ -30,6 +26,7 @@
 </template>
 
 <script setup lang="ts">
+import UiSelectChevron from './UiSelectChevron.vue'
 import { LuiButton, LuiInput, LuiPopover, LuiSwitch } from '@luml/lui'
 import { computed, ref } from 'vue'
 import { cutStringOnMiddle } from '@/helpers/helpers'

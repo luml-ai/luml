@@ -1,43 +1,39 @@
 <template>
   <div class="field">
     <label :for="controlId" class="label" :class="{ required: required }">Track</label>
-    <Select
+    <LuiSelect
       v-model="modelValue"
       :id="controlId"
       :name="name"
       placeholder="Select track"
       fluid
-      option-label="name"
-      option-value="id"
-      :options="filteredTracksList"
+      :options="options"
       :disabled="disabled"
-      :virtualScrollerOptions="virtualScrollerOptions"
+      :item-size="options.length >= 10 ? 107 : undefined"
       :loading="isLoading"
-      :pt="{
-        overlay: 'tracks-select-overlay',
-      }"
+      @load-more="getNextPage"
     >
       <template #header>
         <div class="search-wrapper">
-          <IconField>
-            <InputText v-model="search" placeholder="Search tracks" size="small" fluid />
-            <InputIcon>
-              <Search :size="12" />
-            </InputIcon>
-          </IconField>
+          <LuiInput v-model="search" placeholder="Search tracks" size="small" fluid @keydown.stop>
+            <template #suffix><Search :size="12" /></template>
+          </LuiInput>
         </div>
       </template>
       <template #option="{ option }">
-        <TrackCardSmall :data="option" />
+        <TrackCardSmall
+          v-if="optionsById.has(String(option.value))"
+          :data="optionsById.get(String(option.value))!"
+        />
       </template>
-    </Select>
+    </LuiSelect>
   </div>
 </template>
 
 <script setup lang="ts">
-import { IconField, InputIcon, InputText, Select, useToast } from 'primevue'
+import { LuiInput, LuiSelect, useToast } from '@luml/lui'
 import { getErrorMessage } from '@/helpers/helpers'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 import { computed, ref, watch } from 'vue'
 import { useTracksList } from '@/hooks/useTracksList'
 import { Search } from '@lucide/vue'
@@ -69,7 +65,7 @@ const {
   setRequestInfo,
   getInitialPage,
   reset,
-  onLazyLoad,
+  getNextPage,
   isLoading,
   setSearchQuery,
   searchQuery,
@@ -78,14 +74,17 @@ const {
 
 const search = ref(searchQuery.value)
 
-const filteredTracksList = computed(() => {
-  return tracksList.value.filter((track) => !props.hiddenTracks.includes(track.id))
-})
-
-const virtualScrollerOptions = computed(() => {
-  if (tracksList.value.length < 10) return undefined
-  return { lazy: true, onLazyLoad: onLazyLoad, itemSize: 107 }
-})
+const optionsById = computed(
+  () =>
+    new Map(
+      tracksList.value
+        .filter((track) => !props.hiddenTracks.includes(track.id))
+        .map((track) => [track.id, track]),
+    ),
+)
+const options = computed(() =>
+  Array.from(optionsById.value, ([value, track]) => ({ label: track.name, value })),
+)
 
 const modelValue = defineModel<string | null>()
 
@@ -132,25 +131,7 @@ watch(() => [props.organizationId, props.orbitId], onRequestInfoChange, {
   gap: 7px;
 }
 
-.dropdown-title {
-  padding: 12px 16px 8px;
-  font-size: 14px;
-  font-weight: var(--p-select-option-group-font-weight);
-  color: var(--p-select-option-group-color);
-}
-
 .search-wrapper {
   padding: 4px 4px 8px;
-}
-
-:deep(.p-iconfield .p-inputicon:last-child) {
-  inset-inline-end: 12px;
-}
-</style>
-
-<style>
-.tracks-select-overlay .p-select-option {
-  padding: 0;
-  background-color: transparent !important;
 }
 </style>

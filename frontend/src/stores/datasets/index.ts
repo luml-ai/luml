@@ -1,3 +1,4 @@
+import { useToast } from '@luml/lui'
 import type { SubsetInfo } from './datasets.interface'
 import { defineStore } from 'pinia'
 import { useArtifactsStore } from '../artifacts'
@@ -13,8 +14,7 @@ import { ParquetHandler } from '@/utils/ParquetHandler'
 import { from } from 'arquero'
 import { parseCSV } from '@/lib/data-table/csv'
 import { getErrorMessage } from '@/helpers/helpers'
-import { useToast } from 'primevue'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 
 export const useDatasetsStore = defineStore('datasets', () => {
   const artifactsStore = useArtifactsStore()
@@ -127,6 +127,7 @@ export const useDatasetsStore = defineStore('datasets', () => {
       selectedSplit.value = null
       return
     }
+    if (currentPage.value !== null) currentPage.value = 0
     selectedSplit.value = {
       ...split,
       name: splitName,
@@ -245,6 +246,7 @@ export const useDatasetsStore = defineStore('datasets', () => {
     splitsList,
     setSelectedSubset,
     setSelectedSplit,
+    currentPage,
     setCurrentPage,
     reset,
     tableColumns,

@@ -21,12 +21,14 @@ const props = defineProps<{
   itemsTooltips?: Record<string, string>
   disabledValues?: string[]
   searchable?: boolean
+  suggestOnInput?: boolean
   disabled?: boolean
   invalid?: boolean
 }>()
 const model = defineModel<string[]>({ default: () => [] })
 const query = ref('')
 const suggestions = computed(() => {
+  if (props.suggestOnInput && !query.value.trim()) return []
   const values = new Set([query.value.trim(), ...props.items])
   values.delete('')
   for (const tag of model.value) values.delete(tag)
@@ -104,7 +106,12 @@ function onEnter(event: KeyboardEvent): void {
         @keydown.left="moveFocus"
         @keydown.backspace="!query && !$event.isComposing && remove(model.at(-1))"
       />
-      <ComboboxTrigger class="lui-action" :disabled="disabled" aria-label="Show tags">
+      <ComboboxTrigger
+        v-if="!suggestOnInput"
+        class="lui-action"
+        :disabled="disabled"
+        aria-label="Show tags"
+      >
         <ChevronDown :size="16" />
       </ComboboxTrigger>
     </ComboboxAnchor>

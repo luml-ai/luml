@@ -26,8 +26,8 @@ vi.mock('vue-router', async (importOriginal) => {
 
 vi.mock('@/lib/api', () => ({ api: { artifacts: { getById: mocks.getById } } }))
 
-vi.mock('primevue', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('primevue')>()
+vi.mock('@luml/lui', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@luml/lui')>()
   return { ...actual, useToast: () => ({ add: mocks.toastAdd }) }
 })
 
@@ -87,17 +87,24 @@ function mountDetails(data: LineageNodeData) {
         UiDialogRight: DialogStub,
         RouterLink: RouterLinkStub,
         ArtifactDetails: ArtifactDetailsStub,
-        Tag: { template: '<span><slot /></span>' },
-        ProgressSpinner: { template: '<i class="spinner" />' },
+        LuiTag: { template: '<span><slot /></span>' },
+        LuiProgressSpinner: { template: '<i class="spinner" />' },
       },
     },
   })
 }
 
 describe('LineageArtifactDetails', () => {
+  const track = {
+    id: 't1',
+    name: 'Release track',
+    created_at: '2026-01-02T03:04:05Z',
+    updated_at: '2026-01-02T03:04:05Z',
+  }
+
   beforeEach(() => {
     vi.clearAllMocks()
-    mocks.getById.mockResolvedValue(artifact({ tracks: [{ id: 't1', name: 'Release track' }] }))
+    mocks.getById.mockResolvedValue(artifact({ tracks: [track] }))
   })
 
   it('shows the graph payload right away and swaps in the fetched artifact details', async () => {
@@ -108,9 +115,7 @@ describe('LineageArtifactDetails', () => {
 
     await flushPromises()
     expect(mocks.getById).toHaveBeenCalledWith('org', 'orbit', 'datasets', 'dataset')
-    expect(wrapper.findComponent(ArtifactDetailsStub).props('artifact').tracks).toEqual([
-      { id: 't1', name: 'Release track' },
-    ])
+    expect(wrapper.findComponent(ArtifactDetailsStub).props('artifact').tracks).toEqual([track])
     expect(mocks.toastAdd).not.toHaveBeenCalled()
   })
 

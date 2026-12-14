@@ -1,5 +1,5 @@
 <template>
-  <d-dialog
+  <LuiDialog
     :visible="visible"
     modal
     header="Predict"
@@ -13,11 +13,11 @@
       task="prompt_optimization"
     />
     <h3 v-else>Predict not available...</h3>
-  </d-dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
-import DDialog from 'primevue/dialog'
+import { LuiDialog } from '@luml/lui'
 import { onBeforeMount, onBeforeUnmount, ref } from 'vue'
 import { promptFusionService } from '@/lib/promt-fusion/PromptFusionService'
 import PredictContent from '@/components/predict/index.vue'

@@ -16,7 +16,7 @@
       @select-file="onSelectFile"
       @remove-file="onRemoveFile"
     />
-    <d-button
+    <LuiButton
       v-if="isPredictReadyForDownload"
       label="Download"
       type="submit"
@@ -24,7 +24,7 @@
       rounded
       @click="downloadPredict"
     />
-    <d-button
+    <LuiButton
       v-else
       label="Predict"
       type="submit"
@@ -37,13 +37,12 @@
 </template>
 
 <script setup lang="ts">
-import DButton from 'primevue/button'
+import { LuiButton, useToast } from '@luml/lui'
 import { computed, ref, watch } from 'vue'
 import FileInput from '@/components/ui/FileInput.vue'
 import { useDataTable } from '@/hooks/useDataTable'
 import { convertObjectToCsvBlob } from '@/helpers/helpers'
-import { predictErrorToast } from '@/lib/primevue/data/toasts'
-import { useToast } from 'primevue'
+import { predictErrorToast } from '@/constants/toasts'
 
 const toast = useToast()
 

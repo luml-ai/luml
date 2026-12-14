@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { Button, InputText, Popover } from 'primevue'
+import { LuiButton, LuiInput, LuiPopover } from '@luml/lui'
 import { api } from '@/lib/api'
 
 const emit = defineEmits<{ changed: [] }>()
 
-const popover = ref()
+const open = ref(false)
 const url = ref(api.dataAgent.getBackendUrl())
 
 function displayHost(): string {
@@ -16,36 +16,33 @@ function displayHost(): string {
   }
 }
 
-function toggle(event: Event) {
-  url.value = api.dataAgent.getBackendUrl()
-  popover.value.toggle(event)
-}
-
 function save() {
   api.dataAgent.setBackendUrl(url.value)
-  popover.value.hide()
+  open.value = false
   emit('changed')
 }
 </script>
 
 <template>
-  <button class="indicator" @click="toggle">
-    <span class="dot" />
-    <span class="host">{{ displayHost() }}</span>
-  </button>
-
-  <Popover ref="popover">
+  <LuiPopover v-model:open="open" @show="url = api.dataAgent.getBackendUrl()">
+    <template #trigger>
+      <button class="indicator">
+        <span class="dot" />
+        <span class="host">{{ displayHost() }}</span>
+      </button>
+    </template>
     <div class="popover-content">
-      <label class="popover-label">Backend URL</label>
-      <InputText
+      <label class="popover-label" for="backend-url">Backend URL</label>
+      <LuiInput
         v-model="url"
+        id="backend-url"
         placeholder="http://localhost:8420"
         class="popover-input"
         @keydown.enter="save"
       />
-      <Button size="small" @click="save">Save</Button>
+      <LuiButton size="small" @click="save">Save</LuiButton>
     </div>
-  </Popover>
+  </LuiPopover>
 </template>
 
 <style scoped>

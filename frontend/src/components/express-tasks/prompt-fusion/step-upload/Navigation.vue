@@ -1,15 +1,15 @@
 <template>
   <div class="navigation">
-    <d-button severity="secondary" @click="$router.back()">Back</d-button>
-    <d-button :disabled="!isNextStepAvailable" @click="$emit('continue')">
+    <LuiButton severity="secondary" @click="$router.back()">Back</LuiButton>
+    <LuiButton :disabled="!isNextStepAvailable" @click="$emit('continue')">
       <span>Continue</span>
       <arrow-right :size="14" />
-    </d-button>
+    </LuiButton>
   </div>
 </template>
 
 <script setup lang="ts">
-import DButton from 'primevue/button'
+import { LuiButton } from '@luml/lui'
 import { ArrowRight } from '@lucide/vue'
 
 type Props = {

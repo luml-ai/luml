@@ -3,7 +3,7 @@
     <div class="header">
       <div class="title">Artifact details</div>
       <div class="toolbar">
-        <Button
+        <LuiButton
           v-if="orbitsStore.getCurrentOrbitPermissions?.artifact.includes(PermissionEnum.update)"
           variant="text"
           severity="secondary"
@@ -13,8 +13,8 @@
           <template #icon>
             <Bolt :size="16" />
           </template>
-        </Button>
-        <Button
+        </LuiButton>
+        <LuiButton
           v-if="isDeployButtonVisible"
           variant="text"
           severity="secondary"
@@ -24,12 +24,17 @@
           <template #icon>
             <Rocket :size="16" />
           </template>
-        </Button>
-        <Button variant="text" severity="secondary" v-tooltip="'Download'" @click="downloadClick">
+        </LuiButton>
+        <LuiButton
+          variant="text"
+          severity="secondary"
+          v-tooltip="'Download'"
+          @click="downloadClick"
+        >
           <template #icon>
             <Download :size="16" />
           </template>
-        </Button>
+        </LuiButton>
         <LinkArtifactToTrack
           v-if="artifactsStore.currentArtifact"
           :artifact-id="artifactsStore.currentArtifact.id"
@@ -78,12 +83,12 @@ import { useArtifactsStore } from '@/stores/artifacts'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { FnnxService } from '@/lib/fnnx/FnnxService'
-import { Button, useToast } from 'primevue'
+import { LuiButton, useToast } from '@luml/lui'
 import { Bolt, Rocket, Download } from '@lucide/vue'
 import { useOrbitsStore } from '@/stores/orbits'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import { useCollectionsStore } from '@/stores/collections'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import { useDatasetsStore } from '@/stores/datasets'
 import ArtifactTabs from '@/components/orbits/tabs/registry/collection/artifact/ArtifactTabs.vue'

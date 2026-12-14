@@ -31,7 +31,7 @@ const global = {
   stubs: {
     Button: button,
     'd-button': button,
-    Dialog: { template: '<div><slot /><slot name="footer" /></div>' },
+    LuiDialog: { template: '<div><slot /><slot name="footer" /></div>' },
     Select: true,
     FileInput: true,
   },

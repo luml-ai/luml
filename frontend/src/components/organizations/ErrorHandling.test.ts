@@ -46,10 +46,6 @@ vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { id: 'org', organizationId: 'org' }, matched: [], name: 'orbits' }),
   useRouter: () => ({ push: mocks.push }),
 }))
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
-  useToast: () => ({ add: mocks.toast }),
-}))
 vi.mock('@luml/lui', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: mocks.toast }),

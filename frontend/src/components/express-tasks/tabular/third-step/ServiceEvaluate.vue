@@ -1,6 +1,6 @@
 <template>
   <div>
-    <d-dialog
+    <LuiDialog
       v-model:visible="isPredictVisible"
       modal
       header="Predict"
@@ -11,24 +11,24 @@
         :model-id="trainingModelId"
         :task="taskName"
       />
-    </d-dialog>
+    </LuiDialog>
     <header class="header">
       <h1 class="title">Model Evaluation Dashboard</h1>
       <div class="buttons">
-        <d-button severity="secondary" @click="isPredictVisible = true">
+        <LuiButton severity="secondary" @click="isPredictVisible = true">
           <span>Predict</span>
           <wand-sparkles width="14" height="14" />
-        </d-button>
-        <SplitButton
+        </LuiButton>
+        <LuiSplitButton
           label="Export"
           severity="secondary"
           @click="onDownloadClick"
           :model="EXPORT_ITEMS"
         />
-        <d-button @click="finishConfirm">
+        <LuiButton @click="finishConfirm">
           <span>Exit</span>
           <log-out width="14" height="14" />
-        </d-button>
+        </LuiButton>
       </div>
     </header>
     <div class="body">
@@ -77,8 +77,7 @@
 </template>
 
 <script setup lang="ts">
-import DButton from 'primevue/button'
-import DDialog from 'primevue/dialog'
+import { LuiButton, LuiDialog, LuiSplitButton } from '@luml/lui'
 import { Tasks, type TrainingImportance } from '@/lib/data-processing/interfaces'
 import { computed, onBeforeMount, ref } from 'vue'
 import { WandSparkles, Info, LogOut } from '@lucide/vue'
@@ -89,7 +88,6 @@ import { useRouter } from 'vue-router'
 import DetailedTable from './DetailedTable.vue'
 import PredictContent from '@/components/predict/index.vue'
 import { AnalyticsService, AnalyticsTrackKeysEnum } from '@/lib/analytics/AnalyticsService'
-import { SplitButton } from 'primevue'
 import ModelUpload from '@/components/model-upload/ModelUpload.vue'
 import { useOrganizationStore } from '@/stores/organization'
 import ModelTabularPerformance from '@/components/model/ModelTabularPerformance.vue'
@@ -133,7 +131,7 @@ const EXPORT_ITEMS = [
 ]
 
 const isPredictVisible = ref(false)
-const detailedView = ref<object[]>([])
+const detailedView = ref<Record<string, unknown>[]>([])
 
 const featuresData = computed(() => {
   const data = props.features.map((feature) => (feature.scaled_importance * 100).toFixed())
@@ -178,7 +176,7 @@ const finishConfirm = () => {
 }
 
 onBeforeMount(() => {
-  detailedView.value = table(props.predictedData).objects()
+  detailedView.value = table(props.predictedData).objects() as Record<string, unknown>[]
 })
 </script>
 
@@ -208,6 +206,7 @@ onBeforeMount(() => {
 }
 
 .card {
+  min-width: 0;
   padding: 24px;
   border: 1px solid var(--p-content-border-color);
   background-color: var(--p-card-background);

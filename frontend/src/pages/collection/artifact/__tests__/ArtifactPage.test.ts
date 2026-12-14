@@ -1,8 +1,8 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { enableAutoUnmount, flushPromises, shallowMount } from '@vue/test-utils'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest'
 import axios from 'axios'
-import { Button } from 'primevue'
+import { LuiButton } from '@luml/lui'
 import type { ExperimentSnapshotProvider } from '@luml/experiments'
 import { ArtifactStatusEnum, ArtifactTypeEnum, type Artifact } from '@/lib/api/artifacts/interfaces'
 import { FNNX_PRODUCER_TAGS_MANIFEST_ENUM } from '@/lib/fnnx/FnnxService'
@@ -63,8 +63,8 @@ vi.mock('vue-router', async (importOriginal) => {
   }
 })
 
-vi.mock('primevue', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('primevue')>()
+vi.mock('@luml/lui', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@luml/lui')>()
   return { ...actual, useToast: () => ({ add: addToast }) }
 })
 
@@ -173,7 +173,9 @@ describe('artifact page', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 403 }))
     const wrapper = mountPage()
     await flushPromises()
-    wrapper.findAllComponents(Button).at(-1)!.vm.$emit('click')
+    const download = wrapper.findAllComponents(LuiButton).at(-1)
+    assert.isDefined(download)
+    download.vm.$emit('click')
     await flushPromises()
 
     expect(addToast).toHaveBeenCalledWith(
@@ -261,7 +263,8 @@ describe('artifact page', () => {
 
     apiMocks.getDownloadUrl.mockImplementation(() => new Promise(() => {}))
     const store = useArtifactsStore()
-    void store.loadCurrentArtifactAttachments(store.currentArtifact!)
+    assert.isNotNull(store.currentArtifact)
+    void store.loadCurrentArtifactAttachments(store.currentArtifact)
     await flushPromises()
 
     expect(tabsProps(wrapper)).toEqual({
@@ -290,7 +293,7 @@ describe('artifact page', () => {
       const store = useArtifactsStore()
       const releaseProvider = vi.fn()
       store.setCurrentModelTag(FNNX_PRODUCER_TAGS_MANIFEST_ENUM.tabular_classification_v1)
-      store.setCurrentModelMetadata({} as NonNullable<typeof store.currentModelMetadata>)
+      store.setCurrentModelMetadata({} as Parameters<typeof store.setCurrentModelMetadata>[0])
       store.setCurrentModelHtmlBlobUrl('blob:model-a')
       store.setExperimentSnapshotProvider({} as ExperimentSnapshotProvider, releaseProvider)
       const resetsBeforeNavigation = datasetsReset.mock.calls.length

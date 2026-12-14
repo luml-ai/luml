@@ -12,7 +12,7 @@ const store = vi.hoisted(() => ({
 vi.mock('@/stores/lineage', () => ({ useLineageStore: () => store }))
 
 const ButtonStub = defineComponent({
-  name: 'Button',
+  name: 'LuiButton',
   props: { disabled: Boolean },
   emits: ['click'],
   template:
@@ -21,7 +21,7 @@ const ButtonStub = defineComponent({
 
 function mountActions() {
   return shallowMount(LineageActions, {
-    global: { stubs: { Button: ButtonStub } },
+    global: { stubs: { LuiButton: ButtonStub } },
   })
 }
 
@@ -63,6 +63,6 @@ describe('LineageActions', () => {
 
     expect(wrapper.text()).not.toContain('Depth')
     expect(wrapper.find('select').exists()).toBe(false)
-    expect(wrapper.findComponent({ name: 'Select' }).exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'LuiSelect' }).exists()).toBe(false)
   })
 })

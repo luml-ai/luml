@@ -1,21 +1,12 @@
 <template>
   <div class="content" :class="{ disabled: loading }">
     <p class="text">Get predictions by entering data manually or uploading a dataset</p>
-    <SelectButton v-model="selectValue" :options="selectOptions" />
+    <LuiSegmentedControl v-model="selectValue" :options="predictionModes" />
     <div v-if="selectValue === 'Manual'" class="manual">
       <div class="inputs">
-        <div v-for="field in Object.keys(manualValues)" :key="field" class="input-wrapper">
-          <FloatLabel variant="on">
-            <InputText
-              v-model="manualValues[field as keyof typeof manualValues]"
-              :id="field"
-              fluid
-            />
-            <label class="label" :for="field">{{ cutStringOnMiddle(field, 24) }}</label>
-          </FloatLabel>
-        </div>
+        <PredictionInputs :names="manualFields" />
       </div>
-      <Button
+      <LuiButton
         label="Predict"
         type="submit"
         fluid
@@ -23,7 +14,7 @@
         :disabled="isManualPredictButtonDisabled"
         @click="onManualSubmit"
       />
-      <Textarea
+      <LuiTextarea
         class="prediction"
         v-model="predictionText"
         id="prediction"
@@ -32,7 +23,7 @@
         :style="{ resize: 'none' }"
         disabled
         placeholder="Prediction"
-      ></Textarea>
+      ></LuiTextarea>
     </div>
     <div v-else class="upload">
       <FileInput
@@ -51,14 +42,14 @@
         @select-file="onSelectFile"
         @remove-file="onRemoveFile"
       />
-      <Button
+      <LuiButton
         v-if="predictReadyForDownload"
         label="Download"
         type="submit"
         fluid
         @click="downloadPredict"
       />
-      <Button
+      <LuiButton
         v-else
         label="Predict"
         type="submit"
@@ -72,14 +63,16 @@
 </template>
 
 <script setup lang="ts">
-import { SelectButton, FloatLabel, InputText, Button, Textarea, useToast } from 'primevue'
+import { LuiButton, LuiSegmentedControl, LuiTextarea, useToast } from '@luml/lui'
+import PredictionInputs from '@/components/predict/PredictionInputs.vue'
+import { predictionModes, usePredictionFields } from '@/components/predict/usePredictionFields'
 import FileInput from '@/components/ui/FileInput.vue'
 import { computed, ref } from 'vue'
-import { convertObjectToCsvBlob, cutStringOnMiddle, downloadFileFromBlob } from '@/helpers/helpers'
+import { convertObjectToCsvBlob, downloadFileFromBlob } from '@/helpers/helpers'
 import { AnalyticsService, AnalyticsTrackKeysEnum } from '@/lib/analytics/AnalyticsService'
 import { useDataTable } from '@/hooks/useDataTable'
 import { DataProcessingWorker } from '@/lib/data-processing/DataProcessingWorker'
-import { simpleErrorToast, simpleWardToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast, simpleWardToast } from '@/constants/toasts'
 
 type Props = {
   manualFields: string[]
@@ -100,9 +93,8 @@ const props = defineProps<Props>()
 
 const loading = ref(false)
 
-const selectOptions = ref(['Manual', 'Upload file'])
 const selectValue = ref<'Manual' | 'Upload file'>('Manual')
-const manualValues = ref(Object.fromEntries(props.manualFields.map((field) => [field, ''])))
+const manualValues = usePredictionFields(props.manualFields)
 const predictionText = ref('')
 const filePredictWithError = ref(false)
 const downloadPredictBlob = ref<Blob | null>(null)
@@ -251,7 +243,7 @@ function sendAnalytics() {
   color: var(--p-textarea-color);
 }
 
-.prediction.p-filled {
+.prediction:not(:placeholder-shown) {
   border: 1px solid var(--p-textarea-focus-border-color);
   background-color: var(--p-textarea-filled-background) !important;
   font-weight: 500 !important;

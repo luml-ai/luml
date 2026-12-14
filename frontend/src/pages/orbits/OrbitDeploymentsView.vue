@@ -5,7 +5,7 @@
       <h1 class="page-header__title">Deployments</h1>
     </div>
     <template v-if="authStore.isAuth">
-      <d-button
+      <LuiButton
         v-if="activeTab === 'deployments' && canCreateDeployment"
         label="Create deployment"
         @click="deploymentsStore.showCreator()"
@@ -13,7 +13,7 @@
         <template #icon>
           <Plus :size="14" />
         </template>
-      </d-button>
+      </LuiButton>
       <LuiButton
         v-if="activeTab === 'secrets' && canCreateSecret"
         label="Create secret"
@@ -26,24 +26,22 @@
     </template>
   </div>
 
-  <div class="tabs">
-    <button
-      class="tab"
-      :class="{ active: activeTab === 'deployments' }"
-      @click="switchTab('deployments')"
-    >
-      <Rocket :size="14" />
-      <span>Deployments</span>
-    </button>
-    <button class="tab" :class="{ active: activeTab === 'secrets' }" @click="switchTab('secrets')">
-      <Lock :size="14" />
-      <span>Secrets</span>
-    </button>
-  </div>
+  <LuiTabs
+    class="tabs"
+    aria-label="Deployment screens"
+    :items="tabs"
+    :model-value="activeTab"
+    @update:model-value="switchTab"
+  >
+    <template #tab="{ item }">
+      <component :is="item.icon" :size="14" />
+      {{ item.label }}
+    </template>
+  </LuiTabs>
 
   <template v-if="activeTab === 'deployments'">
     <div v-if="deploymentsLoading" class="loading-container">
-      <Skeleton v-for="i in 1" :key="i" style="height: 100px" />
+      <LuiSkeleton style="height: 100px" />
     </div>
     <div v-else>
       <DeploymentsTable
@@ -91,7 +89,6 @@
 </template>
 
 <script setup lang="ts">
-import DButton from 'primevue/button'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useDeploymentsStore } from '@/stores/deployments'
@@ -99,8 +96,7 @@ import { useSecretsStore } from '@/stores/orbit-secrets'
 import { useOrbitsStore } from '@/stores/orbits'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import { useAuthStore } from '@/stores/auth'
-import { Skeleton } from 'primevue'
-import { LuiButton, LuiSkeleton, useToast } from '@luml/lui'
+import { LuiButton, LuiSkeleton, LuiTabs, useToast } from '@luml/lui'
 import { simpleErrorToast } from '@/constants/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import { Rocket, Lock, Plus } from '@lucide/vue'
@@ -137,11 +133,17 @@ const toast = useToast()
 const deploymentsLoading = ref(false)
 const secretsLoading = ref(false)
 
+const tabs = [
+  { label: 'Deployments', value: 'deployments', icon: Rocket },
+  { label: 'Secrets', value: 'secrets', icon: Lock },
+]
+
 const activeTab = computed(() => {
   return route.name === 'orbit-secrets' ? 'secrets' : 'deployments'
 })
 
-function switchTab(tab: 'deployments' | 'secrets') {
+function switchTab(tab: string | number | undefined): void {
+  if (tab !== 'secrets' && tab !== 'deployments') return
   const targetRoute = tab === 'secrets' ? 'orbit-secrets' : 'orbit-deployments'
   router.push({
     name: targetRoute,
@@ -228,29 +230,9 @@ onUnmounted(() => {
 }
 
 .tabs {
-  display: flex;
-  gap: 0;
-  border-bottom: 1px solid var(--p-divider-border-color);
+  --p-tabs-tab-gap: 6px;
+  --p-tabs-tab-padding: 10px 16px;
   margin-bottom: 25px;
-}
-
-.tab {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 16px;
-  color: var(--tabs-tab-color);
-  cursor: pointer;
-  border-bottom: 2px solid transparent;
-  transition:
-    color 0.2s,
-    border-color 0.2s;
-  margin-bottom: -1px;
-}
-
-.tab.active {
-  color: var(--p-primary-color);
-  border-bottom-color: var(--p-primary-color);
 }
 
 .list {

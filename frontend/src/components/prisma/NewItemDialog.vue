@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
-import { Dialog, SelectButton, Button } from 'primevue'
+import { LuiDialog, LuiSegmentedControl, LuiButton } from '@luml/lui'
 import { Plus, ListTodo, Waypoints } from '@lucide/vue'
 import type { AgentRepository, RunCreate, TaskCreate } from '@/lib/api/prisma/prisma.interfaces'
 import { api } from '@/lib/api'
@@ -37,8 +37,8 @@ watch(
 )
 
 const typeOptions = [
-  { label: 'Workflow', value: 'workflow' as const, icon: Waypoints },
-  { label: 'Task', value: 'task' as const, icon: ListTodo },
+  { label: 'Workflow', value: 'workflow' as const },
+  { label: 'Task', value: 'task' as const },
 ]
 
 const formComponent = computed(() => (selectedType.value === 'task' ? TaskForm : WorkflowForm))
@@ -67,27 +67,21 @@ function onCreateClick() {
 </script>
 
 <template>
-  <Dialog
+  <LuiDialog
     :visible="visible"
     header="Create new item"
     modal
     :style="{ width: '540px' }"
     @update:visible="!$event && emit('close')"
   >
-    <SelectButton
-      v-model="selectedType"
-      :options="typeOptions"
-      optionLabel="label"
-      optionValue="value"
-      class="type-select"
-    >
-      <template #option="{ option }">
+    <LuiSegmentedControl v-model="selectedType" :options="typeOptions" class="type-select">
+      <template #default="{ option }">
         <span class="type-option">
-          <component :is="option.icon" :size="14" />
+          <component :is="option.value === 'workflow' ? Waypoints : ListTodo" :size="14" />
           {{ option.label }}
         </span>
       </template>
-    </SelectButton>
+    </LuiSegmentedControl>
     <component
       :is="formComponent"
       ref="formRef"
@@ -97,15 +91,15 @@ function onCreateClick() {
     />
     <div v-if="error" class="error">{{ error }}</div>
     <template #footer>
-      <Button severity="secondary" @click="emit('close')">
+      <LuiButton severity="secondary" @click="emit('close')">
         <span>Cancel</span>
-      </Button>
-      <Button :loading="loading" @click="onCreateClick">
+      </LuiButton>
+      <LuiButton :loading="loading" @click="onCreateClick">
         <Plus :size="14" />
         <span>Create</span>
-      </Button>
+      </LuiButton>
     </template>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <style scoped>

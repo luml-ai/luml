@@ -2,43 +2,36 @@
   <div class="column">
     <h4 v-if="showTitle" class="column-title">Basics</h4>
     <div class="fields">
-      <div class="field">
-        <label for="name" class="label required">Name</label>
-        <InputText v-model="name" id="name" name="name" placeholder="Name your deployment" fluid />
-      </div>
-      <div class="field">
-        <label for="tags" class="label">Tags</label>
-        <AutoComplete
-          v-model="tags"
-          id="tags"
-          name="tags"
+      <LuiField v-slot="{ field }" name="name" class="field">
+        <label :for="field.id" class="label required">Name</label>
+        <LuiInput v-bind="field" placeholder="Name your deployment" fluid />
+      </LuiField>
+      <LuiField v-slot="{ field }" name="tags" class="field">
+        <label :for="field.id" class="label">Tags</label>
+        <LuiTagsInput
+          v-bind="field"
           placeholder="Type to add tags for deployment"
-          fluid
-          multiple
-          :suggestions="autocompleteItems"
-          @complete="searchTags"
-        ></AutoComplete>
-      </div>
-      <div class="field">
-        <label for="description" class="label">Description</label>
-        <Textarea
-          v-model="description"
-          id="description"
-          name="description"
+          :items="existingTags"
+          searchable
+        ></LuiTagsInput>
+      </LuiField>
+      <LuiField v-slot="{ field }" name="description" class="field">
+        <label :for="field.id" class="label">Description</label>
+        <LuiTextarea
+          v-bind="field"
           placeholder="Describe your deployment"
           fluid
           class="textarea"
-        ></Textarea>
-      </div>
+        ></LuiTextarea>
+      </LuiField>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import type { AutoCompleteCompleteEvent } from 'primevue'
 import { useDeploymentsStore } from '@/stores/deployments'
-import { computed, ref } from 'vue'
-import { InputText, AutoComplete, Textarea } from 'primevue'
+import { computed } from 'vue'
+import { LuiField, LuiInput, LuiTagsInput, LuiTextarea } from '@luml/lui'
 
 type Props = {
   showTitle?: boolean
@@ -48,29 +41,11 @@ withDefaults(defineProps<Props>(), {
   showTitle: true,
 })
 
-const name = defineModel<string | null>('name')
-const tags = defineModel<string[]>('tags')
-const description = defineModel<string | null>('description')
-
 const deploymentsStore = useDeploymentsStore()
 
-const existingTags = computed(() => {
-  const tagsSet = deploymentsStore.deployments.reduce((acc: Set<string>, item) => {
-    item.tags?.map((tag) => {
-      acc.add(tag)
-    })
-    return acc
-  }, new Set<string>())
-  return Array.from(tagsSet)
-})
-const autocompleteItems = ref<string[]>([])
-
-function searchTags(event: AutoCompleteCompleteEvent) {
-  autocompleteItems.value = [
-    event.query,
-    ...existingTags.value.filter((tag) => tag.toLowerCase().includes(event.query.toLowerCase())),
-  ]
-}
+const existingTags = computed(() => [
+  ...new Set(deploymentsStore.deployments.flatMap((item) => item.tags ?? [])),
+])
 </script>
 
 <style scoped>

@@ -30,4 +30,17 @@ test('Jupyter Lite keeps notebook navigation and stored instances', async ({ pag
   await expect(page.getByRole('heading', { name: 'Jupyter Lite', exact: true })).toBeVisible()
   await expect(page.getByRole('cell', { name: 'Saved notebook', exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: 'JupyterLab' })).toHaveAttribute('href', href!)
+
+  const models = page.getByRole('button', { name: 'Models for Saved notebook' })
+  await models.click()
+  await expect(page.getByText('No models added yet.')).toBeVisible()
+  await models.click()
+  await expect(page.getByText('No models added yet.')).toBeHidden()
+
+  await page.getByRole('button', { name: 'Instance actions' }).click()
+  await page.getByRole('menuitem', { name: 'Rename' }).click()
+  await page.getByRole('textbox', { name: 'New name' }).fill('Renamed notebook')
+  await page.getByRole('button', { name: 'Confirm', exact: true }).click()
+  await expect(page.getByRole('cell', { name: 'Renamed notebook', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'JupyterLab' })).toHaveAttribute('href', href!)
 })

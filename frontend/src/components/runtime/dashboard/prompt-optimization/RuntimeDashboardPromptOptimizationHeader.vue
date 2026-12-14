@@ -11,13 +11,18 @@
             :class="{ 'status--success': currentProvider?.status === ProviderStatus.connected }"
           ></div>
         </div>
-        <Button severity="secondary" variant="text" @click="showProviderSettings()">
+        <LuiButton
+          aria-label="Provider settings"
+          severity="secondary"
+          variant="text"
+          @click="showProviderSettings()"
+        >
           <template #icon>
             <Bolt :size="14" />
           </template>
-        </Button>
+        </LuiButton>
       </div>
-      <Button label="finish" @click="$emit('finish')" />
+      <LuiButton label="finish" @click="$emit('finish')" />
     </div>
     <provider-settings
       v-if="openedProvider"
@@ -31,11 +36,10 @@
 </template>
 
 <script setup lang="ts">
-import { useToast } from 'primevue/usetoast'
-import { trainingErrorToast } from '@/lib/primevue/data/toasts'
+import { LuiButton, useToast } from '@luml/lui'
+import { trainingErrorToast } from '@/constants/toasts'
 
 import type { BaseProviderInfo, ProviderSetting } from '@/lib/promt-fusion/prompt-fusion.interfaces'
-import { Button } from 'primevue'
 import { Bolt } from '@lucide/vue'
 import { ProviderStatus, ProvidersEnum } from '@/lib/promt-fusion/prompt-fusion.interfaces'
 import { computed, onBeforeMount, onUnmounted, ref } from 'vue'

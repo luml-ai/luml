@@ -1,8 +1,13 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import PrimeVue from 'primevue/config'
-import { Form } from '@primevue/forms'
 import SatellitesCreateModal from './SatellitesCreateModal.vue'
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+})
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 const { createSatellite, addToast } = vi.hoisted(() => ({
   createSatellite: vi.fn(),
@@ -17,8 +22,8 @@ vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { organizationId: 'organization-1', id: 'orbit-1' } }),
 }))
 
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: addToast }),
 }))
 
@@ -28,8 +33,7 @@ function mountModal() {
   return mount(SatellitesCreateModal, {
     props: { visible: true },
     global: {
-      plugins: [PrimeVue],
-      stubs: { Dialog: { template: '<div><slot /></div>' } },
+      stubs: { LuiDialog: { template: '<div><slot /></div>' } },
     },
   })
 }
@@ -57,7 +61,7 @@ describe('SatellitesCreateModal', () => {
     await wrapper.get('input[name="name"]').setValue('New satellite')
     await wrapper.get('textarea[name="description"]').setValue('Satellite description')
     await wrapper.get('form').trigger('submit')
-    await flushPromises()
+    await vi.runAllTimersAsync()
 
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
     expect(createSatellite).toHaveBeenCalledExactlyOnceWith('organization-1', 'orbit-1', {
@@ -67,12 +71,12 @@ describe('SatellitesCreateModal', () => {
     expect(wrapper.emitted('create')).toBeUndefined()
 
     await wrapper.get('form').trigger('submit')
-    await flushPromises()
+    await vi.runAllTimersAsync()
 
     expect(createSatellite).toHaveBeenCalledTimes(1)
 
     resolveCreate(response)
-    await flushPromises()
+    await vi.runAllTimersAsync()
 
     expect(wrapper.emitted('create')).toEqual([[response]])
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
@@ -88,14 +92,14 @@ describe('SatellitesCreateModal', () => {
     )
     await wrapper.get('input[name="name"]').setValue('New satellite')
 
-    const form = wrapper.getComponent(Form)
-    form.vm.$emit('submit', { valid: true })
-    form.vm.$emit('submit', { valid: true })
+    const form = wrapper.get('form')
+    await Promise.all([form.trigger('submit'), form.trigger('submit')])
+    await vi.runAllTimersAsync()
 
     expect(createSatellite).toHaveBeenCalledTimes(1)
 
     resolveCreate(response)
-    await flushPromises()
+    await vi.runAllTimersAsync()
 
     expect(wrapper.emitted('create')).toEqual([[response]])
   })
@@ -109,12 +113,12 @@ describe('SatellitesCreateModal', () => {
     )
     await wrapper.get('input[name="name"]').setValue('New satellite')
     await wrapper.get('form').trigger('submit')
-    await flushPromises()
+    await vi.runAllTimersAsync()
 
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
 
     rejectCreate(new Error('Creation failed'))
-    await flushPromises()
+    await vi.runAllTimersAsync()
 
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
     expect(wrapper.emitted('create')).toBeUndefined()
@@ -123,7 +127,7 @@ describe('SatellitesCreateModal', () => {
     )
 
     await wrapper.get('form').trigger('submit')
-    await flushPromises()
+    await vi.runAllTimersAsync()
 
     expect(createSatellite).toHaveBeenCalledTimes(2)
     expect(wrapper.emitted('create')).toEqual([[response]])
@@ -131,7 +135,7 @@ describe('SatellitesCreateModal', () => {
 
   it('does not create a satellite or disable Create for an invalid name', async () => {
     await wrapper.get('form').trigger('submit')
-    await flushPromises()
+    await vi.runAllTimersAsync()
 
     expect(createSatellite).not.toHaveBeenCalled()
     expect(wrapper.emitted('create')).toBeUndefined()

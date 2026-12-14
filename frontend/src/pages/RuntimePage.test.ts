@@ -9,8 +9,11 @@ const { removeModel, deinit, requireConfirm, addToast } = vi.hoisted(() => ({
   addToast: vi.fn(),
 }))
 
-vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: requireConfirm }) }))
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: addToast }) }))
+vi.mock('@luml/lui', async (original) => ({
+  ...(await original<typeof import('@luml/lui')>()),
+  useConfirm: () => ({ require: requireConfirm }),
+  useToast: () => ({ add: addToast }),
+}))
 vi.mock('@/hooks/useFnnxModel', () => ({
   useFnnxModel: () => ({
     currentTag: ref('prompt_optimization'),

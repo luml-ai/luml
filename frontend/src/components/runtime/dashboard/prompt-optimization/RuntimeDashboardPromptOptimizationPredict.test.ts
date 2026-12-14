@@ -32,7 +32,7 @@ vi.mock('@/lib/analytics/AnalyticsService', () => ({
   AnalyticsTrackKeysEnum: { predict: 'predict' },
 }))
 
-vi.mock('primevue', async (importOriginal) => ({
+vi.mock('@luml/lui', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useToast: () => ({ add: addToast }),
 }))
@@ -52,12 +52,12 @@ async function mountPredict() {
     },
     global: {
       stubs: {
-        SelectButton: {
+        LuiSegmentedControl: {
           emits: ['update:modelValue'],
           template:
             '<button data-testid="upload-mode" @click="$emit(\'update:modelValue\', \'Upload file\')">Upload file</button>',
         },
-        Button: {
+        LuiButton: {
           props: ['label', 'disabled', 'loading'],
           template: '<button :disabled="disabled" :data-loading="loading">{{ label }}</button>',
         },

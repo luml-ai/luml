@@ -1,5 +1,6 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { LuiTagsInput } from '@luml/lui'
 import { nextTick, reactive } from 'vue'
 import {
   DeploymentStatusEnum,
@@ -10,6 +11,13 @@ import { MonitoringFeature } from '@/lib/api/satellites/interfaces'
 import { deploymentEditorResolver } from '@/utils/forms/resolvers'
 import DeploymentsEditor from './DeploymentsEditor.vue'
 import DeploymentsCreateModal from '../create/DeploymentsCreateModal.vue'
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+})
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 const TABULAR_KIND_TAG = 'luml.ai::kind_tabular:v1'
 const TABULAR_MONITORING_TAG = 'luml.ai::tabular_monitoring:v1'
@@ -53,12 +61,14 @@ const dynamicAttributes = vi.hoisted(() => ({
 }))
 
 const deploymentsStore = {
+  deployments: [],
   createDeployment: vi.fn(),
   update: vi.fn(),
   forceDeleteDeployment: vi.fn(),
 }
 
 vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: vi.fn() }),
   useRoute: () => ({ params: { organizationId: 'org-1' } }),
 }))
 
@@ -88,7 +98,7 @@ vi.mock('@/lib/fnnx/FnnxService', () => ({
   FnnxService: dynamicAttributes,
 }))
 
-vi.mock('primevue', async (importOriginal) => {
+vi.mock('@luml/lui', async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>
   return { ...actual, useToast: () => ({ add: vi.fn() }) }
 })
@@ -115,38 +125,18 @@ function modelWithTags(producerTags: string[]) {
   }
 }
 
-const nativeFormStub = {
-  name: 'Form',
-  props: ['initialValues', 'resolver'],
-  emits: ['submit'],
-  data: () => ({ valid: true }),
-  template: '<form @submit.prevent="$emit(\'submit\', { valid })"><slot /></form>',
-}
-
-const buttonStub = {
-  props: ['label', 'disabled'],
-  template: '<button :disabled="disabled"><slot>{{ label }}</slot></button>',
-}
-
 const formStubs = {
-  Dialog: {
+  LuiDrawer: { template: '<div><slot/><slot name="footer"/></div>' },
+  LuiDialog: {
     props: ['visible'],
     template: '<div><slot name="header" /><slot /><slot name="footer" /></div>',
   },
-  Form: nativeFormStub,
-  FormField: { template: '<div><slot /></div>' },
-  DeploymentsFormBasicsSettings: true,
   DeploymentsFormModelSettings: true,
   DeploymentsFormSatelliteSettings: true,
   DeploymentsDelete: true,
   ForceDeleteConfirmDialog: true,
   SecretsSelect: true,
-  Accordion: { template: '<div><slot /></div>' },
-  AccordionPanel: { template: '<div><slot /></div>' },
-  AccordionHeader: { template: '<div><slot /></div>' },
-  AccordionContent: { template: '<div><slot /></div>' },
-  ToggleSwitch: { template: '<button data-testid="editor-monitoring-toggle" />' },
-  Button: buttonStub,
+  LuiAccordion: { template: '<div><slot /></div>' },
 }
 
 function mountEditor(data = deployment(MONITORED.id)) {
@@ -155,11 +145,11 @@ function mountEditor(data = deployment(MONITORED.id)) {
     global: {
       stubs: {
         ...formStubs,
-        ToggleSwitch: {
-          name: 'ToggleSwitch',
+        LuiSwitch: {
+          name: 'LuiSwitch',
           template: '<button data-testid="editor-monitoring-toggle" />',
         },
-        Button: {
+        LuiButton: {
           props: ['label', 'disabled', 'loading'],
           template: '<button :disabled="disabled || loading"><slot>{{ label }}</slot></button>',
         },
@@ -187,7 +177,7 @@ describe('DeploymentsEditor monitoring settings', () => {
 
   it('shows the hint from the saved artifact and the satellite features', async () => {
     const wrapper = mountEditor()
-    await flushPromises()
+    await vi.runAllTimersAsync()
 
     const hint = wrapper.get('[data-testid="monitoring-sections-hint"]').text()
     expect(hint).toContain('Runtime, Traces, Alerts')
@@ -198,7 +188,7 @@ describe('DeploymentsEditor monitoring settings', () => {
   it('does not trust a raw monitoring declaration that is absent from present_capabilities', async () => {
     satellitesStore.satellitesList = [UNSUPPORTED_MONITORING]
     const wrapper = mountEditor(deployment(UNSUPPORTED_MONITORING.id))
-    await flushPromises()
+    await vi.runAllTimersAsync()
 
     expect(wrapper.find('[data-testid="editor-monitoring-toggle"]').exists()).toBe(false)
   })
@@ -206,7 +196,7 @@ describe('DeploymentsEditor monitoring settings', () => {
   it('keeps monitoring visible so a saved deployment can turn it off after capability loss', async () => {
     satellitesStore.satellitesList = [UNSUPPORTED_MONITORING]
     const wrapper = mountEditor(deployment(UNSUPPORTED_MONITORING.id, MonitoringMode.full))
-    await flushPromises()
+    await vi.runAllTimersAsync()
 
     expect(wrapper.find('[data-testid="editor-monitoring-toggle"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('does not report the monitoring capability')
@@ -217,7 +207,7 @@ describe('DeploymentsEditor monitoring settings', () => {
       ...deployment(MONITORED.id),
       provider_ref: 'deployment/provider-job-123',
     })
-    await flushPromises()
+    await vi.runAllTimersAsync()
 
     const providerReference = wrapper.get('[data-testid="deployment-provider-reference"]')
     expect(providerReference.text()).toContain('Provider handle')
@@ -226,7 +216,7 @@ describe('DeploymentsEditor monitoring settings', () => {
 
   it('keeps the old editor unchanged when no provider handle is present', async () => {
     const wrapper = mountEditor()
-    await flushPromises()
+    await vi.runAllTimersAsync()
 
     expect(wrapper.find('[data-testid="deployment-provider-reference"]').exists()).toBe(false)
   })
@@ -250,7 +240,8 @@ describe('deployment form submission with both dialogs open', () => {
 
   async function mountDialogs(editorFirst: boolean) {
     const editorTemplate = '<DeploymentsEditor :data="deployment" :visible="true" />'
-    const modalTemplate = '<DeploymentsCreateModal :visible="true" />'
+    const modalTemplate =
+      '<DeploymentsCreateModal initial-collection-id="collection-1" :visible="true" />'
     const wrapper = mount(
       {
         components: { DeploymentsEditor, DeploymentsCreateModal },
@@ -263,9 +254,7 @@ describe('deployment form submission with both dialogs open', () => {
     const openEditor = wrapper.getComponent(DeploymentsEditor)
     const modal = wrapper.getComponent(DeploymentsCreateModal)
 
-    modal
-      .getComponent({ name: 'DeploymentsFormBasicsSettings' })
-      .vm.$emit('update:name', 'new-deployment')
+    await modal.get('input[name="name"]').setValue('new-deployment')
     const modelSettings = modal.getComponent({ name: 'DeploymentsFormModelSettings' })
     modelSettings.vm.$emit('update:modelId', 'new-model')
     await nextTick()
@@ -273,7 +262,7 @@ describe('deployment form submission with both dialogs open', () => {
     modal
       .getComponent({ name: 'DeploymentsFormSatelliteSettings' })
       .vm.$emit('update:satelliteId', MONITORED.id)
-    await flushPromises()
+    await vi.runAllTimersAsync()
 
     return { editor: openEditor, modal }
   }
@@ -284,7 +273,7 @@ describe('deployment form submission with both dialogs open', () => {
       const { editor, modal } = await mountDialogs(editorFirst)
 
       ;(modal.get('button[type="submit"]').element as HTMLButtonElement).click()
-      await flushPromises()
+      await vi.runAllTimersAsync()
 
       expect(deploymentsStore.createDeployment).toHaveBeenCalledExactlyOnceWith(
         'org-1',
@@ -293,9 +282,7 @@ describe('deployment form submission with both dialogs open', () => {
       )
       expect(deploymentsStore.update).not.toHaveBeenCalled()
       expect(editor.emitted('update:visible')).toBeUndefined()
-      expect(editor.getComponent({ name: 'DeploymentsFormBasicsSettings' }).props('name')).toBe(
-        'Deployment',
-      )
+      expect(editor.get<HTMLInputElement>('input[name="name"]').element.value).toBe('Deployment')
       expect(modal.emitted('update:visible')).toEqual([[false]])
     },
   )
@@ -304,12 +291,10 @@ describe('deployment form submission with both dialogs open', () => {
     'Save changes updates only the editor deployment (editor first: %s)',
     async (editorFirst) => {
       const { editor, modal } = await mountDialogs(editorFirst)
-      editor
-        .getComponent({ name: 'DeploymentsFormBasicsSettings' })
-        .vm.$emit('update:name', 'Renamed deployment')
+      await editor.get('input[name="name"]').setValue('Renamed deployment')
       await nextTick()
       ;(editor.get('button[type="submit"]').element as HTMLButtonElement).click()
-      await flushPromises()
+      await vi.runAllTimersAsync()
 
       expect(deploymentsStore.update).toHaveBeenCalledExactlyOnceWith(
         'org-1',
@@ -332,30 +317,28 @@ describe('DeploymentsEditor validation', () => {
 
   it('does not update a deployment when the form is invalid', async () => {
     const wrapper = mountEditor()
-    await flushPromises()
-    const form = wrapper.findComponent({ name: 'Form' })
-
-    expect(form.props('resolver')).toBe(deploymentEditorResolver)
-    form.vm.$emit('submit', { valid: false })
-    await flushPromises()
+    await vi.runAllTimersAsync()
+    await wrapper.get('input[name="name"]').setValue(' ')
+    await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
 
     expect(deploymentsStore.update).not.toHaveBeenCalled()
   })
 
   it('accepts a deployment without a description', async () => {
-    const result = await deploymentEditorResolver({
-      values: { name: 'prod-deployment', description: null, tags: [] },
-    } as never)
+    const result = deploymentEditorResolver.safeParse({
+      name: 'prod-deployment',
+      description: null,
+      tags: [],
+    })
 
-    expect(result.errors).toEqual({})
+    expect(result.success).toBe(true)
   })
 
   it.each(['', '   '])('rejects the blank name %j', async (name) => {
-    const result = await deploymentEditorResolver({
-      values: { name, description: null, tags: [] },
-    } as never)
+    const result = deploymentEditorResolver.safeParse({ name, description: null, tags: [] })
 
-    expect(Object.keys(result.errors)).toEqual(['name'])
+    expect(result.error?.issues.map((issue) => issue.path)).toEqual([['name']])
   })
 })
 
@@ -387,8 +370,8 @@ describe('DeploymentsEditor saves', () => {
   }
 
   async function submit(wrapper: ReturnType<typeof mountEditor>) {
-    wrapper.findComponent({ name: 'Form' }).vm.$emit('submit', { valid: true })
-    await flushPromises()
+    await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
   }
 
   it.each([
@@ -401,7 +384,7 @@ describe('DeploymentsEditor saves', () => {
   ])('loads the deployment orbit satellites with %s', async (_, cachedSatellites) => {
     satellitesStore.satellitesList = cachedSatellites
     const wrapper = mountEditor({ ...savedDeployment(), orbit_id: 'orbit-B' })
-    await flushPromises()
+    await vi.runAllTimersAsync()
 
     expect(satellitesStore.loadSatellites).toHaveBeenCalledExactlyOnceWith('org-1', 'orbit-B')
     expect(satellitesStore.satellitesList).toEqual([MONITORED])
@@ -413,7 +396,7 @@ describe('DeploymentsEditor saves', () => {
   it('hides monitoring when the deployment satellite is absent from the loaded orbit', async () => {
     satellitesStore.loadSatellites.mockResolvedValueOnce([])
     const wrapper = mountEditor(savedDeployment())
-    await flushPromises()
+    await vi.runAllTimersAsync()
 
     expect(satellitesStore.satellitesList).toEqual([])
     expect(wrapper.find('[data-testid="editor-monitoring-toggle"]').exists()).toBe(false)
@@ -442,13 +425,13 @@ describe('DeploymentsEditor saves', () => {
         })
       }
       const wrapper = mountEditor(savedDeployment())
-      await flushPromises()
+      await vi.runAllTimersAsync()
       expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
       await submit(wrapper)
       expect(deploymentsStore.update).not.toHaveBeenCalled()
 
       finish()
-      await flushPromises()
+      await vi.runAllTimersAsync()
       expect(saveButton(wrapper).attributes('disabled')).toBeUndefined()
       await submit(wrapper)
       expect(deploymentsStore.update).toHaveBeenCalledWith('org-1', 'orbit-1', 'deployment-1', {})
@@ -468,7 +451,7 @@ describe('DeploymentsEditor saves', () => {
         artifactsStore.getArtifact.mockResolvedValueOnce(null)
       }
       const wrapper = mountEditor(savedDeployment())
-      await flushPromises()
+      await vi.runAllTimersAsync()
       expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
       await submit(wrapper)
       expect(deploymentsStore.update).not.toHaveBeenCalled()
@@ -478,10 +461,8 @@ describe('DeploymentsEditor saves', () => {
 
   it('sends only a changed name and leaves saved secret bindings untouched', async () => {
     const wrapper = mountEditor(savedDeployment())
-    await flushPromises()
-    wrapper
-      .findComponent({ name: 'DeploymentsFormBasicsSettings' })
-      .vm.$emit('update:name', 'Renamed')
+    await vi.runAllTimersAsync()
+    await wrapper.get('input[name="name"]').setValue('Renamed')
     await submit(wrapper)
     expect(deploymentsStore.update).toHaveBeenCalledWith('org-1', 'orbit-1', 'deployment-1', {
       name: 'Renamed',
@@ -491,12 +472,10 @@ describe('DeploymentsEditor saves', () => {
   it('initializes null tags and omits them from an unchanged save', async () => {
     const data = { ...savedDeployment(), tags: null } as unknown as Deployment
     const wrapper = mountEditor(data)
-    await flushPromises()
+    await vi.runAllTimersAsync()
 
     expect(saveButton(wrapper).attributes('disabled')).toBeUndefined()
-    expect(wrapper.findComponent({ name: 'DeploymentsFormBasicsSettings' }).props('tags')).toEqual(
-      [],
-    )
+    expect(wrapper.getComponent(LuiTagsInput).props('modelValue')).toEqual([])
     await submit(wrapper)
     expect(deploymentsStore.update).toHaveBeenCalledWith('org-1', 'orbit-1', 'deployment-1', {})
     expect(data.tags).toBeNull()
@@ -505,10 +484,8 @@ describe('DeploymentsEditor saves', () => {
   it('preserves null tags when saving another field', async () => {
     const data = { ...savedDeployment(), tags: null } as unknown as Deployment
     const wrapper = mountEditor(data)
-    await flushPromises()
-    wrapper
-      .findComponent({ name: 'DeploymentsFormBasicsSettings' })
-      .vm.$emit('update:name', 'Renamed')
+    await vi.runAllTimersAsync()
+    await wrapper.get('input[name="name"]').setValue('Renamed')
     await submit(wrapper)
 
     expect(deploymentsStore.update).toHaveBeenCalledWith('org-1', 'orbit-1', 'deployment-1', {
@@ -520,9 +497,8 @@ describe('DeploymentsEditor saves', () => {
   it('sends tags added to a deployment with null tags', async () => {
     const data = { ...savedDeployment(), tags: null } as unknown as Deployment
     const wrapper = mountEditor(data)
-    await flushPromises()
-    const basics = wrapper.findComponent({ name: 'DeploymentsFormBasicsSettings' })
-    basics.vm.$emit('update:tags', ['production'])
+    await vi.runAllTimersAsync()
+    wrapper.getComponent(LuiTagsInput).vm.$emit('update:modelValue', ['production'])
     await submit(wrapper)
 
     expect(deploymentsStore.update).toHaveBeenLastCalledWith('org-1', 'orbit-1', 'deployment-1', {
@@ -534,10 +510,9 @@ describe('DeploymentsEditor saves', () => {
   it('omits tags reverted to empty when the saved tags are null', async () => {
     const data = { ...savedDeployment(), tags: null } as unknown as Deployment
     const wrapper = mountEditor(data)
-    await flushPromises()
-    const basics = wrapper.findComponent({ name: 'DeploymentsFormBasicsSettings' })
-    basics.vm.$emit('update:tags', ['production'])
-    basics.vm.$emit('update:tags', [])
+    await vi.runAllTimersAsync()
+    wrapper.getComponent(LuiTagsInput).vm.$emit('update:modelValue', ['production'])
+    wrapper.getComponent(LuiTagsInput).vm.$emit('update:modelValue', [])
     await submit(wrapper)
     expect(deploymentsStore.update).toHaveBeenLastCalledWith('org-1', 'orbit-1', 'deployment-1', {})
     expect(data.tags).toBeNull()
@@ -546,11 +521,10 @@ describe('DeploymentsEditor saves', () => {
   it('sends changed description, tags, and monitoring without untouched fields', async () => {
     const data = savedDeployment()
     const wrapper = mountEditor(data)
-    await flushPromises()
-    const basics = wrapper.findComponent({ name: 'DeploymentsFormBasicsSettings' })
-    basics.vm.$emit('update:description', 'New description')
-    basics.vm.$emit('update:tags', ['production', 'updated'])
-    wrapper.findComponent({ name: 'ToggleSwitch' }).vm.$emit('update:modelValue', true)
+    await vi.runAllTimersAsync()
+    await wrapper.get('textarea[name="description"]').setValue('New description')
+    wrapper.getComponent(LuiTagsInput).vm.$emit('update:modelValue', ['production', 'updated'])
+    wrapper.findComponent({ name: 'LuiSwitch' }).vm.$emit('update:modelValue', true)
     await submit(wrapper)
     expect(deploymentsStore.update).toHaveBeenCalledWith('org-1', 'orbit-1', 'deployment-1', {
       description: 'New description',
@@ -562,7 +536,7 @@ describe('DeploymentsEditor saves', () => {
 
   it('shows saved secret bindings read-only with a hint on rotating the key', async () => {
     const wrapper = mountEditor(savedDeployment())
-    await flushPromises()
+    await vi.runAllTimersAsync()
     const selects = wrapper.findAllComponents({ name: 'SecretsSelect' })
     expect(selects.map((select) => select.props('modelValue'))).toEqual(['secret-1', 'secret-2'])
     expect(selects.every((select) => select.props('disabled') === true)).toBe(true)
@@ -571,11 +545,10 @@ describe('DeploymentsEditor saves', () => {
 
   it('omits fields changed back to their saved values', async () => {
     const wrapper = mountEditor(savedDeployment())
-    await flushPromises()
-    const basics = wrapper.findComponent({ name: 'DeploymentsFormBasicsSettings' })
-    basics.vm.$emit('update:name', 'Renamed')
-    basics.vm.$emit('update:name', 'Deployment')
-    basics.vm.$emit('update:tags', ['production'])
+    await vi.runAllTimersAsync()
+    await wrapper.get('input[name="name"]').setValue('Renamed')
+    await wrapper.get('input[name="name"]').setValue('Deployment')
+    wrapper.getComponent(LuiTagsInput).vm.$emit('update:modelValue', ['production'])
     await submit(wrapper)
     expect(deploymentsStore.update).toHaveBeenCalledWith('org-1', 'orbit-1', 'deployment-1', {})
   })
@@ -583,7 +556,7 @@ describe('DeploymentsEditor saves', () => {
   it('does not send an empty secret map for a deployment without secret fields', async () => {
     dynamicAttributes.getDynamicAttributes.mockReturnValue({ secrets: [] })
     const wrapper = mountEditor()
-    await flushPromises()
+    await vi.runAllTimersAsync()
     await submit(wrapper)
     expect(deploymentsStore.update).toHaveBeenCalledWith('org-1', 'orbit-1', 'deployment-1', {})
   })
@@ -597,17 +570,15 @@ describe('DeploymentsEditor saves', () => {
         }),
     )
     const wrapper = mountEditor(savedDeployment())
-    await flushPromises()
-    wrapper
-      .findComponent({ name: 'DeploymentsFormBasicsSettings' })
-      .vm.$emit('update:name', 'Renamed')
+    await vi.runAllTimersAsync()
+    await wrapper.get('input[name="name"]').setValue('Renamed')
     await submit(wrapper)
     expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
     await submit(wrapper)
     expect(deploymentsStore.update).toHaveBeenCalledTimes(1)
 
     fail(new Error('update failed'))
-    await flushPromises()
+    await vi.runAllTimersAsync()
     expect(saveButton(wrapper).attributes('disabled')).toBeUndefined()
     expect(wrapper.emitted('update:visible')).toBeUndefined()
     await submit(wrapper)
@@ -620,7 +591,7 @@ describe('DeploymentsEditor saves', () => {
 
 it('only exposes stop and delete actions when deletion is permitted', async () => {
   const wrapper = mountEditor()
-  await flushPromises()
+  await vi.runAllTimersAsync()
   expect(wrapper.text()).not.toContain('Stop deployment')
   await wrapper.setProps({ deleteAvailable: true })
   expect(wrapper.text()).toContain('Stop deployment')

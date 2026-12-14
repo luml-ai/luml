@@ -4,45 +4,37 @@
     <div class="fields">
       <div class="field">
         <label for="satelliteId" class="label required">Satellite</label>
-        <Select
+        <LuiSelect
           v-model="satelliteId"
           id="satelliteId"
           name="satelliteId"
           placeholder="Select satellite"
           fluid
-          :options="satellitesGroups"
-          option-label="name"
-          option-value="id"
-          option-disabled="disabled"
-          option-group-label="label"
-          option-group-children="items"
+          :options="satellitesOptions"
           :disabled="!selectedModel"
         >
           <template #option="{ option }">
             <div class="option">
               <div class="option-text">
-                {{ option.name }}
+                {{ option.label }}
               </div>
               <div class="option-icons">
-                <Rocket
-                  v-if="option.present_capabilities.includes('deploy')"
-                  :size="16"
-                  color="var(--p-icon-muted-color)"
-                ></Rocket>
+                <Rocket :size="16" color="var(--p-icon-muted-color)"></Rocket>
               </div>
-              <div v-if="option.errorMessage" class="option-message">
-                <Info :size="12" class="option-message-icon" /> {{ option.errorMessage }}
+              <div v-if="compatibilityErrors.get(option.value)" class="option-message">
+                <Info :size="12" class="option-message-icon" />
+                {{ compatibilityErrors.get(option.value) }}
               </div>
             </div>
           </template>
-        </Select>
+        </LuiSelect>
       </div>
       <div v-if="showMonitoringField" class="monitoring-field">
         <div class="monitoring-header">
           <label for="monitoringEnabled" class="label">Live monitoring</label>
-          <ToggleSwitch
+          <LuiSwitch
             v-model="monitoringEnabled"
-            inputId="monitoringEnabled"
+            id="monitoringEnabled"
             name="monitoringEnabled"
             data-testid="create-monitoring-toggle"
           />
@@ -69,51 +61,50 @@
       </div>
       <div v-if="fields?.length" class="custom-variables">
         <div class="custom-variables__content">
-          <FormField
+          <LuiField
+            v-slot="{ field: binding }"
             v-for="(field, index) in fields"
             :key="field.key"
-            :name="`satelliteFields.${index}.value`"
+            :name="`satelliteFields[${index}].value`"
             class="field"
           >
-            <label class="label" :class="{ required: field.required }">{{ field.label }}</label>
+            <label :for="binding.id" class="label" :class="{ required: field.required }">{{
+              field.label
+            }}</label>
             <template v-if="field.type === SatelliteFieldTypeEnum.boolean">
-              <ToggleButton
-                v-model="field.value as unknown as boolean"
-                size="small"
-                @change="updateFields"
-              ></ToggleButton>
+              <LuiToggleButton v-bind="binding" size="small" @update:model-value="updateFields">{{
+                binding.modelValue ? 'Yes' : 'No'
+              }}</LuiToggleButton>
             </template>
             <template v-else-if="field.type === SatelliteFieldTypeEnum.dropdown">
-              <Select
-                v-model="field.value"
+              <LuiSelect
+                v-bind="binding"
                 :options="field.values || []"
                 :required="field.required"
                 size="small"
-                option-label="label"
-                option-value="value"
                 placeholder="Select value"
-                @change="updateFields"
-              ></Select>
+                @update:model-value="updateFields"
+              ></LuiSelect>
             </template>
             <template v-else-if="field.type === SatelliteFieldTypeEnum.number">
-              <InputNumber
-                v-model="field.value as unknown as number"
+              <LuiNumberInput
+                v-bind="binding"
                 placeholder="Enter value"
                 size="small"
                 :required="field.required"
-                @change="updateFields"
-              ></InputNumber>
+                @update:model-value="updateFields"
+              ></LuiNumberInput>
             </template>
             <template v-else>
-              <InputText
-                v-model="field.value as string"
+              <LuiInput
+                v-bind="binding"
                 placeholder="Enter value"
                 size="small"
                 :required="field.required"
-                @change="updateFields"
-              ></InputText>
+                @update:model-value="updateFields"
+              ></LuiInput>
             </template>
-          </FormField>
+          </LuiField>
         </div>
       </div>
     </div>
@@ -121,7 +112,7 @@
 </template>
 
 <script setup lang="ts">
-import type { FieldInfo } from '../deployments.interfaces'
+import type { SatelliteFieldInfo } from '../deployments.interfaces'
 import type { ModelArtifact } from '@/lib/api/artifacts/interfaces'
 import {
   SatelliteFieldTypeEnum,
@@ -129,12 +120,19 @@ import {
   type SatelliteField,
 } from '@/lib/api/satellites/interfaces'
 import { getErrorMessage } from '@/helpers/helpers'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 import { useSatellitesStore } from '@/stores/satellites'
-import { Select, useToast, InputText, InputNumber, ToggleButton, ToggleSwitch } from 'primevue'
+import {
+  LuiField,
+  LuiSelect,
+  useToast,
+  LuiInput,
+  LuiNumberInput,
+  LuiToggleButton,
+  LuiSwitch,
+} from '@luml/lui'
 import { computed, nextTick, onBeforeMount, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { FormField } from '@primevue/forms'
 import { Rocket, Info } from '@lucide/vue'
 import { useSatelliteFields } from '@/hooks/satellites/useSatelliteFields'
 import { watch } from 'vue'
@@ -152,7 +150,7 @@ const toast = useToast()
 const { fields: fieldsForShowing, setFields } = useSatelliteFields()
 
 const satelliteId = defineModel<string | null>('satelliteId')
-const fields = defineModel<FieldInfo<string | number | boolean>[]>('fields')
+const fields = defineModel<SatelliteFieldInfo[]>('fields')
 const monitoringEnabled = defineModel<boolean>('monitoringEnabled')
 
 const ignoreWatch = ref(false)
@@ -196,43 +194,35 @@ const filteredSatellites = computed(() => {
 const satellitesOptions = computed(() => {
   const model = props.selectedModel
   if (!model) return []
-  return filteredSatellites.value.map((satellite) => {
-    const variantValid = !!satellite.capabilities.deploy?.supported_variants?.includes(
-      model.manifest.variant,
-    )
-    const supportedTagsEmpty = !satellite.capabilities.deploy?.supported_tags_combinations
-    const tagsSupported = !!satellite.capabilities.deploy?.supported_tags_combinations?.find(
-      (combination) => {
-        return combination.every((tag) => model.manifest.producer_tags.includes(tag))
-      },
-    )
-    const tagsValid = supportedTagsEmpty || tagsSupported
-    return {
-      ...satellite,
-      disabled: !variantValid || !tagsValid,
-      errorMessage: getSatelliteErrorMessage(variantValid, tagsValid),
-    }
-  })
+  return filteredSatellites.value
+    .map((satellite) => {
+      const variantValid = !!satellite.capabilities.deploy?.supported_variants?.includes(
+        model.manifest.variant,
+      )
+      const supportedTagsEmpty = !satellite.capabilities.deploy?.supported_tags_combinations
+      const tagsSupported = !!satellite.capabilities.deploy?.supported_tags_combinations?.find(
+        (combination) => {
+          return combination.every((tag) => model.manifest.producer_tags.includes(tag))
+        },
+      )
+      const tagsValid = supportedTagsEmpty || tagsSupported
+      return {
+        label: satellite.name,
+        value: satellite.id,
+        group: variantValid && tagsValid ? 'Available satellites' : 'Incompatible satellites',
+        disabled: !variantValid || !tagsValid,
+        errorMessage: getSatelliteErrorMessage(variantValid, tagsValid),
+      }
+    })
+    .sort((a, b) => Number(a.disabled) - Number(b.disabled))
 })
 
-const satellitesGroups = computed(() => {
-  const disabled = satellitesOptions.value.filter((satellite) => satellite.disabled)
-  const enabled = satellitesOptions.value.filter((satellite) => !satellite.disabled)
-  const groups = []
-  if (enabled.length > 0) {
-    groups.push({
-      label: 'Available satellites',
-      items: enabled,
-    })
-  }
-  if (disabled.length > 0) {
-    groups.push({
-      label: 'Incompatible satellites',
-      items: disabled,
-    })
-  }
-  return groups
-})
+const compatibilityErrors = computed(
+  () =>
+    new Map<string | number, string | null>(
+      satellitesOptions.value.map(({ value, errorMessage }) => [value, errorMessage]),
+    ),
+)
 
 function getSatelliteErrorMessage(variantValid: boolean, tagsValid: boolean) {
   if (!variantValid) return 'The satellite does not support this model variant'
@@ -349,15 +339,6 @@ onBeforeMount(() => {
   display: flex;
   flex-direction: column;
   gap: 7px;
-}
-
-.textarea {
-  resize: none;
-  height: 72px;
-}
-
-:deep(.p-disabled .p-select-dropdown) {
-  display: none;
 }
 
 .custom-variables {

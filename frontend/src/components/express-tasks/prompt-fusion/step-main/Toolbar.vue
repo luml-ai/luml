@@ -2,71 +2,76 @@
   <div class="toolbar">
     <div class="toolbar-body">
       <div class="toolbar-zoom">
-        <d-button
+        <LuiButton
           class="smallest-button"
           variant="text"
           severity="secondary"
           size="small"
+          aria-label="Zoom out"
           @click="zoomOutFunction()"
         >
           <template #icon>
             <zoom-out :size="14" />
           </template>
-        </d-button>
+        </LuiButton>
         <div class="toolbar-zoom-value">
           <input v-model="zoomValue" type="number" class="toolbar-zoom-input" @input="changeZoom" />
           <span class="toolbar-zoom-value">%</span>
         </div>
-        <d-button
+        <LuiButton
           class="smallest-button"
           variant="text"
           severity="secondary"
           size="small"
+          aria-label="Zoom in"
           @click="zoomInFunction()"
         >
           <template #icon>
             <zoom-in :size="14" />
           </template>
-        </d-button>
+        </LuiButton>
       </div>
       <div class="pointers">
-        <d-button
+        <LuiButton
           class="small-button"
           variant="text"
           :severity="cursorMode === 'hand' ? 'primary' : 'secondary'"
           size="small"
+          aria-label="Pan"
           @click="cursorMode = 'hand'"
         >
           <template #icon>
             <pointer :size="14" />
           </template>
-        </d-button>
-        <d-button
+        </LuiButton>
+        <LuiButton
           class="small-button"
           variant="text"
           :severity="cursorMode === 'pointer' ? 'primary' : 'secondary'"
           size="small"
+          aria-label="Select"
           @click="cursorMode = 'pointer'"
         >
           <template #icon>
             <mouse-pointer-2 :size="14" />
           </template>
-        </d-button>
+        </LuiButton>
       </div>
-      <d-divider layout="vertical" class="divider" />
-      <d-button
+      <span class="divider" />
+      <LuiButton
         ref="toggleMenuButton"
         v-tooltip.top="'Add card'"
         class="small-button"
         variant="text"
         severity="secondary"
         size="small"
+        aria-label="Add card"
         @click="toggleMenu"
       >
         <template #icon>
           <circle-plus :size="14" />
         </template>
-      </d-button>
+      </LuiButton>
     </div>
     <on-click-outside
       v-if="isMenuOpen"
@@ -82,7 +87,7 @@
         />
         <span>Gate</span>
       </button>
-      <d-divider :style="{ margin: '2px 0' }" />
+      <hr :style="{ margin: '2px 0' }" />
       <button class="menu-item" @click.stop="addNode(NodeTypeEnum.processor)">
         <component :is="PROMPT_NODES_ICONS.cpu" :size="14" color="var(--p-badge-warn-background)" />
         <span>Processor</span>
@@ -92,8 +97,7 @@
 </template>
 
 <script setup lang="ts">
-import DButton from 'primevue/button'
-import DDivider from 'primevue/divider'
+import { LuiButton } from '@luml/lui'
 import { ZoomIn, ZoomOut, Pointer, MousePointer2, CirclePlus } from '@lucide/vue'
 import { useVueFlow } from '@vue-flow/core'
 import { computed, ref, watch } from 'vue'
@@ -152,6 +156,11 @@ watch(
 </script>
 
 <style scoped>
+hr {
+  border: none;
+  border-top: 1px solid var(--p-divider-border-color);
+}
+
 .toolbar {
   position: absolute;
   bottom: -15px;
@@ -196,6 +205,8 @@ watch(
   height: auto;
 }
 .divider {
+  align-self: stretch;
+  border-left: 1px solid var(--p-divider-border-color);
   margin: 0 4px;
 }
 .toolbar-zoom-input {

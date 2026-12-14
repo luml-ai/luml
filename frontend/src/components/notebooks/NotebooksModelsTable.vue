@@ -1,56 +1,37 @@
 <template>
-  <DataTable :value="files">
-    <template #empty> No models added yet. </template>
-    <Column field="name" header="Model name"></Column>
-    <Column field="size" header="Size">
-      <template #body="slotProps">
-        <div>
-          {{ getSizeText(slotProps.data.size) }}
-        </div>
-      </template>
-    </Column>
-    <Column field="created" header="Created">
-      <template #body="slotProps">
-        <div>
-          {{ new Date(slotProps.data.created).toLocaleString() }}
-        </div>
-      </template>
-    </Column>
-    <Column style="width: 70px">
-      <template #body="$slot">
-        <NotebooksModelAction :file="$slot.data"></NotebooksModelAction>
-      </template>
-    </Column>
-  </DataTable>
+  <table>
+    <thead>
+      <tr>
+        <th>Model name</th>
+        <th>Size</th>
+        <th>Created</th>
+        <th style="width: 70px"></th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr v-if="!files.length">
+        <td colspan="4" class="empty">No models added yet.</td>
+      </tr>
+      <tr v-for="file in files" :key="file.path">
+        <td>{{ file.name }}</td>
+        <td class="model-size">{{ getSizeText(file.size) }}</td>
+        <td>{{ new Date(file.created).toLocaleString() }}</td>
+        <td><NotebooksModelAction :file="file" /></td>
+      </tr>
+    </tbody>
+  </table>
 </template>
 
 <script setup lang="ts">
-import { DataTable, Column } from 'primevue'
+import type { LumlFile } from '@/lib/databases/database.interfaces'
 import { getSizeText } from '@/helpers/helpers'
 import NotebooksModelAction from './NotebooksModelAction.vue'
 
-type Props = {
-  files: unknown[]
-}
-
-defineProps<Props>()
+defineProps<{ files: LumlFile[] }>()
 </script>
 
-<style>
-.notebooks-table tr.p-datatable-row-expansion td {
-  padding: 16px 16px 16px 57px;
-}
-
-.notebooks-table .p-datatable-row-expansion tr {
-  background-color: var(--p-datatable-header-cell-background);
-}
-
-.notebooks-table .p-datatable-row-expansion tr td {
-  padding: 12px 16px;
-  background-color: var(--p-datatable-header-cell-background);
-}
-
-.notebooks-table tr.p-datatable-row-expansion .p-datatable-empty-message td {
+<style scoped>
+td.empty {
   padding: 20px 16px;
   border: none;
 }

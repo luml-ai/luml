@@ -13,15 +13,15 @@
 </template>
 
 <script setup lang="ts">
+import { useToast } from '@luml/lui'
 import type { PromptNode } from '../interfaces'
 import { onBeforeMount, onBeforeUnmount, ref } from 'vue'
-import { useToast } from 'primevue'
 import { useVueFlow, type GraphNode } from '@vue-flow/core'
 import { promptFusionService } from '@/lib/promt-fusion/PromptFusionService'
 import { DataProcessingWorker } from '@/lib/data-processing/DataProcessingWorker'
 import { useRouteLeaveConfirm } from '@/hooks/useRouteLeaveConfirm'
-import { leavePageConfirmOptions } from '@/lib/primevue/data/confirm'
-import { trainingErrorToast } from '@/lib/primevue/data/toasts'
+import { leavePageConfirmOptions } from '@/constants/confirm'
+import { trainingErrorToast } from '@/constants/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import PresentationArea from '@/components/express-tasks/prompt-fusion/step-main/PresentationArea.vue'
 import Sidebar from '@/components/express-tasks/prompt-fusion/step-main/sidebar/index.vue'

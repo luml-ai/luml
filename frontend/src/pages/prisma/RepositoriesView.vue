@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, inject, type Ref } from 'vue'
-import { useConfirm } from 'primevue'
+import { useConfirm } from '@luml/lui'
 import { api } from '@/lib/api'
 import { usePrismaStore } from '@/stores/prisma'
-import { deleteRepositoryConfirmOptions } from '@/lib/primevue/data/confirm'
+import { deleteRepositoryConfirmOptions } from '@/constants/confirm'
 import RepositoryCard from '@/components/prisma/RepositoryCard.vue'
 
 const store = usePrismaStore()

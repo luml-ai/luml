@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Button, Tag, Dialog, Message } from 'primevue'
+import { LuiButton, LuiTag, LuiDialog, LuiMessage } from '@luml/lui'
 import { ArrowLeft, Play, X, GitMerge, RefreshCw } from '@lucide/vue'
 import { api } from '@/lib/api'
 import { usePrismaStore } from '@/stores/prisma'
@@ -144,14 +144,14 @@ onUnmounted(() => {
   <div class="run-detail-view">
     <div class="detail-content">
       <div class="content-header">
-        <Button variant="text" severity="secondary" @click="goBack">
+        <LuiButton variant="text" severity="secondary" @click="goBack">
           <template #icon><ArrowLeft :size="16" /></template>
-        </Button>
+        </LuiButton>
         <template v-if="store.selectedRun">
           <div class="header-info">
             <div class="header-info-top">
               <span class="content-title">{{ store.selectedRun.name }}</span>
-              <Tag
+              <LuiTag
                 :value="store.selectedRun.status"
                 :severity="statusSeverity(store.selectedRun.status)"
               />
@@ -161,46 +161,51 @@ onUnmounted(() => {
               store.selectedRun.objective
             }}</span>
           </div>
-          <Button
+          <LuiButton
             v-if="store.selectedRun.status === 'pending'"
             severity="success"
             @click="onStartRun"
           >
             <Play :size="14" />
             <span>Start</span>
-          </Button>
-          <Button
+          </LuiButton>
+          <LuiButton
             v-if="store.selectedRun.status === 'running'"
             severity="warn"
             @click="onCancelRun"
           >
             <X :size="14" />
             <span>Cancel</span>
-          </Button>
-          <Button v-if="canMerge" severity="success" @click="showMergeDialog = true">
+          </LuiButton>
+          <LuiButton v-if="canMerge" severity="success" @click="showMergeDialog = true">
             <GitMerge :size="14" />
             <span>Merge</span>
-          </Button>
+          </LuiButton>
         </template>
       </div>
 
       <div v-if="uploadFlow.worktreesPendingMessage.value" class="upload-banner">
-        <Message severity="info" :closable="false">
+        <LuiMessage severity="info" :closable="false">
           {{ uploadFlow.worktreesPendingMessage.value }}
-        </Message>
+        </LuiMessage>
       </div>
       <div
         v-for="entry in uploadFlow.failedUploads.value"
         :key="entry.uploadId"
         class="upload-banner"
       >
-        <Message severity="error" :closable="false">
+        <LuiMessage severity="error" :closable="false">
           <span>Upload failed for node {{ entry.nodeId }}: {{ entry.error }}</span>
-          <Button size="small" severity="secondary" text @click="onRetryUpload(entry.uploadId)">
+          <LuiButton
+            size="small"
+            severity="secondary"
+            variant="text"
+            @click="onRetryUpload(entry.uploadId)"
+          >
             <RefreshCw :size="12" />
             <span>Retry</span>
-          </Button>
-        </Message>
+          </LuiButton>
+        </LuiMessage>
       </div>
 
       <div class="graph-area">
@@ -232,24 +237,17 @@ onUnmounted(() => {
       @merged="onMerged"
     />
 
-    <Dialog
+    <LuiDialog
       :visible="showTerminal"
       :header="terminalLabel"
       :draggable="true"
       :modal="false"
-      :style="{ width: '960px', height: '580px' }"
-      :content-style="{
-        padding: 0,
-        display: 'flex',
-        flexDirection: 'column',
-        flex: 1,
-        overflow: 'hidden',
-      }"
-      class="terminal-dialog"
-      position="bottom"
+      class="prisma-terminal-dialog"
+      flush
       @update:visible="!$event && closeTerminal()"
     >
       <TerminalPanel
+        class="dialog-terminal"
         v-if="terminalSessionId"
         :session-id="terminalSessionId"
         :node-id="store.selectedNode?.id"
@@ -257,7 +255,7 @@ onUnmounted(() => {
         :task-name="terminalLabel"
         :readonly="terminalReadonly"
       />
-    </Dialog>
+    </LuiDialog>
   </div>
 </template>
 
@@ -337,12 +335,6 @@ onUnmounted(() => {
 .upload-banner {
   padding: 0 16px;
   flex-shrink: 0;
-}
-
-.upload-banner :deep(.p-message) {
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 
 .graph-loading {

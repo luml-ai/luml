@@ -8,37 +8,39 @@
         @zoom-change="zoomTo"
       />
       <div class="pointers">
-        <Button
+        <LuiButton
           class="small-button"
           variant="text"
           :severity="cursorMode === 'hand' ? 'primary' : 'secondary'"
           size="small"
+          aria-label="Pan"
           @click="cursorMode = 'hand'"
         >
           <template #icon>
             <Pointer :size="14" />
           </template>
-        </Button>
-        <Button
+        </LuiButton>
+        <LuiButton
           class="small-button"
           variant="text"
           :severity="cursorMode === 'pointer' ? 'primary' : 'secondary'"
           size="small"
+          aria-label="Select"
           @click="cursorMode = 'pointer'"
         >
           <template #icon>
             <MousePointer2 :size="14" />
           </template>
-        </Button>
+        </LuiButton>
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { LuiButton } from '@luml/lui'
 import { useVueFlow } from '@vue-flow/core'
 import { computed, ref, watch } from 'vue'
-import { Button } from 'primevue'
 import { MousePointer2, Pointer } from '@lucide/vue'
 import UiZoom from '@/components/ui/UiZoom.vue'
 

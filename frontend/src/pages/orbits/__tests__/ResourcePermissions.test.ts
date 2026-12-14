@@ -71,16 +71,11 @@ vi.mock('@/stores/deployments', () => ({ useDeploymentsStore: () => deployments 
 vi.mock('@/stores/satellites', () => ({ useSatellitesStore: () => satellites }))
 vi.mock('@/stores/orbit-secrets', () => ({ useSecretsStore: () => secrets }))
 vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => ({ push: vi.fn() }) }))
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
-  useToast: () => ({ add: vi.fn() }),
-  useConfirm: () => ({ require: vi.fn() }),
-}))
 
 const buttonStub = { props: ['label'], template: '<button>{{ label }}</button>' }
 const global = {
   plugins: [LuiServices],
-  stubs: { Button: buttonStub, LuiButton: buttonStub },
+  stubs: { LuiButton: buttonStub },
 }
 const trackProps = {
   id: 'track',
@@ -111,7 +106,7 @@ describe('track actions', () => {
     'hides linking without permissions to create an entry and select artifacts: %j',
     async (permissions) => {
       orbit.getCurrentOrbitPermissions = permissions
-      const wrapper = shallowMount(TrackPage)
+      const wrapper = shallowMount(TrackPage, { global })
       await flushPromises()
       expect(wrapper.find('.link-artifact-btn').exists()).toBe(false)
       expect(wrapper.findComponent(LinkArtifactCreator).exists()).toBe(false)
@@ -119,7 +114,7 @@ describe('track actions', () => {
   )
 
   it('reacts to link permissions and preserves the link action', async () => {
-    const wrapper = shallowMount(TrackPage)
+    const wrapper = shallowMount(TrackPage, { global })
     await flushPromises()
     orbit.getCurrentOrbitPermissions = { track: [P.create], artifact: [P.list] }
     await nextTick()
@@ -155,7 +150,7 @@ describe('resource creation controls', () => {
     const deploymentView = shallowMount(OrbitDeploymentsView, { global })
     const satelliteView = shallowMount(OrbitSatellitesView, { global })
     await flushPromises()
-    expect(deploymentView.find('button').exists()).toBe(true) // navigation tabs remain available
+    expect(deploymentView.findComponent({ name: 'LuiTabs' }).exists()).toBe(true)
     expect(deploymentView.text()).not.toContain('Create deployment')
     expect(deploymentView.findComponent(UiCardAdd).exists()).toBe(false)
     expect(deploymentView.findComponent(DeploymentsCreateModal).exists()).toBe(false)
@@ -306,12 +301,12 @@ describe('resource edit controls', () => {
       props: { data },
       global: { directives: { tooltip: () => undefined } },
     })
-    expect(wrapper.findComponent({ name: 'Button' }).exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'LuiMenu' }).exists()).toBe(false)
     expect(wrapper.findComponent(SatellitesEditModal).exists()).toBe(false)
     expect(wrapper.findComponent(SatellitesApiKeyModal).exists()).toBe(false)
     orbit.getCurrentOrbitPermissions = { satellite: [P.update] }
     await nextTick()
-    expect(wrapper.findComponent({ name: 'Button' }).exists()).toBe(true)
+    expect(wrapper.findComponent({ name: 'LuiMenu' }).exists()).toBe(true)
     expect(wrapper.findComponent(SatellitesEditModal).exists()).toBe(true)
     expect(wrapper.findComponent(SatellitesApiKeyModal).exists()).toBe(true)
     orbit.getCurrentOrbitPermissions = { satellite: [P.read] }

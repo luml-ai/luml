@@ -13,9 +13,5 @@ export const useArtifactsTags = () => {
     tags.value = collectionDetails.artifacts_tags
   }
 
-  function getTagsByQuery(query: string) {
-    return [query, ...tags.value.filter((tag) => tag.toLowerCase().includes(query.toLowerCase()))]
-  }
-
-  return { loadTags, getTagsByQuery }
+  return { loadTags, tags }
 }

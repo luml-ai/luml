@@ -5,7 +5,7 @@
       <h1 class="page-header__title">Satellites</h1>
     </div>
 
-    <d-button
+    <LuiButton
       v-if="canCreateSatellite"
       label="Add satellite"
       @click="satellitesStore.showCreator()"
@@ -13,11 +13,11 @@
       <template #icon>
         <Plus :size="14" />
       </template>
-    </d-button>
+    </LuiButton>
   </div>
 
   <div v-if="loading" class="loading-container">
-    <Skeleton v-for="i in 3" :key="i" style="height: 146.5px" />
+    <LuiSkeleton v-for="i in 3" :key="i" style="height: 146.5px" />
   </div>
 
   <template v-else>
@@ -54,7 +54,6 @@
 </template>
 
 <script setup lang="ts">
-import DButton from 'primevue/button'
 import type { CreateSatelliteResponse } from '@/lib/api/satellites/interfaces'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -62,8 +61,8 @@ import { useSatellitesStore } from '@/stores/satellites'
 import { useOrbitsStore } from '@/stores/orbits'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import { useAuthStore } from '@/stores/auth'
-import { Skeleton, useToast } from 'primevue'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { LuiButton, LuiSkeleton, useToast } from '@luml/lui'
+import { simpleErrorToast } from '@/constants/toasts'
 import SatellitesCreateModal from '@/components/satellites/SatellitesCreateModal.vue'
 import UiCardAdd from '@/components/ui/UiCardAdd.vue'
 import SatellitesApiKeyModal from '@/components/satellites/SatellitesApiKeyModal.vue'

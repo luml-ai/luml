@@ -26,7 +26,8 @@ vi.mock('@/lib/analytics/AnalyticsService', () => ({
   AnalyticsService: { track: vi.fn() },
   AnalyticsTrackKeysEnum: {},
 }))
-vi.mock('primevue', () => ({
+vi.mock('@luml/lui', async (original) => ({
+  ...(await original<typeof import('@luml/lui')>()),
   useToast: () => ({ add: mocks.toast }),
   useConfirm: () => ({ require: mocks.confirm }),
 }))
@@ -39,7 +40,7 @@ async function openOptimization() {
     global: {
       stubs: {
         teleport: true,
-        Button: {
+        LuiButton: {
           props: ['label'],
           emits: ['click'],
           template: '<button @click="$emit(\'click\')">{{ label }}<slot /></button>',

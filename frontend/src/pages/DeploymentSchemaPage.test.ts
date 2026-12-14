@@ -1,6 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import PrimeVue from 'primevue/config'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import type { Deployment } from '@/lib/api/deployments/interfaces'
 import DeploymentSchemaPage from './DeploymentSchemaPage.vue'
@@ -28,7 +27,7 @@ vi.mock('@/stores/satellites', () => ({
   useSatellitesStore: () => satellitesStore,
 }))
 
-vi.mock('primevue', async (importOriginal) => {
+vi.mock('@luml/lui', async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>
   return { ...actual, useToast: () => ({ add: vi.fn() }) }
 })
@@ -58,7 +57,7 @@ function mountPage() {
   })
   return mount(DeploymentSchemaPage, {
     global: {
-      plugins: [router, PrimeVue],
+      plugins: [router],
       stubs: {
         OpenApi: {
           props: ['content', 'serverUrl'],

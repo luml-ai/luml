@@ -1,5 +1,5 @@
 <template>
-  <d-dialog
+  <LuiDialog
     :visible="modelValue"
     modal
     style="width: 100%; max-width: 597px"
@@ -14,7 +14,7 @@
         <label :for="setting.id" class="label" :class="{ required: setting.required }">{{
           setting.label
         }}</label>
-        <d-input-text
+        <LuiInput
           :id="setting.id"
           v-model="setting.value"
           :placeholder="setting.placeholder"
@@ -23,20 +23,17 @@
       </div>
     </div>
     <div class="save-key">
-      <d-checkbox v-model="saveApiKey" inputId="saveKey" class="checkbox" binary />
+      <LuiCheckbox v-model="saveApiKey" id="saveKey" class="checkbox" />
       <label for="saveKey" class="label">Allow storing API key in browser's local storage</label>
     </div>
     <template #footer>
-      <d-button label="Save" @click="onSave" />
+      <LuiButton label="Save" @click="onSave" />
     </template>
-  </d-dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
-import DButton from 'primevue/button'
-import DCheckbox from 'primevue/checkbox'
-import DDialog from 'primevue/dialog'
-import DInputText from 'primevue/inputtext'
+import { LuiButton, LuiCheckbox, LuiDialog, LuiInput } from '@luml/lui'
 import type { ProviderSetting } from '@/lib/promt-fusion/prompt-fusion.interfaces'
 import { ref, watch } from 'vue'
 import {

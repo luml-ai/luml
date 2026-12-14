@@ -26,32 +26,33 @@
         />
       </div>
     </div>
-    <d-button
-      v-if="menuItems.length"
-      severity="secondary"
-      rounded
-      variant="text"
-      aria-haspopup="true"
-      aria-controls="overlay_menu"
-      :data-testid="`forecast-menu-${column}`"
-      :style="{ width: '30px', height: '31px' }"
-      @click="toggleMenu"
-    >
-      <template #icon>
-        <EllipsisVertical :size="14" />
+    <LuiMenu :model="menuItems">
+      <template #trigger>
+        <LuiButton
+          severity="secondary"
+          rounded
+          variant="text"
+          :aria-label="'Options for ' + column"
+          :data-testid="`forecast-menu-${column}`"
+          style="width: 30px; height: 31px"
+        >
+          <template #icon><EllipsisVertical :size="14" /></template>
+        </LuiButton>
       </template>
-    </d-button>
-    <Menu ref="menu" :model="menuItems" :popup="true">
-      <template #itemicon="{ item }">
-        <component :is="item.iconComponent" width="14" height="14" :color="item.iconColor" />
+      <template #item="{ item }">
+        <component
+          :is="item.icon"
+          :size="14"
+          :color="item.icon === Target ? TARGET_COLOR : DATE_COLOR"
+        />
+        {{ item.label }}
       </template>
-    </Menu>
+    </LuiMenu>
   </div>
 </template>
 
 <script setup lang="ts">
-import DButton from 'primevue/button'
-import type { MenuItem } from 'primevue/menuitem'
+import { LuiButton, LuiMenu, type MenuItem } from '@luml/lui'
 import {
   CalendarCheck,
   CalendarClock,
@@ -62,8 +63,7 @@ import {
   Layers,
   Target,
 } from '@lucide/vue'
-import { Menu } from 'primevue'
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import type { ColumnType } from '@/hooks/useDataTable'
 import type { ForecastColumnRole } from '@/hooks/useForecastSetup'
 import { cutStringOnMiddle } from '@/helpers/helpers'
@@ -86,8 +86,6 @@ const emit = defineEmits<Emits>()
 const DATE_COLOR = 'var(--p-primary-color)'
 const TARGET_COLOR = 'var(--p-message-error-color)'
 const AUX_COLOR = 'var(--p-primary-color)'
-
-const menu = ref()
 
 const roleBadge = computed(() => {
   switch (props.role) {
@@ -119,42 +117,36 @@ const menuItems = computed<MenuItem[]>(() => {
   if (role === 'date') {
     items.push({
       label: 'Set as target',
-      iconComponent: Target,
-      iconColor: TARGET_COLOR,
+      icon: Target,
       command: () => emit('setTarget', props.column),
     })
   } else if (role === 'target') {
     items.push({
       label: 'Set as date column',
-      iconComponent: CalendarCheck,
-      iconColor: DATE_COLOR,
+      icon: CalendarCheck,
       command: () => emit('setDate', props.column),
     })
   } else {
     items.push({
       label: 'Set as date column',
-      iconComponent: CalendarCheck,
-      iconColor: DATE_COLOR,
+      icon: CalendarCheck,
       command: () => emit('setDate', props.column),
     })
     items.push({
       label: 'Set as target',
-      iconComponent: Target,
-      iconColor: TARGET_COLOR,
+      icon: Target,
       command: () => emit('setTarget', props.column),
     })
     items.push({
       label: role === null ? 'Set as auxiliary' : 'Remove auxiliary',
-      iconComponent: Layers,
-      iconColor: AUX_COLOR,
+      icon: Layers,
       command: () => emit('toggleAux', props.column),
     })
   }
   if (role === 'aux' || role === 'known_future') {
     items.push({
       label: role === 'aux' ? 'Mark as known-future' : 'Unmark known-future',
-      iconComponent: CalendarClock,
-      iconColor: AUX_COLOR,
+      icon: CalendarClock,
       command: () => emit('toggleKnownFuture', props.column),
     })
   }
@@ -167,10 +159,6 @@ const currentColumnTypeIcon = computed(() => {
   else if (props.columnType === 'date') return CalendarFold
   else return CaseUpper
 })
-
-function toggleMenu(event: Event) {
-  menu.value.toggle(event)
-}
 </script>
 
 <style scoped>

@@ -1,6 +1,5 @@
 import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import PrimeVue from 'primevue/config'
 import ProviderSettings from './ProviderSettings.vue'
 import { LocalStorageService } from '@/utils/services/LocalStorageService'
 import { getProviders, loadProviders } from '@/lib/promt-fusion/prompt-fusion.data'
@@ -26,8 +25,7 @@ function mountSettings() {
       ],
     },
     global: {
-      plugins: [PrimeVue],
-      stubs: { Dialog: { template: '<div><slot /><slot name="footer" /></div>' } },
+      stubs: { LuiDialog: { template: '<div><slot /><slot name="footer" /></div>' } },
     },
   })
 }
@@ -44,7 +42,7 @@ describe('provider API key storage', () => {
       ollama: { apiKey: 'another-test-key', apiBase: 'http://localhost:11434' },
     })
     const wrapper = mountSettings()
-    await wrapper.get('input[type="checkbox"]').setValue(false)
+    await wrapper.get('[role="checkbox"]').trigger('click')
 
     expect(LocalStorageService.get('providersSettings')).toEqual({
       saveApiKeys: false,
@@ -54,12 +52,12 @@ describe('provider API key storage', () => {
     expect(wrapper.get<HTMLInputElement>('input[type="text"]').element.value).toBe(
       'test-memory-key',
     )
-    await wrapper.get('button').trigger('click')
+    await wrapper.get('button:not([role="checkbox"])').trigger('click')
     expect(wrapper.emitted('save')?.[0][0]).toEqual([
       expect.objectContaining({ id: 'apiKey', value: 'test-memory-key' }),
     ])
 
-    await wrapper.get('input[type="checkbox"]').setValue(true)
+    await wrapper.get('[role="checkbox"]').trigger('click')
     expect(LocalStorageService.get('providersSettings')?.openAi?.apiKey).toBeUndefined()
   })
 

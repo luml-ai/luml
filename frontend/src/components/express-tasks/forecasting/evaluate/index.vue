@@ -3,17 +3,17 @@
     <header class="header">
       <h1 class="title">Model Evaluation Dashboard</h1>
       <div class="buttons">
-        <SplitButton
+        <LuiSplitButton
           label="export"
           severity="secondary"
           data-testid="export-model"
           :model="EXPORT_ITEMS"
           @click="onDownloadClick"
         />
-        <d-button data-testid="exit" @click="finishConfirm">
+        <LuiButton data-testid="exit" @click="finishConfirm">
           <span>exit</span>
           <log-out width="14" height="14" />
-        </d-button>
+        </LuiButton>
       </div>
     </header>
 
@@ -97,12 +97,10 @@
         <div class="controls">
           <label class="field">
             <span class="label">Forecast up to</span>
-            <date-picker
+            <LuiDatePicker
               v-model="endDate"
               :min-date="lastHistoryDate ?? undefined"
               date-format="yy-mm-dd"
-              placeholder="Select end date"
-              show-icon
               fluid
               data-testid="reforecast-date"
             />
@@ -119,21 +117,21 @@
         />
 
         <div class="reforecast-actions">
-          <d-button
+          <LuiButton
             :disabled="!canForecast || isForecasting"
             data-testid="run-forecast"
             @click="runForecast"
           >
             Forecast
-          </d-button>
-          <d-button
+          </LuiButton>
+          <LuiButton
             severity="secondary"
             :disabled="!displayRecords.length"
             data-testid="download-predictions"
             @click="downloadPredictions"
           >
             Download predictions
-          </d-button>
+          </LuiButton>
         </div>
         <p v-if="isForecasting" class="forecast-status" data-testid="forecast-status">
           generating forecast…
@@ -150,11 +148,9 @@
 </template>
 
 <script setup lang="ts">
-import DButton from 'primevue/button'
+import { LuiButton, LuiDatePicker, LuiSplitButton } from '@luml/lui'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import DatePicker from 'primevue/datepicker'
-import { SplitButton } from 'primevue'
 import { LogOut } from '@lucide/vue'
 import ForecastChart from './ForecastChart.vue'
 import FutureValuesEditor from './FutureValuesEditor.vue'

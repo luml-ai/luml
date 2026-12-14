@@ -10,7 +10,10 @@ const { toastAdd, getDataForTraining } = vi.hoisted(() => ({
   getDataForTraining: vi.fn(),
 }))
 
-vi.mock('primevue', () => ({ useToast: () => ({ add: toastAdd }) }))
+vi.mock('@luml/lui', async (original) => ({
+  ...(await original<typeof import('@luml/lui')>()),
+  useToast: () => ({ add: toastAdd }),
+}))
 vi.mock('@/hooks/useDataTable', async () => {
   const { ref } = await import('vue')
   return {
@@ -30,7 +33,7 @@ const mountPredictFile = (predictCallback: () => Promise<unknown>) =>
     global: {
       stubs: {
         FileInput: true,
-        Button: {
+        LuiButton: {
           props: ['label', 'disabled'],
           template: '<button :disabled="disabled">{{ label }}</button>',
         },

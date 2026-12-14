@@ -16,8 +16,8 @@ vi.mock('@/hooks/useCollectionsList', () => ({
     collectionsList: ref([{ id: 'c1', name: 'Collection' }]),
   }),
 }))
-vi.mock('primevue', async (original) => ({
-  ...(await original<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (original) => ({
+  ...(await original<typeof import('@luml/lui')>()),
   useToast: () => ({ add: vi.fn() }),
 }))
 afterEach(() => vi.useRealTimers())
@@ -28,9 +28,9 @@ describe('upload collection selection', () => {
       props: { modelValue: 'c1', orbitId: 'orb', organizationId: 'org' },
     })
     expect(wrapper.get('label').attributes('for')).toBe('collection')
-    expect(wrapper.getComponent({ name: 'Select' }).attributes('input-id')).toBe('collection')
+    expect(wrapper.getComponent({ name: 'LuiSelect' }).attributes('id')).toBe('collection')
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
-    wrapper.getComponent({ name: 'Select' }).vm.$emit('filter', { value: 'Co' })
+    wrapper.getComponent({ name: 'LuiSelect' }).vm.$emit('search', 'Co')
     await vi.advanceTimersByTimeAsync(600)
     await flushPromises()
     expect(hooks.setSearchQuery).toHaveBeenLastCalledWith('Co')

@@ -4,17 +4,18 @@
     <header class="field-header">
       <h4 class="field-type">condition {{ index }}</h4>
       <div class="field-actives">
-        <d-button
+        <LuiButton
           severity="secondary"
           rounded
           variant="text"
           class="filed-actives-button"
+          aria-label="Delete condition"
           @click="onTrashClick"
         >
           <template #icon>
             <trash width="14" height="14" />
           </template>
-        </d-button>
+        </LuiButton>
       </div>
     </header>
     <CustomTextarea
@@ -30,7 +31,7 @@
 </template>
 
 <script setup lang="ts">
-import DButton from 'primevue/button'
+import { LuiButton } from '@luml/lui'
 import type { NodeField } from '../../interfaces'
 import { Trash } from '@lucide/vue'
 import CustomTextarea from '@/components/ui/CustomTextarea.vue'
@@ -72,7 +73,7 @@ function onTrashClick() {
   gap: 8px;
   align-items: center;
 }
-.p-button.filed-actives-button {
+.filed-actives-button {
   width: 16px;
   height: 16px;
   padding: 0;

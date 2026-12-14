@@ -1,5 +1,5 @@
 <template>
-  <d-button
+  <LuiButton
     ref="mainButton"
     severity="secondary"
     :disabled="disabled"
@@ -7,7 +7,7 @@
   >
     <span>Optimization</span>
     <sliders-horizontal :size="14" />
-  </d-button>
+  </LuiButton>
   <Transition>
     <Teleport to="body">
       <div
@@ -22,8 +22,9 @@
               <sliders-horizontal :size="20" color="var(--p-badge-secondary-color)" />
               Optimization settings
             </h2>
-            <d-button
+            <LuiButton
               severity="secondary"
+              aria-label="Close settings"
               rounded
               variant="text"
               @click="promptFusionService.changeOptimizationState(false)"
@@ -31,7 +32,7 @@
               <template #icon>
                 <x width="16" height="16" color="var(--p-button-text-secondary-color)" />
               </template>
-            </d-button>
+            </LuiButton>
           </header>
           <div class="body">
             <div class="description">
@@ -65,8 +66,8 @@
           </div>
           <footer class="footer">
             <div class="footer">
-              <d-button as="a" label="Need help?" :href="helpLink" target="_blank" variant="text" />
-              <d-button
+              <LuiButton label="Need help?" :href="helpLink" target="_blank" variant="text" />
+              <LuiButton
                 label="Run optimization"
                 severity="secondary"
                 @click="onRunOptimizationClick"
@@ -80,16 +81,15 @@
 </template>
 
 <script setup lang="ts">
-import DButton from 'primevue/button'
+import { LuiButton, useConfirm, useToast } from '@luml/lui'
 import { getErrorMessage } from '@/helpers/helpers'
 import { computed, onBeforeMount, onBeforeUnmount, ref, watch } from 'vue'
 import { SlidersHorizontal, X } from '@lucide/vue'
 import { promptFusionService } from '@/lib/promt-fusion/PromptFusionService'
 import { WebworkerInterruptedError } from '@/lib/data-processing/DataProcessingWorker'
 import { EvaluationModesEnum, ModelTypeEnum } from '@/lib/promt-fusion/prompt-fusion.interfaces'
-import { useConfirm, useToast } from 'primevue'
-import { runOptimizationConfirmOptions } from '@/lib/primevue/data/confirm'
-import { simpleSuccessToast, trainingErrorToast } from '@/lib/primevue/data/toasts'
+import { runOptimizationConfirmOptions } from '@/constants/confirm'
+import { simpleSuccessToast, trainingErrorToast } from '@/constants/toasts'
 import { useVueFlow } from '@vue-flow/core'
 import CustomTextarea from '@/components/ui/CustomTextarea.vue'
 import ModelSelect from './ModelSelect.vue'

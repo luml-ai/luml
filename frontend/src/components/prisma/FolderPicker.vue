@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { InputText, Button } from 'primevue'
+import { LuiInput, LuiButton } from '@luml/lui'
 import { FolderOpen, ArrowUp, Folder, Check } from '@lucide/vue'
 import { GithubIcon } from '@/components/icons/github-icon'
 import { api } from '@/lib/api'
@@ -65,18 +65,18 @@ async function navigateTo(path: string) {
 <template>
   <div class="folder-picker">
     <div class="input-row">
-      <InputText :model-value="model" readonly placeholder="/home/user/repo" class="path-input" />
-      <Button severity="secondary" size="small" class="browse-btn" @click="toggle">
+      <LuiInput :model-value="model" readonly placeholder="/home/user/repo" class="path-input" />
+      <LuiButton severity="secondary" size="small" class="browse-btn" @click="toggle">
         <FolderOpen :size="14" />
-      </Button>
+      </LuiButton>
     </div>
     <div v-if="open" class="browse-panel">
       <div class="browse-header">
         <span class="browse-path">{{ current || 'Loading...' }}</span>
-        <Button v-if="isGit" size="small" @click="selectDir(current)">
+        <LuiButton v-if="isGit" size="small" @click="selectDir(current)">
           <Check :size="14" />
           <span>Select this</span>
-        </Button>
+        </LuiButton>
       </div>
       <div class="browse-list">
         <div v-if="loading" class="browse-empty">Loading...</div>
@@ -97,14 +97,14 @@ async function navigateTo(path: string) {
           >
             <component :is="dir.is_git ? GithubIcon : Folder" :size="14" />
             <span class="dir-name">{{ dir.name }}</span>
-            <Button
+            <LuiButton
               v-if="dir.is_git"
               size="small"
               class="select-btn"
               @click.stop="selectDir(dir.path)"
             >
               <span>Select</span>
-            </Button>
+            </LuiButton>
           </div>
           <div v-if="dirs.length === 0" class="browse-empty">No subdirectories</div>
         </template>

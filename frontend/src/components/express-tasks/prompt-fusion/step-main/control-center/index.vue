@@ -2,7 +2,8 @@
   <div class="content">
     <providers-component />
     <optimization-component :disabled="optimizationDisabled" />
-    <SplitButton
+    <LuiSplitButton
+      aria-label="Download model"
       severity="secondary"
       :model="EXPORT_ITEMS"
       :disabled="!isPredictAvailable"
@@ -11,8 +12,9 @@
       <template #icon>
         <cloud-download :size="14" />
       </template>
-    </SplitButton>
-    <d-button
+    </LuiSplitButton>
+    <LuiButton
+      aria-label="Run the model"
       v-tooltip.bottom="'Run the model'"
       severity="secondary"
       :disabled="!isPredictAvailable"
@@ -21,7 +23,7 @@
       <template #icon>
         <play :size="14" />
       </template>
-    </d-button>
+    </LuiButton>
   </div>
   <ModelUpload
     v-if="promptFusionService.modelBlob && !!organizationStore.currentOrganization"
@@ -32,7 +34,7 @@
 </template>
 
 <script setup lang="ts">
-import DButton from 'primevue/button'
+import { LuiButton, LuiSplitButton } from '@luml/lui'
 import { onBeforeMount, onBeforeUnmount, ref } from 'vue'
 import { Play, CloudDownload } from '@lucide/vue'
 import ProvidersComponent from '@/components/express-tasks/prompt-fusion/step-main/control-center/providers/index.vue'
@@ -40,7 +42,6 @@ import OptimizationComponent from '@/components/express-tasks/prompt-fusion/step
 import { promptFusionService } from '@/lib/promt-fusion/PromptFusionService'
 import { AnalyticsService, AnalyticsTrackKeysEnum } from '@/lib/analytics/AnalyticsService'
 import ModelUpload from '@/components/model-upload/ModelUpload.vue'
-import { SplitButton } from 'primevue'
 import { useOrganizationStore } from '@/stores/organization'
 
 const EXPORT_ITEMS = [

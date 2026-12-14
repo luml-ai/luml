@@ -17,15 +17,14 @@
 </template>
 
 <script setup lang="ts">
+import { useConfirm, useToast } from '@luml/lui'
 import type { Model } from '@fnnx-ai/web'
 import { onUnmounted, ref } from 'vue'
 import UploadData from '@/components/runtime/UploadData.vue'
 import RuntimeDashboard from '@/components/runtime/dashboard/RuntimeDashboard.vue'
 import { useFnnxModel } from '@/hooks/useFnnxModel'
-import { leavePageConfirmOptions } from '@/lib/primevue/data/confirm'
-import { useConfirm } from 'primevue/useconfirm'
-import { useToast } from 'primevue/usetoast'
-import { predictErrorToast } from '@/lib/primevue/data/toasts'
+import { leavePageConfirmOptions } from '@/constants/confirm'
+import { predictErrorToast } from '@/constants/toasts'
 
 const confirm = useConfirm()
 const toast = useToast()

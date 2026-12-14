@@ -1,28 +1,5 @@
-import type {
-  ColumnPassThroughOptions,
-  DataTablePassThroughOptions,
-  DialogPassThroughOptions,
-} from 'primevue'
 import { ArtifactStatusEnum, ArtifactTypeEnum } from '@/lib/api/artifacts/interfaces'
 import { CircuitBoard, FileChartColumn, FlaskConical } from '@lucide/vue'
-
-export const TABLE_PT: DataTablePassThroughOptions = {
-  root: {
-    style: 'font-size: 14px;',
-  },
-  emptyMessageCell: {
-    style: 'padding: 25px 16px;',
-  },
-}
-
-export const ARTIFACTS_DELETION_RESULT_DIALOG_PT: DialogPassThroughOptions = {
-  root: {
-    style: 'width: 450px;',
-  },
-  header: {
-    style: 'text-transform: uppercase; font-size: 16px; font-weight: 600;',
-  },
-}
 
 export const STATUS_TAGS_CONFIG = {
   [ArtifactStatusEnum.deletion_failed]: {
@@ -45,13 +22,7 @@ export const STATUS_TAGS_CONFIG = {
     severity: 'success',
     text: 'Uploaded',
   },
-}
-
-export const TYPE_COLUMN_PT: ColumnPassThroughOptions = {
-  columnHeaderContent: { style: 'width: 100px' },
-  filterRuleList: { style: 'display: none' },
-  filterButtonbar: { style: 'display: none' },
-}
+} as const
 
 export const columnBodyStyle = 'white-space: nowrap; overflow:hidden; text-overflow: ellipsis;'
 
@@ -71,7 +42,7 @@ export const ARTIFACT_TYPE_TAGS_CONFIG = {
     text: 'Dataset',
     icon: FileChartColumn,
   },
-}
+} as const
 
 export const ARTIFACT_TYPE_OPTIONS = [
   {

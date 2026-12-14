@@ -1,25 +1,11 @@
 <template>
-  <Stepper
-    :value="currentStep"
-    class="stepper"
-    @update:value="(step: number) => (currentStep = step)"
-  >
-    <StepList>
-      <Step
-        v-for="step in steps"
-        :key="step.id"
-        :value="step.id"
-        :disabled="!isStepAvailable(step.id)"
-      >
-        <span class="step-label">
-          {{ step.text }}
-        </span>
-      </Step>
-    </StepList>
-    <StepPanels class="steppanels">
-      <StepPanel v-slot="{ activateCallback }" :value="1">
+  <LuiStepper v-model="currentStep" class="stepper" :items="stepItems">
+    <template #title="{ item }">
+      <span class="step-label">{{ item.label }}</span>
+    </template>
+    <template #default="{ activate }">
+      <template v-if="currentStep === 1">
         <upload-data
-          v-if="currentStep === 1"
           :errors="uploadDataErrors"
           :is-table-exist="isTableExist"
           :file="fileData"
@@ -31,24 +17,24 @@
           @removeFile="onRemoveFile"
         />
         <div class="navigation">
-          <d-button
+          <LuiButton
             label="Back"
             severity="secondary"
             @click="$router.push({ name: 'express-tasks' })"
           />
-          <d-button
+          <LuiButton
             data-testid="forecasting-continue"
             :disabled="!isStepAvailable(2)"
-            @click="activateCallback(2)"
+            @click="activate(2)"
           >
             <span style="font-weight: 500">Continue</span>
             <arrow-right width="14" height="14" />
-          </d-button>
+          </LuiButton>
         </div>
-      </StepPanel>
-      <StepPanel v-slot="{ activateCallback }" :value="2">
+      </template>
+      <template v-else-if="currentStep === 2">
         <forecast-setup
-          v-if="currentStep === 2 && viewValues"
+          v-if="viewValues"
           v-model:frequency="frequency"
           v-model:aggregation="aggregation"
           v-model:preview-end-date="previewEndDate"
@@ -59,7 +45,7 @@
           :preview-date-invalid="previewDateInvalid"
         />
         <table-view
-          v-if="currentStep === 2 && columnsCount && rowsCount && viewValues"
+          v-if="columnsCount && rowsCount && viewValues"
           :columns-count="columnsCount"
           :rows-count="rowsCount"
           :all-columns="getAllColumnNames"
@@ -86,23 +72,23 @@
           </template>
         </table-view>
         <div class="navigation">
-          <d-button label="Back" severity="secondary" @click="activateCallback(1)" />
-          <d-button data-testid="forecasting-train" :disabled="!isValid" @click="startTraining">
+          <LuiButton label="Back" severity="secondary" @click="activate(1)" />
+          <LuiButton data-testid="forecasting-train" :disabled="!isValid" @click="startTraining">
             <span style="font-weight: 500">Train</span>
             <arrow-right width="14" height="14" />
-          </d-button>
+          </LuiButton>
         </div>
-      </StepPanel>
-      <StepPanel :value="3">
-        <forecasting-evaluate v-if="currentStep === 3 && evaluateProps" v-bind="evaluateProps" />
-      </StepPanel>
-    </StepPanels>
-  </Stepper>
+      </template>
+      <template v-else>
+        <forecasting-evaluate v-if="evaluateProps" v-bind="evaluateProps" />
+      </template>
+    </template>
+  </LuiStepper>
   <ui-training v-model="isLoading" />
 </template>
 
 <script setup lang="ts">
-import DButton from 'primevue/button'
+import { LuiButton, LuiStepper } from '@luml/lui'
 import { computed, ref, watch } from 'vue'
 import type {
   Tasks,
@@ -115,11 +101,6 @@ import { useForecastSetup } from '@/hooks/useForecastSetup'
 import { useForecastingTraining } from '@/hooks/useForecastingTraining'
 import { forecastingResources } from '@/constants/constants'
 import { ArrowRight } from '@lucide/vue'
-import Stepper from 'primevue/stepper'
-import StepList from 'primevue/steplist'
-import StepPanels from 'primevue/steppanels'
-import Step from 'primevue/step'
-import StepPanel from 'primevue/steppanel'
 import UploadData from '@/components/ui/UploadData.vue'
 import TableView from '@/components/table-view/index.vue'
 import ForecastSetup from './ForecastSetup.vue'
@@ -127,7 +108,7 @@ import ForecastColumnHeader from './ForecastColumnHeader.vue'
 import ForecastingEvaluate from './evaluate/index.vue'
 import UiTraining from '@/components/ui/UiTraining.vue'
 import { useRouteLeaveConfirm } from '@/hooks/useRouteLeaveConfirm'
-import { dashboardFinishConfirmOptions } from '@/lib/primevue/data/confirm'
+import { dashboardFinishConfirmOptions } from '@/constants/confirm'
 
 type Step = {
   id: number
@@ -139,7 +120,7 @@ type TProps = {
   task: Tasks.FORECASTING
 }
 
-defineProps<TProps>()
+const props = defineProps<TProps>()
 
 const { setGuard } = useRouteLeaveConfirm(dashboardFinishConfirmOptions(() => {}))
 
@@ -245,6 +226,10 @@ function tableToRecords(table: ForecastingTrainingTable): ForecastingRecord[] {
   )
 }
 
+const stepItems = computed(() =>
+  props.steps.map(({ id, text }) => ({ label: text, disabled: !isStepAvailable(id) })),
+)
+
 async function startTraining() {
   if (!isValid.value) return
 
@@ -273,10 +258,6 @@ watch(
 <style scoped>
 .stepper {
   padding-top: 32px;
-}
-
-.steppanels {
-  padding: 0;
 }
 
 .navigation {

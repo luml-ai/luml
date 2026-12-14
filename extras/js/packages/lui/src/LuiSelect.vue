@@ -27,6 +27,7 @@ const props = defineProps<
     placeholder?: string
     name?: string
     multiple?: boolean
+    compact?: boolean
     selectionLimit?: number
     searchable?: boolean
     editable?: boolean
@@ -42,6 +43,11 @@ const emit = defineEmits<{ search: [query: string]; hide: []; loadMore: [] }>()
 const open = ref(false)
 const query = ref('')
 const byValue = computed(() => new Map(props.options.map((option) => [option.value, option])))
+const selectedOption = computed(() => {
+  if (props.searchable || props.editable || model.value == null || Array.isArray(model.value))
+    return
+  return byValue.value.get(model.value)
+})
 const groups = computed(() => {
   const result = new Map<string, Choice[]>()
   for (const option of props.options) {
@@ -78,6 +84,7 @@ function label(value: Value): string {
 }
 const display = computed(() => {
   if (open.value && props.searchable && !props.editable) return query.value
+  if (props.compact && props.multiple) return selected.value.map(label).join(', ')
   if (model.value == null || Array.isArray(model.value)) return query.value
   return label(model.value)
 })
@@ -120,14 +127,16 @@ function search(event: Event): void {
     <ComboboxAnchor class="lui-control" :class="[size, { disabled, invalid }]">
       <slot name="prefix" />
       <LuiTag
-        v-for="value in selected"
+        v-for="value in compact ? [] : selected"
         :key="value"
         :value="label(value)"
         severity="secondary"
         :removable="!disabled"
         @remove="model = selected.filter((item) => item !== value)"
       />
+      <slot v-if="selectedOption" name="value" :option="selectedOption" />
       <ComboboxInput
+        :class="{ 'custom-value': selectedOption && $slots.value }"
         v-bind="inputAttrs($attrs, invalid)"
         :model-value="display"
         :disabled="disabled"
@@ -159,6 +168,7 @@ function search(event: Event): void {
       <ComboboxContent
         v-if="!hideEmpty || groups.size"
         class="lui-options"
+        :class="{ 'compact-options': compact }"
         position="popper"
         :side-offset="4"
         @scroll="onScroll"
@@ -225,6 +235,10 @@ function search(event: Event): void {
 .lui-control > input {
   min-width: 3em;
   flex-basis: 3em;
+  text-overflow: ellipsis;
+}
+.lui-control > input.custom-value[readonly] {
+  color: transparent;
 }
 input[readonly] {
   cursor: pointer;
@@ -250,6 +264,10 @@ input[readonly] {
   box-sizing: border-box;
   padding: 0.5rem 0.75rem;
 }
+.compact-options .option,
+.compact-options .group {
+  font-size: var(--p-app-font-size);
+}
 .group {
   color: var(--p-select-option-group-color);
   font-weight: var(--p-select-option-group-font-weight);
@@ -269,6 +287,10 @@ input[readonly] {
 .option[aria-selected='true'] {
   background: var(--p-select-option-selected-background);
   color: var(--p-select-option-selected-color);
+}
+.compact-options .option[aria-selected='true'][data-highlighted] {
+  background: var(--p-select-option-selected-focus-background);
+  color: var(--p-select-option-selected-focus-color);
 }
 .option[data-disabled] {
   opacity: var(--p-disabled-opacity);

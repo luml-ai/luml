@@ -55,6 +55,25 @@ test('updates the controls and open options with the gallery theme', async ({ pa
   await expect(list).not.toHaveCSS('background-color', color)
 })
 
+test('options inherit font size and keep their selection colors on hover', async ({ page }) => {
+  await page.goto('/tests/select.html?all')
+  await page.addStyleTag({ content: 'body { font-size: 18px }' })
+  const select = page.getByRole('combobox')
+  const option = page.getByRole('option', { name: 'Option 0', exact: true })
+  await select.click()
+  await option.click()
+  await select.click()
+  await page.getByRole('option', { name: 'Option 1', exact: true }).hover()
+  const colors = await option.evaluate((el) => {
+    const { color, backgroundColor } = getComputedStyle(el)
+    return { color, backgroundColor }
+  })
+  await option.hover()
+  await expect.soft(option).toHaveCSS('font-size', '18px')
+  await expect.soft(option).toHaveCSS('background-color', colors.backgroundColor)
+  await expect(option).toHaveCSS('color', colors.color)
+})
+
 test('filters grouped choices, selects by keyboard and clears the value', async ({ page }) => {
   const select = page.getByRole('combobox', { name: 'Status' })
   await select.click()

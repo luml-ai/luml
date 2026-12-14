@@ -11,26 +11,12 @@
     <div class="controls">
       <label class="field">
         <span class="label">Frequency</span>
-        <d-select
-          ref="frequencySelect"
-          v-model="frequency"
-          :options="FREQUENCIES"
-          option-label="label"
-          option-value="value"
-          fluid
-        />
+        <LuiSelect ref="frequencySelect" v-model="frequency" :options="FREQUENCIES" fluid />
       </label>
 
       <label class="field">
         <span class="label">Aggregation</span>
-        <d-select
-          ref="aggregationSelect"
-          v-model="aggregation"
-          :options="AGGREGATIONS"
-          option-label="label"
-          option-value="value"
-          fluid
-        />
+        <LuiSelect ref="aggregationSelect" v-model="aggregation" :options="AGGREGATIONS" fluid />
         <small class="hint">
           Combines rows that fall in the same {{ frequency }} — sum for totals (sales, counts),
           average for levels (price, rate).
@@ -39,13 +25,11 @@
 
       <label v-if="!hasKnownFuture" class="field">
         <span class="label">Training preview up to (optional)</span>
-        <date-picker
+        <LuiDatePicker
           ref="previewDate"
           v-model="previewEndDate"
           :min-date="lastHistoricalDate ?? undefined"
           date-format="yy-mm-dd"
-          placeholder="Select end date"
-          show-icon
           show-button-bar
           fluid
         />
@@ -69,8 +53,7 @@
 </template>
 
 <script setup lang="ts">
-import DSelect from 'primevue/select'
-import DatePicker from 'primevue/datepicker'
+import { LuiDatePicker, LuiSelect } from '@luml/lui'
 import type { ForecastingAggregation, ForecastingFrequency } from '@/lib/data-processing/interfaces'
 
 type Props = {

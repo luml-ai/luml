@@ -23,7 +23,7 @@ vi.mock('@/hooks/useCollectionsList', () => ({
     getInitialPage: mocks.getInitialPage,
     collectionsList: { value: [] },
     reset: vi.fn(),
-    onLazyLoad: vi.fn(),
+    getNextPage: vi.fn(),
     addCollectionsToList: mocks.add,
   }),
 }))
@@ -33,12 +33,12 @@ vi.mock('@/hooks/useArtifactsList', () => ({
     getInitialPage: mocks.getInitialPage,
     list: { value: [] },
     reset: vi.fn(),
-    onLazyLoad: vi.fn(),
+    getNextPage: vi.fn(),
     addItemsToList: mocks.add,
   }),
 }))
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: mocks.toast }),
 }))
 enableAutoUnmount(afterEach)

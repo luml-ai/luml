@@ -54,8 +54,8 @@ describe('RunDetailView upload retry', () => {
     wrapper = shallowMount(RunDetailView, {
       global: {
         stubs: {
-          Message: { template: '<div><slot /></div>' },
-          Button: { template: '<button><slot /></button>' },
+          LuiMessage: { template: '<div><slot /></div>' },
+          LuiButton: { template: '<button><slot /></button>' },
         },
       },
     })

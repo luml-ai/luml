@@ -15,19 +15,21 @@
         <span v-if="isDeleted" class="node__deleted-badge">Deleted</span>
       </div>
       <div class="node__title">{{ title }}</div>
-      <Button
-        v-if="variant !== 'main'"
-        variant="text"
-        severity="secondary"
-        class="node__options-button"
-        aria-label="Artifact actions"
-        @click.stop="toggle"
-      >
-        <template #icon>
-          <Ellipsis :size="14" />
+      <LuiMenu v-if="variant !== 'main'" :model="menuItems">
+        <template #trigger>
+          <LuiButton
+            variant="text"
+            severity="secondary"
+            class="node__options-button"
+            aria-label="Artifact actions"
+            @click.stop
+          >
+            <template #icon>
+              <Ellipsis :size="14" />
+            </template>
+          </LuiButton>
         </template>
-      </Button>
-      <Menu ref="menu" :model="menuItems" :popup="true" class="node-menu" />
+      </LuiMenu>
     </div>
     <div class="node__collection">
       <Folders :size="14" class="node__collection-icon" />
@@ -52,11 +54,11 @@
 import type { LineageNodeVariant } from './lineage.interface'
 import { ArtifactTypeEnum, type ArtifactTrack } from '@/lib/api/artifacts/interfaces'
 import { Ellipsis, Folders, Rocket, TrainTrack } from '@lucide/vue'
-import { Button, Menu } from 'primevue'
-import { computed, ref } from 'vue'
+import { LuiButton, LuiMenu } from '@luml/lui'
+import { computed } from 'vue'
 import { LINEAGE_NODE_ICONS } from './lineage.data'
 import { Handle, Position } from '@vue-flow/core'
-import type { MenuItem } from 'primevue/menuitem'
+import type { MenuItem } from '@luml/lui'
 import type { Deployment } from '@/lib/api/deployments/interfaces'
 
 interface Props {
@@ -78,8 +80,6 @@ interface Emits {
 const props = defineProps<Props>()
 
 const emit = defineEmits<Emits>()
-
-const menu = ref()
 
 const menuItems = computed<MenuItem[]>(() => [
   {
@@ -109,10 +109,6 @@ const artifactTypeData = computed(() => {
 const showIconsBlock = computed(() => {
   return props.deployments.length || props.tracks.length
 })
-
-const toggle = (event: MouseEvent) => {
-  menu.value.toggle(event)
-}
 </script>
 
 <style scoped>
@@ -205,24 +201,5 @@ const toggle = (event: MouseEvent) => {
   height: 14px;
   flex-shrink: 0;
   color: var(--p-tabs-tab-color);
-}
-</style>
-
-<style>
-.node-menu {
-  background-color: var(--p-card-background) !important;
-}
-.node-menu .p-menu-item:not(:last-child) {
-  position: relative;
-  margin-bottom: 1px;
-}
-.node-menu .p-menu-item:not(:last-child)::after {
-  content: '';
-  display: block;
-  position: absolute;
-  top: calc(100% + 1px);
-  height: 1px;
-  width: 100%;
-  background-color: var(--p-content-border-color);
 }
 </style>

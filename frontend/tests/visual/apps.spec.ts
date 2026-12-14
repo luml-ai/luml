@@ -50,7 +50,7 @@ test.describe('Platform', () => {
   })
 
   test('registry and collection form', async ({ page, apiMocks }) => {
-    await page.clock.setFixedTime(fixedTime)
+    await page.clock.install({ time: fixedTime })
     await mockCollectionsBaseline(apiMocks)
     await apiMocks.get('https://api.github.com/repos/luml-ai/luml', { stargazers_count: 294 })
     await page.goto(orbitRegistryUrl)
@@ -59,7 +59,7 @@ test.describe('Platform', () => {
 
     await page.getByRole('button', { name: /Create collection/i }).click()
     await page.getByRole('dialog').getByLabel('Name').fill('Training data')
-    await page.getByRole('dialog').getByRole('combobox', { name: 'Model' }).click()
+    await page.getByRole('dialog').getByRole('combobox', { name: 'Type' }).click()
     await expect(page.getByRole('option', { name: 'Dataset' })).toBeVisible()
     await expect(page).toHaveScreenshot('platform-collection-form.png')
   })

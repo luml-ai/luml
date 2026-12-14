@@ -2,7 +2,7 @@ import type {
   OrbitCollection,
   OrbitCollectionTypeEnum,
 } from '@/lib/api/orbit-collections/interfaces'
-import type { VirtualScrollerLazyEvent } from 'primevue'
+import type { VirtualListRange } from '@luml/lui'
 import { api } from '@/lib/api'
 import { computed, ref, watch } from 'vue'
 import { usePageLoading } from '@/hooks/usePageLoading'
@@ -98,7 +98,7 @@ export const useCollectionsList = (
     searchQuery.value = query
   }
 
-  async function onLazyLoad(event: VirtualScrollerLazyEvent) {
+  async function onLazyLoad(event: VirtualListRange) {
     if (isLoading.value) return
     const { last } = event
     if (last >= collectionsList.value.length) {

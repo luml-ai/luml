@@ -1,8 +1,7 @@
 import { Blob as NodeBlob } from 'node:buffer'
 import { mount } from '@vue/test-utils'
-import PrimeVue from 'primevue/config'
 import { LuiServices } from '@luml/lui'
-import Tooltip from 'primevue/tooltip'
+import { vTooltip } from '@luml/lui'
 import { afterEach, expect, it, vi } from 'vitest'
 import AttachmentsView from '../AttachmentsView.vue'
 import {
@@ -59,8 +58,8 @@ it(
     }
     const tab = mount(AttachmentsView, {
       global: {
-        plugins: [PrimeVue, LuiServices],
-        directives: { tooltip: Tooltip },
+        plugins: [LuiServices],
+        directives: { tooltip: vTooltip },
       },
     })
     try {

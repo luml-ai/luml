@@ -4,10 +4,12 @@
     <header class="field-header">
       <h4 class="field-type">{{ typeLabel ? typeLabel : data.variant }}</h4>
       <div class="field-actives">
-        <d-button
+        <LuiButton
           :severity="data.variadic ? 'primary' : 'secondary'"
           rounded
           variant="text"
+          aria-label="Set as List"
+          :aria-pressed="data.variadic"
           v-tooltip.top="'Set as List'"
           class="filed-actives-button"
           @click="onVariadicClick"
@@ -15,41 +17,40 @@
           <template #icon>
             <brackets width="14" height="14" />
           </template>
-        </d-button>
+        </LuiButton>
         <span class="divider"></span>
-        <d-button
+        <LuiButton
           severity="secondary"
           rounded
           variant="text"
           class="filed-actives-button"
+          aria-label="Delete field"
           @click="onTrashClick"
         >
           <template #icon>
             <trash width="14" height="14" />
           </template>
-        </d-button>
+        </LuiButton>
       </div>
     </header>
     <div class="field-body">
-      <d-select
+      <LuiSelect
         v-model="data.type"
         :options="options"
-        option-label="name"
-        option-value="value"
         size="small"
         placeholder="Data type"
         class="select"
       />
       <div class="input-wrapper">
-        <d-input-text
+        <LuiInput
           v-model="data.value"
           placeholder="Field name"
           size="small"
           class="input"
           :invalid="isDuplicate"
         />
-        <d-message v-if="isDuplicate" severity="error" size="small" variant="simple" class="error"
-          >Not a unique name</d-message
+        <LuiMessage v-if="isDuplicate" severity="error" size="small" variant="simple" class="error"
+          >Not a unique name</LuiMessage
         >
       </div>
     </div>
@@ -57,10 +58,7 @@
 </template>
 
 <script setup lang="ts">
-import DButton from 'primevue/button'
-import DInputText from 'primevue/inputtext'
-import DMessage from 'primevue/message'
-import DSelect from 'primevue/select'
+import { LuiButton, LuiInput, LuiMessage, LuiSelect } from '@luml/lui'
 import { Brackets, Trash } from '@lucide/vue'
 import { PromptFieldTypeEnum, type NodeField } from '../../interfaces'
 
@@ -77,9 +75,9 @@ const props = defineProps<Props>()
 const emit = defineEmits<Emits>()
 
 const options = [
-  { name: PromptFieldTypeEnum.string, value: 'string' },
-  { name: PromptFieldTypeEnum.integer, value: 'integer' },
-  { name: PromptFieldTypeEnum.float, value: 'float' },
+  { label: PromptFieldTypeEnum.string, value: 'string' },
+  { label: PromptFieldTypeEnum.integer, value: 'integer' },
+  { label: PromptFieldTypeEnum.float, value: 'float' },
 ]
 
 function onVariadicClick() {
@@ -113,7 +111,7 @@ function onTrashClick() {
   gap: 8px;
   align-items: center;
 }
-.p-button.filed-actives-button {
+.filed-actives-button {
   width: 16px;
   height: 16px;
   padding: 0;

@@ -12,6 +12,7 @@ import {
   LuiProgressBar,
   LuiProgressSpinner,
   LuiSegmentedControl,
+  LuiSelect,
   LuiSkeleton,
   LuiSwitch,
   LuiTag,
@@ -193,4 +194,23 @@ it('displays metadata after processing without retaining the original file', asy
   expect(zone.emitted('update:modelValue')?.at(-1)).toEqual([null])
   await zone.setProps({ modelValue: null })
   expect(zone.find('input').exists()).toBe(true)
+})
+
+it('renders compact multi-selection labels and custom single selections', async () => {
+  const options = [
+    { value: 1, label: 'One' },
+    { value: 2, label: 'Two' },
+  ]
+  const multi = mount(LuiSelect, {
+    props: { options, modelValue: [2, 1], multiple: true, compact: true },
+  })
+  expect(multi.get('input').element.value).toBe('Two, One')
+  expect(multi.findComponent(LuiTag).exists()).toBe(false)
+  const single = mount(LuiSelect, {
+    props: { options, modelValue: 2 },
+    slots: { value: '<template #value="{option}"><strong>{{option.label}}</strong></template>' },
+  })
+  expect(single.get('strong').text()).toBe('Two')
+  await single.setProps({ modelValue: null })
+  expect(single.find('strong').exists()).toBe(false)
 })

@@ -9,19 +9,19 @@
   />
   <div v-else class="placeholder">
     <h2 class="title">Incorrect model</h2>
-    <d-button @click="$emit('exit')">Go back</d-button>
+    <LuiButton @click="$emit('exit')">Go back</LuiButton>
   </div>
 </template>
 
 <script setup lang="ts">
-import DButton from 'primevue/button'
+import { LuiButton } from '@luml/lui'
 import type { Model } from '@fnnx-ai/web'
 import { computed, watch } from 'vue'
 import { FNNX_PRODUCER_TAGS_MANIFEST_ENUM } from '@/lib/fnnx/FnnxService'
 import TabularTask from './tabular/index.vue'
 import RuntimeDashboardPromptOptimization from './prompt-optimization/RuntimeDashboardPromptOptimization.vue'
 import { useRouteLeaveConfirm } from '@/hooks/useRouteLeaveConfirm'
-import { leavePageConfirmOptions } from '@/lib/primevue/data/confirm'
+import { leavePageConfirmOptions } from '@/constants/confirm'
 
 const { setGuard } = useRouteLeaveConfirm(leavePageConfirmOptions(() => {}))
 

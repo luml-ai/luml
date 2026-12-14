@@ -85,6 +85,7 @@ describe('FutureValuesEditor CSV fill', () => {
 
     const change = lastChange(wrapper)
     expect(change.complete).toBe(false)
-    expect(wrapper.find('[data-testid="cell-2024-02-01-promo"]').element.value).toBe('')
+    const emptyCell = wrapper.get<HTMLInputElement>('[data-testid="cell-2024-02-01-promo"]')
+    expect(emptyCell.element.value).toBe('')
   })
 })

@@ -1,9 +1,15 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
-import PrimeVue from 'primevue/config'
 import { SatelliteStatusEnum, type Satellite } from '@/lib/api/satellites/interfaces'
 import SatellitesEditModal from './SatellitesEditModal.vue'
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+})
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 const { updateSatellite, addToast } = vi.hoisted(() => ({
   updateSatellite: vi.fn(),
@@ -21,8 +27,8 @@ vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { organizationId: 'organization-1', id: 'orbit-1' } }),
 }))
 
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: addToast }),
 }))
 
@@ -45,9 +51,8 @@ function mountModal() {
   return mount(SatellitesEditModal, {
     props: { data: satellite, visible: false },
     global: {
-      plugins: [PrimeVue],
       stubs: {
-        UiDialogRight: {
+        LuiDrawer: {
           props: ['visible', 'footerActions'],
           template:
             '<div v-if="visible"><slot /><button v-bind="footerActions.rightButton.props">Save changes</button><a v-if="footerActions.leftButton" data-testid="unpair" @click="footerActions.leftButton.props.onClick()">{{ footerActions.leftButton.props.label }}</a></div>',
@@ -67,7 +72,7 @@ describe('SatellitesEditModal', () => {
     addToast.mockReset()
     wrapper = mountModal()
     await wrapper.setProps({ visible: true })
-    await flushPromises()
+    await vi.runAllTimersAsync()
   })
 
   afterEach(() => {
@@ -84,7 +89,7 @@ describe('SatellitesEditModal', () => {
     updateSatellite.mockRejectedValueOnce(error)
     await wrapper.get('input[name="name"]').setValue('Existing satellite')
     await wrapper.get('form').trigger('submit')
-    await flushPromises()
+    await vi.runAllTimersAsync()
 
     expect(updateSatellite).toHaveBeenCalledWith('organization-1', 'orbit-1', satellite.id, {
       name: 'Existing satellite',
@@ -106,14 +111,14 @@ describe('SatellitesEditModal', () => {
     )
     await wrapper.get('input[name="name"]').setValue('Renamed satellite')
     await wrapper.get('form').trigger('submit')
-    await flushPromises()
+    await vi.runAllTimersAsync()
 
     expect(wrapper.get('button').attributes('disabled')).toBeDefined()
     expect(addToast).not.toHaveBeenCalled()
     expect(wrapper.emitted('update:visible')).toBeUndefined()
 
     resolveUpdate()
-    await flushPromises()
+    await vi.runAllTimersAsync()
 
     expect(addToast).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ severity: 'success', detail: 'Satellite updated successfully.' }),
@@ -125,7 +130,7 @@ describe('SatellitesEditModal', () => {
   it('does not update or show a toast for an invalid name', async () => {
     await wrapper.get('input[name="name"]').setValue('')
     await wrapper.get('form').trigger('submit')
-    await flushPromises()
+    await vi.runAllTimersAsync()
 
     expect(updateSatellite).not.toHaveBeenCalled()
     expect(addToast).not.toHaveBeenCalled()
@@ -135,12 +140,12 @@ describe('SatellitesEditModal', () => {
 
   it('offers unpairing only with satellite:delete', async () => {
     orbitStore.getCurrentOrbitPermissions = { satellite: ['read', 'update'] }
-    await flushPromises()
+    await vi.runAllTimersAsync()
     expect(wrapper.find('[data-testid="unpair"]').exists()).toBe(false)
     expect(wrapper.findComponent({ name: 'SatelliteDelete' }).exists()).toBe(false)
 
     orbitStore.getCurrentOrbitPermissions = { satellite: ['read', 'update', 'delete'] }
-    await flushPromises()
+    await vi.runAllTimersAsync()
     await wrapper.get('[data-testid="unpair"]').trigger('click')
     expect(wrapper.getComponent({ name: 'SatelliteDelete' }).props('visible')).toBe(true)
   })

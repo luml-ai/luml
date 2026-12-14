@@ -1,9 +1,14 @@
 <template>
-  <SplitButton severity="secondary" :model="EXPORT_ITEMS" @click="downloadFile()">
+  <LuiSplitButton
+    aria-label="Download model"
+    severity="secondary"
+    :model="EXPORT_ITEMS"
+    @click="downloadFile()"
+  >
     <template #icon>
       <CloudDownload :size="14" />
     </template>
-  </SplitButton>
+  </LuiSplitButton>
   <ModelUpload
     v-if="modelBlob && !!organizationStore.currentOrganization"
     :model-blob="modelBlob"
@@ -14,7 +19,7 @@
 
 <script setup lang="ts">
 import type { LumlFile } from '@/lib/databases/database.interfaces'
-import { SplitButton } from 'primevue'
+import { LuiSplitButton } from '@luml/lui'
 import { CloudDownload } from '@lucide/vue'
 import { DatabaseService } from '@/lib/databases/DatabaseService'
 import { downloadFileFromBlob } from '@/helpers/helpers'

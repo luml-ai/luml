@@ -5,6 +5,7 @@ export interface ToastMessageOptions {
   severity?: 'info' | 'success' | 'warn' | 'error' | 'secondary' | 'contrast'
   summary?: string
   detail?: string
+  action?: { label: string; onClick: () => void }
   life?: number
   closable?: boolean
 }

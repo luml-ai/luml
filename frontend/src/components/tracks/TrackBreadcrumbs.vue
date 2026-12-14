@@ -1,19 +1,15 @@
 <template>
-  <Breadcrumb :model="breadcrumbs" :pt="{ root: { style: 'padding-left: 0' } }">
-    <template #item="{ item, props }">
-      <RouterLink v-if="item.route" v-slot="{ href, navigate }" :to="item.route" custom>
-        <a :href="href" v-bind="props.action" @click="navigate">
-          {{ item.label }}
-        </a>
-      </RouterLink>
+  <LuiBreadcrumb :items="breadcrumbs" style="padding-left: 0">
+    <template #item="{ item }">
+      <RouterLink :to="item.route">{{ item.label }}</RouterLink>
     </template>
-  </Breadcrumb>
+  </LuiBreadcrumb>
 </template>
 
 <script setup lang="ts">
 import type { TrackBreadcrumbsProps } from './tracks.interface'
 import { computed } from 'vue'
-import { Breadcrumb } from 'primevue'
+import { LuiBreadcrumb } from '@luml/lui'
 import { useRoute } from 'vue-router'
 
 const props = defineProps<TrackBreadcrumbsProps>()

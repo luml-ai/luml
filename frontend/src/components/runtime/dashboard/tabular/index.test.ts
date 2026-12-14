@@ -38,7 +38,7 @@ function mountWithModel(model: Model) {
       model,
       currentTag: FNNX_PRODUCER_TAGS_MANIFEST_ENUM.tabular_classification_v1,
     },
-    global: { stubs: { 'd-button': true }, directives: { tooltip: {} } },
+    global: { directives: { tooltip: {} } },
   })
 }
 

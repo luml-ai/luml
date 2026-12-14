@@ -43,9 +43,7 @@ test.describe('Collections', () => {
     test('renders a populated collections list', async ({ page }) => {
       await page.goto(orbitRegistryUrl)
 
-      await expect(
-        page.getByRole('heading', { name: 'Registry', exact: true }),
-      ).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Registry', exact: true })).toBeVisible()
       await expect(page.getByText('Main Collection')).toBeVisible()
       await expect(page.getByText('production').first()).toBeVisible()
     })
@@ -59,9 +57,7 @@ test.describe('Collections', () => {
       await page.goto(orbitRegistryUrl)
 
       await expect(page.getByText('Welcome to the Registry')).toBeVisible()
-      await expect(
-        page.getByText(/Start by creating your first collection/i),
-      ).toBeVisible()
+      await expect(page.getByText(/Start by creating your first collection/i)).toBeVisible()
     })
   })
 
@@ -97,35 +93,26 @@ test.describe('Collections', () => {
         has: page.getByText('Create a new collection', { exact: true }),
       })
       await dialog.getByLabel('Name').fill('Tagged collection')
-      const tags = dialog.getByPlaceholder('Type to add tags')
+      const tags = dialog.getByRole('combobox', { name: 'Tags' })
 
       await tags.fill('prod')
-      await page
-        .locator('.p-autocomplete-overlay')
-        .getByRole('option', { name: 'production', exact: true })
-        .click()
-      await expect(page.locator('.p-autocomplete-overlay')).not.toBeVisible()
-      await expect(dialog.locator('.p-chip')).toHaveText(['production'])
+      await page.getByRole('option', { name: 'production', exact: true }).click()
+      await expect(page.getByRole('listbox')).not.toBeVisible()
+      await expect(dialog.locator('.lui-tags-input .chip')).toHaveText(['production'])
 
       await tags.fill('discarded-tag')
-      await page
-        .locator('.p-autocomplete-overlay')
-        .getByRole('option', { name: 'discarded-tag', exact: true })
-        .click()
-      await expect(page.locator('.p-autocomplete-overlay')).not.toBeVisible()
+      await page.getByRole('option', { name: 'discarded-tag', exact: true }).click()
+      await expect(page.getByRole('listbox')).not.toBeVisible()
       await dialog
-        .locator('.p-chip')
+        .locator('.lui-tags-input .chip')
         .filter({ hasText: 'discarded-tag' })
-        .locator('.p-chip-remove-icon')
+        .getByRole('button')
         .click()
 
       await tags.fill('new-tag')
-      await page
-        .locator('.p-autocomplete-overlay')
-        .getByRole('option', { name: 'new-tag', exact: true })
-        .click()
-      await expect(page.locator('.p-autocomplete-overlay')).not.toBeVisible()
-      await expect(dialog.locator('.p-chip')).toHaveText(['production', 'new-tag'])
+      await page.getByRole('option', { name: 'new-tag', exact: true }).click()
+      await expect(page.getByRole('listbox')).not.toBeVisible()
+      await expect(dialog.locator('.lui-tags-input .chip')).toHaveText(['production', 'new-tag'])
 
       await dialog.getByRole('button', { name: 'Create', exact: true }).click()
 
@@ -157,21 +144,18 @@ test.describe('Collections', () => {
         has: page.getByText('Create a new collection', { exact: true }),
       })
       await dialog.getByLabel('Name').fill('Tagged collection')
-      await dialog.getByPlaceholder('Type to add tags').fill('new-tag')
-      await page
-        .locator('.p-autocomplete-overlay')
-        .getByRole('option', { name: 'new-tag', exact: true })
-        .click()
-      await expect(page.locator('.p-autocomplete-overlay')).not.toBeVisible()
+      await dialog.getByRole('combobox', { name: 'Tags' }).fill('new-tag')
+      await page.getByRole('option', { name: 'new-tag', exact: true }).click()
+      await expect(page.getByRole('listbox')).not.toBeVisible()
       await dialog.getByRole('button', { name: 'Create', exact: true }).click()
 
       await expect(page.getByText('Creation failed', { exact: true })).toBeVisible()
       await expect(dialog).toBeVisible()
-      await expect(dialog.locator('.p-chip')).toHaveText(['new-tag'])
+      await expect(dialog.locator('.lui-tags-input .chip')).toHaveText(['new-tag'])
 
       await dialog.getByRole('button', { name: 'Close', exact: true }).click()
       await page.getByRole('button', { name: /Create collection/i }).click()
-      await expect(dialog.locator('.p-chip')).toHaveCount(0)
+      await expect(dialog.locator('.lui-tags-input .chip')).toHaveCount(0)
     })
 
     const TYPE_CASES = [
@@ -207,33 +191,28 @@ test.describe('Collections', () => {
 
         await dialog.getByLabel('Name').fill(name)
         await dialog.locator('#type').click()
-        await page
-          .locator('.p-select-overlay, .p-select-panel, [role="listbox"]')
-          .getByText(optionLabel, { exact: true })
-          .first()
-          .click()
+        await page.getByRole('option', { name: optionLabel, exact: true }).click()
 
         await dialog.getByLabel('Description').fill('Brand new')
         await dialog.getByRole('button', { name: 'Create', exact: true }).click()
 
-        await expect.poll(() => createPayload).toMatchObject({
-          name,
-          type,
-          description: 'Brand new',
-        })
-        await expect(page.getByText('Collection created')).toBeVisible()
+        await expect
+          .poll(() => createPayload)
+          .toMatchObject({
+            name,
+            type,
+            description: 'Brand new',
+          })
+        await expect(page.getByText('Collection created', { exact: true })).toBeVisible()
       })
     }
 
     test('blocks create with empty name', async ({ page, apiMocks }) => {
       let createCalled = false
-      await apiMocks.post(
-        `**/v1/organizations/${ORG_ID}/orbits/${ORBIT_ID}/collections`,
-        () => {
-          createCalled = true
-          return makeCollection()
-        },
-      )
+      await apiMocks.post(`**/v1/organizations/${ORG_ID}/orbits/${ORBIT_ID}/collections`, () => {
+        createCalled = true
+        return makeCollection()
+      })
 
       await page.goto(orbitRegistryUrl)
       await page.getByRole('button', { name: /Create collection/i }).click()
@@ -243,7 +222,10 @@ test.describe('Collections', () => {
         .filter({ has: page.getByText('Create a new collection', { exact: true }) })
       await dialog.getByRole('button', { name: 'Create', exact: true }).click()
 
-      await page.waitForTimeout(500)
+      await expect(dialog.getByLabel('Name')).toHaveAttribute('aria-invalid', 'true')
+      await expect(
+        dialog.getByText('Too small: expected string to have >=1 characters'),
+      ).toBeVisible()
       expect(createCalled).toBe(false)
     })
   })
@@ -271,10 +253,12 @@ test.describe('Collections', () => {
       await dialog.getByLabel('Name').fill('Renamed Collection')
       await dialog.getByRole('button', { name: 'save changes' }).click()
 
-      await expect.poll(() => patchPayload).toMatchObject({
-        name: 'Renamed Collection',
-      })
-      await expect(page.getByText('Collection successfully updated')).toBeVisible()
+      await expect
+        .poll(() => patchPayload)
+        .toMatchObject({
+          name: 'Renamed Collection',
+        })
+      await expect(page.getByText('Collection successfully updated', { exact: true })).toBeVisible()
     })
   })
 
@@ -305,7 +289,9 @@ test.describe('Collections', () => {
       await confirmBtn.click()
 
       await expect.poll(() => deleteCalled).toBe(true)
-      await expect(page.getByText(/was removed from the Registry/i)).toBeVisible()
+      await expect(
+        page.locator('[data-severity=success]').getByText(/was removed from the Registry/i),
+      ).toBeVisible()
     })
   })
 
@@ -353,23 +339,16 @@ test.describe('Collections', () => {
 
       await page.goto(orbitRegistryUrl)
       const initialCallCount = calls.length
-      await page.locator('.type-control .p-multiselect').click()
-      await page
-        .locator('.p-multiselect-overlay, .p-multiselect-panel, [role="listbox"]')
-        .getByText('Model', { exact: true })
-        .first()
-        .click()
+      await page.getByRole('combobox', { name: 'Type' }).click()
+      await page.getByRole('option', { name: 'Model', exact: true }).click()
       await page.keyboard.press('Escape')
 
-      await expect
-        .poll(() => calls.length, { timeout: 3000 })
-        .toBeGreaterThan(initialCallCount)
+      await expect.poll(() => calls.length, { timeout: 3000 }).toBeGreaterThan(initialCallCount)
 
       await expect
-        .poll(
-          () => calls.slice(initialCallCount).some((c) => c.rawQuery.includes('model')),
-          { timeout: 3000 },
-        )
+        .poll(() => calls.slice(initialCallCount).some((c) => c.rawQuery.includes('model')), {
+          timeout: 3000,
+        })
         .toBe(true)
     })
   })

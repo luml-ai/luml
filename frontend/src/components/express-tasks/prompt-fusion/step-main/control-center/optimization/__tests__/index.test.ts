@@ -7,8 +7,8 @@ const { addToast, requireConfirm, runOptimization } = vi.hoisted(() => ({
   runOptimization: vi.fn(),
 }))
 
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: addToast }),
   useConfirm: () => ({ require: requireConfirm }),
 }))
@@ -44,7 +44,7 @@ describe('prompt fusion optimization errors', () => {
       global: {
         stubs: {
           Teleport: true,
-          Button: {
+          LuiButton: {
             props: ['label'],
             template: '<button><slot>{{ label }}</slot></button>',
           },

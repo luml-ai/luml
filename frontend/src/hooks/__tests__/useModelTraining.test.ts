@@ -8,7 +8,10 @@ const { train, deallocate, addToast } = vi.hoisted(() => ({
   addToast: vi.fn(),
 }))
 
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: addToast }) }))
+vi.mock('@luml/lui', async (original) => ({
+  ...(await original<typeof import('@luml/lui')>()),
+  useToast: () => ({ add: addToast }),
+}))
 vi.mock('@/lib/data-processing/DataProcessingWorker', () => ({
   DataProcessingWorker: { startTraining: train, deallocateModels: deallocate },
 }))

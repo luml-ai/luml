@@ -2,7 +2,7 @@
   <div class="toolbar">
     <div class="toolbar-left">
       <div class="counter">{{ artifactLinksStore.selectedEntries.length }} Selected</div>
-      <Button
+      <LuiButton
         v-if="orbitsStore.getCurrentOrbitPermissions?.track.includes(PermissionEnum.delete)"
         variant="text"
         severity="secondary"
@@ -14,8 +14,8 @@
         <template #icon>
           <Trash2 :size="14" />
         </template>
-      </Button>
-      <Button
+      </LuiButton>
+      <LuiButton
         v-if="orbitsStore.getCurrentOrbitPermissions?.artifact.includes(PermissionEnum.update)"
         variant="text"
         severity="secondary"
@@ -26,19 +26,19 @@
         <template #icon>
           <Bolt :size="14" />
         </template>
-      </Button>
+      </LuiButton>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { Button, useConfirm, useToast } from 'primevue'
+import { LuiButton, useConfirm, useToast } from '@luml/lui'
 import { useArtifactLinksStore } from '@/stores/artifact-links/artifact-links'
 import { useOrbitsStore } from '@/stores/orbits'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import { Bolt, Trash2 } from '@lucide/vue'
-import { deleteTrackEntryConfirmOptions } from '@/lib/primevue/data/confirm'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { deleteTrackEntryConfirmOptions } from '@/constants/confirm'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import { ref } from 'vue'
 

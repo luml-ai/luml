@@ -1,5 +1,5 @@
 import type { GetTrackEntriesListParams, TrackEntry } from '@/lib/api/orbit-tracks/interfaces'
-import type { VirtualScrollerLazyEvent } from 'primevue'
+import type { VirtualListRange } from '@luml/lui'
 import { api } from '@/lib/api'
 import { computed, ref, watch } from 'vue'
 import { usePageLoading } from '@/hooks/usePageLoading'
@@ -89,7 +89,7 @@ export const useTrackEntriesList = (limit = 20, syncStore = false) => {
     stageFilter.value = stageId
   }
 
-  async function onLazyLoad(event: VirtualScrollerLazyEvent) {
+  async function onLazyLoad(event: VirtualListRange) {
     if (isLoading.value) return
     const { last } = event
     if (last >= entriesList.value.length) {

@@ -54,6 +54,14 @@ const icons = {
           <ToastDescription v-if="message.detail" class="detail">{{
             message.detail
           }}</ToastDescription>
+          <button
+            v-if="message.action"
+            type="button"
+            class="action"
+            @click="message.action.onClick"
+          >
+            {{ message.action.label }}
+          </button>
         </div>
       </slot>
       <ToastClose
@@ -99,6 +107,15 @@ const icons = {
   min-width: 0;
   overflow-wrap: anywhere;
   gap: var(--p-toast-text-gap);
+}
+.action {
+  justify-self: start;
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  color: inherit;
+  text-decoration: underline;
 }
 .detail {
   color: var(--toast-detail);

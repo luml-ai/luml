@@ -44,10 +44,10 @@ function mountPage() {
   return mount(DeploymentMonitoringPage, {
     global: {
       stubs: {
-        Breadcrumb: { name: 'Breadcrumb', template: '<nav><slot /></nav>', props: ['model'] },
+        LuiBreadcrumb: { name: 'LuiBreadcrumb', template: '<nav><slot /></nav>', props: ['items'] },
         RouterLink: { template: '<a><slot /></a>', props: ['to'] },
         UiPageLoader: { template: '<div data-testid="loader" />' },
-        Button: {
+        LuiButton: {
           template: '<button @click="$emit(\'click\')"><slot /></button>',
           props: ['label'],
         },
@@ -81,7 +81,7 @@ describe('DeploymentMonitoringPage', () => {
   it('keeps the deployments list accessible from monitoring', () => {
     const wrapper = mountPage()
 
-    expect(wrapper.findComponent({ name: 'Breadcrumb' }).props('model')).toEqual([
+    expect(wrapper.findComponent({ name: 'LuiBreadcrumb' }).props('items')).toEqual([
       {
         label: 'Deployments',
         route: {

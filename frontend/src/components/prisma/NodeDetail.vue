@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { Tag, Button } from 'primevue'
+import { LuiTag, LuiButton } from '@luml/lui'
 import { Terminal, X, TrendingUp, ExternalLink } from '@lucide/vue'
 import { usePrismaStore } from '@/stores/prisma'
 import { displayStatus } from './board/board.types'
@@ -99,11 +99,11 @@ function openArtifact() {
     <header class="header">
       <div class="header-left">
         <h3 class="node-title">{{ node.node_type }}</h3>
-        <Tag :value="displayStatus(node.status)" :severity="statusSeverity(node.status)" />
+        <LuiTag :value="displayStatus(node.status)" :severity="statusSeverity(node.status)" />
       </div>
-      <Button variant="text" severity="secondary" @click="emit('close')">
+      <LuiButton variant="text" severity="secondary" @click="emit('close')">
         <template #icon><X :size="16" /></template>
-      </Button>
+      </LuiButton>
     </header>
 
     <div class="body">
@@ -170,15 +170,15 @@ function openArtifact() {
       v-if="node.session_id || node.status === 'running' || node.status === 'waiting_input'"
       class="actions"
     >
-      <Button
+      <LuiButton
         v-if="node.session_id"
         :severity="isSessionLive ? 'info' : 'secondary'"
         @click="attachTerminal"
       >
         <Terminal :size="14" />
         <span>{{ isSessionLive ? 'Terminal' : 'View Log' }}</span>
-      </Button>
-      <Button
+      </LuiButton>
+      <LuiButton
         v-if="node.status === 'running' || node.status === 'waiting_input'"
         severity="warn"
         variant="outlined"
@@ -186,7 +186,7 @@ function openArtifact() {
       >
         <X :size="14" />
         <span>Cancel</span>
-      </Button>
+      </LuiButton>
     </div>
   </div>
 </template>

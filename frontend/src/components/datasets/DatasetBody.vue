@@ -1,8 +1,8 @@
 <template>
   <div>
     <div v-if="!datasetsStore.isInitialized">
-      <Skeleton style="height: 73.5px; margin-bottom: 12px"></Skeleton>
-      <Skeleton style="height: calc(100vh - 470px)"></Skeleton>
+      <LuiSkeleton style="height: 73.5px; margin-bottom: 12px"></LuiSkeleton>
+      <LuiSkeleton style="height: calc(100vh - 470px)"></LuiSkeleton>
     </div>
 
     <DatasetContent v-else></DatasetContent>
@@ -10,10 +10,10 @@
 </template>
 
 <script setup lang="ts">
+import { LuiSkeleton, useToast } from '@luml/lui'
 import { getErrorMessage } from '@/helpers/helpers'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 import { useDatasetsStore } from '@/stores/datasets'
-import { Skeleton, useToast } from 'primevue'
 import { onBeforeMount, watch } from 'vue'
 import DatasetContent from './DatasetContent.vue'
 

@@ -6,9 +6,9 @@ import NotebookCreateUpdateForm from './NotebookCreateUpdateForm.vue'
 const mocks = vi.hoisted(() => ({ create: vi.fn(), toastAdd: vi.fn() }))
 
 vi.mock('@/stores/notebooks', () => ({ useNotebooksStore: () => ({ create: mocks.create }) }))
-vi.mock('primevue', () => ({
-  Button: { template: '<button @click="$emit(\'click\')">Create instance</button>' },
-  Dialog: {
+vi.mock('@luml/lui', () => ({
+  LuiButton: { template: '<button @click="$emit(\'click\')">Create instance</button>' },
+  LuiDialog: {
     props: ['visible'],
     template: '<div v-if="visible"><slot /></div>',
   },

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Tag, Button } from 'primevue'
+import { LuiTag, LuiButton } from '@luml/lui'
 import { Waypoints, ListTodo, Play, Trash2 } from '@lucide/vue'
 import { type BoardItem, statusSeverity } from './board.types'
 
@@ -49,12 +49,12 @@ const showStart = computed(() => props.item.data.status === 'pending')
     </div>
     <div class="card-meta">
       <span class="repo-name">{{ repositoryName }}</span>
-      <Tag :value="displayStatus" :severity="severityValue" class="status-tag" />
+      <LuiTag :value="displayStatus" :severity="severityValue" class="status-tag" />
     </div>
     <div class="card-footer">
       <span class="time">{{ relativeTime }}</span>
       <div class="quick-actions" @click.stop>
-        <Button
+        <LuiButton
           v-if="showStart"
           variant="text"
           severity="success"
@@ -63,8 +63,8 @@ const showStart = computed(() => props.item.data.status === 'pending')
           @click="emit('start')"
         >
           <template #icon><Play :size="14" /></template>
-        </Button>
-        <Button
+        </LuiButton>
+        <LuiButton
           variant="text"
           severity="secondary"
           class="action-btn"
@@ -72,7 +72,7 @@ const showStart = computed(() => props.item.data.status === 'pending')
           @click="emit('delete')"
         >
           <template #icon><Trash2 :size="14" /></template>
-        </Button>
+        </LuiButton>
       </div>
     </div>
   </div>

@@ -8,7 +8,7 @@
     />
     <div class="header">
       <h1 class="title">{{ tracksStore.currentTrack.name }}</h1>
-      <Button
+      <LuiButton
         v-if="canLinkArtifact"
         label="Link artifact"
         class="link-artifact-btn"
@@ -17,7 +17,7 @@
         <template #icon>
           <Plus :size="14" />
         </template>
-      </Button>
+      </LuiButton>
     </div>
     <LinksWrapper />
     <LinkArtifactCreator v-if="canLinkArtifact" />
@@ -29,12 +29,12 @@
 import { useOrbitsStore } from '@/stores/orbits'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import { Plus } from '@lucide/vue'
-import { Button, useToast } from 'primevue'
+import { LuiButton, useToast } from '@luml/lui'
 import { useArtifactLinksStore } from '@/stores/artifact-links/artifact-links'
 import { useTracksStore } from '@/stores/tracks'
 import { useRoute } from 'vue-router'
 import { computed, onBeforeMount, ref } from 'vue'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 import TrackBreadCrumbs from '@/components/tracks/TrackBreadcrumbs.vue'
 import LinkArtifactCreator from '@/components/tracks/LinkArtifactCreator.vue'
 import UiPageLoader from '@/components/ui/UiPageLoader.vue'

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { Dialog, InputText, Button } from 'primevue'
+import { LuiDialog, LuiInput, LuiButton } from '@luml/lui'
 import { Plus } from '@lucide/vue'
 import FolderPicker from './FolderPicker.vue'
 import { api } from '@/lib/api'
@@ -41,7 +41,7 @@ async function submit() {
 </script>
 
 <template>
-  <Dialog
+  <LuiDialog
     :visible="visible"
     header="New Repository"
     modal
@@ -51,7 +51,7 @@ async function submit() {
     <div class="form">
       <div class="field">
         <label class="label">Name</label>
-        <InputText v-model="name" placeholder="my-repo" class="w-full" />
+        <LuiInput v-model="name" placeholder="my-repo" class="w-full" />
       </div>
       <div class="field">
         <label class="label">Repository Path</label>
@@ -60,15 +60,15 @@ async function submit() {
       <div v-if="error" class="error">{{ error }}</div>
     </div>
     <template #footer>
-      <Button severity="secondary" @click="emit('close')">
+      <LuiButton severity="secondary" @click="emit('close')">
         <span>Cancel</span>
-      </Button>
-      <Button @click="submit">
+      </LuiButton>
+      <LuiButton @click="submit">
         <Plus :size="14" />
         <span>Add</span>
-      </Button>
+      </LuiButton>
     </template>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <style scoped>

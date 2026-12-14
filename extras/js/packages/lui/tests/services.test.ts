@@ -109,3 +109,21 @@ it('keeps a toast without a lifetime until cleared and escapes untrusted details
   await view.get('button').trigger('click')
   expect(document.querySelector('.lui-toasts li')).toBeNull()
 })
+
+it('runs the toast action without interpreting the label as markup', async () => {
+  const onClick = vi.fn()
+  mount(
+    {
+      setup() {
+        useToast().add({ action: { label: '<b>Open</b>', onClick }, closable: false })
+        return () => h(LuiToast)
+      },
+    },
+    { global: { plugins: [LuiServices] } },
+  )
+  await nextTick()
+  const action = document.querySelector<HTMLButtonElement>('.lui-toasts button')
+  expect(action?.textContent).toBe('<b>Open</b>')
+  action?.click()
+  expect(onClick).toHaveBeenCalledOnce()
+})

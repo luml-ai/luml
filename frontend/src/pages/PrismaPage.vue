@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, provide, watch, onMounted } from 'vue'
 import { useRoute, useRouter, RouterView } from 'vue-router'
-import { Tabs, TabList, Tab, Button, Dialog, Tag } from 'primevue'
+import { LuiTabs, LuiButton, LuiDialog, LuiTag } from '@luml/lui'
 import { KanbanSquare, FolderGit, Plus, Monitor, Terminal } from '@lucide/vue'
 import type { AgentRepository } from '@/lib/api/prisma/prisma.interfaces'
 import { api } from '@/lib/api'
@@ -48,10 +48,10 @@ watch(activeTab, (tab) => {
   }
 })
 
-const tabsListPT = {
-  tabList: { style: 'border-left: none; border-top: none; border-right: none;' },
-}
-
+const tabs = [
+  { label: 'Board', value: 'board', icon: KanbanSquare },
+  { label: 'Repositories', value: 'repositories', icon: FolderGit },
+]
 const boardRefreshTrigger = ref(0)
 
 provide('showNewRepository', showNewRepository)
@@ -131,14 +131,14 @@ onMounted(async () => {
           <BackendIndicator @changed="onBackendChanged" />
         </div>
         <div class="header-actions">
-          <Button severity="secondary" outlined @click="openDebugSessions">
+          <LuiButton severity="secondary" variant="outlined" @click="openDebugSessions">
             <Monitor :size="14" />
             <span>Sessions</span>
-          </Button>
-          <Button @click="showNewRepository = true">
+          </LuiButton>
+          <LuiButton @click="showNewRepository = true">
             <Plus :size="14" />
             <span>New Repository</span>
-          </Button>
+          </LuiButton>
         </div>
       </header>
 
@@ -146,23 +146,17 @@ onMounted(async () => {
         <RouterView />
       </template>
       <template v-else>
-        <Tabs v-model:value="activeTab" class="main-tabs">
-          <TabList :pt="tabsListPT">
-            <Tab value="board" class="tab">
-              <KanbanSquare :size="14" />
-              <span>Board</span>
-            </Tab>
-            <Tab value="repositories" class="tab">
-              <FolderGit :size="14" />
-              <span>Repositories</span>
-            </Tab>
-          </TabList>
-          <div class="panels">
-            <div class="panel">
-              <RouterView />
-            </div>
+        <LuiTabs v-model="activeTab" :items="tabs" aria-label="Prisma">
+          <template #tab="{ item }">
+            <component :is="item.icon" :size="14" />
+            {{ item.label }}</template
+          >
+        </LuiTabs>
+        <div class="panels">
+          <div class="panel">
+            <RouterView />
           </div>
-        </Tabs>
+        </div>
       </template>
     </template>
 
@@ -181,7 +175,7 @@ onMounted(async () => {
     />
 
     <!-- Debug sessions dialog -->
-    <Dialog
+    <LuiDialog
       :visible="showDebugSessions"
       header="PTY Sessions"
       modal
@@ -193,8 +187,11 @@ onMounted(async () => {
         <div v-for="s in debugSessions" :key="s.session_id" class="session-card">
           <div class="session-header">
             <code class="session-id">{{ s.session_id.substring(0, 12) }}</code>
-            <Tag :value="s.alive ? 'alive' : 'dead'" :severity="s.alive ? 'success' : 'danger'" />
-            <Tag :value="s.session_type" severity="info" />
+            <LuiTag
+              :value="s.alive ? 'alive' : 'dead'"
+              :severity="s.alive ? 'success' : 'danger'"
+            />
+            <LuiTag :value="s.session_type" severity="info" />
           </div>
           <div class="session-details">
             <span>PID {{ s.pid }}</span>
@@ -202,40 +199,33 @@ onMounted(async () => {
             <span v-if="s.exit_code != null">Exit {{ s.exit_code }}</span>
           </div>
           <div v-if="s.alive" class="session-actions">
-            <Button size="small" @click="openDebugTerminal(s.session_id)">
+            <LuiButton size="small" @click="openDebugTerminal(s.session_id)">
               <Terminal :size="14" />
               <span>Attach</span>
-            </Button>
+            </LuiButton>
           </div>
         </div>
       </div>
-    </Dialog>
+    </LuiDialog>
 
     <!-- Terminal dialog -->
-    <Dialog
+    <LuiDialog
       :visible="showTerminal"
       :header="terminalLabel"
       :draggable="true"
       :modal="false"
-      :style="{ width: '960px', height: '580px' }"
-      :content-style="{
-        padding: 0,
-        display: 'flex',
-        flexDirection: 'column',
-        flex: 1,
-        overflow: 'hidden',
-      }"
-      class="terminal-dialog"
-      position="bottom"
+      class="prisma-terminal-dialog"
+      flush
       @update:visible="!$event && closeTerminal()"
     >
       <TerminalPanel
+        class="dialog-terminal"
         v-if="terminalSessionId"
         :session-id="terminalSessionId"
         :active="showTerminal"
         :task-name="terminalLabel"
       />
-    </Dialog>
+    </LuiDialog>
   </div>
 </template>
 
@@ -290,20 +280,6 @@ onMounted(async () => {
   gap: 8px;
 }
 
-.prisma-page :deep(.p-tabs) {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.tab {
-  border: none;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-
 .panels {
   flex: 1;
   display: flex;
@@ -311,27 +287,11 @@ onMounted(async () => {
   overflow: hidden;
 }
 
-.prisma-page :deep(.p-tabpanels) {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  padding: 0;
-}
-
 .panel {
   flex: 1;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-}
-
-.prisma-page :deep(.p-tabpanel) {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  padding: 0;
 }
 
 /* Debug sessions dialog */
@@ -383,23 +343,13 @@ onMounted(async () => {
   padding: 2rem;
   font-size: 0.85rem;
 }
-</style>
-
-<!-- Unscoped: PrimeVue Dialog teleports to <body>, so scoped :deep() can't reach it -->
-<style>
-.terminal-dialog {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
+:global(.prisma-terminal-dialog) {
+  width: 960px;
+  height: 580px;
+  top: calc(100dvh - min(290px, 45dvh) - 16px);
 }
-
-.terminal-dialog .p-dialog-content {
+:global(.prisma-terminal-dialog .dialog-terminal) {
+  height: 100%;
   background: #020617;
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  padding: 0;
 }
 </style>

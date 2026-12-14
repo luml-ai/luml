@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Select } from 'primevue'
+import { LuiSelect } from '@luml/lui'
 import type { AgentRepository } from '@/lib/api/prisma/prisma.interfaces'
 
 defineProps<{
@@ -14,15 +14,16 @@ const emit = defineEmits<{
 
 <template>
   <div class="board-toolbar">
-    <Select
+    <LuiSelect
       :model-value="repositoryFilter"
-      :options="[{ id: null, name: 'All repositories' }, ...repositories]"
-      option-label="name"
-      option-value="id"
+      :options="repositories.map(({ id, name }) => ({ value: id, label: name }))"
+      clearable
       placeholder="All repositories"
       size="small"
       class="repo-filter"
-      @update:model-value="emit('update:repositoryFilter', $event)"
+      @update:model-value="
+        emit('update:repositoryFilter', typeof $event === 'string' ? $event : null)
+      "
     />
   </div>
 </template>

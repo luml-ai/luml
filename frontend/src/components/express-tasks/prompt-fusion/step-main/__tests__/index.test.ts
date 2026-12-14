@@ -7,8 +7,8 @@ const mocks = vi.hoisted(() => ({
   endTraining: vi.fn(),
 }))
 
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: mocks.toast }),
 }))
 vi.mock('@vue-flow/core', async (importOriginal) => ({

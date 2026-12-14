@@ -1,31 +1,28 @@
 <template>
-  <Dialog
+  <LuiDialog
     v-model:visible="visible"
-    :pt="deploymentErrorDialogPt"
-    modal
-    :draggable="false"
+    style="min-width: 320px; padding: 13px 6px 6px; --p-dialog-title-font-size: 16px"
     dismissable-mask
   >
     <template #header>
-      <h3>{{ reason }}</h3>
+      <span style="text-transform: uppercase">{{ reason }}</span>
     </template>
     <template #default>
       <pre class="error-body">{{ formattedError }}</pre>
     </template>
     <template #footer>
-      <Button label="copy" @click="copy">
+      <LuiButton style="margin-right: auto" label="copy" @click="copy">
         <template #icon>
           <component :is="copied ? CopyCheck : Copy" :size="12"></component>
         </template>
-      </Button>
+      </LuiButton>
     </template>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
-import { deploymentErrorDialogPt } from '../deployments.const'
-import { Button, Dialog, useToast } from 'primevue'
+import { simpleErrorToast } from '@/constants/toasts'
+import { LuiButton, LuiDialog, useToast } from '@luml/lui'
 import { Copy, CopyCheck } from '@lucide/vue'
 import { computed, ref } from 'vue'
 

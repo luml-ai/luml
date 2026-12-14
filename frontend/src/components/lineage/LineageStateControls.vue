@@ -1,7 +1,7 @@
 <template>
   <div class="controls">
     <div class="buttons">
-      <Button
+      <LuiButton
         severity="secondary"
         label="Save changes"
         v-tooltip.top="saveTooltip"
@@ -14,7 +14,7 @@
         "
         @click="onSave"
       />
-      <Button
+      <LuiButton
         severity="secondary"
         v-tooltip.top="`${isMac ? '⌘' : 'Ctrl'}+Z`"
         class="button light-button"
@@ -24,17 +24,17 @@
         <template #icon>
           <Undo :size="14" />
         </template>
-      </Button>
+      </LuiButton>
     </div>
     <div v-if="saveBlocker" class="save-blocker">{{ saveBlocker }}</div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 import { useLineageStore } from '@/stores/lineage'
 import { Undo } from '@lucide/vue'
-import { Button, useToast } from 'primevue'
+import { LuiButton, useToast } from '@luml/lui'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { getErrorMessage } from '@/helpers/helpers'
 

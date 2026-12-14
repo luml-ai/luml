@@ -77,7 +77,7 @@ When the work is done, no package in the repository depends on `primevue` or any
 - [x] Move the platform's shared UI and app shell to lui
   The platform's shared components, its layout, navigation and global registration use lui.
 - [x] Move the platform's organization, orbit and user screens to lui
-- [ ] Move the platform's registry, deployment and task screens to lui
+- [x] Move the platform's registry, deployment and task screens to lui
   Collections, artifacts, tracks, lineage, deployments, satellites, runtime, express tasks, notebooks and Prisma screens use lui.
 - [ ] Remove PrimeVue from the repository
   No package.json or lockfile mentions `primevue` or `@primevue/*`, the Aura presets and PrimeVue setup files are gone, and every app has the lint rule.

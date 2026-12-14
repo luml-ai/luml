@@ -12,14 +12,20 @@
           ></component>
           <input v-model="data.label" type="text" class="title-input" />
         </div>
-        <d-button severity="secondary" rounded variant="text" @click="$emit('close')">
+        <LuiButton
+          aria-label="Close card settings"
+          severity="secondary"
+          rounded
+          variant="text"
+          @click="$emit('close')"
+        >
           <template #icon>
             <x width="16" height="16" color="var(--p-button-text-secondary-color)" />
           </template>
-        </d-button>
+        </LuiButton>
       </div>
-      <d-message v-if="duplicatedFieldsIds.length" severity="error"
-        >A card cannot contain two fields with the same name.</d-message
+      <LuiMessage v-if="duplicatedFieldsIds.length" severity="error"
+        >A card cannot contain two fields with the same name.</LuiMessage
       >
     </header>
     <div class="body">
@@ -43,7 +49,7 @@
             :is-duplicate="isDuplicate(field.id)"
             @delete="onDeleteField(field.id)"
           />
-          <d-button
+          <LuiButton
             label="Add input field"
             variant="text"
             size="small"
@@ -53,7 +59,7 @@
             <template #icon>
               <plus width="14" height="14" />
             </template>
-          </d-button>
+          </LuiButton>
         </div>
         <div v-if="outputsVisible" class="outputs fields">
           <base-field
@@ -64,7 +70,7 @@
             :type-label="props.data.type === NodeTypeEnum.gate ? 'input' : undefined"
             @delete="onDeleteField(field.id)"
           />
-          <d-button
+          <LuiButton
             v-if="availableAddOutput"
             :label="addOutputLabel"
             variant="text"
@@ -75,7 +81,7 @@
             <template #icon>
               <plus width="14" height="14" />
             </template>
-          </d-button>
+          </LuiButton>
         </div>
         <div v-if="conditionsVisible" class="conditions fields">
           <h3 class="field-title">Conditions</h3>
@@ -86,7 +92,7 @@
             :index="index + 1"
             @delete="onDeleteField(field.id)"
           />
-          <d-button
+          <LuiButton
             label="Add condition"
             variant="text"
             size="small"
@@ -96,7 +102,7 @@
             <template #icon>
               <plus width="14" height="14" />
             </template>
-          </d-button>
+          </LuiButton>
         </div>
       </div>
     </div>
@@ -104,8 +110,7 @@
 </template>
 
 <script setup lang="ts">
-import DButton from 'primevue/button'
-import DMessage from 'primevue/message'
+import { LuiButton, LuiMessage } from '@luml/lui'
 import type { NodeData, FieldVariant, NodeField } from '../../interfaces'
 import { computed } from 'vue'
 import { PROMPT_NODES_ICONS, NodeTypeEnum } from '../../interfaces'

@@ -2,17 +2,17 @@
   <div class="step">
     <slot></slot>
     <div class="navigation">
-      <d-button label="Back" severity="secondary" @click="$emit('back')" />
-      <d-button @click="$emit('continue')">
+      <LuiButton label="Back" severity="secondary" @click="$emit('back')" />
+      <LuiButton @click="$emit('continue')">
         <span style="font-weight: 500">Continue</span>
         <arrow-right width="14" height="14" />
-      </d-button>
+      </LuiButton>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import DButton from 'primevue/button'
+import { LuiButton } from '@luml/lui'
 import { ArrowRight } from '@lucide/vue'
 
 type Emits = {

@@ -1,18 +1,9 @@
 <template>
   <div class="manual-wrapper disabled">
     <div class="inputs">
-      <div v-for="field in Object.keys(manualValues)" :key="field" class="input-wrapper">
-        <d-float-label variant="on">
-          <d-input-text
-            v-model="manualValues[field as keyof typeof manualValues]"
-            :id="field"
-            fluid
-          />
-          <label class="label" :for="field">{{ cutStringOnMiddle(field, 24) }}</label>
-        </d-float-label>
-      </div>
+      <PredictionInputs :names="inputNames" />
     </div>
-    <d-button
+    <LuiButton
       label="Predict"
       type="submit"
       fluid
@@ -20,7 +11,7 @@
       :disabled="isPredictButtonDisabled"
       @click="submit"
     />
-    <Textarea
+    <LuiTextarea
       class="prediction"
       id="prediction"
       v-model="prediction"
@@ -29,19 +20,16 @@
       :style="{ resize: 'none' }"
       disabled
       placeholder="Prediction"
-    ></Textarea>
+    ></LuiTextarea>
   </div>
 </template>
 
 <script setup lang="ts">
-import DButton from 'primevue/button'
-import DFloatLabel from 'primevue/floatlabel'
-import DInputText from 'primevue/inputtext'
+import { usePredictionFields } from '@/components/predict/usePredictionFields'
+import { LuiButton, LuiTextarea, useToast } from '@luml/lui'
+import PredictionInputs from '@/components/predict/PredictionInputs.vue'
 import { computed, ref, watch } from 'vue'
-import { Textarea } from 'primevue'
-import { cutStringOnMiddle } from '@/helpers/helpers'
-import { predictErrorToast } from '@/lib/primevue/data/toasts'
-import { useToast } from 'primevue'
+import { predictErrorToast } from '@/constants/toasts'
 
 const toast = useToast()
 
@@ -52,7 +40,7 @@ type Props = {
 
 const props = defineProps<Props>()
 
-const manualValues = ref(createManualValuesObject(props.inputNames))
+const manualValues = usePredictionFields(props.inputNames)
 const isLoading = ref(false)
 const prediction = ref('')
 
@@ -63,12 +51,6 @@ const isPredictButtonDisabled = computed(() => {
   return isLoading.value
 })
 
-function createManualValuesObject(inputs: string[]) {
-  return inputs.reduce<Record<string, string>>((acc, input) => {
-    acc[input] = ''
-    return acc
-  }, {})
-}
 async function submit() {
   isLoading.value = true
   try {
@@ -113,7 +95,7 @@ watch(
   color: var(--p-textarea-color);
 }
 
-.prediction.p-filled {
+.prediction:not(:placeholder-shown) {
   border: 1px solid var(--p-textarea-focus-border-color);
   background-color: var(--p-textarea-filled-background) !important;
   font-weight: 500 !important;

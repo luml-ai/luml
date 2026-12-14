@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Button } from 'primevue'
+import { LuiButton } from '@luml/lui'
 import { ArrowLeft } from '@lucide/vue'
 import { api } from '@/lib/api'
 import type { AgentTask } from '@/lib/api/prisma/prisma.interfaces'
@@ -47,9 +47,9 @@ onUnmounted(() => {
 <template>
   <div class="task-detail-view">
     <div class="detail-header">
-      <Button variant="text" severity="secondary" @click="goBack">
+      <LuiButton variant="text" severity="secondary" @click="goBack">
         <template #icon><ArrowLeft :size="16" /></template>
-      </Button>
+      </LuiButton>
       <span class="detail-title">Task Detail</span>
     </div>
     <div v-if="task" class="detail-content">

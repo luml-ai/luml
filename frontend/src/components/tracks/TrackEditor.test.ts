@@ -1,7 +1,6 @@
-import { Form, type FormInstance } from '@primevue/forms'
+import { LuiTagsInput } from '@luml/lui'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import PrimeVue from 'primevue/config'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, reactive } from 'vue'
 import { ArtifactTypeEnum } from '@/lib/api/artifacts/interfaces'
@@ -11,7 +10,9 @@ import TracksList from './TracksList.vue'
 
 enableAutoUnmount(afterEach)
 HTMLElement.prototype.scrollIntoView = vi.fn()
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 const mocks = vi.hoisted(() => ({ updateTrack: vi.fn(), getTrack: vi.fn(), toastAdd: vi.fn() }))
 
@@ -24,7 +25,7 @@ vi.mock('@/lib/api', () => ({
 vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { organizationId: 'org-1', id: 'orbit-1' } }),
 }))
-vi.mock('primevue', async (importOriginal) => ({
+vi.mock('@luml/lui', async (importOriginal) => ({
   ...((await importOriginal()) as Record<string, unknown>),
   useToast: () => ({ add: mocks.toastAdd }),
   useConfirm: () => ({ require: vi.fn() }),
@@ -77,14 +78,14 @@ function mountPanel(initialTrack = track) {
     {
       attachTo: document.body,
       global: {
-        plugins: [pinia, [PrimeVue, { unstyled: true }]],
+        plugins: [pinia],
         directives: { tooltip: {} },
         stubs: {
           LuiDialog: {
             props: ['visible'],
             template: '<div v-if="visible"><slot /><slot name="footer" /></div>',
           },
-          VirtualScroller: {
+          LuiVirtualList: {
             props: ['items'],
             template:
               '<div><slot v-for="item in items" name="item" :item="item" /><slot name="content" :items="items" /></div>',
@@ -102,16 +103,13 @@ function mountPanel(initialTrack = track) {
 
 async function openPanel(wrapper: ReturnType<typeof mountPanel>['wrapper']) {
   await wrapper.get('.edit-track').trigger('click')
+  await vi.runAllTimersAsync()
   await flushPromises()
 }
 
 describe('TrackEditor stages', () => {
   beforeEach(() => {
-    vi.stubGlobal('matchMedia', () => ({
-      matches: false,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    }))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     orbitStore.getCurrentOrbitPermissions = { track: ['update'] }
     mocks.updateTrack.mockReset().mockResolvedValue(track)
     mocks.getTrack.mockReset()
@@ -133,6 +131,7 @@ describe('TrackEditor stages', () => {
     const input = wrapper.get('input[role="combobox"]')
     await input.trigger('click')
     await input.setValue('Canary')
+    await vi.runAllTimersAsync()
     await flushPromises()
     await vi.waitFor(() => {
       const options = document.querySelectorAll<HTMLElement>('[role="option"]')
@@ -140,11 +139,13 @@ describe('TrackEditor stages', () => {
       expect(canary).toBeDefined()
       canary?.click()
     })
+    await vi.runAllTimersAsync()
     await flushPromises()
     const savedStages = [stages[0], { ...stages[1], id: 'stage-3', name: 'Canary' }]
     mocks.updateTrack.mockResolvedValue({ ...track, stages: savedStages })
 
     await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
     await flushPromises()
 
     expect(mocks.updateTrack).toHaveBeenCalledExactlyOnceWith('org-1', 'orbit-1', 'track-1', {
@@ -180,6 +181,7 @@ describe('TrackEditor stages', () => {
     expect(wrapper.findAll('.chip').map((chip) => chip.text())).toEqual(['Review'])
 
     await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
     await flushPromises()
 
     expect(mocks.updateTrack).toHaveBeenCalledExactlyOnceWith('org-1', 'orbit-1', 'track-1', {
@@ -233,6 +235,7 @@ describe('TrackEditor stages', () => {
     await wrapper.get('#description').setValue('New description')
 
     await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
     await flushPromises()
 
     expect(mocks.updateTrack).toHaveBeenCalledExactlyOnceWith('org-1', 'orbit-1', 'track-1', {
@@ -255,14 +258,14 @@ describe('TrackEditor stages', () => {
     mocks.getTrack.mockResolvedValue({ ...track, stages: currentStages })
 
     await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
     await flushPromises()
 
     expect(mocks.getTrack).toHaveBeenCalledExactlyOnceWith('org-1', 'orbit-1', 'track-1')
     expect(store.editorVisible).toBe(true)
     expect(store.tracksList[0].stages).toEqual(currentStages)
     expect(wrapper.findAll('.chip').map((chip) => chip.text())).toEqual(['Review', 'Hotfix'])
-    const form = wrapper.getComponent(Form).vm as unknown as FormInstance
-    expect(form.getFieldState('stages')?.value).toEqual(['Review', 'Hotfix'])
+    expect(wrapper.getComponent(LuiTagsInput).props('modelValue')).toEqual(['Review', 'Hotfix'])
     expect(mocks.toastAdd).toHaveBeenCalledWith(
       expect.objectContaining({
         severity: 'error',
@@ -273,6 +276,7 @@ describe('TrackEditor stages', () => {
     mocks.updateTrack.mockReset().mockResolvedValue(track)
     await wrapper.findAll('[aria-label^="Remove "]')[1].trigger('click')
     await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
     await flushPromises()
 
     expect(mocks.updateTrack).toHaveBeenCalledExactlyOnceWith('org-1', 'orbit-1', 'track-1', {
@@ -289,6 +293,7 @@ describe('TrackEditor stages', () => {
     await wrapper.get('#name').setValue('Renamed track')
 
     await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
     await flushPromises()
 
     expect(mocks.updateTrack).toHaveBeenCalledExactlyOnceWith('org-1', 'orbit-1', 'track-1', {
@@ -303,6 +308,7 @@ describe('TrackEditor stages', () => {
     await wrapper.get('[aria-label^="Remove "]').trigger('click')
 
     await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
     await flushPromises()
 
     expect(mocks.updateTrack).not.toHaveBeenCalled()
@@ -314,9 +320,9 @@ describe('TrackEditor stages', () => {
     async ({ names }) => {
       const { wrapper } = mountPanel()
       await openPanel(wrapper)
-      const form = wrapper.getComponent(Form).vm as unknown as FormInstance
-      form.setFieldValue('stages', names)
+      wrapper.getComponent(LuiTagsInput).vm.$emit('update:modelValue', names)
       await wrapper.get('form').trigger('submit')
+      await vi.runAllTimersAsync()
       await flushPromises()
 
       expect(mocks.updateTrack).not.toHaveBeenCalled()
@@ -329,6 +335,7 @@ describe('TrackEditor stages', () => {
     await wrapper.findAll('[aria-label^="Remove "]')[1].trigger('click')
     mocks.updateTrack.mockRejectedValue(new Error('Could not save stages'))
     await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
     await flushPromises()
 
     expect(store.editorVisible).toBe(true)
@@ -348,6 +355,7 @@ describe('TrackEditor stages', () => {
     expect(labels()).not.toContain('Delete track')
 
     orbitStore.getCurrentOrbitPermissions = { track: ['update', 'delete'] }
+    await vi.runAllTimersAsync()
     await flushPromises()
     expect(labels()).toContain('Delete track')
   })
