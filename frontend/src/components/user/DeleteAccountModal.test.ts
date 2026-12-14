@@ -1,5 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h, type Component } from 'vue'
+import { outletRegistryKey } from '@/extensions'
 import type { Member, Organization } from '@/lib/api/api.interfaces'
 import { OrganizationRoleEnum } from '@/components/organizations/organization.interfaces'
 import DeleteAccountModal from './DeleteAccountModal.vue'
@@ -65,10 +67,11 @@ const membersByOrganization: Record<string, Member[]> = {
   ],
 }
 
-const mountModal = () =>
+const mountModal = (outlets: Record<string, Component[]> = {}) =>
   mount(DeleteAccountModal, {
     props: { show: true },
     global: {
+      provide: { [outletRegistryKey as symbol]: new Map(Object.entries(outlets)) },
       stubs: {
         Dialog: {
           props: ['visible'],
@@ -157,6 +160,24 @@ describe('DeleteAccountModal', () => {
 
     expect(mocks.deleteAccount).toHaveBeenCalledOnce()
     expect(mocks.push).toHaveBeenCalledWith({ name: 'sign-up' })
+  })
+
+  it('keeps the account while an extension reports a blocker', async () => {
+    const Blocker = defineComponent({
+      emits: ['blocked'],
+      setup: (_, { emit }) => {
+        emit('blocked', true)
+        return () => h('p', { class: 'blocker' }, 'Cancel the paid plans first')
+      },
+    })
+    const wrapper = mountModal({ 'account-delete-notice': [Blocker] })
+    await flushPromises()
+
+    expect(wrapper.get('.blocker').text()).toBe('Cancel the paid plans first')
+    const deleteButton = findButton(wrapper, 'Yes, delete my account')
+    expect(deleteButton.attributes('disabled')).toBeDefined()
+    await deleteButton.trigger('click')
+    expect(mocks.deleteAccount).not.toHaveBeenCalled()
   })
 
   it('keeps the dialog open when deletion fails', async () => {
