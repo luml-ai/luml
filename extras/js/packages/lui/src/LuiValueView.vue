@@ -69,7 +69,6 @@ function download(): void {
         style="width: min(1200px, calc(100vw - 80px))"
       >
         <ValueDisplay
-          v-if="opened"
           :source="source"
           :initial-type="initialType"
           expanded

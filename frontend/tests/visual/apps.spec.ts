@@ -397,6 +397,23 @@ test.describe('Flow', () => {
       await expect(page).toHaveScreenshot('flow-overview.png')
     })
 
+    test('trace details stay visible until the drawer finishes closing', async ({ page }) => {
+      await page.getByRole('tab', { name: 'Traces' }).click()
+      await page.getByRole('button', { name: 'trace-1' }).click()
+      const drawer = page.getByRole('dialog', { name: 'Trace details' })
+      const span = drawer.getByRole('heading', { level: 4 }).first()
+      await expect(span).toBeVisible()
+      const name = await span.innerText()
+      await page.addStyleTag({
+        content: '[role="dialog"][data-state="closed"] { animation-play-state: paused !important }',
+      })
+      await drawer.getByRole('button', { name: 'Close', exact: true }).click()
+      await expect(drawer).toHaveAttribute('data-state', 'closed')
+      await expect(span).toHaveText(name)
+      await drawer.evaluate((el) => el.getAnimations().forEach((animation) => animation.finish()))
+      await expect(drawer).toHaveCount(0)
+    })
+
     test('traces', async ({ page }) => {
       await page.getByRole('tab', { name: 'Traces' }).click()
       await expect(page.getByText('trace-1')).toBeVisible()

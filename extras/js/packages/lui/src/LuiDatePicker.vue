@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { CalendarDays, ChevronLeft, ChevronRight } from '@lucide/vue'
 import {
   CalendarDate,
@@ -50,8 +50,10 @@ const model = defineModel<Date | null>()
 const emit = defineEmits<{ hide: []; dateSelect: [date: Date] }>()
 const open = defineModel<boolean>('open', { default: false })
 const outOfRange = shallowRef<CalendarDate>()
-watch(model, () => {
-  outOfRange.value = undefined
+const touched = ref(false)
+const rangeError = computed(() => touched.value && !!outOfRange.value)
+watch(model, (value) => {
+  if (value) outOfRange.value = undefined
 })
 watch(open, (visible) => {
   if (!visible) emit('hide')
@@ -81,6 +83,7 @@ function select(date?: { year: number; month: number; day: number }): void {
   const day = new CalendarDate(date.year, date.month, date.day)
   if ((min.value && day.compare(min.value) < 0) || (max.value && day.compare(max.value) > 0)) {
     outOfRange.value = day
+    model.value = null
     return
   }
   const value = day.toDate(getLocalTimeZone())
@@ -133,18 +136,24 @@ function setTime(time?: { hour: number; minute: number }): void {
       v-slot="{ segments }"
       v-bind="$attrs"
       class="lui-control date"
-      :class="[size, { disabled, invalid: invalid || outOfRange, fluid }]"
+      :class="[size, { disabled, invalid, fluid }]"
+      :aria-invalid="rangeError || $attrs['aria-invalid']"
+      @invalid.capture="touched = true"
       @focusout="
         (event: FocusEvent) => {
           if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null))
-            outOfRange = undefined
+            touched = true
         }
       "
     >
       <slot name="prefix" />
-      <DatePickerInput v-for="(part, index) in segments" :key="index" :part="part.part">{{
-        part.value
-      }}</DatePickerInput>
+      <DatePickerInput
+        v-for="(part, index) in segments"
+        :key="index"
+        :part="part.part"
+        :aria-invalid="rangeError || undefined"
+        >{{ part.value }}</DatePickerInput
+      >
       <DatePickerTrigger class="lui-action trigger" aria-label="Choose date"
         ><slot name="icon"><CalendarDays size="1em" /></slot
       ></DatePickerTrigger>
@@ -207,7 +216,7 @@ function setTime(time?: { hour: number; minute: number }): void {
           label="Clear"
           @click="
             () => {
-              model = null
+              select()
               open = false
             }
           "

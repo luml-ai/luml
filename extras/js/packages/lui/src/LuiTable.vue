@@ -430,7 +430,6 @@ watch([() => props.columns, () => props.rows.length, () => props.groupBy], () =>
                 :aria-colindex="index + 1"
                 v-bind="pinned.cells[index]"
                 :class="{
-                  spanning: column.span,
                   active: active.col === index && active.row === row.index,
                 }"
                 @click="select(row.index, index)"
@@ -579,9 +578,7 @@ th[aria-sort] {
 .striped td {
   background: color-mix(in srgb, var(--p-datatable-row-background), var(--p-text-color) 7%);
 }
-.data:hover td,
-tbody:hover .spanning,
-tbody:has(.spanning:hover) td {
+tbody:hover td {
   background: color-mix(in srgb, var(--p-datatable-row-hover-background), var(--p-text-color) 11%);
 }
 table:focus .active {

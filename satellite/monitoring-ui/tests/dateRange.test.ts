@@ -60,6 +60,24 @@ it('opens the end calendar with the new lower bound and applies whole local days
   expect(apply.attributes('disabled')).toBeDefined()
 })
 
+it('cannot apply the previous end date while the typed day precedes the start', async () => {
+  const form = mount(MDateRangeForm, {
+    attachTo: document.body,
+    props: { start: '2026-07-22T12:15:00', end: '2026-07-22T13:15:00' },
+  })
+  const apply = form.get('.apply-button')
+  const end = form.get('[aria-label="To date"] [aria-label*="day"]')
+  await end.trigger('keydown', { key: 'ArrowDown' })
+  expect(apply.attributes('disabled')).toBeDefined()
+  await apply.trigger('click')
+  expect(form.emitted('apply')).toBeUndefined()
+  await end.trigger('keydown', { key: 'ArrowUp' })
+  await apply.trigger('click')
+  expect(form.emitted('apply')).toEqual([
+    [{ start: new Date(2026, 6, 22, 12, 15), end: new Date(2026, 6, 22, 13, 15, 59, 999) }],
+  ])
+})
+
 it('rejects reversed times and applies edited minutes inclusively', async () => {
   const form = mount(MDateRangeForm, {
     attachTo: document.body,

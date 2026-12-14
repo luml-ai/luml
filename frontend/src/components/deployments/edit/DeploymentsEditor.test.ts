@@ -129,7 +129,9 @@ const formStubs = {
   LuiDrawer: { template: '<div><slot/><slot name="footer"/></div>' },
   LuiDialog: {
     props: ['visible'],
-    template: '<div><slot name="header" /><slot /><slot name="footer" /></div>',
+    template: `<div v-if="visible" @vue:unmounted="$emit('afterHide')">
+      <slot name="header" /><slot /><slot name="footer" />
+    </div>`,
   },
   DeploymentsFormModelSettings: true,
   DeploymentsFormSatelliteSettings: true,

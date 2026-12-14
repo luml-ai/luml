@@ -166,13 +166,41 @@ test('limits multiple selections, then lets the user remove a choice and select 
   await expect(page.getByRole('button', { name: 'Remove Published' })).toBeVisible()
 })
 
-test('restores the last valid date after typing outside the allowed range', async ({ page }) => {
+test('keeps an out-of-range date, showing the error on exit and updating it while editing', async ({
+  page,
+}) => {
   const date = page.getByRole('group', { name: 'Run date' })
   const day = date.getByRole('spinbutton', { name: /day/ })
   await day.press('0')
   await day.press('1')
+  await expect(date).toContainText('10/1/2026')
+  await expect(date).not.toHaveAttribute('aria-invalid', 'true')
+  await expect(date.locator('[aria-invalid="true"]')).toHaveCount(0)
   await page.getByRole('textbox', { name: 'Description' }).focus()
-  await expect(date).toContainText('10/27/2026')
+  await expect(date).toContainText('10/1/2026')
+  await expect(date).toHaveAttribute('aria-invalid', 'true')
+  await expect(date).toHaveScreenshot('date-out-of-range.png')
+  await day.press('ArrowUp')
+  await expect(date).toContainText('10/2/2026')
+  await expect(date).not.toHaveAttribute('aria-invalid', 'true')
+  await day.press('ArrowDown')
+  await expect(date).toHaveAttribute('aria-invalid', 'true')
+})
+
+test('submitting a bounded date reveals its error without leaving the field', async ({ page }) => {
+  const date = page.getByRole('group', { name: 'Run date' })
+  await date.evaluate((field) => {
+    const form = document.createElement('form')
+    form.onsubmit = (event) => event.preventDefault()
+    field.before(form)
+    form.append(field)
+  })
+  const year = date.getByRole('spinbutton', { name: /year/ })
+  await year.press('ArrowUp')
+  await expect(date).not.toHaveAttribute('aria-invalid', 'true')
+  await date.evaluate((field) => field.closest('form')!.requestSubmit())
+  await expect(date).toHaveAttribute('aria-invalid', 'true')
+  await expect(date).toContainText('10/27/2027')
 })
 
 test('enforces calendar bounds, selects a local day and clears it', async ({ page }) => {

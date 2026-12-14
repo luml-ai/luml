@@ -1,6 +1,7 @@
 <template>
   <LuiDialog
-    v-model:visible="visible"
+    v-model:visible="open"
+    @after-hide="visible = false"
     flush
     :closable="false"
     style="
@@ -26,7 +27,7 @@
       </div>
     </template>
     <template #default>
-      <form v-if="visible" id="createDeploymentForm" class="content" novalidate @submit="onSubmit">
+      <form id="createDeploymentForm" class="content" novalidate @submit="onSubmit">
         <DeploymentsFormBasicsSettings />
         <DeploymentsFormModelSettings
           :initial-collection-id="initialCollectionId"
@@ -82,6 +83,10 @@ const deploymentsStore = useDeploymentsStore()
 const toast = useToast()
 
 const visible = defineModel<boolean>('visible')
+const open = ref(visible.value)
+watch(visible, (value) => {
+  open.value = value
+})
 
 const router = useRouter()
 const loading = ref(false)
@@ -118,7 +123,7 @@ watch(modelId, () => {
 })
 
 function onCancel() {
-  visible.value = false
+  open.value = false
 }
 
 const onSubmit = handleSubmit(async () => {
@@ -131,7 +136,7 @@ const onSubmit = handleSubmit(async () => {
       collectionsStore.requestInfo.orbitId,
       payload,
     )
-    visible.value = false
+    open.value = false
     toast.add({
       severity: 'success',
       summary: 'Success',

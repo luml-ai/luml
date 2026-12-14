@@ -165,6 +165,29 @@ test.describe('Deployments', () => {
   })
 
 
+  test('keeps the deployment draft during exit and clears it before reopening', async ({
+    page,
+    apiMocks,
+  }) => {
+    await apiMocks.get('**/collections?*', { items: [], cursor: null })
+    await page.goto(deploymentsUrl)
+    const create = page.getByRole('button', { name: 'Create deployment' })
+    await create.click()
+    const dialog = page.getByRole('dialog')
+    const name = dialog.getByLabel('Name', { exact: true })
+    await name.fill('Draft')
+    await page.addStyleTag({
+      content: '[role="dialog"][data-state="closed"] { animation-play-state: paused !important }',
+    })
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog).toHaveAttribute('data-state', 'closed')
+    await expect(name).toHaveValue('Draft')
+    await dialog.evaluate((el) => el.getAnimations().forEach((animation) => animation.finish()))
+    await expect(dialog).toHaveCount(0)
+    await create.click()
+    await expect(name).toHaveValue('')
+  })
+
   test('validates custom variables and submits satellite defaults and monitoring', async ({
     page,
     apiMocks,

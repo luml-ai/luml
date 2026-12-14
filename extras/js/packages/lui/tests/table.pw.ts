@@ -41,27 +41,37 @@ test('stripes follow data groups across virtual scrolling and single rows withou
   expect(await background(id('E001'))).not.toBe(await background(id('E002')))
 })
 
-test('hover links the spanning id to its model rows in both directions', async ({ page }) => {
-  const id = page.getByRole('gridcell', { name: 'E001' })
-  const nextId = page.getByRole('gridcell', { name: 'E002' })
-  const models = page.locator('td[aria-colindex="2"]')
-  const base = await background(id)
-  const stripe = await background(nextId)
-  await id.hover()
-  const hover = await background(id)
-  expect(hover).not.toBe(base)
-  expect(hover).not.toBe(stripe)
-  for (let i = 0; i < 3; i++) await expect(models.nth(i)).toHaveCSS('background-color', hover)
-  await expect(nextId).toHaveCSS('background-color', stripe)
-  await models.nth(1).hover()
-  await expect(id).toHaveCSS('background-color', hover)
-  await expect(models.nth(0)).toHaveCSS('background-color', base)
-  await expect(models.nth(2)).toHaveCSS('background-color', base)
-  await expect(page.locator('td[aria-colindex="3"]').nth(1)).toHaveCSS('background-color', hover)
-  await models.nth(3).hover()
-  await expect(id).toHaveCSS('background-color', base)
-  await expect(nextId).toHaveCSS('background-color', hover)
-})
+for (const theme of ['light', 'dark']) {
+  test('hovering an ID or model highlights the whole evaluation in ' + theme, async ({ page }) => {
+    await page.evaluate((theme) => (document.documentElement.dataset.theme = theme), theme)
+    const id = page.getByRole('gridcell', { name: 'E001' })
+    const nextId = page.getByRole('gridcell', { name: 'E002' })
+    const models = page.locator('td[aria-colindex="2"]')
+    const base = await background(id)
+    const stripe = await background(nextId)
+    await id.hover()
+    const hover = await background(id)
+    expect(hover).not.toBe(base)
+    expect(hover).not.toBe(stripe)
+    for (const [cell, first, second] of [
+      [id, hover, stripe],
+      [models.nth(1), hover, stripe],
+      [models.nth(3), base, hover],
+    ] as const) {
+      await cell.hover()
+      for (const [has, expected] of [
+        [id, first],
+        [nextId, second],
+      ] as const) {
+        const cells = page.getByRole('rowgroup').filter({ has }).getByRole('gridcell')
+        const colors = await cells.evaluateAll((items) =>
+          items.map((item) => getComputedStyle(item).backgroundColor),
+        )
+        expect([...new Set(colors)]).toEqual([expected])
+      }
+    }
+  })
+}
 
 test('partially visible groups keep a native span and the sticky header while paging', async ({
   page,

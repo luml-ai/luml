@@ -148,7 +148,13 @@ test('opens a virtualized full value and keeps the preview bounded', async ({ pa
   await expect(page.getByRole('option', { name: 'JSON' })).toBeDisabled()
   await page.getByRole('option', { name: 'YAML' }).click()
   await expect(dialog.locator('pre')).toContainText('Epoch 1000')
+  await page.addStyleTag({
+    content: '[role="dialog"][data-state="closed"] { animation-play-state: paused !important }',
+  })
   await page.keyboard.press('Escape')
+  await expect(dialog).toHaveAttribute('data-state', 'closed')
+  await expect(dialog.locator('pre')).toContainText('Epoch 1000')
+  await dialog.evaluate((el) => el.getAnimations().forEach((animation) => animation.finish()))
   await expect(dialog).toBeHidden()
 })
 

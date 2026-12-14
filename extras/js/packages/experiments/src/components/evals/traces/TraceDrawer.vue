@@ -1,6 +1,7 @@
 <template>
   <LuiDrawer
-    v-model:visible="visible"
+    v-model:visible="open"
+    @after-hide="visible = false"
     :title="title"
     :modal="modal"
     :max-width="maxWidth"
@@ -23,9 +24,14 @@
 
 <script setup lang="ts">
 import { LuiDrawer } from '@luml/lui'
+import { ref, watch } from 'vue'
 
 defineProps<{ title: string; maxWidth: string; modal?: boolean }>()
 const visible = defineModel<boolean>('visible', { default: false })
+const open = ref(visible.value)
+watch(visible, (value) => {
+  open.value = value
+})
 </script>
 
 <style scoped>
