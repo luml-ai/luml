@@ -557,7 +557,7 @@ const meta: Meta<typeof ExperimentSnapshot> = {
     docs: {
       description: {
         component:
-          'A component for displaying a snapshot of a model experiment. Shows static parameters, dynamic metrics, and evals results using PrimeVue components.',
+          'A snapshot of a model experiment with static parameters, dynamic metrics, and evals results.',
       },
     },
   },
@@ -598,7 +598,7 @@ export const SingleModel: Story = {
     docs: {
       description: {
         story:
-          'Basic view with one model. Displays static parameters (eval_dataset, eval_version, evaluation_metrics, model_type) and dynamic metrics (metric_0, metric_1, metric_4 charts) using PrimeVue Card and Chart components.',
+          'Basic view with one model. Displays static parameters (eval_dataset, eval_version, evaluation_metrics, model_type) and dynamic metrics (metric_0, metric_1, metric_4 charts).',
       },
     },
   },

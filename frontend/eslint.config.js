@@ -41,6 +41,16 @@ export default defineConfigWithVueTs(
   },
 
   {
+    rules: {
+      'no-restricted-imports': ['error', { patterns: ['primevue', 'primevue/*', '@primevue/*'] }],
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'ImportExpression[source.value=/^(primevue($|\\/)|@primevue\\/)/i]',
+          message: 'Dynamic imports from PrimeVue are prohibited.',
+        },
+      ],
+    },
     languageOptions: {
       parserOptions: {
         tsconfigRootDir: __dirname,

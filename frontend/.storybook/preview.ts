@@ -4,7 +4,6 @@ import { createPinia } from 'pinia'
 import { LuiServices, vTooltip } from '@luml/lui'
 import '@luml/lui/style.css'
 import { vueRouter } from 'storybook-vue3-router'
-import { initPrimeVue } from '../src/lib/primevue'
 import '../src/assets/main.css'
 import '../src/assets/tables.css'
 
@@ -21,7 +20,6 @@ if (typeof window !== 'undefined') {
 const pinia = createPinia()
 
 setup((app) => {
-  initPrimeVue(app)
   app.use(LuiServices)
   app.use(pinia)
   app.directive('tooltip', vTooltip)

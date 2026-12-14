@@ -2,6 +2,10 @@
 @import './dark-theme.css';
 
 body {
+  --p-font-family-mono: ui-monospace, monospace;
+  --p-menu-transition-duration: 0.2s;
+  --p-tabs-tab-padding: 1rem 1.125rem;
+  --p-text-link-hover-color: var(--p-primary-hover-color);
   --p-toast-blur: 1.5px;
 }
 

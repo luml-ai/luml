@@ -1,7 +1,6 @@
 <template>
   <LuiToast class="notifications" />
   <LuiConfirmDialog style="width: 21.75rem" />
-  <PrimeVueHosts />
   <app-template>
     <RouterView />
   </app-template>
@@ -13,11 +12,8 @@ import { RouterView } from 'vue-router'
 import AppTemplate from './templates/AppTemplate.vue'
 import { onBeforeMount } from 'vue'
 import { useThemeStore } from './stores/theme'
-import { useAppScrollbarFix } from './hooks/useAppScrollbarFix'
-import PrimeVueHosts from './lib/primevue/PrimeVueHosts.vue'
 
 const themeStore = useThemeStore()
-useAppScrollbarFix()
 
 onBeforeMount(() => {
   themeStore.checkTheme()

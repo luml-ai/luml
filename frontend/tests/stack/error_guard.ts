@@ -21,9 +21,7 @@ import { join } from 'node:path'
 
 export { expect }
 
-/** PrimeVue's error toast, in the toast host of the platform and of Flow. */
-export const ERROR_TOAST = 'p-toast-message-error'
-export const ERROR_TOAST_SELECTOR = `.${ERROR_TOAST}, .lui-toast[data-severity="error"]`
+export const ERROR_TOAST_SELECTOR = '.lui-toast[data-severity="error"]'
 
 /**
  * Errors the views show in the page: a chart's read error icon, an error notice of an experiment
@@ -322,11 +320,7 @@ export class ErrorGuard {
           read(element, index)
         }
         const scan = () => {
-          for (const toast of document.querySelectorAll(toastSelector)) {
-            // Vue's TransitionGroup adds and removes an empty, hidden clone of each toast that
-            // moves when another one comes or goes.
-            if (!toast.classList.contains('p-toast-message-move')) note(toast, 'toast')
-          }
+          for (const toast of document.querySelectorAll(toastSelector)) note(toast, 'toast')
           for (const element of document.querySelectorAll(errorStates)) note(element, 'error state')
         }
         // At the end of the test: an error's text may come after the error itself, and the
@@ -375,7 +369,6 @@ export class ErrorGuard {
           return send.call(this, body)
         }
         Object.assign(window, { [`${binding}Sent`]: () => sent })
-        // Classes too: a toast may become an error toast by its class alone.
         new MutationObserver(scan).observe(document, {
           childList: true,
           subtree: true,

@@ -1,38 +1,23 @@
 import { h, type Component } from 'vue'
-import { enableAutoUnmount, flushPromises, mount, shallowMount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import UiCopyButton from './UiCopyButton.vue'
 import { LuiServices, LuiToast, LuiValueView } from '@luml/lui'
 import DeploymentErrorModal from '../deployments/error/DeploymentErrorModal.vue'
 import UploadData from './UploadData.vue'
-import PrimeVueHosts from '@/lib/primevue/PrimeVueHosts.vue'
 
-const mocks = vi.hoisted(() => ({ toast: vi.fn(), push: vi.fn() }))
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
-  useToast: () => ({ add: mocks.toast }),
-}))
+const mocks = vi.hoisted(() => ({ toast: vi.fn() }))
 vi.mock('@luml/lui', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: mocks.toast }),
 }))
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: mocks.push }) }))
 
 enableAutoUnmount(afterEach)
 const copiedIcon = '.lucide-copy-check, .lucide-check'
-const button = {
-  template:
-    '<button @click="$emit(\'click\', $event)"><slot /><slot name="icon" />{{ label }}</button>',
-  props: ['label'],
-  emits: ['click'],
-}
 const global = {
   plugins: [LuiServices],
   stubs: {
-    Button: button,
-    'd-button': button,
     LuiDialog: { template: '<div><slot /><slot name="footer" /></div>' },
-    Select: true,
     FileInput: true,
   },
   directives: { tooltip: () => {} },
@@ -40,7 +25,6 @@ const global = {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  mocks.push.mockResolvedValue(undefined)
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -143,38 +127,5 @@ describe('sample dataset loading', () => {
     await flushPromises()
     expect(wrapper.emitted('selectFile')).toBeUndefined()
     expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' }))
-  })
-})
-
-describe('toast action routes', () => {
-  function mountToast(params: string) {
-    return shallowMount(PrimeVueHosts, {
-      global: {
-        stubs: {
-          Toast: {
-            template: '<div><slot name="message" :message="message" /></div>',
-            data: () => ({
-              message: {
-                severity: 'info',
-                detail: `<a class="toast-action-link" data-route="orbits" data-params='${params}'>Open</a>`,
-              },
-            }),
-          },
-        },
-      },
-    })
-  }
-  it.each(['{organizationId: org1}', 'null', '[]', '42'])(
-    'ignores malformed route parameters %s',
-    async (params) => {
-      const wrapper = mountToast(params)
-      await wrapper.get('a').trigger('click')
-      expect(mocks.push).not.toHaveBeenCalled()
-    },
-  )
-  it('navigates with valid JSON route parameters', async () => {
-    const wrapper = mountToast('{"organizationId":"org1"}')
-    await wrapper.get('a').trigger('click')
-    expect(mocks.push).toHaveBeenCalledWith({ name: 'orbits', params: { organizationId: 'org1' } })
   })
 })
