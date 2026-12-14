@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { LuiTable, type TableColumn, type TableSort, type TableRow } from '../src'
+import ComponentGallery from './ComponentGallery.vue'
+import { LuiSwitch, LuiTable, type TableColumn, type TableSort, type TableRow } from '../src'
+
+const dark = ref(false)
+function changeTheme(value: boolean): void {
+  dark.value = value
+  document.documentElement.dataset.theme = value ? 'dark' : 'light'
+}
 
 const compare = ref(true)
 const sort = ref<TableSort>()
@@ -54,6 +61,11 @@ const rows = computed<TableRow[]>(() =>
   <main>
     <header>
       <h1>Eval results</h1>
+      <a href="#controls">Component gallery</a>
+      <label
+        ><LuiSwitch :model-value="dark" aria-label="Dark theme" @update:model-value="changeTheme" />
+        Dark theme</label
+      >
       <label><input v-model="compare" type="checkbox" /> Compare three models</label>
     </header>
     <p>{{ limit }} of {{ evals.length }} evals · {{ inputs.length }} inputs</p>
@@ -72,6 +84,7 @@ const rows = computed<TableRow[]>(() =>
       Drag a column border to resize, or double-click to fit. Double-click a cell or press Enter to
       read it. Use the arrow keys to move and Ctrl/Cmd+C to copy.
     </p>
+    <ComponentGallery />
   </main>
 </template>
 
@@ -84,6 +97,9 @@ body {
     var(--p-app-font-size) / 1.5 system-ui,
     sans-serif;
   accent-color: var(--p-primary-color);
+}
+a {
+  color: var(--p-text-link-color);
 }
 main {
   padding: clamp(12px, 4vw, 56px);

@@ -14,3 +14,19 @@ export interface TableSort {
   key: string
   direction: 'asc' | 'desc'
 }
+
+export type Severity = 'primary' | 'secondary' | 'success' | 'info' | 'warn' | 'danger' | 'contrast'
+
+export interface ControlProps {
+  size?: 'small' | 'large'
+  fluid?: boolean
+  disabled?: boolean
+  invalid?: boolean
+}
+
+export interface Choice {
+  label: string
+  value: string | number
+  disabled?: boolean
+  group?: string
+}

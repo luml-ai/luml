@@ -64,7 +64,7 @@ When the work is done, no package in the repository depends on `primevue` or any
 
 - [x] Add screenshot baselines for every app
   Playwright captures key screens of the platform, Flow, the monitoring UI and the experiments and attachments views, in light and dark, against seeded data. The baselines come from the current PrimeVue UI and the comparisons run in CI.
-- [ ] Add lui buttons, form controls and display components
+- [x] Add lui buttons, form controls and display components
   lui has the buttons, inputs, selects, date picker, checkbox, switch, segmented control, tags, badges, avatars, messages, skeletons and progress indicators the apps use, and the file drop zone. Fields show vee-validate errors, and the gallery page shows each component.
 - [ ] Add lui overlays, navigation and services
   lui has dialog, drawer, popover, menu, context menu, split button, tabs, accordion, stepper, breadcrumb, paginator, splitter, tree and virtual list, and the toast, confirm and tooltip services. The gallery page shows each one.
