@@ -20,7 +20,9 @@
         ></UiCircleProgress>
         <div class="item-content">
           <div class="item-values">
-            {{ occupiedMemberSlots }}/{{ organizationStore.organizationDetails.members_limit }}
+            {{ occupiedMemberSlots }}/{{
+              formatLimit(organizationStore.organizationDetails.members_limit)
+            }}
           </div>
           <div class="item-label">users limit per organization</div>
           <div v-if="organizationStore.organizationDetails.invites.length" class="item-label">
@@ -41,7 +43,7 @@
         <div class="item-content">
           <div class="item-values">
             {{ organizationStore.organizationDetails.total_orbits }}/{{
-              organizationStore.organizationDetails.orbits_limit
+              formatLimit(organizationStore.organizationDetails.orbits_limit)
             }}
           </div>
           <div class="item-label">orbits limit per organization</div>
@@ -59,7 +61,7 @@
         <div class="item-content">
           <div class="item-values">
             {{ organizationStore.organizationDetails.total_satellites }}/{{
-              organizationStore.organizationDetails.satellites_limit
+              formatLimit(organizationStore.organizationDetails.satellites_limit)
             }}
           </div>
           <div class="item-label">satellites limit per organization</div>
@@ -78,7 +80,7 @@
         <div class="item-content">
           <div class="item-values">
             {{ organizationStore.organizationDetails.total_artifacts }}/{{
-              organizationStore.organizationDetails.artifacts_limit
+              formatLimit(organizationStore.organizationDetails.artifacts_limit)
             }}
           </div>
           <div class="item-label">artifacts limit per organization</div>
@@ -92,6 +94,7 @@
 import { useOrganizationStore } from '@/stores/organization'
 import { computed } from 'vue'
 import ExtensionOutlet from '@/extensions/ExtensionOutlet.vue'
+import { formatLimit } from '@/helpers/limits'
 import UiCircleProgress from '../ui/UiCircleProgress.vue'
 
 const organizationStore = useOrganizationStore()

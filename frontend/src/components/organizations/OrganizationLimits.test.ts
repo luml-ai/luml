@@ -26,11 +26,11 @@ const details = {
   total_artifacts: 0,
 } as unknown as OrganizationDetails
 
-function mountLimits(extensions: AppExtension[]) {
+function mountLimits(extensions: AppExtension[], organization = details) {
   const router = createRouter({ history: createMemoryHistory(), routes: [] })
   const pinia = createPinia()
   setActivePinia(pinia)
-  useOrganizationStore().organizationDetails = details
+  useOrganizationStore().organizationDetails = organization
   return mount(OrganizationLimits, {
     global: {
       plugins: [pinia, { install: (app) => installExtensions(app, router, pinia, extensions) }],
@@ -44,6 +44,21 @@ describe('OrganizationLimits', () => {
     const wrapper = mountLimits([])
     expect(wrapper.get('.limits-title').text()).toBe('Monitor usage limits')
     expect(wrapper.get('.limits-header').element.children).toHaveLength(1)
+  })
+
+  it('shows a limit of 9,999,999 or more as unlimited', () => {
+    const wrapper = mountLimits([], {
+      ...details,
+      members_limit: 9_999_999,
+      orbits_limit: 9_999_999,
+      total_orbits: 4,
+    } as OrganizationDetails)
+    expect(wrapper.findAll('.item-values').map((item) => item.text())).toEqual([
+      '1/Unlimited',
+      '4/Unlimited',
+      '0/2',
+      '0/50',
+    ])
   })
 
   it('renders an extension action in the header for the shown organization', () => {
