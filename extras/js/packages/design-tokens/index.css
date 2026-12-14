@@ -7,6 +7,8 @@ body {
   --p-tabs-tab-padding: 1rem 1.125rem;
   --p-text-link-hover-color: var(--p-primary-hover-color);
   --p-toast-blur: 1.5px;
+  --p-tooltip-padding: 0.5rem 0.75rem;
+  --p-tooltip-font-size: 14px;
 }
 
 [data-theme='dark'] body {

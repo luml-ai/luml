@@ -12,6 +12,30 @@ import { useServices } from './services'
 
 defineOptions({ inheritAttrs: false })
 const { messages } = useServices()
+// Reka pauses the entire viewport on focus. Each toast needs its own hover timer.
+const timers = new Map<number, { timeout?: number; started: number; remaining: number }>()
+
+function resume(id: number, life?: number): void {
+  const remaining = timers.get(id)?.remaining ?? life
+  if (remaining === undefined || !Number.isFinite(remaining) || remaining <= 0) return
+  const timeout = window.setTimeout(() => messages.delete(id), remaining)
+  timers.set(id, { timeout, started: performance.now(), remaining })
+}
+
+function pause(id: number): void {
+  const timer = timers.get(id)
+  if (timer?.timeout === undefined) return
+  window.clearTimeout(timer.timeout)
+  timer.timeout = undefined
+  timer.remaining -= performance.now() - timer.started
+  if (timer.remaining <= 0) messages.delete(id)
+}
+
+function clearTimer(id: number): void {
+  window.clearTimeout(timers.get(id)?.timeout)
+  timers.delete(id)
+}
+
 const icons = {
   success: Check,
   error: CircleX,
@@ -31,7 +55,10 @@ const icons = {
       :key="id"
       class="lui-toast"
       :data-severity="message.severity ?? 'info'"
-      :duration="message.life"
+      @vue:mounted="resume(id, message.life)"
+      @vue:unmounted="clearTimer(id)"
+      @pointerenter="pause(id)"
+      @pointerleave="resume(id)"
       :style="{
         '--toast-color': 'var(--p-toast-' + (message.severity ?? 'info') + '-color)',
         '--toast-background': 'var(--p-toast-' + (message.severity ?? 'info') + '-background)',

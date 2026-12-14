@@ -8,6 +8,25 @@
     animation: lui-spin 1s linear infinite;
   }
 }
+.lui-button,
+.lui-action,
+.lui-toggle,
+.lui-choice,
+label:has(> .lui-choice),
+.lui-tabs .tab,
+.lui-menu-item,
+.lui-table th,
+.lui-table th button,
+.lui-table .wrap,
+.lui-accordion .trigger,
+.lui-stepper .trigger,
+.lui-paginator button,
+.lui-toast button,
+.lui-calendar .day,
+.lui-options [role='option'] {
+  -webkit-user-select: none;
+  user-select: none;
+}
 .lui-action {
   padding: 0;
   border: 0;
@@ -151,9 +170,11 @@
   position: fixed;
   z-index: 1200;
   pointer-events: none;
+  box-sizing: border-box;
   width: max-content;
   max-width: var(--p-tooltip-max-width);
-  padding: var(--p-form-field-padding-y) var(--p-form-field-padding-x);
+  padding: var(--p-tooltip-padding);
+  font-size: var(--p-tooltip-font-size);
   overflow-wrap: anywhere;
   white-space: pre-line;
   color: var(--p-tooltip-color);

@@ -9,6 +9,7 @@ import {
   DialogRoot,
   DialogTitle,
 } from 'reka-ui'
+import { clearTooltipNavigation } from './tooltip'
 
 defineOptions({ inheritAttrs: false })
 const props = withDefaults(
@@ -64,6 +65,7 @@ function startDrag(event: PointerEvent): void {
         :style="position"
         :aria-modal="modal"
         :aria-describedby="undefined"
+        @open-auto-focus="clearTooltipNavigation"
         v-bind="$attrs"
         @interact-outside="!dismissableMask && $event.preventDefault()"
         @escape-key-down="!closeOnEscape && $event.preventDefault()"

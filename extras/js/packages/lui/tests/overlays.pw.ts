@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/')
@@ -82,21 +82,121 @@ test('timed toasts stack and dismiss independently', async ({ page }) => {
   await expect(notifications.getByText('Export ready')).toHaveCount(0)
 })
 
-test('tooltip describes the trigger on hover and focus and dismisses on Escape', async ({
-  page,
-}) => {
+async function pauseClock(page: Page): Promise<void> {
+  await page.clock.install()
+  await page.clock.pauseAt(Date.now() + 60_000)
+}
+
+test('a success toast expires after three seconds in a background tab', async ({ page }) => {
+  await pauseClock(page)
+  await page.getByRole('button', { name: 'Show toast' }).click()
+  const toast = page.getByRole('region', { name: /Notifications/ }).getByText('Export ready')
+  await expect(toast).toBeVisible()
+  const other = await page.context().newPage()
+  await other.bringToFront()
+  // Headless tabs can retain focus even when another tab is in front.
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')))
+  await page.clock.fastForward(2999)
+  await expect(toast).toBeVisible()
+  await page.clock.fastForward(1)
+  await expect(toast).toHaveCount(0)
+})
+
+test('only the hovered toast pauses and resumes with its remaining time', async ({ page }) => {
+  await pauseClock(page)
+  const show = page.getByRole('button', { name: 'Show toast' })
+  await show.click()
+  await show.click()
+  const toasts = page.getByRole('region', { name: /Notifications/ }).getByRole('listitem')
+  await page.clock.fastForward(1000)
+  await toasts.first().hover()
+  await toasts.last().focus()
+  await page.clock.fastForward(3000)
+  await expect(toasts).toHaveCount(1)
+  await expect(toasts.first()).not.toBeFocused()
+  await show.hover()
+  await page.clock.fastForward(1999)
+  await expect(toasts).toHaveCount(1)
+  await page.clock.fastForward(1)
+  await expect(toasts).toHaveCount(0)
+})
+
+test('dialog autofocus and focus restoration do not show tooltips', async ({ page }) => {
+  await page.goto('/tests/tooltip.html')
+  const trigger = page.getByRole('button', { name: 'Open' })
+  const done = page.getByRole('button', { name: 'Done' })
+  const tooltip = page.getByRole('tooltip')
+  await page.keyboard.press('Tab')
+  await expect(trigger).toBeFocused()
+  await expect(tooltip).toHaveText('Show details')
+  await page.keyboard.press('Enter')
+  await expect(done).toBeFocused()
+  await expect(tooltip).toHaveCount(0)
+  await done.hover()
+  await expect(tooltip).toHaveText('Close details')
+  await expect(tooltip).toHaveScreenshot('tooltip.png')
+  await page.keyboard.press('Escape')
+  await expect(trigger).toBeFocused()
+  await expect(tooltip).toHaveCount(0)
+  await trigger.click()
+  await expect(done).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(trigger).toBeFocused()
+  await expect(tooltip).toHaveCount(0)
+})
+
+test('ArrowDown opens the dialog without showing a tooltip until hover', async ({ page }) => {
+  await page.goto('/tests/tooltip.html')
+  await page.clock.install()
+  await page.getByRole('button', { name: 'Open' }).press('ArrowDown')
+  const done = page.getByRole('button', { name: 'Done' })
+  await expect(done).toBeFocused()
+  await page.clock.fastForward(1)
+  await expect(page.getByRole('tooltip')).toHaveCount(0)
+  await done.hover()
+  await expect(page.getByRole('tooltip')).toHaveText('Close details')
+})
+
+test('tooltips describe hover and keyboard focus only and use compact sizing', async ({ page }) => {
   const button = page.getByRole('button', { name: 'Show toast' })
   const tooltip = page.getByRole('tooltip')
   await button.hover()
   await expect(button).toHaveAccessibleDescription('Preview a notification')
   expect((await tooltip.boundingBox())!.y).toBeLessThan((await button.boundingBox())!.y)
+  await expect(tooltip).toHaveCSS('font-size', '14px')
+  await expect(tooltip).toHaveCSS('max-width', '175px')
+  await expect(tooltip).toHaveCSS('padding', '8px 12px')
   await page.keyboard.press('Escape')
   await expect(tooltip).toBeHidden()
   await expect(button).not.toHaveAttribute('aria-describedby')
   await page.mouse.move(0, 0)
   await button.focus()
+  await expect(tooltip).toHaveCount(0)
+  await button.press('Shift+Tab')
+  await page.keyboard.press('Tab')
   await expect(tooltip).toBeVisible()
   await button.press('Tab')
+  await expect(tooltip).toBeHidden()
+})
+
+test('pointer down, click and nested scroll dismiss tooltips', async ({ page }) => {
+  const button = page.getByRole('button', { name: 'Show toast' })
+  const tooltip = page.getByRole('tooltip')
+  await button.hover()
+  await expect(tooltip).toBeVisible()
+  await page.mouse.down()
+  await expect(tooltip).toBeHidden()
+  await page.mouse.up()
+  await expect(tooltip).toBeHidden()
+  await page.mouse.move(0, 0)
+  await button.hover()
+  await expect(tooltip).toBeVisible()
+  await button.dispatchEvent('click')
+  await expect(tooltip).toBeHidden()
+  await page.mouse.move(0, 0)
+  await button.hover()
+  await expect(tooltip).toBeVisible()
+  await page.locator('.lui-table .viewport').evaluate((el) => (el.scrollTop = 100))
   await expect(tooltip).toBeHidden()
 })
 

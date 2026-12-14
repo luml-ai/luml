@@ -33,6 +33,7 @@ const token = computed(() => {
     :class="[size, variant, { rounded, fluid, icon: !label && !$slots.default }]"
     :type="href ? undefined : type"
     :href="blocked ? undefined : href"
+    :draggable="href ? false : undefined"
     :disabled="!href && blocked"
     :aria-disabled="blocked || undefined"
     :aria-busy="loading || undefined"

@@ -8,9 +8,24 @@ type TooltipValue =
   | undefined
 const targets = new WeakMap<HTMLElement, { update(value: TooltipValue): void; dispose(): void }>()
 let nextId = 0
+let targetCount = 0
+let navigating = false
+
+export function clearTooltipNavigation(): void {
+  navigating = false
+}
+
+// Scripted focus can inherit :focus-visible from the element that opened a dialog.
+function trackNavigation(event: KeyboardEvent): void {
+  navigating = ['Tab', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(
+    event.key,
+  )
+  if (navigating) window.setTimeout(clearTooltipNavigation, 0)
+}
 
 export const vTooltip: ObjectDirective<HTMLElement, TooltipValue> = {
   mounted(target, { value, modifiers }) {
+    if (++targetCount === 1) document.addEventListener('keydown', trackNavigation, true)
     const placement = modifiers.top
       ? 'top'
       : modifiers.bottom
@@ -24,11 +39,18 @@ export const vTooltip: ObjectDirective<HTMLElement, TooltipValue> = {
     let timer: number | undefined
     let stop: (() => void) | undefined
     let active = false
+    let activatedAt = 0
+    let hovered = false
 
-    function hide(): void {
+    function hide(event?: Event): void {
+      // The browser can dispatch a queued scroll after the pointer has already moved.
+      if (event?.type === 'scroll' && event.timeStamp < activatedAt) return
       active = false
       window.clearTimeout(timer)
       document.removeEventListener('keydown', escape)
+      window.removeEventListener('scroll', hide, true)
+      window.removeEventListener('pointerdown', hide, true)
+      window.removeEventListener('click', hide, true)
       if (!tooltip) return
       stop?.()
       const ids = target
@@ -45,7 +67,8 @@ export const vTooltip: ObjectDirective<HTMLElement, TooltipValue> = {
       if (event.key === 'Escape') hide()
     }
 
-    function show(): void {
+    function show(event?: Event): void {
+      if (event) activatedAt = event.timeStamp
       active = true
       const options = typeof value === 'string' ? { value } : value
       window.clearTimeout(timer)
@@ -58,6 +81,9 @@ export const vTooltip: ObjectDirective<HTMLElement, TooltipValue> = {
         return
       }
       document.addEventListener('keydown', escape)
+      window.addEventListener('scroll', hide, true)
+      window.addEventListener('pointerdown', hide, true)
+      window.addEventListener('click', hide, true)
       timer = window.setTimeout(() => {
         const tip = document.createElement('div')
         tooltip = tip
@@ -80,10 +106,32 @@ export const vTooltip: ObjectDirective<HTMLElement, TooltipValue> = {
       }, options.showDelay ?? 0)
     }
 
-    target.addEventListener('mouseenter', show, { signal })
-    target.addEventListener('focus', show, { signal })
-    for (const event of ['mouseleave', 'blur', 'click'])
-      target.addEventListener(event, hide, { signal })
+    // Removing a dialog can fire pointerenter on the trigger under a stationary pointer.
+    target.addEventListener(
+      'pointermove',
+      (event) => {
+        if (hovered || event.pointerType === 'touch' || event.buttons) return
+        hovered = true
+        show(event)
+      },
+      { signal },
+    )
+    target.addEventListener(
+      'pointerleave',
+      () => {
+        hovered = false
+        hide()
+      },
+      { signal },
+    )
+    target.addEventListener(
+      'focus',
+      (event) => {
+        if (navigating) show(event)
+      },
+      { signal },
+    )
+    target.addEventListener('blur', hide, { signal })
     targets.set(target, {
       update(next): void {
         value = next
@@ -99,6 +147,7 @@ export const vTooltip: ObjectDirective<HTMLElement, TooltipValue> = {
     if (value !== oldValue) targets.get(target)?.update(value)
   },
   beforeUnmount(target) {
+    if (--targetCount === 0) document.removeEventListener('keydown', trackNavigation, true)
     targets.get(target)?.dispose()
     targets.delete(target)
   },

@@ -1,0 +1,30 @@
+<!doctype html>
+<style>
+  body {
+    font-family: 'Inter Variable', sans-serif;
+  }
+</style>
+<div id="app"></div>
+<script type="module">
+  import '@fontsource-variable/inter'
+  import { createApp, h, ref, withDirectives, withKeys } from 'vue'
+  import { LuiButton, LuiDialog, vTooltip } from '../src'
+
+  const visible = ref(false)
+  const open = () => (visible.value = true)
+  const button = (label, hint, onClick, onKeydown) =>
+    withDirectives(h(LuiButton, { label, onClick, onKeydown }), [[vTooltip, hint]])
+  createApp(() => [
+    button('Open', 'Show details', open, withKeys(open, ['down'])),
+    h(
+      LuiDialog,
+      {
+        header: 'Details',
+        closable: false,
+        visible: visible.value,
+        'onUpdate:visible': (value) => (visible.value = value),
+      },
+      () => button('Done', 'Close details', () => (visible.value = false)),
+    ),
+  ]).mount('#app')
+</script>

@@ -64,13 +64,13 @@ it('cancels delayed tooltips, updates text safely and preserves existing descrip
     },
     { props: { text: 'Original' } },
   )
-  await view.trigger('mouseenter')
+  await view.trigger('pointermove')
   await vi.advanceTimersByTimeAsync(399)
   expect(document.querySelector('[role=tooltip]')).toBeNull()
-  await view.trigger('mouseleave')
+  await view.trigger('pointerleave')
   await vi.advanceTimersByTimeAsync(400)
   expect(document.querySelector('[role=tooltip]')).toBeNull()
-  await view.trigger('focus')
+  await view.trigger('pointermove')
   await vi.advanceTimersByTimeAsync(400)
   const tip = document.querySelector('[role=tooltip]')!
   expect(tip.textContent).toBe('Original')
@@ -82,10 +82,30 @@ it('cancels delayed tooltips, updates text safely and preserves existing descrip
   expect(document.querySelector('[role=tooltip]')).toBeNull()
   expect(view.attributes('aria-describedby')).toBe('hint')
   await view.setProps({ text: 'Restored' })
-  await view.trigger('mouseenter')
+  await view.trigger('pointerleave')
+  await view.trigger('pointermove')
   view.unmount()
   await vi.advanceTimersByTimeAsync(400)
   expect(document.querySelector('[role=tooltip]')).toBeNull()
+})
+
+it('ignores touch and cancels pending tooltips before they appear', async () => {
+  vi.useFakeTimers()
+  const view = mount({
+    directives: { tooltip: vTooltip },
+    template: `<button v-tooltip="{ value: 'Save', showDelay: 400 }" />`,
+  })
+  await view.trigger('focus')
+  await view.trigger('pointermove', { pointerType: 'touch' })
+  await vi.advanceTimersByTimeAsync(400)
+  expect(document.querySelector('[role=tooltip]')).toBeNull()
+  for (const event of ['pointerdown', 'scroll', 'click']) {
+    await view.trigger('pointermove')
+    window.dispatchEvent(new Event(event))
+    await vi.advanceTimersByTimeAsync(400)
+    expect(document.querySelector('[role=tooltip]')).toBeNull()
+    await view.trigger('pointerleave')
+  }
 })
 
 it('keeps a toast without a lifetime until cleared and escapes untrusted details', async () => {

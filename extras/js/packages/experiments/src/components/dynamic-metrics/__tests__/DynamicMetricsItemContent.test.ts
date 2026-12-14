@@ -25,7 +25,7 @@ describe('DynamicMetricsItemContent aggregated warning', () => {
     vi.useFakeTimers()
     const wrapper = mountContent(4096)
     expect(wrapper.findComponent(CircleAlert).exists()).toBe(true)
-    await wrapper.getComponent(CircleAlert).trigger('mouseenter')
+    await wrapper.getComponent(CircleAlert).trigger('pointermove')
     await vi.advanceTimersByTimeAsync(0)
     expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(
       'Each point is an average over up to 4,096 steps. Zoom in to see more detail.',

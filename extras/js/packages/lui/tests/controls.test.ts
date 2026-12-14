@@ -161,6 +161,7 @@ it('prevents link actions while loading and restores the destination afterwards'
   expect(onClick).not.toHaveBeenCalled()
   await link.setProps({ loading: false })
   expect(link.attributes('href')).toBe('#details')
+  expect(link.get('a').element.draggable).toBe(false)
   await link.trigger('click')
   expect(onClick).toHaveBeenCalledOnce()
 })

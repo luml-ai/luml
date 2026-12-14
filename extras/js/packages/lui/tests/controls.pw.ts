@@ -200,3 +200,31 @@ test('virtualizes grouped options, pages at the end and filters the loaded choic
   await expect(select).toHaveValue('Option 51')
   await expect(page.getByRole('listbox')).toBeHidden()
 })
+
+test('short presses activate controls without selecting their text', async ({ page }) => {
+  const button = page.getByRole('button', { name: 'Show toast' })
+  const tab = page.getByRole('tab', { name: 'Metrics' })
+  const toggle = page
+    .getByRole('group', { name: 'Status view' })
+    .getByRole('button', { name: 'Ready' })
+  const header = page.getByRole('columnheader', { name: 'Accuracy' })
+  await expect(header).toHaveCSS('user-select', 'none')
+  await page.getByRole('button', { name: 'Report actions' }).click()
+  const menuItem = page.getByRole('menuitem', { name: 'Duplicate report' })
+  for (const control of [menuItem, tab, toggle, header.getByRole('button'), button]) {
+    await expect(control).toHaveCSS('user-select', 'none')
+    await control.hover()
+    const { x, y, width, height } = (await control.boundingBox())!
+    await page.mouse.down()
+    await page.mouse.move(x + width / 2 + 8, y + height / 2, { steps: 4 })
+    await page.mouse.up()
+    expect(await page.evaluate(() => window.getSelection()?.toString())).toBe('')
+  }
+  await expect(page.getByText('Report duplicated')).toBeVisible()
+  await expect(tab).toHaveAttribute('aria-selected', 'true')
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await expect(header).toHaveAttribute('aria-sort', 'ascending')
+  await expect(
+    page.getByRole('region', { name: /Notifications/ }).getByText('Export ready'),
+  ).toBeVisible()
+})
