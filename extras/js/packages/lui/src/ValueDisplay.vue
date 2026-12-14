@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { dump } from 'js-yaml'
 import { applyEdits, format } from 'jsonc-parser'
 import LuiSelect from './LuiSelect.vue'
 import LuiVirtualList from './LuiVirtualList.vue'
-import { valueRows, type ValueFormat } from './value'
+import { LuiMarkdown, valueRows, type ValueFormat } from './value'
 
-const MarkdownValue = defineAsyncComponent(() => import('./MarkdownValue.vue'))
 const props = defineProps<{
   source: string
   initialType?: ValueFormat
@@ -63,7 +62,7 @@ const rows = computed(() => valueRows(text.value))
       <slot name="actions" />
     </div>
     <div class="content">
-      <MarkdownValue v-if="active === 'markdown'" :source="source" />
+      <LuiMarkdown v-if="active === 'markdown'" :source="source" />
       <LuiVirtualList
         v-else-if="expanded && active === 'raw'"
         :items="rows"

@@ -26,13 +26,16 @@
 
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
-import { LuiCodeView, LuiSegmentedControl } from '@luml/lui'
+import { LuiCodeView, LuiSegmentedControl, markdownStates } from '@luml/lui'
 
 import type { CodePreviewProps } from '../../interfaces/interfaces'
 import { getFileType, getPreviewLanguage } from '../../utils/fileTypes'
 import { prettySource } from '../../utils/prettySource'
 
-const MarkdownPreview = defineAsyncComponent(() => import('./MarkdownPreview.vue'))
+const MarkdownPreview = defineAsyncComponent({
+  loader: () => import('./MarkdownPreview.vue'),
+  ...markdownStates,
+})
 
 const props = defineProps<CodePreviewProps>()
 const language = computed(() => getPreviewLanguage(props.fileName))

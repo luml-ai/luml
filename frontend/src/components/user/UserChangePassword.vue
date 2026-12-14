@@ -8,7 +8,6 @@
         :name="input.name"
         :label="input.label"
         floating
-        :validate-on-value-update="false"
       >
         <LuiInput
           v-bind="field"

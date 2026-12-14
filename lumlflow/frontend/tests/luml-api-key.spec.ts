@@ -170,6 +170,19 @@ describe('API key dialog', () => {
     await settle()
   }
 
+  it('shows a missing key on blur and clears the error while typing', async () => {
+    const { wrapper } = mountDialog()
+    await settle()
+    const body = new DOMWrapper(document.body)
+    const input = body.get('input')
+    expect(body.find('[role=alert]').exists()).toBe(false)
+    await input.trigger('blur')
+    expect(body.get('[role=alert]').text()).toBe('API key is required')
+    await input.setValue('example')
+    expect(body.find('[role=alert]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('shows a rejected key inline, stays open and keeps the session', async () => {
     answerApiKey(422, { code: LUML_API_KEY_INVALID, message: 'LUML API key is not valid' })
     const { auth } = mountDialog()

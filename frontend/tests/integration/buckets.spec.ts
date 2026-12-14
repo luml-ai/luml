@@ -92,6 +92,20 @@ test.describe('Bucket Secrets', () => {
   })
 
   test.describe('Create S3 bucket', () => {
+    test('validates just the field that was left and clears its error on input', async ({ page }) => {
+      await gotoBucketsTab(page)
+      await page.getByRole('button', { name: /New bucket/i }).click()
+      const endpoint = page.getByLabel('Endpoint', { exact: true })
+      await endpoint.fill('example')
+      await endpoint.clear()
+      await expect(endpoint).not.toHaveAttribute('aria-invalid', 'true')
+      await endpoint.blur()
+      await expect(page.getByText('Please enter a valid endpoint URL')).toBeVisible()
+      await expect(page.getByText('Please enter a name for the bucket')).toBeHidden()
+      await endpoint.fill('s3.amazonaws.com')
+      await expect(page.getByText('Please enter a valid endpoint URL')).toBeHidden()
+    })
+
     test('creates a new S3 bucket with a valid form', async ({ page, apiMocks }) => {
       let createPayload: unknown = null
       await apiMocks.post(`**/v1/organizations/${ORG_ID}/bucket-secrets`, (req: { postDataJSON: () => unknown }) => {

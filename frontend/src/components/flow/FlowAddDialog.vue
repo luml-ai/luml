@@ -38,7 +38,15 @@
     >
       <div class="field">
         <label for="flow-address" class="label required">Address</label>
-        <LuiInput v-model="address" id="flow-address" name="address" fluid />
+        <LuiInput
+          v-model="address"
+          id="flow-address"
+          name="address"
+          fluid
+          :invalid="!!addressError"
+          @blur="addressTouched = true"
+        />
+        <LuiFieldError :message="addressError" />
       </div>
       <div class="field">
         <label for="flow-port" class="label required">Port</label>
@@ -49,8 +57,12 @@
           :min="1"
           :max="65535"
           :use-grouping="false"
+          :invalid="!!portError"
+          @number-input="port = $event"
+          @blur="portTouched = true"
           fluid
         />
+        <LuiFieldError :message="portError" />
       </div>
       <div class="field">
         <label for="flow-name" class="label">Name</label>
@@ -88,7 +100,7 @@
 <script setup lang="ts">
 import type { LocalFlow } from '@/utils/services/LocalStorageService.interfaces'
 import { computed, ref } from 'vue'
-import { LuiButton, LuiDialog, LuiNumberInput, LuiInput } from '@luml/lui'
+import { LuiButton, LuiDialog, LuiFieldError, LuiNumberInput, LuiInput } from '@luml/lui'
 import { Laptop, RadioTower } from '@lucide/vue'
 import {
   isLocalFlowReachable,
@@ -120,6 +132,14 @@ const localFlowsStore = useLocalFlowsStore()
 const choice = ref<'local' | 'relayed' | null>(null)
 const address = ref(DEFAULT_ADDRESS)
 const port = ref<number | null>(DEFAULT_PORT)
+const addressTouched = ref(false)
+const portTouched = ref(false)
+const addressError = computed(() =>
+  addressTouched.value && !address.value.trim() ? 'Address is required' : '',
+)
+const portError = computed(() =>
+  portTouched.value && port.value === null ? 'Port is required' : '',
+)
 const name = ref('')
 const error = ref<string | null>(null)
 const checking = ref(false)
@@ -127,12 +147,11 @@ const checking = ref(false)
 const defaultName = computed(() => `${address.value.trim()}:${port.value ?? ''}`)
 
 async function addLocal(): Promise<void> {
+  addressTouched.value = true
+  portTouched.value = true
   error.value = null
   const entry = { address: address.value.trim(), port: port.value }
-  if (!entry.address || entry.port === null) {
-    error.value = 'Enter an address and a port.'
-    return
-  }
+  if (!entry.address || entry.port === null) return
   const flow: LocalFlow = {
     name: name.value.trim() || defaultName.value,
     address: entry.address,
@@ -158,6 +177,8 @@ async function addLocal(): Promise<void> {
 }
 
 function reset(): void {
+  addressTouched.value = false
+  portTouched.value = false
   choice.value = null
   address.value = DEFAULT_ADDRESS
   port.value = DEFAULT_PORT

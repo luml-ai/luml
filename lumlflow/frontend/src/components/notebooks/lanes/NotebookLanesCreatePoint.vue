@@ -19,21 +19,14 @@
           <label for="point-name" class="inline-block mb-2 required">Name</label>
           <LuiInput
             v-model="name"
+            v-bind="popoverOpen ? nameAttrs : {}"
             :invalid="!!errors.name"
             :aria-describedby="errors.name ? 'point-name-error' : undefined"
             id="point-name"
             fluid
             placeholder="Name this point"
           />
-          <LuiMessage
-            v-if="errors.name"
-            id="point-name-error"
-            severity="error"
-            size="small"
-            variant="simple"
-          >
-            {{ errors.name }}
-          </LuiMessage>
+          <LuiFieldError id="point-name-error" :message="errors.name" />
         </div>
         <LuiButton
           type="submit"
@@ -49,7 +42,14 @@
 </template>
 
 <script setup lang="ts">
-import { LuiButton, LuiMessage, LuiInput, LuiPopover, useToast } from '@luml/lui'
+import {
+  LuiButton,
+  LuiFieldError,
+  LuiInput,
+  LuiPopover,
+  useToast,
+  validateAfterBlur,
+} from '@luml/lui'
 import { Flag } from '@lucide/vue'
 import { ref } from 'vue'
 import { useForm } from 'vee-validate'
@@ -65,13 +65,13 @@ const toast = useToast()
 const flowStore = useFlowStore()
 
 const popoverOpen = ref(false)
-const { defineField, errors, handleSubmit, isSubmitting, resetForm, submitCount } = useForm({
+const { defineField, errors, handleSubmit, isSubmitting, resetForm } = useForm({
   initialValues: { name: '' },
   validationSchema: z.object({
     name: z.string().trim().min(1, { message: NAME_REQUIRED_MESSAGE }).max(255),
   }),
 })
-const [name] = defineField('name', () => ({ validateOnModelUpdate: submitCount.value > 0 }))
+const [name, nameAttrs] = defineField('name', validateAfterBlur)
 
 const submit = handleSubmit(async (values) => {
   try {

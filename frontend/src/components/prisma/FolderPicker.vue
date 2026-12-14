@@ -8,6 +8,7 @@ import type { BrowseEntry } from '@/lib/api/prisma/prisma.interfaces'
 import { getErrorMessage } from '@/helpers/helpers'
 
 const model = defineModel<string>({ default: '' })
+defineProps<{ invalid?: boolean }>()
 
 const open = ref(false)
 const loading = ref(false)
@@ -65,12 +66,18 @@ async function navigateTo(path: string) {
 <template>
   <div class="folder-picker">
     <div class="input-row">
-      <LuiInput :model-value="model" readonly placeholder="/home/user/repo" class="path-input" />
+      <LuiInput
+        :model-value="model"
+        :invalid="invalid"
+        readonly
+        placeholder="/home/user/repo"
+        class="path-input"
+      />
       <LuiButton severity="secondary" size="small" class="browse-btn" @click="toggle">
         <FolderOpen :size="14" />
       </LuiButton>
     </div>
-    <div v-if="open" class="browse-panel">
+    <div v-if="open" class="browse-panel" tabindex="-1">
       <div class="browse-header">
         <span class="browse-path">{{ current || 'Loading...' }}</span>
         <LuiButton v-if="isGit" size="small" @click="selectDir(current)">

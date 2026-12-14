@@ -15,7 +15,14 @@
         <LuiAvatar size="xlarge" :label="avatarLabel" />
         <form id="editOrganizationForm" @submit="onFormSubmit" class="body">
           <label for="name" class="label">Name</label>
-          <LuiInput v-model="name" :invalid="!!errors.name" name="name" id="name" class="input" />
+          <LuiInput
+            v-model="name"
+            v-bind="nameAttrs"
+            :invalid="!!errors.name"
+            name="name"
+            id="name"
+            class="input"
+          />
         </form>
       </div>
       <template #footer>
@@ -34,7 +41,7 @@ import { useForm } from 'vee-validate'
 import { z } from 'zod'
 import { PenLine, UserCog } from '@lucide/vue'
 import { useOrganizationStore } from '@/stores/organization'
-import { LuiAvatar, LuiButton, useToast, LuiInput } from '@luml/lui'
+import { LuiAvatar, LuiButton, useToast, LuiInput, validateAfterBlur } from '@luml/lui'
 import UiId from '../ui/UiId.vue'
 import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import UiDialogRight from '@/components/ui/dialogs/UiDialogRight.vue'
@@ -46,7 +53,7 @@ const { defineField, errors, handleSubmit, resetForm } = useForm({
   initialValues: { name: '' },
   validationSchema: z.object({ name: z.string().min(3).max(100) }),
 })
-const [name] = defineField('name')
+const [name, nameAttrs] = defineField('name', validateAfterBlur)
 
 const visible = ref(false)
 const avatarLabel = computed(() => {

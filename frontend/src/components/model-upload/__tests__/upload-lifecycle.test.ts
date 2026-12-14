@@ -63,6 +63,7 @@ describe.each([
         renderStubDefaultSlot: true,
         stubs: {
           LuiField: false,
+          LuiFieldError: false,
           Field: false,
           LuiDialog: {
             props: ['visible'],

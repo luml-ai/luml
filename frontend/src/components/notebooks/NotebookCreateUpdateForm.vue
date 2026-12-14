@@ -1,11 +1,6 @@
 <template>
   <form class="form" novalidate @submit="onFormSubmit">
-    <LuiField
-      v-slot="{ field }"
-      name="fullname"
-      :validate-on-value-update="false"
-      :label="updateMode ? 'New name' : 'Name'"
-    >
+    <LuiField v-slot="{ field }" name="fullname" :label="updateMode ? 'New name' : 'Name'">
       <LuiInput v-bind="field" placeholder="Instance name" fluid />
     </LuiField>
     <LuiButton

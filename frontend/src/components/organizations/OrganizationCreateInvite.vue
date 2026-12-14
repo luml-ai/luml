@@ -29,7 +29,10 @@
               class="form-input"
               :invalid="!!errors.email"
             />
-            <div v-if="errors.email" class="error-message">Please enter a valid email address</div>
+            <LuiFieldError
+              :message="errors.email && 'Please enter a valid email address'"
+              class="error-message"
+            />
           </div>
           <LuiSelect v-model="role" :options="roleOptions" name="role" class="form-select" />
         </form>
@@ -50,7 +53,15 @@
 <script setup lang="ts">
 import { getErrorMessage } from '@/helpers/helpers'
 import { computed, ref } from 'vue'
-import { LuiButton, LuiDialog, LuiInput, LuiSelect, useToast } from '@luml/lui'
+import {
+  LuiButton,
+  LuiDialog,
+  LuiInput,
+  LuiSelect,
+  useToast,
+  LuiFieldError,
+  validateAfterBlur,
+} from '@luml/lui'
 import { Plus } from '@lucide/vue'
 import { useForm } from 'vee-validate'
 import { z } from 'zod'
@@ -115,7 +126,7 @@ const {
     role: z.enum(OrganizationRoleEnum),
   }),
 })
-const [email, emailAttrs] = defineField('email', { validateOnModelUpdate: false })
+const [email, emailAttrs] = defineField('email', validateAfterBlur)
 const [role] = defineField('role')
 const visible = ref(false)
 

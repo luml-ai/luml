@@ -17,10 +17,9 @@
         placeholder="http://127.0.0.1:5000/#session-token=…"
         fluid
         :invalid="!!error"
+        @blur="touched = true"
       />
-      <LuiMessage v-if="error" severity="error" size="small" variant="simple" class="mt-2">
-        {{ error }}
-      </LuiMessage>
+      <LuiFieldError :message="error" class="mt-2" />
     </form>
     <template #footer>
       <LuiButton label="Open Flow" :loading="loading" @click="open" />
@@ -29,30 +28,34 @@
 </template>
 
 <script setup lang="ts">
-import { LuiDialog, LuiInput, LuiButton, LuiMessage } from '@luml/lui'
+import { LuiDialog, LuiInput, LuiButton, LuiFieldError } from '@luml/lui'
 import { isAxiosError } from 'axios'
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { api } from '@/api/client'
 import { page, saveSessionToken, sessionTokenRejected, tokenFromLaunchInput } from '@/api/session'
 
 const launchUrl = ref('')
 const loading = ref(false)
-const error = ref<string | null>(null)
+const touched = ref(false)
+const serverError = ref<string | null>(null)
+const token = computed(() => tokenFromLaunchInput(launchUrl.value))
+const error = computed(() =>
+  touched.value && !token.value
+    ? 'Paste the whole link printed by lumlflow ui, including #session-token=…'
+    : serverError.value,
+)
 
 async function open() {
-  error.value = null
-  const token = tokenFromLaunchInput(launchUrl.value)
-  if (!token) {
-    error.value = 'Paste the whole link printed by lumlflow ui, including #session-token=…'
-    return
-  }
+  touched.value = true
+  serverError.value = null
+  if (!token.value) return
   loading.value = true
-  saveSessionToken(token)
+  saveSessionToken(token.value)
   try {
     await api.get('/groups', { params: { limit: 1 } })
     page.reload()
   } catch (e) {
-    error.value =
+    serverError.value =
       isAxiosError(e) && e.response?.status === 401
         ? 'This Flow does not accept that token. Copy the latest link from lumlflow ui.'
         : 'Flow did not answer. Check that lumlflow ui is still running.'
@@ -62,7 +65,7 @@ async function open() {
 }
 
 watch(launchUrl, () => {
-  error.value = null
+  serverError.value = null
 })
 </script>
 

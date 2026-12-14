@@ -37,16 +37,18 @@
           />
         </LuiField>
       </div>
-      <LuiField name="file" class="file-field"
-        ><FileInput
+      <LuiField v-slot="{ field }" name="file" class="file-field">
+        <FileInput
           id="artifact-file"
           :file="fileInfo"
           :error="fileError"
           :accept-text="fileInputAcceptText"
           upload-text="upload artifact file"
-          @select-file="onSelectFile"
-          @remove-file="resetFile"
-      /></LuiField>
+          @select-file="onSelectFile($event, field['onUpdate:modelValue'])"
+          @remove-file="onSelectFile(null, field['onUpdate:modelValue'])"
+          @focusout="field.onBlur"
+        />
+      </LuiField>
       <div v-if="loading" class="upload-section">
         <p class="upload-description">Artifact uploading</p>
         <LuiProgressBar :value="progress" aria-label="Artifact upload progress" showValue />
@@ -173,15 +175,16 @@ function checkFileSize(size: number) {
   return size < 524288000
 }
 
-function onSelectFile(event: File) {
+function onSelectFile(event: File | null, update: (file: File | null) => void): void {
   fileError.value = false
+  if (!event) return update(null)
   const isFileNameCorrect = isCorrectFileName(event.name)
   const isCorrectFileFormat = checkFileFormat(event.name)
   const fileSizeCorrect = checkFileSize(event.size)
   if (isCorrectFileFormat && isFileNameCorrect && fileSizeCorrect) {
-    setFieldValue('file', event)
+    update(event)
   } else {
-    setFieldValue('file', null, false)
+    update(null)
     fileError.value = true
     if (!isFileNameCorrect) toast.add(simpleErrorToast('Incorrect file name'))
   }
@@ -259,7 +262,7 @@ function reset() {
   fileError.value = false
 }
 
-function resetFile() {
+function resetFile(): void {
   setFieldValue('file', null, false)
   fileError.value = false
 }

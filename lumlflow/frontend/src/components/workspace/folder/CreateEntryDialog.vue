@@ -22,17 +22,10 @@
         :invalid="!!errorMessage"
         :placeholder="type === 'folder' ? 'Name your folder' : 'Name your file, e.g. notes.md'"
         :aria-describedby="errorMessage ? 'entry-error' : undefined"
-        @update:model-value="errorMessage = ''"
+        @blur="touched = true"
+        @update:model-value="serverError = ''"
       />
-      <LuiMessage
-        v-if="errorMessage"
-        id="entry-error"
-        severity="error"
-        size="small"
-        variant="simple"
-      >
-        {{ errorMessage }}
-      </LuiMessage>
+      <LuiFieldError id="entry-error" :message="errorMessage" />
     </form>
     <template #footer>
       <LuiButton
@@ -49,8 +42,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
-import { LuiButton, LuiDialog, LuiInput, LuiMessage, useToast } from '@luml/lui'
+import { computed, ref } from 'vue'
+import { LuiButton, LuiDialog, LuiInput, LuiFieldError, useToast } from '@luml/lui'
 import { WorkspaceRefusedError, workspaceApi } from '@/api/slices/workspace/workspace.api'
 import { errorToast } from '@/toasts'
 import { invalidName, operationError } from './operations'
@@ -60,11 +53,16 @@ const emit = defineEmits<{ close: []; created: [path: string] }>()
 const toast = useToast()
 const name = ref('')
 const busy = ref(false)
-const errorMessage = ref('')
+const touched = ref(false)
+const serverError = ref('')
+const errorMessage = computed(
+  () => serverError.value || (touched.value ? invalidName(name.value) : ''),
+)
 
 async function create() {
   if (busy.value) return
-  errorMessage.value = invalidName(name.value)
+  touched.value = true
+  serverError.value = ''
   if (errorMessage.value) return
   busy.value = true
   try {
@@ -78,7 +76,7 @@ async function create() {
       (error.kind === 'AlreadyExists' ||
         (error.kind === 'FlowError' && error.message.includes('single path component')))
     ) {
-      errorMessage.value = error.message
+      serverError.value = error.message
     } else {
       toast.add(errorToast(operationError(error)))
     }

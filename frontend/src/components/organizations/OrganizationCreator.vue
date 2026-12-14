@@ -3,7 +3,14 @@
     <LuiAvatar size="xlarge" :label="avatarLabel" />
     <form @submit="onFormSubmit" class="body">
       <label for="name" class="label">Name</label>
-      <LuiInput v-model="name" :invalid="!!errors.name" name="name" id="name" class="input" />
+      <LuiInput
+        v-model="name"
+        v-bind="nameAttrs"
+        :invalid="!!errors.name"
+        name="name"
+        id="name"
+        class="input"
+      />
       <LuiButton type="submit" rounded fluid :loading="loading">Create</LuiButton>
     </form>
   </div>
@@ -11,7 +18,7 @@
 
 <script setup lang="ts">
 import { getErrorMessage } from '@/helpers/helpers'
-import { LuiInput, LuiButton, LuiAvatar, useToast } from '@luml/lui'
+import { LuiInput, LuiButton, LuiAvatar, useToast, validateAfterBlur } from '@luml/lui'
 import { computed } from 'vue'
 import { useForm } from 'vee-validate'
 import { z } from 'zod'
@@ -36,7 +43,7 @@ const {
   initialValues: { name: '' },
   validationSchema: z.object({ name: z.string().min(3).max(100) }),
 })
-const [name] = defineField('name')
+const [name, nameAttrs] = defineField('name', validateAfterBlur)
 
 const avatarLabel = computed(() => {
   return name.value.charAt(0).toUpperCase()

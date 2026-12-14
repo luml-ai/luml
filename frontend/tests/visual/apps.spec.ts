@@ -12,6 +12,7 @@ import {
   makeExtendedCollection,
 } from '../integration/fixtures/data'
 import { indexTar } from '../integration/fixtures/snapshot-tar'
+import { WEBWORKER_ROUTES_ENUM } from '../../src/lib/data-processing/interfaces'
 
 const fixedTime = new Date('2026-03-16T12:00:00Z')
 const inter = readFileSync(
@@ -40,6 +41,64 @@ test.beforeEach(async ({ page, colorScheme }) => {
 
 test.describe('Platform', () => {
   test.use({ baseURL: 'http://127.0.0.1:4191' })
+
+  test('only visited forecast cells show missing values', async ({
+    page,
+    apiMocks,
+    workerMocks,
+  }) => {
+    await page.clock.install({ time: fixedTime })
+    await mockCollectionsBaseline(apiMocks)
+    const actuals = Array.from({ length: 30 }, (_, index) => ({
+      date: new Date(Date.UTC(2023, 7 + index, 1)).toISOString().slice(0, 10),
+      value: index,
+    }))
+    await workerMocks.onRoute(WEBWORKER_ROUTES_ENUM.FORECASTING_TRAIN, {
+      status: 'success',
+      model_id: 'sales',
+      model: {},
+      test_metrics: { SC_SCORE: 0.9 },
+      model_config: {
+        frequency: 'month',
+        date_col: 'date',
+        target_col: 'sales',
+        known_future_cols: ['promo'],
+        series: {},
+        min_history: 12,
+        aggregation: 'mean',
+      },
+      chart: { split_date: null, series: { sales: { actuals } } },
+    })
+    await page.goto('/forecasting')
+    await page.locator('input[type=file]').setInputFiles({
+      name: 'sales.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(
+        ['date,sales,promo', ...actuals.map(({ date, value }) => `${date},${value},0`)].join('\n'),
+      ),
+    })
+    await page.getByTestId('forecasting-continue').click()
+    for (const action of ['Set as auxiliary', 'Mark as known-future']) {
+      await page.getByTestId('forecast-menu-promo').click()
+      await page.getByRole('menuitem', { name: action }).click()
+    }
+    await page.getByTestId('forecasting-train').click()
+    await page.getByRole('button', { name: 'Choose date' }).click()
+    await page.getByRole('button', { name: /March 16, 2026/ }).click()
+    const cells = page.locator('input[type=number]')
+    await expect(cells).toHaveCount(2)
+    const border = await cells.first().evaluate((cell) => getComputedStyle(cell).borderColor)
+    await cells.first().focus()
+    await cells.last().focus()
+    await expect(cells.first()).not.toHaveCSS('border-color', border)
+    await expect(cells.last()).toHaveCSS('border-color', border)
+    await expect(page.getByRole('table').filter({ has: cells })).toHaveScreenshot(
+      'forecast-cells.png',
+    )
+    await cells.first().fill('0')
+    await expect(cells.first()).toHaveCSS('border-color', border)
+    await expect(page.getByTestId('run-forecast')).toBeDisabled()
+  })
 
   test('sign-in validation', async ({ page, apiMocks }) => {
     await apiMocks.get('**/v1/auth/users/me', {
@@ -115,6 +174,72 @@ test.describe('Platform', () => {
 
 test.describe('Flow', () => {
   test.use({ baseURL: 'http://127.0.0.1:4192' })
+
+  test('closing the focused notebook name leaves a fresh dialog on reopen', async ({
+    page,
+    apiMocks,
+  }) => {
+    await apiMocks.post('**/api/flow/rpc', {
+      result: {
+        directory: '/runs',
+        flows: [],
+        folders: [],
+        files: [],
+        next_offset: null,
+        total: 0,
+      },
+    })
+    await page.goto('/workspaces?token=fixture')
+    const create = page.getByRole('button', { name: 'New notebook' })
+    await create.click()
+    const name = page.getByPlaceholder('Name your notebook')
+    await name.focus()
+    await name.press('Escape')
+    await expect(name).toBeHidden()
+    await create.click()
+    await expect(name).toBeVisible()
+    await expect(name).not.toHaveAttribute('aria-invalid', 'true')
+    await expect(page.getByText('Name is required')).toBeHidden()
+    await name.focus()
+    await name.blur()
+    await expect(page.getByText('Name is required')).toBeVisible()
+  })
+
+  test('closing the focused API key field leaves a fresh dialog on reopen', async ({
+    page,
+    apiMocks,
+  }) => {
+    await apiMocks.get('**/api/auth/status', { has_key: false })
+    await apiMocks.get('**/api/groups?*', { items: [], cursor: null })
+    await page.goto('/')
+    const connect = page.getByRole('button', { name: 'Connect to LUML' })
+    await connect.click()
+    const key = page.getByPlaceholder('Enter api key')
+    await key.focus()
+    await key.press('Escape')
+    await expect(key).toBeHidden()
+    await connect.click()
+    await expect(key).toBeVisible()
+    await expect(key).not.toHaveAttribute('aria-invalid', 'true')
+    await expect(page.getByText('API key is required')).toBeHidden()
+  })
+
+  test('validates the launch link after blur and as it is corrected', async ({ page, apiMocks }) => {
+    await apiMocks.get('**/api/groups?*', { status: 401 })
+    await page.goto('/')
+    const dialog = page.getByRole('dialog', { name: 'Open this Flow' })
+    const input = dialog.getByRole('textbox')
+    const error = dialog.getByRole('alert')
+    await input.fill('invalid link')
+    await expect(error).toBeHidden()
+    await input.blur()
+    await expect(error).toContainText('Paste the whole link')
+    await expect(dialog).toHaveScreenshot('flow-launch-error.png')
+    await input.fill('#session-token=example')
+    await expect(error).toBeHidden()
+    await input.clear()
+    await expect(error).toBeVisible()
+  })
 
   test('experiment groups', async ({ page, apiMocks }) => {
     await apiMocks.get('**/api/groups?*', {

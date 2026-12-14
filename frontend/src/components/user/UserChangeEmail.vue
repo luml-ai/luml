@@ -1,22 +1,10 @@
 <template>
   <LuiMessage v-if="success" severity="success">{{ success }}</LuiMessage>
   <form v-else class="form" novalidate @submit="onSubmit">
-    <LuiField
-      v-slot="{ field }"
-      name="new_email"
-      label="New email"
-      floating
-      :validate-on-value-update="false"
-    >
+    <LuiField v-slot="{ field }" name="new_email" label="New email" floating>
       <LuiInput v-bind="field" type="email" autocomplete="email" fluid />
     </LuiField>
-    <LuiField
-      v-slot="{ field }"
-      name="current_password"
-      label="Current password"
-      floating
-      :validate-on-value-update="false"
-    >
+    <LuiField v-slot="{ field }" name="current_password" label="Current password" floating>
       <LuiInput v-bind="field" type="password" autocomplete="current-password" toggle-mask fluid />
     </LuiField>
     <LuiMessage v-if="error" severity="error" variant="simple">{{ error }}</LuiMessage>

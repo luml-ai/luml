@@ -127,6 +127,21 @@ for (const extension of ['arrow', 'parquet']) {
   })
 }
 
+test('a Markdown preview with no safe output still offers the original source', async () => {
+  const page = await browser.newPage()
+  try {
+    await page.goto(origin)
+    await page.evaluate(() => {
+      window.preview({ fileName: 'notes.md', source: new Blob(['<div><script>unsafe()</script></div>']) })
+    })
+    await page.getByText('Could not display Markdown.').waitFor()
+    await page.getByText('Raw', { exact: true }).click()
+    await page.locator('.cm-content').getByText('unsafe()').waitFor()
+  } finally {
+    await page.close()
+  }
+})
+
 test('the browser-global script highlights code with lui', async () => {
   const page = await browser.newPage()
   try {

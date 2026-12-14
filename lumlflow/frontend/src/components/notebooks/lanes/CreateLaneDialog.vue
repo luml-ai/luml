@@ -21,21 +21,14 @@
       <label :for="inputId" class="inline-block mb-2 required">Name</label>
       <LuiInput
         v-model="name"
+        v-bind="visible ? nameAttrs : {}"
         :invalid="!!errors.name"
         :aria-describedby="errors.name ? inputId + '-error' : undefined"
         :id="inputId"
         fluid
         placeholder="Name your lane"
       />
-      <LuiMessage
-        v-if="errors.name"
-        :id="inputId + '-error'"
-        severity="error"
-        size="small"
-        variant="simple"
-      >
-        {{ errors.name }}
-      </LuiMessage>
+      <LuiFieldError :id="inputId + '-error'" :message="errors.name" />
     </form>
     <template #footer>
       <LuiButton
@@ -52,7 +45,15 @@
 </template>
 
 <script setup lang="ts">
-import { LuiButton, LuiMessage, LuiDialog, LuiInput, useToast } from '@luml/lui'
+import {
+  LuiButton,
+  LuiMessage,
+  LuiFieldError,
+  LuiDialog,
+  LuiInput,
+  useToast,
+  validateAfterBlur,
+} from '@luml/lui'
 import { computed, useId } from 'vue'
 import { useForm } from 'vee-validate'
 import z from 'zod'
@@ -79,7 +80,7 @@ const flowStore = useFlowStore()
 const formId = useId()
 const inputId = useId()
 
-const { defineField, errors, handleSubmit, isSubmitting, resetForm, submitCount } = useForm({
+const { defineField, errors, handleSubmit, isSubmitting, resetForm } = useForm({
   initialValues: { name: '' },
   validationSchema: z.object({
     name: z
@@ -99,7 +100,7 @@ const { defineField, errors, handleSubmit, isSubmitting, resetForm, submitCount 
       }),
   }),
 })
-const [name] = defineField('name', () => ({ validateOnModelUpdate: submitCount.value > 0 }))
+const [name, nameAttrs] = defineField('name', validateAfterBlur)
 
 const isFromLaneOnScreen = computed(
   () => props.from === undefined || props.from === flowStore.currentBranch?.branch,

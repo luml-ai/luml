@@ -6,7 +6,7 @@
   >
     <form novalidate @submit="onSubmit">
       <div class="inputs">
-        <LuiField v-slot="{ field }" name="name" class="field" :validate-on-value-update="false">
+        <LuiField v-slot="{ field }" name="name" class="field">
           <label for="name" class="label required">Orbit name </label>
           <LuiInput
             v-bind="field"
@@ -44,12 +44,7 @@
           </div>
         </div>
 
-        <LuiField
-          v-slot="{ field }"
-          name="bucket_secret_id"
-          class="field"
-          :validate-on-value-update="false"
-        >
+        <LuiField v-slot="{ field }" name="bucket_secret_id" class="field">
           <label for="bucket" class="label required">Bucket</label>
           <LuiSelect
             v-bind="field"
@@ -76,12 +71,7 @@
           </LuiSelect>
         </LuiField>
 
-        <LuiField
-          v-slot="{ field }"
-          name="relay_id"
-          class="field"
-          :validate-on-value-update="false"
-        >
+        <LuiField v-slot="{ field }" name="relay_id" class="field">
           <label for="relay" class="label">Relay</label>
           <LuiSelect
             v-bind="field"

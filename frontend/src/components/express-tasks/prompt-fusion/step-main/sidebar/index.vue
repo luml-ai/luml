@@ -24,9 +24,13 @@
           </template>
         </LuiButton>
       </div>
-      <LuiMessage v-if="duplicatedFieldsIds.length" severity="error"
-        >A card cannot contain two fields with the same name.</LuiMessage
-      >
+      <LuiFieldError
+        :message="
+          visibleDuplicates.size
+            ? 'A card cannot contain two fields with the same name.'
+            : undefined
+        "
+      />
     </header>
     <div class="body">
       <CustomTextarea
@@ -46,7 +50,10 @@
             v-for="field in inputFields"
             :key="field.id"
             :data="field"
-            :is-duplicate="isDuplicate(field.id)"
+            :is-duplicate="duplicates.has(field.id)"
+            :show-error="visibleDuplicates.has(field.id)"
+            @focus="editing = field.id"
+            @blur="onBlur(field.id)"
             @delete="onDeleteField(field.id)"
           />
           <LuiButton
@@ -66,7 +73,10 @@
             v-for="field in outputFields"
             :key="field.id"
             :data="field"
-            :is-duplicate="isDuplicate(field.id)"
+            :is-duplicate="duplicates.has(field.id)"
+            :show-error="visibleDuplicates.has(field.id)"
+            @focus="editing = field.id"
+            @blur="onBlur(field.id)"
             :type-label="props.data.type === NodeTypeEnum.gate ? 'input' : undefined"
             @delete="onDeleteField(field.id)"
           />
@@ -110,9 +120,9 @@
 </template>
 
 <script setup lang="ts">
-import { LuiButton, LuiMessage } from '@luml/lui'
+import { LuiButton, LuiFieldError } from '@luml/lui'
 import type { NodeData, FieldVariant, NodeField } from '../../interfaces'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { PROMPT_NODES_ICONS, NodeTypeEnum } from '../../interfaces'
 import { v4 as uuidv4 } from 'uuid'
 import { Position } from '@vue-flow/core'
@@ -158,22 +168,38 @@ const availableAddOutput = computed(
 const addOutputLabel = computed(() =>
   props.data.type === NodeTypeEnum.gate ? 'Add input field' : 'Add output field',
 )
-const duplicatedFieldsIds = computed(() => {
-  const inputDuplicates = inputFields.value.filter(
-    (item, index, self) =>
-      item.value &&
-      self.find((searchedItem) => searchedItem.value === item.value && searchedItem.id !== item.id),
-  )
-  const outputDuplicates = outputFields.value.filter(
-    (item, index, self) =>
-      item.value &&
-      self.find((searchedItem) => searchedItem.value === item.value && searchedItem.id !== item.id),
-  )
-  return [...inputDuplicates.map((item) => item.id), ...outputDuplicates.map((item) => item.id)]
+const editing = ref<string>()
+const touched = ref(new Set<string>())
+const duplicates = computed(() => {
+  const matches = new Map<string, NodeField[]>()
+  for (const fields of [inputFields.value, outputFields.value]) {
+    for (const field of fields) {
+      if (!field.value) continue
+      const others = fields.filter((other) => other.id !== field.id && other.value === field.value)
+      if (others.length) matches.set(field.id, others)
+    }
+  }
+  return matches
 })
-const isDuplicate = computed(
-  () => (id: string) => !!duplicatedFieldsIds.value.find((searchedId) => searchedId === id),
-)
+
+const visibleDuplicates = computed(() => {
+  const visible = new Set<string>()
+  for (const [id, others] of duplicates.value) {
+    // A first edit must not flash an error on the previously visited matching field.
+    if (
+      touched.value.has(id) &&
+      others.some((other) => other.id !== editing.value || touched.value.has(other.id))
+    ) {
+      visible.add(id)
+    }
+  }
+  return visible
+})
+
+function onBlur(id: string): void {
+  editing.value = undefined
+  touched.value.add(id)
+}
 
 function onDeleteField(id: string) {
   const fieldEdges = getEdges.value.filter(

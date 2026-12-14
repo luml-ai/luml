@@ -27,6 +27,7 @@ const props = defineProps<{
   invalid?: boolean
 }>()
 const model = defineModel<string[]>({ default: () => [] })
+const emit = defineEmits<{ blur: [event: FocusEvent] }>()
 const query = ref('')
 // Reusing a closing portal makes Reka hide its listbox from assistive technology.
 const opening = ref(0)
@@ -54,8 +55,17 @@ function onOpenChange(open: boolean): void {
   }
 }
 
-function remove(tag: string | undefined): void {
+function onFocusOut(event: FocusEvent): void {
+  if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) {
+    emit('blur', event)
+  }
+}
+
+function remove(tag: string | undefined, event?: Event): void {
   if (!tag || props.disabled || props.disabledValues?.includes(tag)) return
+  // Keep focus inside the control when the focused chip disappears.
+  const chip = (event?.currentTarget as HTMLElement | undefined)?.closest('.chip')
+  chip?.parentElement?.querySelector('input')?.focus()
   model.value = model.value.filter((value) => value !== tag)
 }
 
@@ -96,7 +106,7 @@ function onEnter(event: KeyboardEvent): void {
     :class="['lui-tags-input', $attrs.class]"
     :style="$attrs.style"
   >
-    <ComboboxAnchor class="lui-control fluid" :class="{ disabled, invalid }">
+    <ComboboxAnchor class="lui-control fluid" :class="{ disabled, invalid }" @focusout="onFocusOut">
       <span
         v-for="tag in model"
         :key="tag"
@@ -104,7 +114,7 @@ function onEnter(event: KeyboardEvent): void {
         class="chip"
         tabindex="-1"
         @keydown.left.right="moveFocus"
-        @keydown.delete.prevent="remove(tag)"
+        @keydown.delete.prevent="remove(tag, $event)"
       >
         {{ tag }}
         <button
@@ -113,7 +123,7 @@ function onEnter(event: KeyboardEvent): void {
           class="lui-action"
           :aria-label="'Remove ' + tag"
           :disabled="disabledValues?.includes(tag)"
-          @click.stop="remove(tag)"
+          @click.stop="remove(tag, $event)"
         >
           <CircleX :size="14" />
         </button>

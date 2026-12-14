@@ -26,6 +26,18 @@ describe('FutureValuesEditor gating', () => {
     expect(wrapper.find('[data-testid="future-incomplete"]').exists()).toBe(true)
   })
 
+  it('only marks empty cells after leaving them and clears the border on input', async () => {
+    const wrapper = mountEditor()
+    const [first, second] = wrapper.findAll('input[type=number]')
+    expect(first.classes()).not.toContain('invalid')
+    await first.trigger('blur')
+    expect(first.classes()).toContain('invalid')
+    expect(second.classes()).not.toContain('invalid')
+    await first.setValue('0')
+    expect(first.classes()).not.toContain('invalid')
+    expect(lastChange(wrapper).complete).toBe(false)
+  })
+
   it('completes only once every cell holds a numeric value', async () => {
     const wrapper = mountEditor()
 

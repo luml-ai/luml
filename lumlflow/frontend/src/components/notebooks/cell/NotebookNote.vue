@@ -5,13 +5,12 @@
 </template>
 
 <script setup lang="ts">
-import { defineAsyncComponent, ref } from 'vue'
+import { ref } from 'vue'
 import { useToast } from '@luml/lui'
 import { errorToast } from '@/toasts'
 import { useFlowStore } from '@/store/flow'
 import { useCellPanelPayload } from '@/composables/useCellPanelPayload'
-
-const CellMarkdownBlock = defineAsyncComponent(() => import('./preview/CellMarkdownBlock.vue'))
+import CellMarkdownBlock from './preview/CellMarkdownBlock.vue'
 
 const props = defineProps<{ slug: string }>()
 

@@ -346,6 +346,10 @@ test.describe('Organizations', () => {
 
       await expect(page.getByText('Please enter a valid email address')).toBeVisible()
       expect(createCalled).toBe(false)
+      await page.getByPlaceholder('Email').fill('valid@example.com')
+      await expect(page.getByText('Please enter a valid email address')).toBeHidden()
+      await page.getByPlaceholder('Email').fill('invalid')
+      await expect(page.getByText('Please enter a valid email address')).toBeVisible()
     })
 
     test('cancels (deletes) a pending invite', async ({ page, apiMocks }) => {

@@ -18,6 +18,7 @@
         size="small"
         :options="fieldOptions"
         :invalid="!!errors?.field"
+        @blur="emit('blur', 'field')"
       />
     </div>
     <div>
@@ -29,6 +30,7 @@
         size="small"
         :options="availableOperators"
         :invalid="!!errors?.operator"
+        @blur="emit('blur', 'operator')"
       />
     </div>
     <div>
@@ -44,6 +46,7 @@
           { label: 'False', value: 'False' },
         ]"
         :invalid="!!errors?.value"
+        @blur="emit('blur', 'value')"
       />
       <LuiInput
         v-else
@@ -53,6 +56,7 @@
         fluid
         size="small"
         :invalid="!!errors?.value"
+        @blur="emit('blur', 'value')"
       />
     </div>
     <LuiButton

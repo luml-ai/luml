@@ -92,6 +92,47 @@ test('formats a value, renders Markdown and downloads the original', async ({ pa
   expect((await stream.toArray()).join('')).toBe('{"epochs":4,"note":"**Baseline**"}')
 })
 
+for (const outcome of ['success', 'failure', 'timeout']) {
+  test('shows Markdown loading followed by ' + outcome, async ({ page }) => {
+    if (outcome === 'timeout') await page.clock.install()
+    let release!: () => void
+    const pending = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route('**/MarkdownValue.vue', async (route) => {
+      await pending
+      if (outcome === 'failure') await route.abort()
+      else await route.continue()
+    })
+    const view = page.locator('.lui-value-view').filter({ hasText: 'Run parameters' })
+    await view.getByRole('combobox').click()
+    await page.getByRole('option', { name: 'Markdown' }).click()
+    const loading = view.getByRole('status')
+    try {
+      await expect(loading).toHaveText('Loading Markdown…')
+      if (outcome === 'success') await expect(view).toHaveScreenshot('markdown-loading.png')
+      if (outcome === 'timeout') {
+        await page.clock.fastForward(15000)
+        await expect(view.getByRole('alert')).toHaveText('Could not display Markdown.')
+      }
+    } finally {
+      release()
+    }
+    if (outcome !== 'failure') {
+      await expect(view.locator('strong')).toHaveText('Baseline')
+      await expect(view.getByRole('alert')).toHaveCount(0)
+    } else {
+      await expect(view.getByRole('alert')).toHaveText('Could not display Markdown.')
+      await expect(view).toHaveScreenshot('markdown-error.png')
+      await view.getByRole('combobox').click()
+      await page.getByRole('option', { name: 'Raw' }).click()
+      await expect(view).toContainText('**Baseline**')
+      await expect(view.getByRole('alert')).toHaveCount(0)
+    }
+    await expect(loading).toHaveCount(0)
+  })
+}
+
 test('opens a virtualized full value and keeps the preview bounded', async ({ page }) => {
   await expect(page.getByText(/First 2,000 characters of/)).toBeVisible()
   await page.getByRole('button', { name: 'Show all' }).click()
@@ -171,3 +212,12 @@ for (const theme of ['light', 'dark']) {
     await expect(markdown).toHaveScreenshot(`markdown-${theme}.png`)
   })
 }
+
+test('rejects empty Markdown wrappers but accepts content without text', async ({ page }) => {
+  for (const source of ['[](x)', '<div><script>bad()</script></div>']) {
+    await page.goto('/tests/markdown.html?source=' + encodeURIComponent(source))
+    await expect(page.getByRole('alert')).toHaveText('Could not display Markdown.')
+  }
+  await page.goto('/tests/markdown.html?source=---')
+  await expect(page.getByRole('separator')).toBeVisible()
+})

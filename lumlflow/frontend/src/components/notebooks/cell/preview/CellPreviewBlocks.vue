@@ -51,7 +51,7 @@
 <script setup lang="ts">
 import type { CellPreviewBlocksProps } from './preview.interface'
 import type { PreviewSection } from './preview.helpers'
-import { defineAsyncComponent, computed, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { LuiButton } from '@luml/lui'
 import { Maximize2 } from '@lucide/vue'
 import { useFlowStore } from '@/store/flow'
@@ -63,8 +63,7 @@ import CellTableBlock from './CellTableBlock.vue'
 import CellPlotImage from './CellPlotImage.vue'
 import CellKeyValueBlock from './CellKeyValueBlock.vue'
 import CellFileBlock from './CellFileBlock.vue'
-
-const CellMarkdownBlock = defineAsyncComponent(() => import('./CellMarkdownBlock.vue'))
+import CellMarkdownBlock from './CellMarkdownBlock.vue'
 
 const props = defineProps<CellPreviewBlocksProps>()
 

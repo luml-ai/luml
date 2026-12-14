@@ -123,6 +123,25 @@ it.each([false, true])(
   },
 )
 
+it('reports failed or empty Markdown and recovers when the source changes', async () => {
+  const render = (source: string): string => {
+    if (source === 'bad') throw new Error('private renderer details')
+    return source
+  }
+  const wrapper = mount(LuiValueView, {
+    props: { text: 'bad', title: 'Message', initialType: 'markdown' },
+    global: { ...global, provide: { [MarkdownRendererKey]: render } },
+  })
+  await vi.dynamicImportSettled()
+  await flushPromises()
+  expect(wrapper.get('[role=alert]').text()).toBe('Could not display Markdown.')
+  await wrapper.setProps({ text: '<script>bad()</script>' })
+  expect(wrapper.get('[role=alert]').text()).toBe('Could not display Markdown.')
+  await wrapper.setProps({ text: '<b>valid</b>' })
+  expect(wrapper.find('[role=alert]').exists()).toBe(false)
+  expect(wrapper.get('b').text()).toBe('valid')
+})
+
 it('previews only above 2,000 characters, counts UTF-8 bytes and never splits a surrogate pair', async () => {
   const wrapper = mount(LuiValueView, {
     props: { text: 'a'.repeat(2000), title: 'Message' },

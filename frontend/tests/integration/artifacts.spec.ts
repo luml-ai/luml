@@ -1653,7 +1653,17 @@ test.describe('Artifacts', () => {
       await dialog.getByLabel('Name').fill('no-file-artifact')
       await dialog.getByRole('button', { name: 'Add', exact: true }).click()
 
-      await page.waitForTimeout(500)
+      const required = dialog.getByText('File is required.')
+      await expect(required).toBeVisible()
+      await dialog.locator('input[type=file]').setInputFiles({
+        name: 'model.luml',
+        mimeType: 'application/octet-stream',
+        buffer: Buffer.from('model'),
+      })
+      await expect(required).toBeHidden()
+      await dialog.getByRole('button', { name: 'Remove file' }).click()
+      await dialog.getByLabel('Name').focus()
+      await expect(required).toBeVisible()
       expect(createCalled).toBe(false)
     })
   })

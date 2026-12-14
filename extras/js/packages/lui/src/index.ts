@@ -1,7 +1,13 @@
 import './controls.css'
 
 export type { CodeLanguage } from './codeEditor'
-export { MarkdownRendererKey, type ValueFormat } from './value'
+export {
+  LuiMarkdown,
+  hasMarkdownContent,
+  markdownStates,
+  MarkdownRendererKey,
+  type ValueFormat,
+} from './value'
 export type { Choice, ControlProps, Severity, TableColumn, TableRow, TableSort } from './types'
 export type { BreadcrumbItem, PageState, StepItem } from './navigation'
 export type { MenuItem } from './menu'
@@ -30,6 +36,8 @@ export { default as LuiCopyableValue } from './LuiCopyableValue.vue'
 export { default as LuiDatePicker } from './LuiDatePicker.vue'
 export { default as LuiDialog } from './LuiDialog.vue'
 export { default as LuiDrawer } from './LuiDrawer.vue'
+export { validateAfterBlur } from './controlAttrs'
+export { default as LuiFieldError } from './LuiFieldError.vue'
 export { default as LuiField } from './LuiField.vue'
 export { default as LuiFileDropZone } from './LuiFileDropZone.vue'
 export { default as LuiInput } from './LuiInput.vue'

@@ -200,15 +200,21 @@ test.describe('Auth — Sign in', () => {
       await expect(password).toHaveValue('password123')
     })
 
-    test('shows email error on blur when email is invalid', async ({ page }) => {
+    test('waits for blur and revalidates the email while typing corrections', async ({ page }) => {
       await page.goto('/sign-in')
-      await page.getByLabel('Email', { exact: true }).fill('not-an-email')
-      await expect(page.getByText('Email is incorrect')).toBeHidden()
-      await page.getByLabel('Password', { exact: true }).click()
-      await expect(page.getByLabel('Email', { exact: true })).toHaveAccessibleDescription(
-        'Email is incorrect',
-      )
-      await expect(page.getByText('Email is incorrect')).toBeVisible()
+      const email = page.getByLabel('Email', { exact: true })
+      const error = page.getByText('Email is incorrect')
+      await email.pressSequentially('not-an-email')
+      await expect(error).toBeHidden()
+      await email.blur()
+      await expect(email).toHaveAccessibleDescription('Email is incorrect')
+      await expect(error).toBeVisible()
+      await email.fill('user@example.com')
+      await expect(error).toBeHidden()
+      await expect(email).not.toHaveAttribute('aria-describedby')
+      await email.fill('invalid')
+      await expect(error).toBeVisible()
+      await expect(email).toBeFocused()
     })
 
     test('shows password error on blur when password is too short', async ({ page }) => {

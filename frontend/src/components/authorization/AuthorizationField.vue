@@ -1,12 +1,5 @@
 <template>
-  <LuiField
-    v-slot="{ field }"
-    :name="name"
-    :label="label"
-    floating
-    :validate-on-value-update="false"
-    class="auth-field"
-  >
+  <LuiField v-slot="{ field }" :name="name" :label="label" floating class="auth-field">
     <LuiInput
       v-bind="field"
       :type="type"

@@ -5,6 +5,49 @@ test.beforeEach(async ({ page }) => {
   await page.getByRole('link', { name: 'Component gallery' }).click()
 })
 
+test('waits for blur, then expands and clears the error while editing', async ({ page }) => {
+  const form = page.locator('form')
+  const section = form.locator('..')
+  const email = form.getByLabel('Email')
+  const password = form.getByLabel('Password', { exact: true })
+  const alert = form.getByRole('alert')
+  await form.evaluate((element) => {
+    element.addEventListener('transitionrun', (event) => {
+      if ((event as TransitionEvent).propertyName === 'grid-template-rows') {
+        element.dataset.transitions = String(Number(element.dataset.transitions ?? 0) + 1)
+      }
+    })
+  })
+  await email.fill('incorrect')
+  await expect(section).toHaveScreenshot('typing-email.png')
+  await expect(email).toHaveAttribute('aria-invalid', 'false')
+  await expect(alert).toHaveCount(0)
+  await email.blur()
+  await expect(email).toHaveAccessibleDescription('Email is incorrect')
+  await expect(password).toHaveAttribute('aria-invalid', 'false')
+  await expect(form).toHaveAttribute('data-transitions', '1')
+  await expect(section).toHaveScreenshot('email-error.png')
+  await email.fill('test@example.com')
+  await expect(alert).toHaveCount(0)
+  await expect(form).toHaveAttribute('data-transitions', '2')
+  await email.fill('incorrect')
+  await expect(email).toBeFocused()
+  await expect(alert).toHaveText('Email is incorrect')
+})
+
+test('shows and clears field errors without motion when requested', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const form = page.locator('form')
+  const email = form.getByLabel('Email')
+  await email.focus()
+  await email.blur()
+  await expect(email).toHaveAccessibleDescription('Email is incorrect')
+  await expect(form.getByRole('alert')).toBeVisible()
+  expect(await form.evaluate((element) => element.getAnimations({ subtree: true }).length)).toBe(0)
+  await email.fill('valid@example.com')
+  await expect(form.getByRole('alert')).toHaveCount(0)
+})
+
 for (const theme of ['light', 'dark']) {
   test('shows the sign-in schema errors below their fields in ' + theme, async ({ page }) => {
     if (theme === 'dark') await page.getByRole('switch', { name: 'Dark theme' }).click()
@@ -31,7 +74,6 @@ for (const theme of ['light', 'dark']) {
     }
     await email.fill('test@example.com')
     await password.fill('long enough')
-    await form.getByRole('button', { name: 'Validate' }).click()
     await expect(form.getByRole('alert')).toHaveCount(0)
     await expect(email).not.toHaveAttribute('aria-describedby')
     expect((await label.boundingBox())!.y).toBeLessThan(resting)

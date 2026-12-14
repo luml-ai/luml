@@ -8,13 +8,7 @@
       class="image-input"
     />
     <div class="inputs">
-      <LuiField
-        v-slot="{ field }"
-        name="username"
-        label="Name"
-        floating
-        :validate-on-value-update="false"
-      >
+      <LuiField v-slot="{ field }" name="username" label="Name" floating>
         <LuiInput v-bind="field" fluid @focus="editingName = true" @blur="editingName = false">
           <template #suffix>
             <button
@@ -22,7 +16,7 @@
               class="field-action"
               :aria-label="editingName ? 'Clear name' : 'Edit name'"
               @mousedown.prevent
-              @click="editName(field.id)"
+              @click="editName(field.id, field['onUpdate:modelValue'])"
             >
               <X v-if="editingName" :size="14" />
               <PencilLine v-else :size="14" />
@@ -114,7 +108,7 @@ const initialValues = {
   email: getUserEmail.value,
   password: '••••••••',
 }
-const { handleSubmit, setFieldValue, values } = useForm({
+const { handleSubmit, values } = useForm({
   initialValues,
   validationSchema: userSettingSchema,
 })
@@ -122,8 +116,8 @@ const editingName = ref(false)
 const isDeleteAccountVisible = ref(false)
 const formResponseError = ref('')
 
-function editName(id: string): void {
-  if (editingName.value) setFieldValue('username', '', false)
+function editName(id: string, update: (name: string) => void): void {
+  if (editingName.value) update('')
   else document.getElementById(id)?.focus()
 }
 

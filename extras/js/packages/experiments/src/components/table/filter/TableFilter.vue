@@ -18,7 +18,8 @@
               :errors="itemsErrors[i]"
               :remove-available="items.length > 1"
               @remove="removeFilter(item.id)"
-              @clear-errors="clearItemErrors(i)"
+              @blur="touched.add(item.id + '.' + $event)"
+              @clear-errors="globalErrors.delete(item.id)"
             />
           </template>
         </div>
@@ -54,7 +55,6 @@ import { LuiButton, LuiBadge, LuiPopover, useToast } from '@luml/lui'
 import { Filter, ChevronDown, ChevronUp, Plus, FilterX } from '@lucide/vue'
 import { v4 as uuidv4 } from 'uuid'
 import { formSchema } from './filter.const'
-import { mapZodErrors } from '@/helpers/forms'
 import { showReadErrorToast } from '@/lib/data/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import TableFilterItem from './TableFilterItem.vue'
@@ -69,7 +69,23 @@ const isOpen = ref(false)
 
 const items = ref<FilterItem[]>([])
 
-const itemsErrors = ref<FilterItemsErrors>([])
+const touched = ref(new Set<string>())
+const globalErrors = ref(new Map<string, string>())
+const validation = computed(() => formSchema.safeParse({ items: items.value }))
+const itemsErrors = computed<FilterItemsErrors>(() =>
+  items.value.map((item, index) => {
+    const errors: Record<string, string> = {}
+    const global = globalErrors.value.get(item.id)
+    if (global) errors.global = global
+    for (const issue of validation.value.error?.issues ?? []) {
+      const [, row, field] = issue.path
+      if (row === index && typeof field === 'string' && touched.value.has(item.id + '.' + field)) {
+        errors[field] = issue.message
+      }
+    }
+    return errors
+  }),
+)
 
 const filteredFields = computed(() => {
   return props.fields.filter((field) => field.type !== 'unknown')
@@ -99,41 +115,19 @@ function removeFilter(id: string) {
   items.value = items.value.filter((item) => item.id !== id)
 }
 
-function clearItemsErrors() {
-  itemsErrors.value = []
-}
-
-function clearItemErrors(index: number) {
-  itemsErrors.value[index] = {}
-}
-
-function setItemsErrors(errors: Record<string, string>) {
-  const errorsEntries = Object.entries(errors)
-  errorsEntries.forEach(([key, errorMessage]) => {
-    const [, index, field] = key.split('.')
-    const itemIndex = parseInt(index!)
-    const itemErrors = itemsErrors.value[itemIndex] || {}
-    itemErrors[field!] = errorMessage
-    itemsErrors.value[itemIndex] = itemErrors
-  })
-}
-
-function setGlobalErrors(results: ValidateResponseItem[]) {
+function setGlobalErrors(results: ValidateResponseItem[]): void {
   results.forEach((result, index) => {
-    if (result.valid || !result.error) return
-    const itemErrors = itemsErrors.value[index] || {}
-    itemErrors.global = result.error
-    itemsErrors.value[index] = itemErrors
+    const item = items.value[index]
+    if (item && !result.valid && result.error) globalErrors.value.set(item.id, result.error)
   })
 }
 
-async function validate() {
-  clearItemsErrors()
-  const result = formSchema.safeParse({ items: items.value })
-  if (result.success) return asyncValidate()
-  const errors = mapZodErrors(result.error)
-  setItemsErrors(errors)
-  return false
+async function validate(): Promise<boolean> {
+  globalErrors.value.clear()
+  for (const item of items.value) {
+    for (const field of ['field', 'operator', 'value']) touched.value.add(item.id + '.' + field)
+  }
+  return validation.value.success && asyncValidate()
 }
 
 async function asyncValidate() {
@@ -151,6 +145,8 @@ async function asyncValidate() {
 }
 
 function clear(): void {
+  touched.value.clear()
+  globalErrors.value.clear()
   items.value = []
   emit('apply', [])
   isOpen.value = false

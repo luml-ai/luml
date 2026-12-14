@@ -1,28 +1,27 @@
 <script setup lang="ts">
 import { useId } from 'vue'
 import { Field } from 'vee-validate'
-import LuiMessage from './LuiMessage.vue'
+import LuiFieldError from './LuiFieldError.vue'
 
-withDefaults(
-  defineProps<{
-    name: string
-    label?: string
-    floating?: boolean
-    validateOnValueUpdate?: boolean
-  }>(),
-  { validateOnValueUpdate: true },
-)
+defineProps<{
+  name: string
+  label?: string
+  floating?: boolean
+}>()
 const id = useId()
 </script>
 
 <template>
   <div class="lui-field" :class="{ floating }">
-    <Field v-slot="{ value, handleChange, handleInput, handleBlur, errorMessage }" :name="name">
+    <Field
+      v-slot="{ value, meta, handleChange, handleInput, handleBlur, errorMessage }"
+      :name="name"
+    >
       <label
         v-if="label"
         :for="id"
         :id="id + '-label'"
-        :class="{ filled: value != null && value !== '', invalid: !!errorMessage }"
+        :class="{ filled: value != null && value !== '', invalid: meta.touched && !!errorMessage }"
         >{{ label }}</label
       >
       <slot
@@ -30,21 +29,19 @@ const id = useId()
           id,
           name,
           modelValue: value,
-          'onUpdate:modelValue': validateOnValueUpdate ? handleChange : handleInput,
+          'onUpdate:modelValue': meta.touched ? handleChange : handleInput,
+          onNumberInput: meta.touched ? handleChange : undefined,
           onBlur: handleBlur,
           'aria-labelledby': label ? id + '-label' : undefined,
-          'aria-invalid': !!errorMessage,
-          'aria-describedby': errorMessage ? id + '-error' : undefined,
+          'aria-invalid': meta.touched && !!errorMessage,
+          'aria-describedby': meta.touched && errorMessage ? id + '-error' : undefined,
         }"
       />
-      <LuiMessage
-        v-if="errorMessage"
+      <LuiFieldError
         :id="id + '-error'"
-        variant="simple"
-        size="small"
-        severity="error"
-        >{{ errorMessage }}</LuiMessage
-      >
+        :message="meta.touched ? errorMessage : undefined"
+        spaced
+      />
     </Field>
   </div>
 </template>

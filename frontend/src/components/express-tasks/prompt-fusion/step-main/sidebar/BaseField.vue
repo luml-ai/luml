@@ -47,18 +47,21 @@
           placeholder="Field name"
           size="small"
           class="input"
-          :invalid="isDuplicate"
+          :invalid="isDuplicate && showError"
+          @focus="emit('focus')"
+          @blur="emit('blur')"
         />
-        <LuiMessage v-if="isDuplicate" severity="error" size="small" variant="simple" class="error"
-          >Not a unique name</LuiMessage
-        >
+        <LuiFieldError
+          :message="isDuplicate && showError ? 'Not a unique name' : undefined"
+          class="error"
+        />
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { LuiButton, LuiInput, LuiMessage, LuiSelect } from '@luml/lui'
+import { LuiButton, LuiInput, LuiFieldError, LuiSelect } from '@luml/lui'
 import { Brackets, Trash } from '@lucide/vue'
 import { PromptFieldTypeEnum, type NodeField } from '../../interfaces'
 
@@ -66,9 +69,12 @@ type Props = {
   data: NodeField
   typeLabel?: string
   isDuplicate: boolean
+  showError: boolean
 }
 type Emits = {
   delete: []
+  focus: []
+  blur: []
 }
 
 const props = defineProps<Props>()

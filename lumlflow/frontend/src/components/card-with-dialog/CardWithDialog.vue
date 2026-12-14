@@ -11,16 +11,14 @@
     :header="title"
     style="max-width: calc(100vw - 32px); width: 938px; height: calc(100vh - 115px)"
   >
-    <div v-html="html" class="markdown-body"></div>
+    <LuiMarkdown :source="content" />
   </LuiDialog>
 </template>
 
 <script setup lang="ts">
 import type { LucideIcon } from '@lucide/vue'
-import { LuiDialog } from '@luml/lui'
-import { computedAsync } from '@vueuse/core'
+import { LuiDialog, LuiMarkdown } from '@luml/lui'
 import { ref } from 'vue'
-import 'github-markdown-css/github-markdown.css'
 
 interface Props {
   title: string
@@ -29,22 +27,9 @@ interface Props {
   content: string
 }
 
-const props = defineProps<Props>()
+defineProps<Props>()
 
 const visible = ref(false)
-
-const html = computedAsync(
-  async () => {
-    const source = props.content
-    const [{ marked }, { default: DOMPurify }] = await Promise.all([
-      import('marked'),
-      import('dompurify'),
-    ])
-    return DOMPurify.sanitize(marked.parse(source, { async: false }))
-  },
-  '',
-  { lazy: true },
-)
 </script>
 
 <style scoped>

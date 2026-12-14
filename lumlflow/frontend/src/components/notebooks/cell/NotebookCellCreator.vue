@@ -15,6 +15,7 @@
         <label for="cell-name" class="inline-block mb-2 required">Name</label>
         <LuiInput
           v-model="name"
+          v-bind="visible ? nameAttrs : {}"
           :invalid="!!errors.name"
           :aria-describedby="errors.name ? 'cell-name-error' : 'cell-name-hint'"
           id="cell-name"
@@ -51,7 +52,7 @@
 </template>
 
 <script setup lang="ts">
-import { LuiButton, LuiMessage, LuiDialog, LuiInput, useToast } from '@luml/lui'
+import { LuiButton, LuiMessage, LuiDialog, LuiInput, useToast, validateAfterBlur } from '@luml/lui'
 import { Plus } from '@lucide/vue'
 import { ref } from 'vue'
 import { useForm } from 'vee-validate'
@@ -64,7 +65,7 @@ const toast = useToast()
 
 const flowStore = useFlowStore()
 
-const { defineField, errors, handleSubmit, isSubmitting, resetForm, submitCount } = useForm({
+const { defineField, errors, handleSubmit, isSubmitting, resetForm } = useForm({
   initialValues: { name: '' },
   validationSchema: z.object({
     name: z
@@ -79,7 +80,7 @@ const { defineField, errors, handleSubmit, isSubmitting, resetForm, submitCount 
       }),
   }),
 })
-const [name] = defineField('name', () => ({ validateOnModelUpdate: submitCount.value > 0 }))
+const [name, nameAttrs] = defineField('name', validateAfterBlur)
 
 const visible = ref(false)
 

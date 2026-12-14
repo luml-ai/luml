@@ -10,6 +10,7 @@
       <label for="name" class="inline-block mb-2 required">Name</label>
       <LuiInput
         v-model="name"
+        v-bind="visible ? nameAttrs : {}"
         id="name"
         class="pr-0!"
         fluid
@@ -21,9 +22,7 @@
           <span class="extension">{{ FLOW_FILE_EXTENSION }}</span>
         </template>
       </LuiInput>
-      <LuiMessage v-if="errors.name" id="name-error" severity="error" size="small" variant="simple">
-        {{ errors.name }}
-      </LuiMessage>
+      <LuiFieldError id="name-error" :message="errors.name" />
     </form>
     <template #footer>
       <LuiButton
@@ -40,7 +39,14 @@
 </template>
 
 <script setup lang="ts">
-import { LuiButton, LuiDialog, LuiInput, LuiMessage, useToast } from '@luml/lui'
+import {
+  LuiButton,
+  LuiDialog,
+  LuiInput,
+  LuiFieldError,
+  useToast,
+  validateAfterBlur,
+} from '@luml/lui'
 import { ref } from 'vue'
 import { useForm } from 'vee-validate'
 import z from 'zod'
@@ -61,7 +67,7 @@ const toast = useToast()
 const workspaceStore = useWorkspaceStore()
 const visible = ref(false)
 
-const { defineField, errors, handleSubmit, isSubmitting, resetForm, submitCount } = useForm({
+const { defineField, errors, handleSubmit, isSubmitting, resetForm } = useForm({
   initialValues: { name: '' },
   validationSchema: z.object({
     name: z
@@ -78,7 +84,7 @@ const { defineField, errors, handleSubmit, isSubmitting, resetForm, submitCount 
       }),
   }),
 })
-const [name] = defineField('name', () => ({ validateOnModelUpdate: submitCount.value > 0 }))
+const [name, nameAttrs] = defineField('name', validateAfterBlur)
 
 function open(): void {
   visible.value = true

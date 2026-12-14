@@ -5,6 +5,7 @@
         <label for="endpoint" class="label required">Endpoint</label>
         <LuiInput
           v-model="endpoint"
+          v-bind="endpointAttrs"
           :invalid="!!errors.endpoint"
           id="endpoint"
           name="endpoint"
@@ -12,12 +13,17 @@
           placeholder="e.g. s3.amazonaws.com"
           fluid
         />
-        <div v-if="errors.endpoint" class="message">Please enter a valid endpoint URL</div>
+        <LuiFieldError
+          :message="errors.endpoint && 'Please enter a valid endpoint URL'"
+          class="message"
+          spaced
+        />
       </div>
       <div class="field">
         <label for="bucket_name" class="label required">Bucket name</label>
         <LuiInput
           v-model="bucketName"
+          v-bind="bucketNameAttrs"
           :invalid="!!errors.bucket_name"
           id="bucket_name"
           name="bucket_name"
@@ -25,7 +31,11 @@
           placeholder="e.g. luml-storage"
           fluid
         />
-        <div v-if="errors.bucket_name" class="message">Please enter a name for the bucket</div>
+        <LuiFieldError
+          :message="errors.bucket_name && 'Please enter a name for the bucket'"
+          class="message"
+          spaced
+        />
       </div>
       <div class="field">
         <label for="access_key" class="label">Access key</label>
@@ -60,6 +70,7 @@
         </label>
         <LuiInput
           v-model="region"
+          v-bind="regionAttrs"
           :invalid="!!errors.region"
           id="region"
           name="region"
@@ -88,7 +99,7 @@ import { BucketTypeEnum, type S3BucketFormData } from '@/lib/api/bucket-secrets/
 import { watch, computed } from 'vue'
 import { useForm } from 'vee-validate'
 import { z } from 'zod'
-import { LuiButton, LuiInput, LuiSwitch } from '@luml/lui'
+import { LuiButton, LuiInput, LuiSwitch, LuiFieldError, validateAfterBlur } from '@luml/lui'
 import { CircleHelp } from '@lucide/vue'
 
 type Props = {
@@ -134,11 +145,11 @@ const { defineField, errors, handleSubmit, resetForm } = useForm({
   initialValues: initialValues.value,
   validationSchema,
 })
-const [endpoint] = defineField('endpoint')
-const [bucketName] = defineField('bucket_name')
+const [endpoint, endpointAttrs] = defineField('endpoint', validateAfterBlur)
+const [bucketName, bucketNameAttrs] = defineField('bucket_name', validateAfterBlur)
 const [accessKey] = defineField('access_key')
 const [secretKey] = defineField('secret_key')
-const [region] = defineField('region')
+const [region, regionAttrs] = defineField('region', validateAfterBlur)
 const [secure] = defineField('secure')
 
 watch(initialValues, (values) => resetForm({ values }))

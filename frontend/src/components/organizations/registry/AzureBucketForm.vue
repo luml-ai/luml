@@ -5,6 +5,7 @@
         <label for="bucket_name" class="label required">Container name</label>
         <LuiInput
           v-model="bucketName"
+          v-bind="bucketNameAttrs"
           :invalid="!!errors.bucket_name"
           id="bucket_name"
           name="bucket_name"
@@ -12,12 +13,17 @@
           placeholder="Enter container name"
           fluid
         />
-        <div v-if="errors.bucket_name" class="message">Please enter a valid container name</div>
+        <LuiFieldError
+          :message="errors.bucket_name && 'Please enter a valid container name'"
+          class="message"
+          spaced
+        />
       </div>
       <div class="field">
         <label for="endpoint" class="label required">Connection string</label>
         <LuiInput
           v-model="endpoint"
+          v-bind="endpointAttrs"
           :invalid="!!errors.endpoint"
           id="endpoint"
           name="endpoint"
@@ -25,7 +31,11 @@
           placeholder="Enter connection string"
           fluid
         />
-        <div v-if="errors.endpoint" class="message">Please enter a valid connection string</div>
+        <LuiFieldError
+          :message="errors.endpoint && 'Please enter a valid connection string'"
+          class="message"
+          spaced
+        />
       </div>
     </div>
 
@@ -42,7 +52,7 @@ import { BucketTypeEnum, type AzureBucketFormData } from '@/lib/api/bucket-secre
 import { watch, computed } from 'vue'
 import { useForm } from 'vee-validate'
 import { z } from 'zod'
-import { LuiButton, LuiInput } from '@luml/lui'
+import { LuiButton, LuiInput, LuiFieldError, validateAfterBlur } from '@luml/lui'
 
 type Props = {
   initialData?: AzureBucketFormData
@@ -77,8 +87,8 @@ const { defineField, errors, handleSubmit, resetForm } = useForm({
   initialValues: initialValues.value,
   validationSchema,
 })
-const [endpoint] = defineField('endpoint')
-const [bucketName] = defineField('bucket_name')
+const [endpoint, endpointAttrs] = defineField('endpoint', validateAfterBlur)
+const [bucketName, bucketNameAttrs] = defineField('bucket_name', validateAfterBlur)
 
 watch(initialValues, (values) => resetForm({ values }))
 
