@@ -107,7 +107,7 @@ label:has(> .lui-choice),
 .lui-action {
   padding: 0;
   border: 0;
-  background: transparent;
+  background: var(--p-transparent);
   color: inherit;
   cursor: pointer;
   display: inline-grid;
@@ -121,6 +121,7 @@ label:has(> .lui-choice),
   box-sizing: border-box;
   vertical-align: middle;
   font: inherit;
+  font-size: var(--p-inputtext-font-size);
   padding: var(--p-inputtext-padding-y) var(--p-inputtext-padding-x);
   color: var(--p-inputtext-color);
   background: var(--p-inputtext-background);
@@ -136,7 +137,7 @@ label:has(> .lui-choice),
   border: 0;
   outline: none;
   font: inherit;
-  background: transparent;
+  background: var(--p-transparent);
   color: inherit;
 }
 .lui-control::placeholder,
@@ -145,11 +146,9 @@ label:has(> .lui-choice),
 }
 .lui-control.small {
   padding: var(--p-inputtext-sm-padding-y) var(--p-inputtext-sm-padding-x);
-  font-size: var(--p-inputtext-sm-font-size);
 }
 .lui-control.large {
   padding: var(--p-inputtext-lg-padding-y) var(--p-inputtext-lg-padding-x);
-  font-size: var(--p-inputtext-lg-font-size);
 }
 .lui-control.fluid {
   width: 100%;

@@ -21,6 +21,17 @@ test('navigates tabs by keyboard, skipping disabled items and showing the select
   await expect(page.getByRole('tabpanel', { name: 'Overview' })).toBeHidden()
 })
 
+test('tab list and panel follow the active theme', async ({ page }) => {
+  const list = page.getByRole('tablist', { name: 'Experiment' })
+  const panel = page.getByRole('tabpanel', { name: 'Overview' })
+  const light = await list.evaluate((element) => getComputedStyle(element).backgroundColor)
+  await page.getByRole('switch', { name: 'Dark theme' }).click()
+  for (const surface of [list, panel]) {
+    await expect(surface).not.toHaveCSS('background-color', light)
+    await expect(surface).toHaveCSS('background-color', 'rgb(10, 10, 10)')
+  }
+})
+
 test('keeps multiple accordion panels open and collapses each independently', async ({ page }) => {
   const params = page.getByRole('button', { name: 'Parameters' })
   await params.press('ArrowDown')

@@ -38,14 +38,14 @@ const token = computed(() => {
     :aria-disabled="blocked || undefined"
     :aria-busy="loading || undefined"
     :style="{
-      '--bg': 'var(' + token + '-background, transparent)',
+      '--bg': 'var(' + token + '-background, var(--p-transparent))',
       '--fg': 'var(' + token + '-color)',
-      '--border': 'var(' + token + '-border-color, transparent)',
+      '--border': 'var(' + token + '-border-color, var(--p-transparent))',
       '--hover-border': 'var(' + token + '-hover-border-color, var(--border))',
       '--active-border': 'var(' + token + '-active-border-color, var(--border))',
-      '--hover': 'var(' + token + '-hover-background, transparent)',
+      '--hover': 'var(' + token + '-hover-background, var(--p-transparent))',
       '--hover-fg': 'var(' + token + '-hover-color, var(--fg))',
-      '--active': 'var(' + token + '-active-background, transparent)',
+      '--active': 'var(' + token + '-active-background, var(--p-transparent))',
       '--active-fg': 'var(' + token + '-active-color, var(--fg))',
     }"
     @click.capture="blocked && $event.stopImmediatePropagation()"
@@ -64,7 +64,9 @@ const token = computed(() => {
   align-items: center;
   gap: var(--p-button-gap);
   font: inherit;
+  font-size: var(--p-app-font-size);
   font-weight: var(--p-button-label-font-weight);
+  line-height: var(--p-button-line-height);
   text-decoration: none;
   padding: var(--p-button-padding-y) var(--p-button-padding-x);
   color: var(--fg);
@@ -73,15 +75,10 @@ const token = computed(() => {
   border-radius: var(--p-button-border-radius);
   cursor: pointer;
 }
-.lui-button:not(:has(.lui-badge)) {
-  overflow: hidden;
-}
 .small {
-  font-size: var(--p-button-sm-font-size);
   padding: var(--p-button-sm-padding-y) var(--p-button-sm-padding-x);
 }
 .large {
-  font-size: var(--p-button-lg-font-size);
   padding: var(--p-button-lg-padding-y) var(--p-button-lg-padding-x);
 }
 .icon {

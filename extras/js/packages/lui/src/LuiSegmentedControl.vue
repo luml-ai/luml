@@ -45,7 +45,7 @@ const model = defineModel<string | number | null>()
 }
 .joined {
   padding: 0;
-  background: transparent;
+  background: var(--p-transparent);
 }
 .joined > .lui-toggle {
   flex: 0 1 auto;

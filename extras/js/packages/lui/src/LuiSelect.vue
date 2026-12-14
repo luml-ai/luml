@@ -242,7 +242,7 @@ function search(event: Event): void {
   text-overflow: ellipsis;
 }
 .lui-control > input.custom-value[readonly] {
-  color: transparent;
+  color: var(--p-transparent);
 }
 input[readonly] {
   cursor: pointer;

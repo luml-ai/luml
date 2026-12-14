@@ -248,7 +248,10 @@ test('wrap, full value dialog, copy and navigation work across spans and virtual
   const question = page.getByRole('gridcell', { name: /^Question 1\./ }).first()
   const text = await question.innerText()
   const line = (await question.boundingBox())!.height
-  await page.getByLabel('Wrap text').check()
+  const wrap = page.getByRole('switch', { name: 'Wrap text' })
+  await expect(wrap).not.toBeChecked()
+  await wrap.click()
+  await expect(wrap).toBeChecked()
   expect((await question.boundingBox())!.height).toBeGreaterThan(line)
   await question.dblclick()
   await expect(page.getByRole('dialog')).toContainText(text)

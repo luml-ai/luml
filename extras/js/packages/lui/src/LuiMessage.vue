@@ -66,12 +66,12 @@ const visible = ref(true)
   font-size: var(--p-message-text-lg-font-size);
 }
 .outlined {
-  background: transparent;
+  background: var(--p-transparent);
   border-color: currentColor;
   box-shadow: none;
 }
 .simple {
-  background: transparent;
+  background: var(--p-transparent);
   border: 0;
   box-shadow: none;
   padding: 0;

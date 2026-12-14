@@ -22,13 +22,18 @@ export function columnSize(
   fit = false,
 ): ColumnSize {
   const limit = fit ? maxWidth : 420
+  const padding = 24 + (column.extraWidth ?? 0)
   let width = measure(column.label, true) + (column.sortable ? 48 : 28)
+  for (const sample of column.widthSamples ?? []) {
+    width = Math.max(width, measure(sample) + padding)
+  }
   let text = false
   for (const row of rows) {
     const value = row[column.key]
     text ||= typeof value === 'string'
     if (width >= limit && (text || fit || column.text !== undefined)) break
-    width = Math.max(width, measure(cellText(column, value).slice(0, 512)) + 24)
+    const content = measure(cellText(column, value).slice(0, 512))
+    width = Math.max(width, content + padding)
   }
   return {
     key: column.key,

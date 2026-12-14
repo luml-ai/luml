@@ -128,9 +128,14 @@ test('loads the editor on demand, highlights code and preserves edits when locke
   await expect(keyword).toBeVisible()
   expect(await resources()).toMatch(/codemirror/i)
   expect(await resources()).not.toMatch(/marked\.js|dompurify/i)
+  const code = page.locator('.cm-editor')
+  await expect(code).toHaveScreenshot('code-light.png')
   const light = await keyword.evaluate((element) => getComputedStyle(element).color)
   await page.getByRole('switch', { name: 'Dark theme' }).click()
   await expect(keyword).not.toHaveCSS('color', light)
+  await expect(code).toHaveScreenshot('code-dark.png')
+  await page.addStyleTag({ content: 'body { --p-code-keyword: rebeccapurple !important }' })
+  await expect(keyword).toHaveCSS('color', 'rgb(102, 51, 153)')
   await editor.press('Control+End')
   await page.keyboard.type(' + 1')
   await page.getByRole('switch', { name: 'Read only' }).click()
@@ -142,3 +147,27 @@ test('loads the editor on demand, highlights code and preserves edits when locke
   await page.getByRole('button', { name: 'Show code' }).click()
   await expect(editor).toContainText(' + 1')
 })
+
+for (const theme of ['light', 'dark']) {
+  test(`Markdown follows the ${theme} app theme with the opposite system theme`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: theme === 'dark' ? 'light' : 'dark' })
+    await page.goto('/tests/markdown.html')
+    await page.evaluate((value) => (document.documentElement.dataset.theme = value), theme)
+    const markdown = page.locator('.markdown-body')
+    await expect(markdown.locator('pre')).toHaveText('score = 0.9')
+    await expect(markdown.locator('tbody tr')).toHaveCount(2)
+    await expect(markdown).toHaveCSS('color-scheme', theme)
+    const contrasts = await markdown.locator('tr, pre').evaluateAll((elements) =>
+      elements.map((element) => {
+        const { color, backgroundColor } = getComputedStyle(element)
+        return Number(color.match(/\d+/)?.[0]) - Number(backgroundColor.match(/\d+/)?.[0])
+      }),
+    )
+    for (const contrast of contrasts) {
+      expect(theme === 'dark' ? contrast : -contrast).toBeGreaterThan(128)
+    }
+    await expect(markdown).toHaveScreenshot(`markdown-${theme}.png`)
+  })
+}

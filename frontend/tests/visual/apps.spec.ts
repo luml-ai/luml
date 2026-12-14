@@ -1,7 +1,16 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import type { Request } from '@playwright/test'
+import type { ApiMocks } from '../integration/fixtures/api-mocks'
 import { test, expect } from '../integration/fixtures/test'
 import { mockCollectionsBaseline, orbitRegistryUrl } from '../integration/fixtures/collections'
+import {
+  ARTIFACT_ID,
+  COLLECTION_ID,
+  USER_FIXTURE,
+  makeArtifact,
+  makeExtendedCollection,
+} from '../integration/fixtures/data'
 import { indexTar } from '../integration/fixtures/snapshot-tar'
 
 const fixedTime = new Date('2026-03-16T12:00:00Z')
@@ -49,6 +58,45 @@ test.describe('Platform', () => {
     await expect(page).toHaveScreenshot('platform-sign-in.png')
   })
 
+  test('lineage zoom follows the theme', async ({ page, apiMocks, colorScheme }) => {
+    await page.clock.setFixedTime(fixedTime)
+    await mockCollectionsBaseline(apiMocks)
+    const artifact = makeArtifact()
+    await apiMocks.get(`**/collections/${COLLECTION_ID}`, makeExtendedCollection())
+    await apiMocks.get(`**/artifacts/${ARTIFACT_ID}`, artifact)
+    await apiMocks.get(`**/orbits/*/artifacts/${ARTIFACT_ID}/lineage`, {
+      nodes: [
+        { ...artifact, artifact_id: artifact.id, data: artifact, x: 0, y: 0, is_deleted: false },
+      ],
+      edges: [],
+      focal_artifact_id: artifact.id,
+      truncated: false,
+    })
+    await page.goto(
+      `${orbitRegistryUrl}/collection/${COLLECTION_ID}/artifacts/${ARTIFACT_ID}/lineage`,
+    )
+    await expect(page.getByText(/No lineage recorded yet/)).toBeVisible()
+    const zoom = page.getByRole('spinbutton')
+    await expect(zoom).toHaveValue('100')
+    await expect(zoom).toHaveCSS('color-scheme', colorScheme ?? 'light')
+    const [text, background] = await zoom.evaluate((input) => {
+      const style = getComputedStyle(input)
+      return [style.color, style.backgroundColor].map((color) => Number(color.match(/\d+/)?.[0]))
+    })
+    expect(colorScheme === 'dark' ? text - background : background - text).toBeGreaterThan(128)
+    await expect(page).toHaveScreenshot('platform-lineage.png')
+  })
+
+  test('account label stays at 14px on mobile', async ({ page, apiMocks }) => {
+    await page.setViewportSize({ width: 768, height: 900 })
+    await mockCollectionsBaseline(apiMocks)
+    await page.goto(orbitRegistryUrl)
+    const label = page.getByRole('banner').getByText(USER_FIXTURE.full_name, { exact: true })
+    await expect(label).toBeVisible()
+    await expect(label).toHaveCSS('font-size', '14px')
+    await expect(label).toHaveScreenshot('platform-account-mobile.png')
+  })
+
   test('registry and collection form', async ({ page, apiMocks }) => {
     await page.clock.install({ time: fixedTime })
     await mockCollectionsBaseline(apiMocks)
@@ -85,6 +133,107 @@ test.describe('Flow', () => {
     await page.goto('/')
     await expect(page.getByText('Forecasting', { exact: true })).toBeVisible()
     await expect(page).toHaveScreenshot('flow-groups.png')
+  })
+
+  const models = [
+    { id: 'baseline', name: 'rag-v2' },
+    { id: 'rerank', name: 'rag-v3-rerank' },
+  ]
+
+  async function mockComparison(apiMocks: ApiMocks): Promise<void> {
+    for (const model of models) await apiMocks.get(`**/api/experiments/${model.id}`, model)
+    await apiMocks.get('**/experiments/*/metric-catalog', {
+      revision: 1,
+      metrics: [],
+      skipped_rows: 0,
+    })
+    await apiMocks.get('**/experiments/*/evals/dataset-ids', ['validation'])
+    await apiMocks.get('**/experiments/*/evals/typed-columns?*', {
+      inputs: [{ name: 'question', type: 'string' }],
+      outputs: [{ name: 'answer', type: 'string' }],
+      scores: [],
+      refs: [],
+      metadata: [],
+      annotations_feedback: [],
+      annotations_expectations: [],
+    })
+    await apiMocks.get('**/experiments/*/evals/average-scores?*', {})
+    await apiMocks.get('**/experiments/*/evals/annotations/summary?*', {
+      feedback: [],
+      expectations: [],
+    })
+  }
+
+  test('comparison fits a model first seen on a later page', async ({ page, apiMocks }) => {
+    await mockComparison(apiMocks)
+    const items = Array.from({ length: 33 }, (_, index) => ({
+      experiment_id: index < 32 ? 'baseline' : 'rerank',
+      id: 'eval-' + (index + 1),
+      dataset_id: 'validation',
+      inputs: { question: 'Question ' + index },
+      outputs: { answer: 'Answer ' + index },
+    }))
+    await apiMocks.get('**/experiments/evals/compare?*', (request: Request) =>
+      new URL(request.url()).searchParams.get('cursor') === 'next'
+        ? { items: items.slice(20), cursor: null }
+        : { items: items.slice(0, 20), cursor: 'next' },
+    )
+    await page.goto('/experiments/comparison?ids=baseline&ids=rerank')
+    const grid = page.getByRole('grid', { name: 'Evals: validation' })
+    await expect(grid.getByText('eval-1', { exact: true })).toBeVisible()
+    const viewport = grid.locator('..')
+    await viewport.evaluate((view) => (view.scrollTop = view.scrollHeight))
+    await expect(grid.getByText('eval-21', { exact: true })).toBeVisible()
+    await viewport.evaluate((view) => (view.scrollTop = view.scrollHeight))
+    const name = grid.getByText('rag-v3-rerank', { exact: true })
+    await expect(name).toBeInViewport()
+    await page.evaluate(() => document.fonts.ready)
+    expect(await name.evaluate((cell) => cell.scrollWidth <= cell.clientWidth)).toBe(true)
+  })
+
+  test('comparison fits model names and stripes whole evals', async ({ page, apiMocks }) => {
+    await mockComparison(apiMocks)
+    await apiMocks.get('**/experiments/evals/compare?*', {
+      items: ['France', 'Japan', 'Canada'].flatMap((country, index) =>
+        models.map((model) => ({
+          experiment_id: model.id,
+          id: 'eval-' + (index + 1),
+          dataset_id: 'validation',
+          inputs: { question: 'What is the capital of ' + country + '?' },
+          outputs: { answer: ['Paris', 'Tokyo', 'Ottawa'][index] },
+        })),
+      ),
+      cursor: null,
+    })
+    await page.goto('/experiments/comparison?ids=baseline&ids=rerank')
+    const grid = page.getByRole('grid', { name: 'Evals: validation' })
+    const name = grid.getByText('rag-v3-rerank', { exact: true }).first()
+    await expect(name).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    expect(await name.evaluate((cell) => cell.scrollWidth <= cell.clientWidth)).toBe(true)
+    const readShades = (): Promise<number[]> =>
+      grid.locator('td[aria-colindex="2"]').evaluateAll((cells) => {
+        const ctx = document.createElement('canvas').getContext('2d')
+        if (!ctx) throw new Error('Cannot measure row colors')
+        return cells.map((cell) => {
+          ctx.fillStyle = getComputedStyle(cell).backgroundColor
+          ctx.fillRect(0, 0, 1, 1)
+          return ctx.getImageData(0, 0, 1, 1).data[0]
+        })
+      })
+    const shades = await readShades()
+    const [first, , second] = shades
+    expect(shades).toEqual([first, first, second, second, first, first])
+    expect(Math.abs(first - second)).toBeGreaterThanOrEqual(10)
+    await expect(page).toHaveScreenshot('flow-comparison.png')
+    for (const id of ['eval-1', 'eval-2']) {
+      await grid.getByRole('gridcell', { name: id }).hover()
+      const [a, b, c, d] = await readShades()
+      expect(a).toBe(b)
+      expect(c).toBe(d)
+      expect(Math.abs(a - c)).toBeGreaterThanOrEqual(10)
+      await expect(grid).toHaveScreenshot(`flow-comparison-hover-${id}.png`)
+    }
   })
 
   test.describe('experiment archive', () => {

@@ -38,6 +38,22 @@ for (const theme of ['light', 'dark']) {
   })
 }
 
+test('buttons and fields keep their type sizes inside a compact container', async ({ page }) => {
+  await page.addStyleTag({ content: '#controls { font-size: 11px; line-height: 8px }' })
+  const button = page.getByRole('button', { name: 'Create', exact: true })
+  await expect(button).toHaveCSS('font-size', '14px')
+  await expect(button).toHaveCSS('font-weight', '500')
+  await expect(button).toHaveCSS('line-height', '20px')
+  await expect(button).toHaveScreenshot('button-with-icon.png')
+  for (const label of ['Email', 'Description', 'Retention', 'Status']) {
+    await expect(page.getByLabel(label, { exact: true })).toHaveCSS('font-size', '16px')
+  }
+  const picker = page.getByRole('button', { name: 'Edit columns' })
+  await expect(picker).toHaveCSS('font-size', '14px')
+  await picker.click()
+  await expect(page.getByPlaceholder('Column')).toHaveCSS('font-size', '16px')
+})
+
 test('updates the controls and open options with the gallery theme', async ({ page }) => {
   const theme = page.getByRole('switch', { name: 'Dark theme' })
   const button = page.getByRole('button', { name: 'Create', exact: true })

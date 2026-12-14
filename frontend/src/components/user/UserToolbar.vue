@@ -193,7 +193,6 @@ const onChangePasswordSuccess = () => {
 }
 
 .user-open-button {
-  font-size: 0.875rem;
   font-weight: 500;
   padding: 7px 8px;
   display: flex;

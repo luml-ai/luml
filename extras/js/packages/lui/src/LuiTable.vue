@@ -12,6 +12,7 @@ import {
   DialogClose,
 } from 'reka-ui'
 import type { TableColumn, TableRow, TableSort } from './types'
+import LuiSwitch from './LuiSwitch.vue'
 import { cellText, columnSize, distributeWidths, readWidths, resizeWidth } from './widths'
 
 const props = defineProps<{
@@ -345,7 +346,7 @@ watch([() => props.columns, () => props.rows.length, () => props.groupBy], () =>
 
 <template>
   <div class="lui-table">
-    <label class="wrap"><input v-model="wrapped" type="checkbox" /> Wrap text</label>
+    <label class="wrap"><LuiSwitch v-model="wrapped" /> Wrap text</label>
     <div ref="viewport" class="viewport" :class="{ wrapped }">
       <table
         ref="grid"
@@ -486,9 +487,6 @@ watch([() => props.columns, () => props.rows.length, () => props.groupBy], () =>
   margin-bottom: var(--p-form-field-padding-y);
   cursor: pointer;
 }
-input {
-  accent-color: var(--p-primary-color);
-}
 .viewport {
   max-height: 100%;
   overflow: auto;
@@ -548,7 +546,8 @@ td[aria-hidden] {
 .divider {
   border-right-color: var(--p-form-field-border-color);
 }
-button {
+th button,
+.lui-cell-dialog button {
   background: none;
   border: none;
   padding: 0;
@@ -556,7 +555,8 @@ button {
   font: inherit;
   color: inherit;
 }
-button:hover,
+th button:hover,
+.lui-cell-dialog button:hover,
 th[aria-sort] {
   color: var(--p-primary-color);
 }
@@ -577,12 +577,12 @@ th[aria-sort] {
   height: var(--row-height);
 }
 .striped td {
-  background: color-mix(in srgb, var(--p-card-background), var(--p-form-field-background));
+  background: color-mix(in srgb, var(--p-datatable-row-background), var(--p-text-color) 7%);
 }
 .data:hover td,
 tbody:hover .spanning,
 tbody:has(.spanning:hover) td {
-  background: var(--p-datatable-row-hover-background);
+  background: color-mix(in srgb, var(--p-datatable-row-hover-background), var(--p-text-color) 11%);
 }
 table:focus .active {
   outline: 2px solid var(--p-datatable-row-focus-ring-color);

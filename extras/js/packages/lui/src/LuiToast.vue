@@ -147,7 +147,7 @@ const icons = {
 }
 .action {
   justify-self: start;
-  background: transparent;
+  background: var(--p-transparent);
   border: none;
   padding: 0;
   cursor: pointer;

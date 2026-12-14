@@ -17,7 +17,7 @@ const html = computed(() => DOMPurify.sanitize(render(props.source)))
 </template>
 <style scoped>
 .markdown-body {
-  background: transparent;
+  background: var(--p-transparent);
   color: var(--p-text-color);
 }
 </style>

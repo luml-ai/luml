@@ -6,6 +6,17 @@ const column: TableColumn = { key: 'input.text', label: 'Text' }
 const measure = (value: string): number => value.length * 8
 
 describe('column widths', () => {
+  it('allows space for a marker alongside formatted text when sizing and fitting', () => {
+    const model = { key: 'id', label: 'Model', format: () => 'rag-v3-rerank' }
+    const marked = { ...model, extraWidth: 18 }
+    for (const fit of [false, true]) {
+      const rows = [{ id: 'a' }]
+      const plain = columnSize(model, rows, measure, fit)
+      expect(columnSize(marked, rows, measure, fit).width).toBe(plain.width + 18)
+      expect(columnSize(marked, [], measure, fit)).toEqual(columnSize(model, [], measure, fit))
+    }
+  })
+
   it('sizes short values below long inputs, respects headers and caps long values', () => {
     const short = columnSize(column, [{ 'input.text': 'abcde' }], measure)
     const long = columnSize(column, [{ 'input.text': 'x'.repeat(100) }], measure)

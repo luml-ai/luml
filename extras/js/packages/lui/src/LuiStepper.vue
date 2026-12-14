@@ -80,7 +80,7 @@ function activate(target: number | undefined): void {
   gap: var(--p-stepper-step-header-gap);
   border: none;
   border-radius: var(--p-stepper-step-header-border-radius);
-  background: transparent;
+  background: var(--p-transparent);
   padding: 0;
   white-space: nowrap;
   font: inherit;

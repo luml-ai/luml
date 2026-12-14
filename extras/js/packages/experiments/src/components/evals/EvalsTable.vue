@@ -120,6 +120,8 @@ const definitions = computed<TableColumn[]>(() => {
     result.push({
       key: 'modelId',
       label: COLUMNS_TITLES_MAP.modelId,
+      extraWidth: 18, // Model color marker and spacing
+      widthSamples: Object.values(props.modelsInfo).map((model) => model.name),
       text: false,
       format: (id) => props.modelsInfo[String(id)]?.name ?? '',
     })
