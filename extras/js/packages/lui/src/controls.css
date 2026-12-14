@@ -147,3 +147,17 @@
   padding: var(--p-togglebutton-figma-content-sm-padding-y)
     var(--p-togglebutton-figma-content-sm-padding-x);
 }
+.lui-tooltip {
+  position: fixed;
+  z-index: 1200;
+  pointer-events: none;
+  width: max-content;
+  max-width: var(--p-tooltip-max-width);
+  padding: var(--p-form-field-padding-y) var(--p-form-field-padding-x);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  color: var(--p-tooltip-color);
+  background: var(--p-tooltip-background);
+  border-radius: var(--p-tooltip-border-radius);
+  box-shadow: var(--p-tooltip-shadow);
+}

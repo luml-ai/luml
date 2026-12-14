@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import OverlayGallery from './OverlayGallery.vue'
+import MenuGallery from './MenuGallery.vue'
+import NavigationGallery from './NavigationGallery.vue'
+import TreeGallery from './TreeGallery.vue'
 import { ref } from 'vue'
 import { Form } from 'vee-validate'
 import { z } from 'zod'
@@ -188,6 +192,10 @@ const file = ref<File | null>(null)
       />
       <LuiFileDropZone :progress="45" loading-message="Uploading" />
     </div>
+    <OverlayGallery />
+    <MenuGallery />
+    <NavigationGallery />
+    <TreeGallery />
   </section>
 </template>
 <style scoped>

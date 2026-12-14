@@ -1,2 +1,10 @@
 @import './light-theme.css';
 @import './dark-theme.css';
+
+body {
+  --p-toast-blur: 1.5px;
+}
+
+[data-theme='dark'] body {
+  --p-toast-blur: 10px;
+}

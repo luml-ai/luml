@@ -1,0 +1,117 @@
+<script setup lang="ts">
+import { Check, CircleX, Info, TriangleAlert, X } from '@lucide/vue'
+import {
+  ToastClose,
+  ToastDescription,
+  ToastProvider,
+  ToastRoot,
+  ToastTitle,
+  ToastViewport,
+} from 'reka-ui'
+import { useServices } from './services'
+
+defineOptions({ inheritAttrs: false })
+const { messages } = useServices()
+const icons = {
+  success: Check,
+  error: CircleX,
+  warn: TriangleAlert,
+  info: Info,
+  secondary: Info,
+  contrast: Info,
+}
+</script>
+<template>
+  <ToastProvider :duration="0">
+    <Teleport to="body">
+      <ToastViewport v-bind="$attrs" class="lui-toasts" label="Notifications ({hotkey})" />
+    </Teleport>
+    <ToastRoot
+      v-for="[id, message] in messages"
+      :key="id"
+      class="lui-toast"
+      :duration="message.life"
+      :style="{
+        '--toast-color': 'var(--p-toast-' + (message.severity ?? 'info') + '-color)',
+        '--toast-background': 'var(--p-toast-' + (message.severity ?? 'info') + '-background)',
+        '--toast-border': 'var(--p-toast-' + (message.severity ?? 'info') + '-border-color)',
+        '--toast-detail': 'var(--p-toast-' + (message.severity ?? 'info') + '-detail-color)',
+        '--toast-shadow': 'var(--p-toast-' + (message.severity ?? 'info') + '-shadow)',
+        '--toast-hover':
+          'var(--p-toast-' + (message.severity ?? 'info') + '-close-button-hover-background)',
+      }"
+      @update:open="!$event && messages.delete(id)"
+    >
+      <slot name="message" :message="message">
+        <component
+          :is="icons[message.severity ?? 'info']"
+          size="var(--p-toast-icon-size)"
+          aria-hidden="true"
+        />
+        <div class="text">
+          <ToastTitle v-if="message.summary">{{ message.summary }}</ToastTitle>
+          <ToastDescription v-if="message.detail" class="detail">{{
+            message.detail
+          }}</ToastDescription>
+        </div>
+      </slot>
+      <ToastClose
+        v-if="message.closable !== false"
+        class="lui-action"
+        aria-label="Dismiss notification"
+      >
+        <X size="var(--p-toast-close-icon-size)" />
+      </ToastClose>
+    </ToastRoot>
+  </ToastProvider>
+</template>
+<style scoped>
+:global(.lui-toasts) {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--p-toast-content-gap);
+  width: min(var(--p-toast-width), calc(100vw - 40px));
+  z-index: 1100;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+:global(.lui-toast) {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--p-toast-content-gap);
+  padding: var(--p-toast-content-padding);
+  color: var(--toast-color);
+  background: var(--toast-background);
+  backdrop-filter: blur(var(--p-toast-blur));
+  border: var(--p-toast-border-width) solid var(--toast-border);
+  border-radius: var(--p-toast-border-radius);
+  box-shadow: var(--toast-shadow);
+  font-weight: var(--p-toast-summary-font-weight);
+  font-size: var(--p-toast-summary-font-size);
+}
+.text {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  gap: var(--p-toast-text-gap);
+}
+.detail {
+  color: var(--toast-detail);
+  font-size: var(--p-toast-detail-font-size);
+  font-weight: var(--p-toast-detail-font-weight);
+}
+.lui-action {
+  flex: none;
+  margin-inline-start: auto;
+  width: var(--p-toast-close-button-width);
+  height: var(--p-toast-close-button-height);
+  border-radius: var(--p-toast-close-button-border-radius);
+}
+.lui-action:hover {
+  background: var(--toast-hover);
+}
+</style>

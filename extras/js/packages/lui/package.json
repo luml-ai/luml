@@ -21,6 +21,7 @@
     "lint": "eslint src tests dev"
   },
   "dependencies": {
+    "@floating-ui/dom": "^1.8.0",
     "@internationalized/date": "^3.12.4",
     "@lucide/vue": "^1.84.0",
     "@tanstack/vue-table": "^8.21.3",
