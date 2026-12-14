@@ -1134,9 +1134,12 @@ function recordExperimentRequests(page: Page): { path: string; ids: string[] }[]
 async function expectEvalsOf(page: Page, ids: string[], averages: Record<string, number>) {
   await expectAverageScores(page, averages)
   await expect(evalRows(page).first()).toBeVisible({ timeout: 60_000 })
-  const loaded = await page.locator('.evals-table tbody').evaluate((body) => {
-    const rowHeight = body.querySelector('tr.data')!.getBoundingClientRect().height
-    return Math.round(body.getBoundingClientRect().height / rowHeight)
+  const grid = page.locator('.evals-table').getByRole('grid')
+  const loaded = await grid.evaluate((table: HTMLTableElement) => {
+    const rowHeight = table.querySelector('tr.data')!.getBoundingClientRect().height
+    let bodyHeight = 0
+    for (const body of table.tBodies) bodyHeight += body.getBoundingClientRect().height
+    return Math.round(bodyHeight / rowHeight)
   })
   expect(loaded).toBe(Math.min(ids.length, 20))
   const shown = await firstButtons(evalRows(page))
