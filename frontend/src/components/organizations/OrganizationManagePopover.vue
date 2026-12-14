@@ -12,9 +12,7 @@
           <div class="header-content">
             <div class="name">{{ organizationStore.currentOrganization?.name }}</div>
             <div class="members-row">
-              <div class="members">
-                {{ organizationStore.currentOrganization?.members_count }} member
-              </div>
+              <div v-if="membersLabel" class="members">{{ membersLabel }}</div>
               <div class="id-row" v-if="organizationStore.currentOrganization?.id">
                 <UiId :id="organizationStore.currentOrganization.id" class="id-value"></UiId>
               </div>
@@ -104,6 +102,11 @@ const { switchOrganization } = useOrganizationSwitch()
 const organizationStore = useOrganizationStore()
 
 const popover = ref()
+const membersLabel = computed(() => {
+  const count = organizationStore.currentOrganization?.members_count
+  if (count === undefined) return null
+  return `${count} ${count === 1 ? 'member' : 'members'}`
+})
 const isCreateMode = ref(false)
 const isSettingsDisabled = computed(
   () =>

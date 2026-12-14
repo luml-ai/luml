@@ -7,7 +7,7 @@ from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.orm import aliased, joinedload, selectinload
 
 from luml.infra.exceptions import (
     AccountDeleteError,
@@ -462,6 +462,13 @@ class UserRepository(RepositoryBase, CrudMixin):
             return db_member.to_organization_member()
 
     async def get_user_organizations(self, user_id: UUID) -> list[OrganizationSwitcher]:
+        members = aliased(OrganizationMemberOrm)
+        members_count = (
+            select(func.count(members.id))
+            .where(members.organization_id == OrganizationOrm.id)
+            .correlate(OrganizationOrm)
+            .scalar_subquery()
+        )
         async with self._get_session() as session:
             db_organizations = await self.get_models_where(
                 session,
@@ -472,7 +479,11 @@ class UserRepository(RepositoryBase, CrudMixin):
                     OrganizationMemberOrm,
                     OrganizationMemberOrm.organization_id == OrganizationOrm.id,
                 ),
-                select_fields=[OrganizationOrm, OrganizationMemberOrm.role],
+                select_fields=[
+                    OrganizationOrm,
+                    OrganizationMemberOrm.role,
+                    members_count,
+                ],
                 use_unique=True,
             )
 
@@ -484,8 +495,9 @@ class UserRepository(RepositoryBase, CrudMixin):
                     role=member_role,
                     created_at=org.created_at,
                     updated_at=org.updated_at,
+                    members_count=count,
                 )
-                for org, member_role in db_organizations
+                for org, member_role, count in db_organizations
             ]
 
     async def get_organization_details(

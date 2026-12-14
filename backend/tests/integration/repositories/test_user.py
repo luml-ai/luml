@@ -74,6 +74,45 @@ class TestUserRepository:
         assert fetched_org_member.organization_id == fetched_org.id
         assert created_user == fetched_user
 
+    async def test_get_user_organizations_counts_the_members(
+        self, repository: UserRepository, engine: AsyncEngine
+    ) -> None:
+        owner, member = [
+            await repository.create_user(
+                CreateUser(
+                    email=f"test_{uuid.uuid4()}@example.com",
+                    full_name=full_name,
+                    disabled=False,
+                    email_verified=True,
+                    auth_method=AuthProvider.EMAIL,
+                    photo=None,
+                    hashed_password="hashed_password",
+                )
+            )
+            for full_name in ("Owner", "Member")
+        ]
+        shared = (await repository.get_user_organizations(owner.id))[0]
+        own = (await repository.get_user_organizations(member.id))[0]
+        async with AsyncSession(engine) as session:
+            await session.execute(
+                update(OrganizationOrm)
+                .where(OrganizationOrm.id == shared.id)
+                .values(members_limit=2)
+            )
+            await session.commit()
+        await repository.create_organization_member(
+            OrganizationMemberCreate(
+                user_id=member.id, organization_id=shared.id, role=OrgRole.MEMBER
+            )
+        )
+
+        counts = {
+            organization.id: organization.members_count
+            for organization in await repository.get_user_organizations(member.id)
+        }
+
+        assert counts == {shared.id: 2, own.id: 1}
+
     async def test_delete_signup_removes_user_and_organization(
         self, repository: UserRepository, engine: AsyncEngine
     ) -> None:

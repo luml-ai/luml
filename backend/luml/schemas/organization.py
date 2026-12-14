@@ -43,6 +43,7 @@ class Organization(BaseModel, BaseOrmConfig):
 class OrganizationSwitcher(Organization):
     role: OrgRole | None = None
     permissions: dict[str, Any] | None = None
+    members_count: int = 0
 
 
 class CreateOrganizationInviteIn(BaseModel):
