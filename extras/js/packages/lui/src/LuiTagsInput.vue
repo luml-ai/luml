@@ -1,0 +1,138 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { ChevronDown, CircleX } from '@lucide/vue'
+import {
+  ComboboxAnchor,
+  ComboboxContent,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxPortal,
+  ComboboxRoot,
+  ComboboxTrigger,
+} from 'reka-ui'
+import { inputAttrs } from './controlAttrs'
+import { vTooltip } from './tooltip'
+
+defineOptions({ inheritAttrs: false })
+const props = defineProps<{
+  items: string[]
+  name?: string
+  placeholder?: string
+  itemsTooltips?: Record<string, string>
+  disabledValues?: string[]
+  disabled?: boolean
+  invalid?: boolean
+}>()
+const model = defineModel<string[]>({ default: () => [] })
+const query = ref('')
+const suggestions = computed(() => {
+  const values = new Set([query.value.trim(), ...props.items])
+  values.delete('')
+  for (const tag of model.value) values.delete(tag)
+  return [...values]
+})
+
+function remove(tag: string | undefined): void {
+  if (!tag || props.disabled || props.disabledValues?.includes(tag)) return
+  model.value = model.value.filter((value) => value !== tag)
+}
+
+function onEnter(event: KeyboardEvent): void {
+  if (event.isComposing || !query.value) return
+  const tag = query.value.trim()
+  if (tag && !model.value.includes(tag)) return
+  // Reka would select the first remaining suggestion instead of the typed tag.
+  event.preventDefault()
+  event.stopImmediatePropagation()
+  query.value = ''
+}
+</script>
+<template>
+  <ComboboxRoot
+    v-model="model"
+    @update:model-value="query = ''"
+    :name="name"
+    :disabled="disabled"
+    multiple
+    open-on-focus
+    open-on-click
+    ignore-filter
+    :class="['lui-tags-input', $attrs.class]"
+    :style="$attrs.style"
+  >
+    <ComboboxAnchor class="lui-control fluid" :class="{ disabled, invalid }">
+      <span v-for="tag in model" :key="tag" v-tooltip="itemsTooltips?.[tag]" class="chip">
+        {{ tag }}
+        <button
+          v-if="!disabled"
+          type="button"
+          class="lui-action"
+          :aria-label="'Remove ' + tag"
+          :disabled="disabledValues?.includes(tag)"
+          @click.stop="remove(tag)"
+          @keydown.delete.prevent="remove(tag)"
+        >
+          <CircleX :size="14" />
+        </button>
+      </span>
+      <ComboboxInput
+        v-bind="inputAttrs($attrs, invalid)"
+        v-model="query"
+        :disabled="disabled"
+        :placeholder="model.length ? '' : placeholder"
+        @keydown.enter.capture="onEnter"
+        @keydown.backspace="!query && !$event.isComposing && remove(model.at(-1))"
+      />
+      <ComboboxTrigger class="lui-action" :disabled="disabled" aria-label="Show tags">
+        <ChevronDown :size="16" />
+      </ComboboxTrigger>
+    </ComboboxAnchor>
+    <ComboboxPortal>
+      <ComboboxContent
+        v-if="suggestions.length"
+        class="lui-options"
+        position="popper"
+        :side-offset="4"
+      >
+        <ComboboxItem v-for="tag in suggestions" :key="tag" :value="tag" class="option">
+          {{ tag }}
+        </ComboboxItem>
+      </ComboboxContent>
+    </ComboboxPortal>
+  </ComboboxRoot>
+</template>
+<style scoped>
+:global(.lui-tags-input) {
+  width: 100%;
+}
+.lui-control {
+  flex-wrap: wrap;
+}
+.lui-control > input {
+  flex-basis: 3em;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--p-chip-gap);
+  background: var(--p-chip-background);
+  color: var(--p-chip-color);
+  padding: calc(var(--p-autocomplete-padding-y) / 2) var(--p-chip-padding-y)
+    calc(var(--p-autocomplete-padding-y) / 2) var(--p-chip-padding-x);
+  border-radius: var(--p-autocomplete-chip-border-radius);
+  overflow-wrap: anywhere;
+}
+.chip button:disabled {
+  cursor: not-allowed;
+  opacity: 0.3;
+}
+.option {
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--p-autocomplete-option-border-radius);
+  cursor: pointer;
+}
+.option[data-highlighted] {
+  background: var(--p-autocomplete-option-focus-background);
+  color: var(--p-autocomplete-option-focus-color);
+}
+</style>

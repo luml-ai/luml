@@ -3,6 +3,7 @@ import OverlayGallery from './OverlayGallery.vue'
 import MenuGallery from './MenuGallery.vue'
 import NavigationGallery from './NavigationGallery.vue'
 import TreeGallery from './TreeGallery.vue'
+import SharedGallery from './SharedGallery.vue'
 import { ref } from 'vue'
 import { Form } from 'vee-validate'
 import { z } from 'zod'
@@ -196,6 +197,7 @@ const file = ref<File | null>(null)
     <MenuGallery />
     <NavigationGallery />
     <TreeGallery />
+    <SharedGallery />
   </section>
 </template>
 <style scoped>
