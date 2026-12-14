@@ -7,11 +7,6 @@ export const DEFAULT_TRACES_SORT_ORDER: TableSortOrder = -1
 
 export const NEW_SORT_FIELD_ORDER: TableSortOrder = -1
 
-export const TRACES_PAGINATOR_TEMPLATE =
-  'FirstPageLink PrevPageLink PageLinks NextPageLink LastPageLink CurrentPageReport'
-
-export const TRACES_PAGE_REPORT_TEMPLATE = '{first}–{last} of {totalRecords}'
-
 export const TRACES_COLUMN_WIDTHS = {
   ts: 160,
   request: 220,
@@ -20,8 +15,6 @@ export const TRACES_COLUMN_WIDTHS = {
   status: 180,
   latency: 160,
 }
-
-export const TRACE_DIALOG_GAP = 15
 
 export const NOT_FOUND_STATUS = 404
 

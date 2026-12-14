@@ -1,5 +1,5 @@
 <template>
-  <Card class="card" :class="severityClass">
+  <MPanel :class="severityClass">
     <template #title>
       <h3 class="label">{{ label }}</h3>
     </template>
@@ -13,12 +13,12 @@
         <slot name="footer" />
       </div>
     </template>
-  </Card>
+  </MPanel>
 </template>
 
 <script setup lang="ts">
+import MPanel from '@/components/MPanel.vue'
 import { computed, type VNode } from 'vue'
-import Card from 'primevue/card'
 import { CardSeverity } from '@/types/card'
 
 interface Props {
@@ -42,13 +42,6 @@ const severityClass = computed(() => `card--${props.severity}`)
 </script>
 
 <style scoped>
-.card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  border: 1px solid var(--p-content-border-color);
-}
-
 .label {
   font-size: 12px;
   color: var(--p-text-muted-color);

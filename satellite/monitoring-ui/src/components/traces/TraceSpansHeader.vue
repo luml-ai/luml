@@ -3,7 +3,7 @@
     <div class="label">
       Trace <span class="count">({{ count }} {{ count === 1 ? 'item' : 'items' }})</span>
     </div>
-    <Button
+    <LuiButton
       v-tooltip.top="expanded ? 'Collapse all' : 'Expand all'"
       severity="secondary"
       variant="outlined"
@@ -13,12 +13,12 @@
       <template #icon>
         <component :is="expanded ? FoldVertical : UnfoldVertical" :size="14" />
       </template>
-    </Button>
+    </LuiButton>
   </header>
 </template>
 
 <script setup lang="ts">
-import { Button } from 'primevue'
+import { LuiButton } from '@luml/lui'
 import { FoldVertical, UnfoldVertical } from '@lucide/vue'
 
 interface Props {

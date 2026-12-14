@@ -1,32 +1,25 @@
 <template>
   <div ref="container" class="tags">
-    <Tag v-for="tag in visibleTags" :key="tag" :value="tag" severity="secondary" />
-    <button
-      v-if="hiddenTags.length"
-      type="button"
-      class="more"
-      :aria-expanded="isPopoverOpen"
-      @click="popover?.toggle($event)"
-    >
-      +{{ hiddenTags.length }}
-    </button>
+    <LuiTag v-for="tag in visibleTags" :key="tag" :value="tag" severity="secondary" />
     <div ref="measure" class="tags tags-measure" aria-hidden="true">
-      <Tag v-for="tag in tags" :key="tag" :value="tag" severity="secondary" />
+      <LuiTag v-for="tag in tags" :key="tag" :value="tag" severity="secondary" />
       <span class="more">+{{ tags.length }}</span>
     </div>
-    <Popover ref="popover" @show="isPopoverOpen = true" @hide="isPopoverOpen = false">
+    <LuiPopover v-if="hiddenTags.length" :arrow="false">
+      <template #trigger>
+        <button type="button" class="more">+{{ hiddenTags.length }}</button>
+      </template>
       <div class="popover-list">
-        <Tag v-for="tag in hiddenTags" :key="tag" :value="tag" severity="secondary" />
+        <LuiTag v-for="tag in hiddenTags" :key="tag" :value="tag" severity="secondary" />
       </div>
-    </Popover>
+    </LuiPopover>
   </div>
 </template>
 
 <script setup lang="ts">
+import { LuiTag, LuiPopover } from '@luml/lui'
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useElementSize, useResizeObserver } from '@vueuse/core'
-import Tag from 'primevue/tag'
-import Popover from 'primevue/popover'
 
 const GAP = 5
 
@@ -40,9 +33,7 @@ const props = withDefaults(defineProps<Props>(), {
 
 const container = useTemplateRef<HTMLDivElement>('container')
 const measure = useTemplateRef<HTMLDivElement>('measure')
-const popover = useTemplateRef<InstanceType<typeof Popover>>('popover')
 
-const isPopoverOpen = ref(false)
 const tagWidths = ref<number[]>([])
 const moreWidth = ref(0)
 

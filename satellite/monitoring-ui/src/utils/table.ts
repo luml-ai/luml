@@ -1,7 +1,13 @@
-export function getTableMinWidth(widths: Record<string, number>): number {
-  return Object.values(widths).reduce((sum, width) => sum + width, 0)
+import type { TableSortOrder } from '@/constants/traces'
+
+export interface TableColumn<Field extends string> {
+  label: string
+  width: number
+  field?: Field
+  numeric?: boolean
 }
 
-export function getColumnStyle(width: number) {
-  return { width: `${width}px` }
+export interface TableSort<Field extends string> {
+  field: Field
+  order: TableSortOrder
 }

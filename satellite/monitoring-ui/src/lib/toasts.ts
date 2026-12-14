@@ -1,4 +1,4 @@
-import type { ToastMessageOptions } from 'primevue'
+import type { ToastMessageOptions } from '@luml/lui'
 
 export const simpleErrorToast = (detail: string, title?: string): ToastMessageOptions => ({
   severity: 'error',

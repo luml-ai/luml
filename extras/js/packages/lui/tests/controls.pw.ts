@@ -128,6 +128,11 @@ test('supports arrow key radio selection and clamps a numeric input on blur', as
   await expect(number).toHaveValue('30')
 })
 
+test('keeps the full progress label visible at 1%', async ({ page }) => {
+  await page.goto('/tests/progress.html')
+  await expect(page.getByRole('progressbar').getByText('1%')).toBeInViewport({ ratio: 1 })
+})
+
 test('rejects invalid picker input and allows reselecting a removed file', async ({ page }) => {
   const picker = page.locator('input[type=file]')
   await picker.setInputFiles({

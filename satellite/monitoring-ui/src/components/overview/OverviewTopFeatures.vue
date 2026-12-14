@@ -1,5 +1,5 @@
 <template>
-  <Card class="top-features">
+  <MPanel class="top-features">
     <template #content>
       <div class="header">
         <h3 class="title">Top drifted features</h3>
@@ -14,25 +14,24 @@
               <span>{{ formatPsi(feature.psi) }}</span>
             </span>
           </div>
-          <ProgressBar
+          <LuiProgressBar
             :value="getPsiProgress(feature.psi)"
             :show-value="false"
-            :dt="{
+            :style="{
               height: '6px',
-              borderRadius: '6px',
-              value: { background: getPsiBarColor(feature.severity) },
+              '--p-progressbar-value-background': getPsiBarColor(feature.severity),
             }"
           />
         </div>
       </div>
       <span v-else class="empty">No feature drift in this window.</span>
     </template>
-  </Card>
+  </MPanel>
 </template>
 
 <script setup lang="ts">
-import Card from 'primevue/card'
-import ProgressBar from 'primevue/progressbar'
+import MPanel from '@/components/MPanel.vue'
+import { LuiProgressBar } from '@luml/lui'
 import type { DriftedFeature } from '@/api/monitoring/interfaces'
 import { formatPsi, getPsiBarColor, getPsiProgress } from '@/utils/drift'
 
@@ -46,10 +45,6 @@ withDefaults(defineProps<Props>(), {
 </script>
 
 <style scoped>
-.top-features {
-  border: 1px solid var(--p-content-border-color);
-}
-
 .header {
   display: flex;
   flex-direction: column;

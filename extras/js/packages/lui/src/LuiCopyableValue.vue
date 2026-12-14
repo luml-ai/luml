@@ -10,11 +10,13 @@ const props = withDefaults(
   defineProps<{
     value: string
     label?: string
+    copiedLabel?: string
+    writeText?: (text: string) => Promise<void>
     variant?: 'text' | 'button' | 'icon' | 'block' | 'outlined'
     truncate?: number
     iconSize?: number
   }>(),
-  { label: 'Copy', variant: 'text' },
+  { label: 'Copy', copiedLabel: 'Copied', variant: 'text' },
 )
 
 const toast = useToast()
@@ -24,7 +26,8 @@ onBeforeUnmount(() => window.clearTimeout(timer))
 
 async function copy(): Promise<void> {
   try {
-    await navigator.clipboard.writeText(props.value)
+    if (props.writeText) await props.writeText(props.value)
+    else await navigator.clipboard.writeText(props.value)
     copied.value = true
     window.clearTimeout(timer)
     timer = window.setTimeout(() => {
@@ -48,9 +51,9 @@ async function copy(): Promise<void> {
       truncate ? shorten(value, truncate) : value
     }}</span>
     <LuiButton
-      v-tooltip.top="copied ? 'Copied' : label"
+      v-tooltip.top="copied ? copiedLabel : label"
       severity="secondary"
-      :aria-label="copied ? 'Copied' : label"
+      :aria-label="copied ? copiedLabel : label"
       :rounded="variant === 'block'"
       :variant="variant === 'outlined' ? 'outlined' : 'text'"
       size="small"

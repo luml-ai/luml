@@ -1,7 +1,13 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, shallowRef, watch } from 'vue'
 import { CalendarDays, ChevronLeft, ChevronRight } from '@lucide/vue'
-import { CalendarDate, Time, getLocalTimeZone, today } from '@internationalized/date'
+import {
+  CalendarDate,
+  Time,
+  getLocalTimeZone,
+  today,
+  type DateValue,
+} from '@internationalized/date'
 import {
   DatePickerRoot,
   DatePickerField,
@@ -33,6 +39,7 @@ const props = defineProps<
     name?: string
     minDate?: Date
     maxDate?: Date
+    highlightRange?: { start: Date; end: Date } | null
     dateFormat?: 'mm/dd/yy' | 'yy-mm-dd'
     timeOnly?: boolean
     hourFormat?: '12' | '24'
@@ -41,7 +48,7 @@ const props = defineProps<
 >()
 const model = defineModel<Date | null>()
 const emit = defineEmits<{ hide: []; dateSelect: [date: Date] }>()
-const open = ref(false)
+const open = defineModel<boolean>('open', { default: false })
 const outOfRange = shallowRef<CalendarDate>()
 watch(model, () => {
   outOfRange.value = undefined
@@ -55,7 +62,16 @@ function calendarDate(date?: Date | null): CalendarDate | undefined {
 }
 const min = computed(() => calendarDate(props.minDate))
 const max = computed(() => calendarDate(props.maxDate))
+const rangeStart = computed(() => calendarDate(props.highlightRange?.start))
+const rangeEnd = computed(() => calendarDate(props.highlightRange?.end))
 const current = computed(() => (open.value ? today(getLocalTimeZone()) : undefined))
+function rangeClasses(day: DateValue, month: number): Record<string, boolean> | undefined {
+  if (!rangeStart.value || !rangeEnd.value || day.month !== month) return
+  const start = day.compare(rangeStart.value)
+  const end = day.compare(rangeEnd.value)
+  if (start < 0 || end > 0) return
+  return { 'in-range': true, 'range-start': start === 0, 'range-end': end === 0 }
+}
 function select(date?: { year: number; month: number; day: number }): void {
   outOfRange.value = undefined
   if (!date) {
@@ -125,6 +141,7 @@ function setTime(time?: { hour: number; minute: number }): void {
         }
       "
     >
+      <slot name="prefix" />
       <DatePickerInput v-for="(part, index) in segments" :key="index" :part="part.part">{{
         part.value
       }}</DatePickerInput>
@@ -143,7 +160,11 @@ function setTime(time?: { hour: number; minute: number }): void {
             ><ChevronRight size="1em"
           /></DatePickerNext>
         </DatePickerHeader>
-        <DatePickerGrid v-for="month in grid" :key="month.value.toString()">
+        <DatePickerGrid
+          v-for="month in grid"
+          :key="month.value.toString()"
+          :class="{ range: highlightRange }"
+        >
           <DatePickerGridHead>
             <DatePickerGridRow
               ><DatePickerHeadCell v-for="(day, index) in weekDays" :key="index">{{
@@ -154,7 +175,12 @@ function setTime(time?: { hour: number; minute: number }): void {
           <DatePickerGridBody>
             <DatePickerGridRow v-for="(week, index) in month.rows" :key="index">
               <DatePickerCell v-for="day in week" :key="day.toString()" :date="day">
-                <DatePickerCellTrigger class="day" :day="day" :month="month.value">
+                <DatePickerCellTrigger
+                  class="day"
+                  :class="rangeClasses(day, month.value.month)"
+                  :day="day"
+                  :month="month.value"
+                >
                   <slot name="day" :date="day.toDate(getLocalTimeZone())">{{ day.day }}</slot>
                 </DatePickerCellTrigger>
               </DatePickerCell>
@@ -238,8 +264,23 @@ th {
 .day[data-disabled] {
   cursor: default;
 }
-.day[data-selected] {
+.day[data-selected],
+.day.in-range {
   color: var(--p-datepicker-date-selected-color);
   background: var(--p-datepicker-date-selected-background);
+}
+.range {
+  border-spacing: 0 2px;
+}
+.range td {
+  padding-inline: 0;
+}
+.in-range:not(.range-start) {
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+.in-range:not(.range-end) {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
 }
 </style>

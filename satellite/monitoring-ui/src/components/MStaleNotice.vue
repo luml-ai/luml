@@ -1,5 +1,5 @@
 <template>
-  <Message severity="warn" class="stale-notice" role="status">
+  <LuiMessage severity="warn" class="stale-notice" role="status">
     <template #icon>
       <Clock :size="16" />
     </template>
@@ -11,11 +11,11 @@
         to see current values.
       </span>
     </div>
-  </Message>
+  </LuiMessage>
 </template>
 
 <script setup lang="ts">
-import Message from 'primevue/message'
+import { LuiMessage } from '@luml/lui'
 import { Clock } from '@lucide/vue'
 import { formatTimestamp } from '@/utils/format'
 

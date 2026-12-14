@@ -2,16 +2,14 @@
   <div class="item">
     <span class="label">Refresh:</span>
     <div class="controls">
-      <SelectButton
+      <LuiSegmentedControl
+        joined
         :model-value="filtersStore.autoRefresh"
         :options="AUTO_REFRESH_OPTIONS"
-        option-label="label"
-        option-value="value"
-        :allow-empty="false"
         aria-label="Auto-refresh"
-        @update:model-value="filtersStore.setAutoRefresh"
+        @update:model-value="filtersStore.setAutoRefresh($event as AutoRefresh)"
       />
-      <Button
+      <LuiButton
         class="refresh-button"
         severity="secondary"
         variant="outlined"
@@ -24,16 +22,16 @@
           :class="{ spinning: isTurnInProgress }"
           @animationiteration="isTurnInProgress = filtersStore.isLoading"
         />
-      </Button>
+      </LuiButton>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { LuiSegmentedControl, LuiButton } from '@luml/lui'
 import { ref } from 'vue'
-import SelectButton from 'primevue/selectbutton'
-import Button from 'primevue/button'
 import { RotateCcw } from '@lucide/vue'
+import type { AutoRefresh } from '@/types/filters'
 import { useFiltersStore } from '@/store/filters'
 import { AUTO_REFRESH_OPTIONS } from '@/constants/filters'
 
@@ -63,8 +61,7 @@ function onRefresh() {
 .refresh-button {
   padding: 10px;
   background-color: var(--p-togglebutton-content-checked-background);
-  border-color: var(--p-togglebutton-content-checked-border-color);
-  color: var(--p-togglebutton-content-checked-color);
+  font-weight: inherit;
 }
 
 .refresh-icon.spinning {

@@ -38,6 +38,9 @@ export default defineConfigWithVueTs(
   },
 
   {
+    rules: {
+      'no-restricted-imports': ['error', { patterns: ['primevue', 'primevue/*', '@primevue/*'] }],
+    },
     languageOptions: {
       parserOptions: {
         tsconfigRootDir: __dirname,

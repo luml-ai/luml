@@ -133,7 +133,7 @@
 .lui-toggle:hover {
   color: var(--p-togglebutton-hover-color);
 }
-.lui-toggle[data-state='on'] > span {
+.lui-toggle[aria-pressed='true'] > span {
   background: var(--p-togglebutton-content-checked-background);
   color: var(--p-togglebutton-checked-color);
   box-shadow: var(--p-togglebutton-content-shadow);

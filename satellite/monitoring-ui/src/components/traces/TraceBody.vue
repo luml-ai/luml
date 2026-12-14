@@ -3,22 +3,14 @@
     <header class="header">
       <TraceSpanTitle :span="span" size="large" />
     </header>
-    <Tabs v-model:value="tab" class="tabs">
-      <TabList>
-        <Tab v-for="item in TRACE_DETAIL_TABS" :key="item.value" :value="item.value">
-          {{ item.label }}
-        </Tab>
-      </TabList>
-    </Tabs>
+    <LuiTabs v-model="tab" class="tabs" :items="TRACE_DETAIL_TABS" />
     <TraceEntries :entries="entries" :empty-title="emptyTitle" />
   </div>
 </template>
 
 <script setup lang="ts">
+import { LuiTabs } from '@luml/lui'
 import { computed, ref } from 'vue'
-import Tabs from 'primevue/tabs'
-import TabList from 'primevue/tablist'
-import Tab from 'primevue/tab'
 import type { TraceSpan } from '@/api/monitoring/interfaces'
 import { TRACE_DETAIL_TABS, TraceDetailTab } from '@/constants/traces'
 import { getEventEntries, getSortedEntries, getSpanMetadata } from '@/utils/traces'

@@ -101,10 +101,6 @@ export function getSortedAlerts(
   })
 }
 
-export function isAlertSortField(field: unknown): field is AlertSortField {
-  return Object.values(AlertSortField).includes(field as AlertSortField)
-}
-
 export function countAlerts(groups: AlertsResponse['groups'], severity?: Severity): number {
   return groups.reduce(
     (sum, { alerts }) =>
