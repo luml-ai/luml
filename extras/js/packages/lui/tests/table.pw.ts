@@ -1,8 +1,66 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('gridcell', { name: 'E001' })).toBeVisible()
+})
+
+function background(cell: Locator): Promise<string> {
+  return cell.evaluate((element) => getComputedStyle(element).backgroundColor)
+}
+
+test('stripes follow data groups across virtual scrolling and single rows without grouping', async ({
+  page,
+}) => {
+  const rows = page.locator('tr.data')
+  const id = (name: string): Locator => page.getByRole('gridcell', { name })
+  const first = await background(id('E001'))
+  const second = await background(id('E002'))
+  expect(second).not.toBe(first)
+  for (let i = 0; i < 6; i++) {
+    const colors = await rows
+      .nth(i)
+      .locator('td')
+      .evaluateAll((cells) => [
+        ...new Set(cells.map((cell) => getComputedStyle(cell).backgroundColor)),
+      ])
+    expect(colors).toEqual([i < 3 ? first : second])
+  }
+  const view = page.locator('.viewport')
+  const height = (await rows.first().boundingBox())!.height
+  await view.evaluate((element, top) => (element.scrollTop = top), 18 * height)
+  await expect(id('E001')).toHaveCount(0)
+  await expect(id('E007')).toHaveCSS('background-color', first)
+  await expect(id('E008')).toHaveCSS('background-color', second)
+  await view.evaluate((element) => (element.scrollTop = 0))
+  await page.getByLabel('Compare three models').uncheck()
+  await expect(id('E001')).toHaveCSS('background-color', first)
+  await expect(id('E002')).toHaveCSS('background-color', second)
+  await expect(id('E003')).toHaveCSS('background-color', first)
+  await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'))
+  expect(await background(id('E001'))).not.toBe(await background(id('E002')))
+})
+
+test('hover links the spanning id to its model rows in both directions', async ({ page }) => {
+  const id = page.getByRole('gridcell', { name: 'E001' })
+  const nextId = page.getByRole('gridcell', { name: 'E002' })
+  const models = page.locator('td[aria-colindex="2"]')
+  const base = await background(id)
+  const stripe = await background(nextId)
+  await id.hover()
+  const hover = await background(id)
+  expect(hover).not.toBe(base)
+  expect(hover).not.toBe(stripe)
+  for (let i = 0; i < 3; i++) await expect(models.nth(i)).toHaveCSS('background-color', hover)
+  await expect(nextId).toHaveCSS('background-color', stripe)
+  await models.nth(1).hover()
+  await expect(id).toHaveCSS('background-color', hover)
+  await expect(models.nth(0)).toHaveCSS('background-color', base)
+  await expect(models.nth(2)).toHaveCSS('background-color', base)
+  await expect(page.locator('td[aria-colindex="3"]').nth(1)).toHaveCSS('background-color', hover)
+  await models.nth(3).hover()
+  await expect(id).toHaveCSS('background-color', base)
+  await expect(nextId).toHaveCSS('background-color', hover)
 })
 
 test('partially visible groups keep a native span and the sticky header while paging', async ({
@@ -40,28 +98,77 @@ test('400 input columns cover the viewport on each scroll frame with only visibl
       await new Promise(requestAnimationFrame)
       const row = element.querySelector('tbody tr:not([aria-hidden])')!
       const cells = [...row.querySelectorAll('td[aria-colindex]')]
-      const pinned = cells[0].getBoundingClientRect()
-      if (pinned.left !== viewport.left + element.clientLeft) return 'first column moved'
+      const id = cells[0].getBoundingClientRect()
+      const pinned = cells[1].getBoundingClientRect()
+      if (id.left !== viewport.left + element.clientLeft) return 'first column moved'
+      if (pinned.left !== id.right || cells[1].textContent !== 'Atlas') return 'model moved'
       let edge = pinned.right
-      for (const cell of cells.slice(1)) {
+      for (const cell of cells.slice(2)) {
         const rect = cell.getBoundingClientRect()
         if (
           rect.left > edge ||
           rect.right <= pinned.right ||
-          rect.left >= pinned.left + element.clientWidth
+          rect.left >= id.left + element.clientWidth
         )
           return 'gap or off-screen column'
         edge = rect.right
       }
-      if (edge < pinned.left + element.clientWidth) return 'empty right edge'
+      if (edge < id.left + element.clientWidth) return 'empty right edge'
     }
     return 'covered'
   })
   expect(result).toBe('covered')
   await expect(page.getByText('Input 400', { exact: true })).toBeVisible()
   await expect(page.getByText('Question', { exact: true })).toHaveCount(0)
-  await expect(page.getByText('Inputs', { exact: true })).toBeVisible()
+  await expect(page.getByText('Inputs', { exact: true })).not.toBeInViewport()
   await expect(page.getByText('Outputs', { exact: true })).toBeVisible()
+})
+
+test('the Inputs label travels with the first input and disappears behind the pins', async ({
+  page,
+}) => {
+  const label = page.getByText('Inputs', { exact: true })
+  const question = page.getByRole('columnheader', { name: 'Question' })
+  const model = page.getByRole('columnheader', { name: 'Model' })
+  const pin = (await model.boundingBox())!
+  const start = (await question.boundingBox())!.x
+  const labelBox = (): Promise<{ left: number; right: number }> =>
+    label.evaluate((element) => {
+      const range = document.createRange()
+      range.selectNodeContents(element)
+      const { left, right } = range.getBoundingClientRect()
+      return { left, right }
+    })
+  const initial = await labelBox()
+  expect(initial.left).toBeGreaterThanOrEqual(start)
+  expect(initial.left).toBeLessThan(start + 24)
+  const offset = start - pin.x - pin.width + 100
+  await page.locator('.viewport').evaluate((view, left) => (view.scrollLeft = left), offset)
+  expect((await labelBox()).right).toBeLessThan(pin.x + pin.width)
+  expect((await model.boundingBox())!.x).toBe(pin.x)
+  expect((await question.boundingBox())!.x).toBe(start - offset)
+})
+
+test('a wide band button stays clickable as its first column scrolls behind the pin', async ({
+  page,
+}) => {
+  await page.goto('/tests/feedback.html')
+  const view = page.locator('.viewport')
+  const button = page.getByRole('button', { name: 'Feedback' })
+  const first = page.getByRole('columnheader', { name: '1', exact: true })
+  await expect(first).toHaveCSS('width', '64px')
+  const edge = (await first.boundingBox())!.x
+  await view.evaluate((element) => (element.scrollLeft = 63))
+  const before = (await button.boundingBox())!
+  await view.evaluate((element) => (element.scrollLeft = 64))
+  await expect(first).toHaveCount(0)
+  await expect(button).toBeInViewport()
+  expect((await button.boundingBox())!.x).toBe(before.x - 1)
+  const y = before.y + before.height / 2
+  await page.mouse.click(edge - 5, y)
+  await expect(button).toHaveAttribute('aria-expanded', 'false')
+  await page.mouse.click(edge + 5, y)
+  await expect(button).toHaveAttribute('aria-expanded', 'true')
 })
 
 test('dragged widths survive reload and double-click fits a column again', async ({ page }) => {
@@ -85,7 +192,7 @@ test('dragged widths survive reload and double-click fits a column again', async
 
 test('a drag continues behind the pinned column and survives reload', async ({ page }) => {
   const question = page.getByRole('columnheader', { name: 'Question', exact: true })
-  const pinned = page.getByRole('columnheader', { name: 'Eval', exact: true })
+  const pinned = page.getByRole('columnheader', { name: 'Model', exact: true })
   const initial = (await question.boundingBox())!
   const first = (await pinned.boundingBox())!
   const offset = initial.x + initial.width - (first.x + first.width) - 30

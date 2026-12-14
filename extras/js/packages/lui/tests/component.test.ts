@@ -33,6 +33,28 @@ const rows = [
   { id: 'b', 'score.a': 1 },
 ]
 
+it('updates pinned columns, their divider and subheaders from zero through all columns', async () => {
+  const wrapper = mount(LuiTable, {
+    props: { name: 'pins', columns, rows, groupBy: 'id' },
+    slots: { subheader: 'summary' },
+  })
+  await nextTick()
+  expect(wrapper.findAll('th[scope="col"].pinned')).toHaveLength(1)
+  await wrapper.setProps({ pinnedColumns: 0 })
+  expect(wrapper.findAll('.pinned')).toHaveLength(0)
+  expect(wrapper.findAll('td').map((cell) => cell.text())).toEqual(['a', '4', '2', 'b', '1'])
+  await wrapper.setProps({ pinnedColumns: 5 })
+  for (const header of wrapper.findAll('thead tr')) {
+    expect(header.findAll('.pinned')).toHaveLength(2)
+    expect(header.findAll('.divider')).toHaveLength(1)
+    expect(header.get('.divider').element).toBe(header.element.lastElementChild)
+  }
+  expect(wrapper.findAll('td.pinned')).toHaveLength(5)
+  expect(wrapper.findAll('td.divider').map((cell) => cell.text())).toEqual(['4', '2', '1'])
+  await wrapper.setProps({ pinnedColumns: -1 })
+  expect(wrapper.findAll('.pinned')).toHaveLength(0)
+})
+
 it('reports sorting without reordering data and uses the caller’s sort state', async () => {
   const wrapper = mount(LuiTable, { props: { name: 'results', columns, rows, groupBy: 'id' } })
   await nextTick()

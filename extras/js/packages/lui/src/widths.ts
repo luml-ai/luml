@@ -41,11 +41,15 @@ export function distributeWidths(
   sizes: ColumnSize[],
   saved: Map<string, number>,
   available: number,
+  pinnedCount = 1,
 ): number[] {
   const widths = sizes.map(({ key, width }) => saved.get(key) ?? width)
-  // Keep the scrolling columns reachable when a saved width outgrows the viewport.
-  if (widths.length > 1 && available > 0) {
-    widths[0] = Math.min(widths[0], Math.max(minWidth, available - minWidth))
+  // Reserve room for each pin and at least one scrolling column, even after a resize.
+  const pins = Math.min(pinnedCount, widths.length)
+  let budget = Math.max(0, available - minWidth * Math.min(pins + 1, widths.length))
+  for (let index = 0; available > 0 && index < pins; index++) {
+    widths[index] = Math.min(widths[index], minWidth + budget)
+    budget -= widths[index] - minWidth
   }
   let spare = available - widths.reduce((total, width) => total + width, 0)
   const flexible = sizes.map(({ key, text }) => text && !saved.has(key))

@@ -152,6 +152,35 @@ it('keeps the picker, feedback summary, search, filters and full CSV export in s
   expect(csv.trim()).toBe('id,scores.accuracy\ne1,0\ne2,0')
 })
 
+it('keeps only the visible identifiers pinned when scrolling to the last score', async () => {
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300)
+  const wrapper = renderTable([row('e1'), row('e1', 'a'), row('e1', 'b')], true)
+  const toolbar = wrapper.getComponent(EvalsToolbar)
+  toolbar.vm.$emit('edit', [
+    'id',
+    'modelId',
+    'inputs.question',
+    'outputs.answer',
+    'scores.accuracy',
+  ])
+  await nextTick()
+  const viewport = wrapper.get('.viewport')
+  viewport.element.scrollLeft =
+    parseFloat(wrapper.get('table').element.style.width) - viewport.element.clientWidth
+  await viewport.trigger('scroll')
+  expect(wrapper.find('th[aria-label="question"]').exists()).toBe(false)
+  expect(wrapper.findAll('td.pinned').map((cell) => cell.text())).toEqual([
+    'e1',
+    'First',
+    'Second',
+    'Third',
+  ])
+  expect(wrapper.get('th[aria-label="accuracy"]').classes()).not.toContain('pinned')
+  toolbar.vm.$emit('edit', ['id', 'inputs.question', 'scores.accuracy'])
+  await nextTick()
+  expect(wrapper.findAll('td.pinned').map((cell) => cell.text())).toEqual(['e1'])
+})
+
 it('spans interleaved model rows, opens their traces and requests score sorting both ways', async () => {
   const data = [row('e1', 'a'), row('e2'), row('e1'), row('e1', 'b')]
   const wrapper = renderTable(data, true)

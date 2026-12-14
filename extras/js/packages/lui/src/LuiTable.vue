@@ -19,6 +19,7 @@ const props = defineProps<{
   columns: TableColumn[]
   rows: TableRow[]
   groupBy?: string
+  pinnedColumns?: number
   sort?: TableSort
   hasMore?: boolean
   loading?: boolean
@@ -157,8 +158,26 @@ watch(
   },
   { immediate: true },
 )
-const widths = computed(() => distributeWidths(sizes.value, saved.value, available.value))
+const pinnedCount = computed(() => {
+  const count = Math.floor(props.pinnedColumns ?? 1)
+  return count > 0 ? Math.min(count, props.columns.length) : 0
+})
+const widths = computed(() =>
+  distributeWidths(sizes.value, saved.value, available.value, pinnedCount.value),
+)
 const totalWidth = computed(() => widths.value.reduce((sum, width) => sum + width, 0))
+const pinned = computed(() => {
+  let width = 0
+  const cells = widths.value.slice(0, pinnedCount.value).map((size, index) => {
+    const left = width
+    width += size
+    return {
+      class: { pinned: true, divider: index === pinnedCount.value - 1 },
+      style: { left: left + 'px' },
+    }
+  })
+  return { cells, width }
+})
 
 function saveWidth(key: string, width: number): void {
   saved.value.set(key, width)
@@ -194,20 +213,20 @@ function startResize(event: PointerEvent, index: number): void {
 const horizontal = useVirtualizer(
   computed(() => {
     const sizes = widths.value
+    const offset = pinnedCount.value
     return {
       horizontal: true,
-      count: Math.max(sizes.length - 1, 0),
+      count: sizes.length - offset,
       getScrollElement: () => viewport.value ?? null,
-      getItemKey: (index: number) => props.columns[index + 1].key,
-      estimateSize: (index: number) => sizes[index + 1],
+      getItemKey: (index: number) => props.columns[index + offset].key,
+      estimateSize: (index: number) => sizes[index + offset],
       overscan: 0,
-      // The pinned column occupies part of the scroll viewport at every offset.
       observeElementRect: (
         _instance: unknown,
         update: (rect: { width: number; height: number }) => void,
       ) =>
         watch(
-          () => available.value - (widths.value[0] ?? 0),
+          () => available.value - pinned.value.width,
           (width) => {
             update({ width: Math.max(1, width), height: 0 })
           },
@@ -220,8 +239,8 @@ const moving = computed(() => horizontal.value.getVirtualItems())
 const left = computed(() => moving.value[0]?.start ?? 0)
 const right = computed(() => horizontal.value.getTotalSize() - (moving.value.at(-1)?.end ?? 0))
 const visible = computed(() => {
-  if (!props.columns.length) return []
-  return [0, ...moving.value.map((item) => item.index + 1)].map((index) => ({
+  const scrolling = moving.value.map((item) => item.index + pinnedCount.value)
+  return [...pinned.value.cells.keys(), ...scrolling].map((index) => ({
     index,
     column: props.columns[index],
     width: widths.value[index],
@@ -230,11 +249,22 @@ const visible = computed(() => {
 })
 const hasGroups = computed(() => props.columns.some((column) => column.group))
 const bands = computed(() => {
-  const result: { label?: string; count: number; index: number }[] = []
+  const result: { label?: string; count: number; index: number; offset: number }[] = []
   for (const { column, index } of visible.value) {
+    const group = column.group
     const last = result.at(-1)
-    if (last && last.index !== 0 && last.label === column.group) last.count++
-    else result.push({ label: column.group, count: 1, index })
+    if (last && last.index >= pinnedCount.value && group === props.columns[index - 1].group) {
+      last.count++
+      continue
+    }
+    let start = index
+    let offset = 0
+    while (start > pinnedCount.value && group && props.columns[start - 1].group === group) {
+      start--
+      offset += widths.value[start]
+    }
+    const label = group === props.columns[start - 1]?.group ? undefined : group
+    result.push({ label, count: 1, index, offset })
   }
   return result
 })
@@ -295,7 +325,8 @@ function onKey(event: KeyboardEvent): void {
   event.preventDefault()
   while (spans(row)) row--
   active.value = { row, col }
-  if (col > 0) horizontal.value.scrollToIndex(col - 1, { align: 'auto' })
+  if (col >= pinnedCount.value)
+    horizontal.value.scrollToIndex(col - pinnedCount.value, { align: 'auto' })
   const element = viewport.value!
   const start = row * rowHeight.value
   const height = element.clientHeight - grid.value!.tHead!.offsetHeight
@@ -326,7 +357,7 @@ watch([() => props.columns, () => props.rows.length, () => props.groupBy], () =>
       >
         <colgroup>
           <template v-for="({ column, width }, i) in visible" :key="column.key">
-            <col v-if="i === 1 && left" :style="{ width: left + 'px' }" />
+            <col v-if="i === pinnedCount && left" :style="{ width: left + 'px' }" />
             <col :style="{ width: width + 'px' }" />
           </template>
           <col v-if="right" :style="{ width: right + 'px' }" />
@@ -334,20 +365,22 @@ watch([() => props.columns, () => props.rows.length, () => props.groupBy], () =>
         <thead>
           <tr v-if="hasGroups">
             <template v-for="(band, i) in bands" :key="band.index">
-              <th v-if="i === 1 && left" aria-hidden="true" />
-              <th scope="colgroup" :class="{ pinned: !i }" :colspan="band.count">
-                <slot v-if="band.label" name="group" :label="band.label">{{ band.label }}</slot>
+              <th v-if="i === pinnedCount && left" aria-hidden="true" />
+              <th scope="colgroup" v-bind="pinned.cells[band.index]" :colspan="band.count">
+                <span v-if="band.label" :style="{ marginLeft: -band.offset + 'px' }">
+                  <slot name="group" :label="band.label">{{ band.label }}</slot>
+                </span>
               </th>
             </template>
           </tr>
           <tr>
             <template v-for="({ column, index, sort }, i) in visible" :key="column.key">
-              <th v-if="i === 1 && left" aria-hidden="true" />
+              <th v-if="i === pinnedCount && left" aria-hidden="true" />
               <th
                 scope="col"
                 :aria-label="column.label"
                 :aria-colindex="index + 1"
-                :class="{ pinned: !i }"
+                v-bind="pinned.cells[index]"
                 :aria-sort="sort ? (sort === 'asc' ? 'ascending' : 'descending') : undefined"
               >
                 <button
@@ -369,42 +402,48 @@ watch([() => props.columns, () => props.rows.length, () => props.groupBy], () =>
             </template>
           </tr>
           <tr v-if="$slots.subheader">
-            <template v-for="({ column }, i) in visible" :key="column.key">
-              <th v-if="i === 1 && left" aria-hidden="true" />
-              <th :class="{ pinned: !i }"><slot name="subheader" :column="column" /></th>
+            <template v-for="({ column, index }, i) in visible" :key="column.key">
+              <th v-if="i === pinnedCount && left" aria-hidden="true" />
+              <th v-bind="pinned.cells[index]"><slot name="subheader" :column="column" /></th>
             </template>
           </tr>
         </thead>
-        <tbody>
-          <tr v-if="top" aria-hidden="true" :style="{ height: top + 'px' }" />
-          <template v-for="item in visibleGroups" :key="item.index">
-            <tr v-for="(row, offset) in groups[item.index]" :key="row.id" class="data">
-              <template v-for="({ column, index }, i) in visible" :key="column.key">
-                <td v-if="i === 1 && left" aria-hidden="true" />
-                <td
-                  v-if="!column.span || offset === 0"
-                  :id="`${gridId}-${row.index}-${index}`"
-                  :rowspan="column.span ? groups[item.index].length : 1"
-                  :aria-colindex="index + 1"
-                  :class="{ pinned: !i, active: active.col === index && active.row === row.index }"
-                  @click="select(row.index, index)"
-                  @dblclick="openCell(row.index, column)"
-                >
-                  <div class="value">
-                    <slot
-                      name="cell"
-                      :row="row.original"
-                      :column="column"
-                      :text="cellText(column, row.original[column.key])"
-                    >
-                      {{ cellText(column, row.original[column.key]) }}
-                    </slot>
-                  </div>
-                </td>
-              </template>
-            </tr>
-          </template>
-          <tr v-if="bottom" aria-hidden="true" :style="{ height: bottom + 'px' }" />
+        <tbody v-if="top">
+          <tr aria-hidden="true" :style="{ height: top + 'px' }" />
+        </tbody>
+        <tbody v-for="item in visibleGroups" :key="item.index" :class="{ striped: item.index % 2 }">
+          <tr v-for="(row, offset) in groups[item.index]" :key="row.id" class="data">
+            <template v-for="({ column, index }, i) in visible" :key="column.key">
+              <td v-if="i === pinnedCount && left" aria-hidden="true" />
+              <td
+                v-if="!column.span || offset === 0"
+                :id="`${gridId}-${row.index}-${index}`"
+                :rowspan="column.span ? groups[item.index].length : 1"
+                :aria-colindex="index + 1"
+                v-bind="pinned.cells[index]"
+                :class="{
+                  spanning: column.span,
+                  active: active.col === index && active.row === row.index,
+                }"
+                @click="select(row.index, index)"
+                @dblclick="openCell(row.index, column)"
+              >
+                <div class="value">
+                  <slot
+                    name="cell"
+                    :row="row.original"
+                    :column="column"
+                    :text="cellText(column, row.original[column.key])"
+                  >
+                    {{ cellText(column, row.original[column.key]) }}
+                  </slot>
+                </div>
+              </td>
+            </template>
+          </tr>
+        </tbody>
+        <tbody v-if="bottom">
+          <tr aria-hidden="true" :style="{ height: bottom + 'px' }" />
         </tbody>
       </table>
       <slot v-if="!rows.length" name="empty" />
@@ -489,7 +528,6 @@ th {
 th[scope='colgroup'] {
   font-size: var(--p-app-sm-font-size);
   color: var(--p-text-muted-color);
-  text-align: center;
 }
 th[aria-hidden],
 td[aria-hidden] {
@@ -498,8 +536,9 @@ td[aria-hidden] {
 }
 .pinned {
   position: sticky;
-  left: 0;
   z-index: 1;
+}
+.divider {
   border-right-color: var(--p-form-field-border-color);
 }
 button {
@@ -530,7 +569,12 @@ th[aria-sort] {
 .data {
   height: var(--row-height);
 }
-.data:hover td {
+.striped td {
+  background: color-mix(in srgb, var(--p-card-background), var(--p-form-field-background));
+}
+.data:hover td,
+tbody:hover .spanning,
+tbody:has(.spanning:hover) td {
   background: var(--p-datatable-row-hover-background);
 }
 table:focus .active {

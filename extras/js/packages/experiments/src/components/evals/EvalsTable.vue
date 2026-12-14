@@ -16,6 +16,7 @@
     :rows="tableData"
     :columns="columns"
     :group-by="isComparison ? 'id' : undefined"
+    :pinned-columns="columns[1]?.key === 'modelId' ? 2 : 1"
     :sort="sortParams && { key: 'scores.' + sortParams.sortField, direction: sortParams.sortOrder }"
     :loading="evalsStore.loading"
     :has-more="data.length >= pageSize"

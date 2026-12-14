@@ -41,6 +41,20 @@ describe('column widths', () => {
     expect(distributeWidths(sizes, saved, 200)).toEqual([90, 100, 200, 110])
   })
 
+  it('reserves space for scrolling after all pinned widths, including saved sizes', () => {
+    const sizes = ['id', 'model', 'score'].map((key) => ({ key, width: 100, text: false }))
+    const saved = new Map([
+      ['id', 600],
+      ['model', 500],
+    ])
+    const [id, model] = distributeWidths(sizes, saved, 400, 2)
+    expect(id).toBeGreaterThanOrEqual(64)
+    expect(model).toBeGreaterThanOrEqual(64)
+    expect(id + model).toBeLessThanOrEqual(400 - 64)
+    expect(distributeWidths(sizes, saved, 1200, 2)).toEqual([600, 500, 100])
+    expect(distributeWidths(sizes, saved, 400, 0)).toEqual([600, 500, 100])
+  })
+
   it('ignores corrupt persisted sizes', () => {
     expect(readWidths('bad json').size).toBe(0)
     expect(readWidths('null').size).toBe(0)

@@ -62,6 +62,7 @@ const rows = computed<TableRow[]>(() =>
       :columns="columns"
       :rows="rows"
       :group-by="compare ? 'id' : undefined"
+      :pinned-columns="compare ? 2 : 1"
       :sort="sort"
       :has-more="limit < evals.length"
       @sort="sort = $event"
