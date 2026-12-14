@@ -4,7 +4,7 @@
       <header v-if="section.title || actionsOf(section, index).length" class="section-header">
         <span class="section-title">{{ section.title }}</span>
         <div class="section-actions">
-          <Button
+          <LuiButton
             v-if="clamped(section)"
             v-tooltip.top="'Expand'"
             variant="outlined"
@@ -16,7 +16,7 @@
             <template #icon>
               <Maximize2 :size="14" />
             </template>
-          </Button>
+          </LuiButton>
           <CellChartFilter
             v-if="filterable(section)"
             v-model:hidden="hiddenBySection[index]"
@@ -51,8 +51,8 @@
 <script setup lang="ts">
 import type { CellPreviewBlocksProps } from './preview.interface'
 import type { PreviewSection } from './preview.helpers'
-import { computed, ref, watch } from 'vue'
-import { Button } from 'primevue'
+import { defineAsyncComponent, computed, ref, watch } from 'vue'
+import { LuiButton } from '@luml/lui'
 import { Maximize2 } from '@lucide/vue'
 import { useFlowStore } from '@/store/flow'
 import { chartColor } from '@/plotly/plotly.const'
@@ -61,9 +61,10 @@ import CellChart from './CellChart.vue'
 import CellChartFilter from './CellChartFilter.vue'
 import CellTableBlock from './CellTableBlock.vue'
 import CellPlotImage from './CellPlotImage.vue'
-import CellMarkdownBlock from './CellMarkdownBlock.vue'
 import CellKeyValueBlock from './CellKeyValueBlock.vue'
 import CellFileBlock from './CellFileBlock.vue'
+
+const CellMarkdownBlock = defineAsyncComponent(() => import('./CellMarkdownBlock.vue'))
 
 const props = defineProps<CellPreviewBlocksProps>()
 

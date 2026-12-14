@@ -20,19 +20,18 @@ vi.mock('@/api/slices/workspace/workspace.api', async (importOriginal) => ({
   },
 }))
 const confirmRequire = vi.hoisted(() => vi.fn())
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: toastAdd }),
   useConfirm: () => ({ require: confirmRequire }),
 }))
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
 
 import { workspaceApi, WorkspaceRefusedError } from '@/api/slices/workspace/workspace.api'
 import NotebookCode from '@/components/notebooks/cell/NotebookCode.vue'
 import NotebookLogs from '@/components/notebooks/cell/NotebookLogs.vue'
 import NotebookOutput from '@/components/notebooks/cell/NotebookOutput.vue'
 import CellOutputTabContent from '@/components/notebooks/cell/preview/CellOutputTabContent.vue'
-import UiCodeEditor from '@/components/ui/code-editor/UiCodeEditor.vue'
+import { LuiCodeView } from '@luml/lui'
 import { useFlowStore } from '@/store/flow'
 import { settle } from './fakes'
 
@@ -89,12 +88,12 @@ function shownPreview(): unknown {
 }
 
 function readOnlySource(): string {
-  const editor = wrapper.findAllComponents(UiCodeEditor).find((found) => found.props('readonly'))
+  const editor = wrapper.findAllComponents(LuiCodeView).find((found) => found.props('readonly'))
   return editor?.props('modelValue' as never) as unknown as string
 }
 
 function draft(): string | undefined {
-  const editor = wrapper.findAllComponents(UiCodeEditor).find((found) => !found.props('readonly'))
+  const editor = wrapper.findAllComponents(LuiCodeView).find((found) => !found.props('readonly'))
   return editor?.props('modelValue' as never) as unknown as string | undefined
 }
 
@@ -279,7 +278,7 @@ describe('the code panel', () => {
   it('keeps a draft and its edit context when a newer version arrives', async () => {
     await click('Edit')
     wrapper
-      .findAllComponents(UiCodeEditor)
+      .findAllComponents(LuiCodeView)
       .find((found) => !found.props('readonly'))
       ?.vm.$emit('update:modelValue', 'my draft')
     await settle()

@@ -1,62 +1,62 @@
 <template>
   <div @click.stop>
-    <Button
-      v-tooltip.top="'Mark as point'"
-      variant="outlined"
-      severity="secondary"
-      class="point-button"
-      aria-label="Mark as point"
-      @click="toggle"
-    >
-      <template #icon>
-        <Flag :size="14" />
+    <LuiPopover v-model:open="popoverOpen" :arrow="false" @hide="resetForm()" class="w-80">
+      <template #trigger>
+        <LuiButton
+          v-tooltip.top="'Mark as point'"
+          variant="outlined"
+          severity="secondary"
+          class="point-button"
+          aria-label="Mark as point"
+        >
+          <template #icon>
+            <Flag :size="14" />
+          </template>
+        </LuiButton>
       </template>
-    </Button>
-    <Popover ref="popoverRef" :pt="POPOVER_WITHOUT_ARROW_PT" class="w-80" @hide="resetForm">
-      <Form
-        :resolver="resolver"
-        :initial-values="initialValues"
-        :validate-on-value-update="submitAttempted"
-        class="form"
-        @submit="submit"
-      >
-        <FormField v-slot="$field" name="name">
+      <form class="form" @submit="submit">
+        <div>
           <label for="point-name" class="inline-block mb-2 required">Name</label>
-          <InputText
-            v-model="initialValues.name"
+          <LuiInput
+            v-model="name"
+            :invalid="!!errors.name"
+            :aria-describedby="errors.name ? 'point-name-error' : undefined"
             id="point-name"
             fluid
             placeholder="Name this point"
           />
-          <Message v-if="$field?.invalid" severity="error" size="small" variant="simple">
-            {{ $field.error?.message }}
-          </Message>
-        </FormField>
-        <Button
+          <LuiMessage
+            v-if="errors.name"
+            id="point-name-error"
+            severity="error"
+            size="small"
+            variant="simple"
+          >
+            {{ errors.name }}
+          </LuiMessage>
+        </div>
+        <LuiButton
           type="submit"
           label="Create Point"
-          :loading="loading"
-          :disabled="!initialValues.name.trim() || loading"
+          :loading="isSubmitting"
+          :disabled="!name.trim()"
           fluid
           rounded
         />
-      </Form>
-    </Popover>
+      </form>
+    </LuiPopover>
   </div>
 </template>
 
 <script setup lang="ts">
-import { Button, InputText, Message, Popover } from 'primevue'
+import { LuiButton, LuiMessage, LuiInput, LuiPopover, useToast } from '@luml/lui'
 import { Flag } from '@lucide/vue'
 import { ref } from 'vue'
-import { Form, FormField, type FormSubmitEvent } from '@primevue/forms'
-import { zodResolver } from '@primevue/forms/resolvers/zod'
+import { useForm } from 'vee-validate'
 import z from 'zod'
-import { useToast } from 'primevue/usetoast'
 import { errorToast, successToast } from '@/toasts'
 import { useFlowStore } from '@/store/flow'
 import { NAME_REQUIRED_MESSAGE } from '@/constants/forms'
-import { POPOVER_WITHOUT_ARROW_PT } from '@/prime-vue/pass-through/popover.pt'
 
 const props = defineProps<{ step: number }>()
 
@@ -64,53 +64,24 @@ const toast = useToast()
 
 const flowStore = useFlowStore()
 
-const popoverRef = ref<InstanceType<typeof Popover>>()
-
-const initialValues = ref({
-  name: '',
-})
-
-const resolver: ReturnType<typeof zodResolver> = zodResolver(
-  z.object({
+const popoverOpen = ref(false)
+const { defineField, errors, handleSubmit, isSubmitting, resetForm, submitCount } = useForm({
+  initialValues: { name: '' },
+  validationSchema: z.object({
     name: z.string().trim().min(1, { message: NAME_REQUIRED_MESSAGE }).max(255),
-  }) as never,
-)
+  }),
+})
+const [name] = defineField('name', () => ({ validateOnModelUpdate: submitCount.value > 0 }))
 
-const loading = ref(false)
-
-const submitAttempted = ref(false)
-
-function toggle(event: Event) {
-  popoverRef.value?.toggle(event)
-}
-
-function resetForm() {
-  initialValues.value = {
-    name: '',
-  }
-  submitAttempted.value = false
-}
-
-function submit(event: FormSubmitEvent) {
-  submitAttempted.value = true
-  if (!event.valid) return
-
-  const values = event.values as typeof initialValues.value
-  createPoint(values.name.trim())
-}
-
-async function createPoint(name: string) {
-  loading.value = true
+const submit = handleSubmit(async (values) => {
   try {
-    await flowStore.createPoint(name, props.step)
-    popoverRef.value?.hide()
+    await flowStore.createPoint(values.name, props.step)
+    popoverOpen.value = false
     toast.add(successToast('Point created successfully'))
   } catch (error) {
     toast.add(errorToast(error))
-  } finally {
-    loading.value = false
   }
-}
+})
 </script>
 
 <style scoped>

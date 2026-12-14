@@ -1,42 +1,34 @@
 <template>
   <div class="mb-5">
     <h3 class="text-lg mb-4">Logged models ({{ formattedModels.length }})</h3>
-    <Card>
-      <template #content>
-        <DataTable
-          :value="formattedModels"
-          table-class="table-fixed"
-          scrollable
-          scrollHeight="200px"
-          :virtualScrollerOptions="formattedModels.length > 10 ? { itemSize: 43 } : undefined"
-        >
-          <template #empty>
-            <div class="flex justify-center items-center h-full">
-              <span>No models found</span>
-            </div>
-          </template>
-          <Column field="name" header="Model name">
-            <template #body="slotProps">
-              <button
-                class="flex items-center gap-2 hover:underline cursor-pointer"
-                @click="onModelClick(slotProps.data.id)"
-              >
-                <CircuitBoardIcon :size="14" color="var(--p-primary-color)" />
-                <span>{{ slotProps.data.name }}</span>
-              </button>
-            </template>
-          </Column>
-          <Column field="size" header="Size"></Column>
-          <Column field="created_at" header="Creation time"></Column>
-        </DataTable>
-      </template>
-    </Card>
+    <div class="flow-card">
+      <OverviewTable
+        :rows="formattedModels"
+        :headers="['Model name', 'Size', 'Creation time']"
+        empty="No models found"
+      >
+        <template #default="{ row }">
+          <td>
+            <button
+              type="button"
+              class="flex items-center max-w-full gap-2 hover:underline cursor-pointer"
+              @click="onModelClick(row.id)"
+            >
+              <CircuitBoardIcon :size="14" color="var(--p-primary-color)" />
+              <span class="truncate" :title="row.name">{{ row.name }}</span>
+            </button>
+          </td>
+          <td>{{ row.size }}</td>
+          <td :title="row.created_at">{{ row.created_at }}</td>
+        </template>
+      </OverviewTable>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import type { Model } from '@/store/experiments/experiments.interface'
-import { Card, DataTable, Column } from 'primevue'
+import OverviewTable from './OverviewTable.vue'
 import { CircuitBoardIcon } from '@lucide/vue'
 import { computed } from 'vue'
 import { getSizeText } from '@/helpers/string'

@@ -6,7 +6,7 @@ export interface PaginatedResponse<T> {
 export interface GetGroupsParams {
   limit: number
   cursor: string | null
-  sort_by: 'name' | 'created_at' | 'description'
+  sort_by: 'name' | 'created_at' | 'last_modified' | 'description'
   order: 'asc' | 'desc'
   search: string | null
 }

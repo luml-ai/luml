@@ -1,39 +1,37 @@
 <template>
-  <Dialog
+  <LuiDialog
     :visible="sessionTokenRejected"
-    header="Open this Flow"
-    modal
     :closable="false"
-    :draggable="false"
-    :pt="DIALOG_PT"
+    :close-on-escape="false"
+    class="w-[600px]! rounded-lg!"
   >
+    <template #header><span class="uppercase">Open this Flow</span></template>
     <div class="mb-6 text-muted-color">
       This Flow only opens with the link that <code>lumlflow ui</code> printed when it started. Open
       that link, or paste it here.
     </div>
     <form @submit.prevent="open">
-      <InputText
+      <LuiInput
         id="flow-launch-url"
         v-model="launchUrl"
         placeholder="http://127.0.0.1:5000/#session-token=…"
         fluid
         :invalid="!!error"
       />
-      <Message v-if="error" severity="error" size="small" variant="simple" class="mt-2">
+      <LuiMessage v-if="error" severity="error" size="small" variant="simple" class="mt-2">
         {{ error }}
-      </Message>
+      </LuiMessage>
     </form>
     <template #footer>
-      <Button label="Open Flow" :loading="loading" @click="open" />
+      <LuiButton label="Open Flow" :loading="loading" @click="open" />
     </template>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
-import { Dialog, InputText, Button, Message } from 'primevue'
+import { LuiDialog, LuiInput, LuiButton, LuiMessage } from '@luml/lui'
 import { isAxiosError } from 'axios'
 import { ref, watch } from 'vue'
-import { DIALOG_PT } from '@/components/api-key/data'
 import { api } from '@/api/client'
 import { page, saveSessionToken, sessionTokenRejected, tokenFromLaunchInput } from '@/api/session'
 

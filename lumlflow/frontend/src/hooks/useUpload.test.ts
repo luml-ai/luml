@@ -6,7 +6,7 @@ vi.mock('@/api/api.service', () => ({
   apiService: { uploadArtifact: vi.fn().mockResolvedValue({ job_id: 'job' }) },
 }))
 vi.mock('@/api/client', () => ({ api: { get: vi.fn() } }))
-vi.mock('primevue', () => ({ useToast: () => ({ add: vi.fn() }) }))
+vi.mock('@luml/lui', () => ({ useToast: () => ({ add: vi.fn() }) }))
 vi.mock('@/toasts', () => ({ errorToast: vi.fn() }))
 
 afterEach(() => {

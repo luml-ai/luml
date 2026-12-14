@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DOMWrapper, enableAutoUnmount, mount } from '@vue/test-utils'
+import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { defineComponent, nextTick } from 'vue'
-import type { ConfirmationOptions } from 'primevue/confirmationoptions'
+import { defineComponent } from 'vue'
+import type { ConfirmationOptions } from '@luml/lui'
 import type { WorkspaceListing } from '@/api/slices/workspace/workspace.interface'
 import type { IWorkspaceFolderItem } from '@/components/workspace/folder/interface'
 import WorkspaceFolder from '@/components/workspace/folder/WorkspaceFolder.vue'
@@ -15,12 +15,11 @@ const { confirm, toast } = vi.hoisted(() => ({
   confirm: vi.fn<(question: ConfirmationOptions) => void>(),
   toast: vi.fn(),
 }))
-vi.mock('primevue', async (original) => ({
-  ...(await original<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (original) => ({
+  ...(await original<typeof import('@luml/lui')>()),
   useConfirm: () => ({ require: confirm }),
   useToast: () => ({ add: toast }),
 }))
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toast }) }))
 
 const flow = {
   id: '/p/exp.flow',
@@ -75,8 +74,8 @@ async function action(item: IWorkspaceFolderItem, label: string) {
   document
     .querySelector<HTMLButtonElement>(`button[aria-label="Actions for ${item.name}"]`)!
     .click()
-  await nextTick()
-  await click(label, '[role=menuitem] a')
+  await settle()
+  await click(label, '[role=menuitem]')
 }
 
 function page(
@@ -157,6 +156,26 @@ describe('Workspace listing and operations', () => {
     expect(wrapper.text()).not.toMatch(/New notebook|New folder|New file/)
   })
 
+  it('restores the hidden-files switch when listing the directory fails', async () => {
+    const list = vi
+      .spyOn(workspaceApi, 'listFlows')
+      .mockRejectedValue(new Error('Permission denied'))
+    const toggle = component().get('[role=switch]')
+    await toggle.trigger('click')
+    await settle()
+    expect(list).toHaveBeenCalledWith('/p', true, 0)
+    expect(toggle.attributes('aria-checked')).toBe('false')
+    expect(toggle.attributes('disabled')).toBeUndefined()
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ detail: 'Permission denied' }))
+  })
+
+  it('duplicates the notebook selected in its row menu', async () => {
+    const duplicate = vi.spyOn(useWorkspaceStore(), 'duplicateFlow').mockResolvedValue()
+    component()
+    await action(flow, 'Duplicate')
+    expect(duplicate).toHaveBeenCalledExactlyOnceWith(flow.path)
+  })
+
   it('confirms only the link will be removed when deleting a directory symlink', async () => {
     const remove = vi.spyOn(workspaceApi, 'deleteFile')
     const link = { ...folder, is_symlink: true }
@@ -185,11 +204,9 @@ describe('Workspace listing and operations', () => {
     )
     for (const label of ['↑ Parent folder', 'data']) {
       document.querySelector<HTMLElement>('[role=combobox]')!.click()
-      await nextTick()
-      const option = document.querySelector<HTMLElement>(`[role="option"][aria-label="${label}"]`)
-      expect(option).toBeTruthy()
-      await new DOMWrapper(option!).trigger('mousedown')
-      await vi.waitFor(() => expect(document.querySelector('[role=listbox]')).toBeNull())
+      await settle()
+      await click(label, '[role=option]')
+      expect(document.querySelector('[role=listbox]')).toBeNull()
     }
     expect(list.mock.calls.map((args) => args[0])).toEqual(['/p', '/', '/data'])
     expect(button.disabled).toBe(false)

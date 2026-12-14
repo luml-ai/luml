@@ -1,5 +1,4 @@
 <script setup lang="ts" generic="T extends BreadcrumbItem">
-import { ChevronRight } from '@lucide/vue'
 import type { BreadcrumbItem } from './navigation'
 
 defineProps<{ items: T[] }>()
@@ -13,7 +12,17 @@ defineProps<{ items: T[] }>()
         :key="index"
         :aria-current="index === items.length - 1 ? 'page' : undefined"
       >
-        <ChevronRight v-if="index" class="separator" aria-hidden="true" size="var(--p-icon-size)" />
+        <svg
+          v-if="index"
+          class="separator"
+          aria-hidden="true"
+          viewBox="0 0 14 14"
+          fill="currentColor"
+        >
+          <path
+            d="M3.83 2.32a.78.78 0 0 1 1.11-1.11l5.23 5.23a.78.78 0 0 1 0 1.1l-5.23 5.23a.78.78 0 0 1-1.11-1.11L8.5 7Z"
+          />
+        </svg>
         <span>
           <slot name="item" :item="item">
             <a v-if="item.href" :href="item.href">{{ item.label }}</a>
@@ -48,6 +57,8 @@ li {
 }
 .separator {
   flex: none;
+  width: var(--p-icon-size);
+  height: var(--p-icon-size);
   color: var(--p-breadcrumb-separator-color);
 }
 li :deep(a) {

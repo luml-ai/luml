@@ -2,19 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DOMWrapper, enableAutoUnmount, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
-import { Button, SplitButton } from 'primevue'
+import { LuiButton, LuiSplitButton } from '@luml/lui'
 import type { WorkspaceListing } from '@/api/slices/workspace/workspace.interface'
 import { WorkspaceRefusedError, workspaceApi } from '@/api/slices/workspace/workspace.api'
 import WorkspaceCreateMenu from '@/components/workspace/WorkspaceCreateMenu.vue'
 import { useWorkspaceStore } from '@/store/workspace'
 import { settle } from './fakes'
-
-const { toast } = vi.hoisted(() => ({ toast: vi.fn() }))
-vi.mock('primevue', async (original) => ({
-  ...(await original<typeof import('primevue')>()),
-  useToast: () => ({ add: toast }),
-}))
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toast }) }))
 
 function listing(flows: WorkspaceListing['flows'] = []): WorkspaceListing {
   return { directory: '/p', flows, folders: [], files: [], next_offset: null, total: flows.length }
@@ -41,16 +34,15 @@ function buttons() {
 }
 
 async function openMenuItem(label: string) {
-  const chevron = document.body.querySelector<HTMLButtonElement>('.p-splitbutton-dropdown')
+  const chevron = document.body.querySelector<HTMLButtonElement>(
+    'button[aria-label="More actions"]',
+  )
   expect(chevron).not.toBeNull()
   chevron!.click()
   await settle()
   const items = [...document.body.querySelectorAll<HTMLElement>('[role=menuitem]')]
   expect(items.map((item) => item.textContent?.trim())).toEqual(['New folder', 'New file'])
-  items
-    .find((item) => item.textContent?.trim() === label)!
-    .querySelector('a')!
-    .click()
+  items.find((item) => item.textContent?.trim() === label)!.click()
   await settle()
 }
 
@@ -67,7 +59,7 @@ describe('Workspace create menu', () => {
   it('opens the notebook dialog from the primary button', async () => {
     await openDirectory(listing())
     const wrapper = component()
-    expect(wrapper.getComponent(SplitButton).props('size')).toBe('small')
+    expect(wrapper.getComponent(LuiSplitButton).props('size')).toBe('small')
     expect(document.body.textContent).not.toContain('CREATE NEW NOTEBOOK')
     buttons()
       .find((button) => button.textContent?.trim() === 'New notebook')!
@@ -75,6 +67,37 @@ describe('Workspace create menu', () => {
     await settle()
     expect(document.body.textContent).toContain('CREATE NEW NOTEBOOK')
     expect(document.querySelector('#create-flow-form')).not.toBeNull()
+  })
+
+  it('validates existing notebook names on submit and resets after creating a notebook', async () => {
+    await openDirectory(
+      listing([
+        { name: 'report', path: '/p/report.flow', relative_path: 'report.flow', is_symlink: false },
+      ]),
+    )
+    const create = vi.spyOn(useWorkspaceStore(), 'createFlow').mockResolvedValue()
+    const wrapper = component()
+    await wrapper.get('button').trigger('click')
+    await settle()
+    const form = new DOMWrapper(document.querySelector('#create-flow-form')!)
+    await form.get('input').setValue('report')
+    expect(form.find('[role=alert]').exists()).toBe(false)
+    await form.trigger('submit')
+    await vi.waitFor(() =>
+      expect(form.get('[role=alert]').text()).toBe('"report.flow" already exists'),
+    )
+    expect(create).not.toHaveBeenCalled()
+    expect(form.get('input').attributes('aria-describedby')).toBe(
+      form.get('[role=alert]').attributes('id'),
+    )
+    await form.get('input').setValue('other')
+    await vi.waitFor(() => expect(form.find('[role=alert]').exists()).toBe(false))
+    await form.trigger('submit')
+    await vi.waitFor(() => expect(create).toHaveBeenCalledWith('other.flow'))
+    expect(document.querySelector('#create-flow-form')).toBeNull()
+    await wrapper.get('button').trigger('click')
+    await settle()
+    expect(document.querySelector<HTMLInputElement>('#create-flow-form input')!.value).toBe('')
   })
 
   it('keeps invalid create names and daemon collisions under the field, and opens the created file', async () => {
@@ -123,8 +146,8 @@ describe('Workspace create menu', () => {
     )
     const wrapper = component()
     expect(buttons().map((button) => button.textContent?.trim())).toEqual(['New notebook'])
-    expect(wrapper.getComponent(Button).props('size')).toBe('small')
-    expect(document.body.querySelector('.p-splitbutton')).toBeNull()
+    expect(wrapper.getComponent(LuiButton).props('size')).toBe('small')
+    expect(wrapper.findComponent(LuiSplitButton).exists()).toBe(false)
   })
 
   it('shows nothing until a directory is listed', async () => {

@@ -1,24 +1,25 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import PrimeVue from 'primevue/config'
-import Tooltip from 'primevue/tooltip'
 import { h } from 'vue'
+import { LuiMenu } from '@luml/lui'
 
 import type { CellStaleState, CellSummary } from '@/api/slices/workspace/workspace.interface'
-import type {
-  CellHeaderMenuItem,
-  NotebookCellHeaderProps,
-} from '@/components/notebooks/cell/cell.interface'
+import type { NotebookCellHeaderProps } from '@/components/notebooks/cell/cell.interface'
 
 vi.mock('@/api/slices/workspace/workspace.api', () => ({ workspaceApi: {} }))
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('vue-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('vue-router')>()),
+  useRouter: () => ({ currentRoute: { value: { query: {} } } }),
+}))
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: () => undefined }),
   useConfirm: () => ({ require: () => undefined }),
 }))
 
 import NotebookCellHeader from '@/components/notebooks/cell/NotebookCellHeader.vue'
+import NotebookCellCreator from '@/components/notebooks/cell/NotebookCellCreator.vue'
 import NotebookAccordionModels from '@/components/notebooks/sidebar-accordion/NotebookAccordionModels.vue'
 import { useFlowStore } from '@/store/flow'
 import { useAuthStore } from '@/store/auth'
@@ -43,14 +44,16 @@ function cell(slug: string, state: CellStaleState, kinds: Record<string, string>
 // A stand-in icon typed from the prop itself, so the spec does not pin an icon package.
 const IconStub: NotebookCellHeaderProps['icon'] = () => h('svg')
 
-const MenuStub = { name: 'Menu', props: ['model'], template: '<div />' }
-
-function menuOf(summary: CellSummary): CellHeaderMenuItem[] {
+function menuOf(summary: CellSummary) {
   const wrapper = mount(NotebookCellHeader, {
     props: { title: summary.slug, icon: IconStub, costSeconds: null, cell: summary },
-    global: { plugins: [PrimeVue], directives: { tooltip: Tooltip }, stubs: { Menu: MenuStub } },
   })
-  return wrapper.findComponent({ name: 'Menu' }).props('model') as CellHeaderMenuItem[]
+  const items = wrapper
+    .getComponent(LuiMenu)
+    .props('model')
+    .filter((item) => !item.separator)
+  wrapper.unmount()
+  return items
 }
 
 function uploadOffered(summary: CellSummary): boolean {
@@ -58,6 +61,57 @@ function uploadOffered(summary: CellSummary): boolean {
   if (!upload) return false
   return typeof upload.visible === 'function' ? upload.visible() : upload.visible !== false
 }
+
+describe('notebook cell names', () => {
+  beforeEach(() => setActivePinia(createPinia()))
+
+  it('rejects duplicate names after submit and selects the corrected cell', async () => {
+    const store = useFlowStore()
+    store.cells = [cell('fit', 'synced', {})]
+    const createCell = vi.spyOn(store, 'createCell').mockResolvedValue('train')
+    const wrapper = mount(NotebookCellCreator, { attachTo: document.body })
+    await wrapper.get('button').trigger('click')
+    const input = document.querySelector<HTMLInputElement>('#cell-name')!
+    input.value = 'fit'
+    input.dispatchEvent(new Event('input'))
+    await settle()
+    expect(document.querySelector('#cell-name-error')).toBeNull()
+    input.form!.requestSubmit()
+    await vi.waitFor(() =>
+      expect(document.querySelector('#cell-name-error')?.textContent).toContain(
+        '"fit" already exists',
+      ),
+    )
+    expect(createCell).not.toHaveBeenCalled()
+    input.value = ' train '
+    input.dispatchEvent(new Event('input'))
+    await vi.waitFor(() => expect(document.querySelector('#cell-name-hint')).not.toBeNull())
+    input.form!.requestSubmit()
+    await vi.waitFor(() => expect(store.selectedCellId).toBe('train'))
+    expect(createCell).toHaveBeenCalledWith('train')
+    wrapper.unmount()
+  })
+
+  it('moves focus from the actions menu to the name and saves on Enter', async () => {
+    const renameCell = vi.spyOn(useFlowStore(), 'renameCell').mockResolvedValue()
+    const wrapper = mount(NotebookCellHeader, {
+      attachTo: document.body,
+      props: { title: 'fit', icon: IconStub, costSeconds: null, cell: cell('fit', 'synced', {}) },
+    })
+    await wrapper.get('[aria-label="Cell actions"]').trigger('click')
+    await settle()
+    const menuItems = document.querySelectorAll<HTMLElement>('[role="menuitem"]')
+    const rename = Array.from(menuItems).find((item) => item.textContent?.trim() === 'Rename')
+    rename!.click()
+    await settle()
+    const input = wrapper.get('input')
+    expect(document.activeElement).toBe(input.element)
+    await input.setValue('train')
+    await input.trigger('keyup.enter')
+    expect(renameCell).toHaveBeenCalledWith('fit', 'train')
+    wrapper.unmount()
+  })
+})
 
 describe('uploading a model cell to LUML', () => {
   beforeEach(() => setActivePinia(createPinia()))
@@ -87,7 +141,7 @@ describe('uploading a model cell to LUML', () => {
 
     expect(uploadOffered(summary)).toBe(true)
     const upload = menuOf(summary).find((item) => item.label === 'Upload to LUML')
-    upload?.command?.({} as never)
+    upload?.command?.()
     await settle()
 
     expect(setTarget).toHaveBeenCalledWith({
@@ -110,7 +164,7 @@ describe('uploading a model cell to LUML', () => {
 
     menuOf(summary)
       .find((item) => item.label === 'Upload to LUML')
-      ?.command?.({} as never)
+      ?.command?.()
     await settle()
 
     expect(setTarget).toHaveBeenCalledWith(expect.objectContaining({ models: ['model'] }))
@@ -129,7 +183,7 @@ describe('the Models panel', () => {
     ]
 
     const wrapper = mount(NotebookAccordionModels, {
-      global: { plugins: [PrimeVue], directives: { tooltip: Tooltip, 'overflow-tooltip': {} } },
+      global: { directives: { 'overflow-tooltip': {} } },
     })
     const rows = wrapper.findAll('.item').map((row) => row.text().replace(/\s+/g, ' '))
 

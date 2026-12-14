@@ -1,18 +1,18 @@
 <template>
-  <Dialog
+  <LuiDialog
     visible
-    modal
-    :header="`Create new ${type}`"
-    dismissable-mask
-    :draggable="false"
-    :pt="ENTRY_DIALOG_PT"
+    :dismissable-mask="!busy"
+    class="w-[600px]! rounded-lg!"
     :closable="!busy"
     :close-on-escape="!busy"
     @update:visible="(visible) => !visible && !busy && emit('close')"
   >
+    <template #header
+      ><span class="uppercase">Create new {{ type }}</span></template
+    >
     <form id="workspace-create-form" @submit.prevent="create">
       <label for="entry-name" class="inline-block mb-2 required">Name</label>
-      <InputText
+      <LuiInput
         v-model="name"
         id="entry-name"
         fluid
@@ -24,12 +24,18 @@
         :aria-describedby="errorMessage ? 'entry-error' : undefined"
         @update:model-value="errorMessage = ''"
       />
-      <Message v-if="errorMessage" id="entry-error" severity="error" size="small" variant="simple">
+      <LuiMessage
+        v-if="errorMessage"
+        id="entry-error"
+        severity="error"
+        size="small"
+        variant="simple"
+      >
         {{ errorMessage }}
-      </Message>
+      </LuiMessage>
     </form>
     <template #footer>
-      <Button
+      <LuiButton
         type="submit"
         :label="`Create ${type}`"
         :disabled="!name || busy"
@@ -39,15 +45,15 @@
         rounded
       />
     </template>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
 import { ref } from 'vue'
-import { Button, Dialog, InputText, Message, useToast } from 'primevue'
+import { LuiButton, LuiDialog, LuiInput, LuiMessage, useToast } from '@luml/lui'
 import { WorkspaceRefusedError, workspaceApi } from '@/api/slices/workspace/workspace.api'
 import { errorToast } from '@/toasts'
-import { ENTRY_DIALOG_PT, invalidName, operationError } from './operations'
+import { invalidName, operationError } from './operations'
 
 const props = defineProps<{ type: 'folder' | 'file'; directory: string }>()
 const emit = defineEmits<{ close: []; created: [path: string] }>()

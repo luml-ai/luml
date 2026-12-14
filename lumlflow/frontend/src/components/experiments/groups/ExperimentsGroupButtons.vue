@@ -1,25 +1,46 @@
 <template>
   <div class="flex items-center gap-1">
-    <Button severity="secondary" variant="text" :disabled="deleteDisabled" @click="onDelete">
+    <LuiButton
+      class="h-[43px]"
+      severity="secondary"
+      variant="text"
+      :disabled="deleteDisabled"
+      aria-label="Delete selected groups"
+      @click="onDelete"
+    >
       <template #icon>
         <Trash2 :size="14" />
       </template>
-    </Button>
-    <Button severity="secondary" variant="text" :disabled="settingsDisabled" @click="onSettings">
+    </LuiButton>
+    <LuiButton
+      class="h-[43px]"
+      severity="secondary"
+      variant="text"
+      :disabled="settingsDisabled"
+      aria-label="Edit selected groups"
+      @click="onSettings"
+    >
       <template #icon>
         <Bolt :size="14" />
       </template>
-    </Button>
-    <Button severity="secondary" variant="text" :disabled="compareDisabled" @click="onCompare">
+    </LuiButton>
+    <LuiButton
+      class="h-[43px]"
+      severity="secondary"
+      variant="text"
+      :disabled="compareDisabled"
+      aria-label="Compare selected groups"
+      @click="onCompare"
+    >
       <template #icon>
         <Repeat :size="14" />
       </template>
-    </Button>
+    </LuiButton>
   </div>
 </template>
 
 <script setup lang="ts">
-import { Button, useConfirm } from 'primevue'
+import { LuiButton, useConfirm } from '@luml/lui'
 import { Trash2, Bolt, Repeat } from '@lucide/vue'
 import { useGroupsStore } from '@/store/groups'
 import { computed } from 'vue'

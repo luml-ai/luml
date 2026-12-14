@@ -7,16 +7,22 @@
     <div class="overview-hint">
       <span>For full overview</span>
       <div class="actions">
-        <Button
+        <RouterLink
           v-if="inspection.kind === 'experiment'"
-          as="router-link"
+          v-slot="{ href, navigate }"
           :to="{ name: ROUTE_NAMES.WORKSPACE_EXPERIMENT, query: { file: file.path } }"
-          label="Open in Experiments"
-          severity="secondary"
-          size="small"
+          custom
         >
-          <template #icon><FlaskConical :size="14" /></template>
-        </Button>
+          <LuiButton
+            :href="href"
+            label="Open in Experiments"
+            severity="secondary"
+            size="small"
+            @click="navigate"
+          >
+            <template #icon><FlaskConical :size="14" /></template>
+          </LuiButton>
+        </RouterLink>
         <UploadButton
           :artifact-kind="inspection.kind"
           :default-name="
@@ -29,18 +35,13 @@
 
     <section v-if="inspection.kind === 'dataset'" class="section">
       <h3>Data</h3>
-      <Tabs v-if="inspection.splits?.length" v-model:value="activeSplit" class="mb-3">
-        <TabList :pt="TABLIST_PT">
-          <Tab
-            v-for="(item, index) in inspection.splits"
-            :key="index"
-            :value="index"
-            class="split-tab"
-          >
-            {{ item.subset }} / {{ item.name }}
-          </Tab>
-        </TabList>
-      </Tabs>
+      <LuiTabs
+        v-if="splitTabs.length"
+        v-model="activeSplit"
+        :items="splitTabs"
+        aria-label="Dataset splits"
+        class="mb-3"
+      />
       <FilePreview
         v-if="chunk && split"
         dataset-split
@@ -57,7 +58,7 @@
 
     <section class="section">
       <h3>Manifest</h3>
-      <UiCodeEditor
+      <LuiCodeView
         class="manifest"
         :model-value="manifestYaml"
         language="yaml"
@@ -81,11 +82,11 @@
         </li>
       </ul>
     </section>
-    <Dialog
+    <LuiDialog
       :visible="!!selected"
       :header="selected?.name"
-      modal
-      class="w-[min(90vw,960px)]"
+      draggable
+      class="w-[min(90vw,960px)]!"
       @update:visible="selected = undefined"
     >
       <FilePreview
@@ -96,13 +97,13 @@
         supports-partial-preview
         :source="selectedSource"
       />
-    </Dialog>
+    </LuiDialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
-import { Button, Dialog, Tab, TabList, Tabs } from 'primevue'
+import { LuiButton, LuiCodeView, LuiDialog, LuiTabs } from '@luml/lui'
 import { File, FlaskConical, Folder } from '@lucide/vue'
 import { stringify } from 'yaml'
 import { FilePreview } from '@luml/attachments'
@@ -112,8 +113,6 @@ import type {
   ArchiveInspection,
   WorkspaceFile,
 } from '@/api/slices/workspace/workspace.interface'
-import { TABLIST_PT } from '@/components/experiments/details/details.const'
-import UiCodeEditor from '@/components/ui/code-editor/UiCodeEditor.vue'
 import UploadButton from '@/components/upload/UploadButton.vue'
 import { getErrorMessage } from '@/helpers/errors'
 import { getSizeText } from '@/helpers/string'
@@ -125,6 +124,13 @@ const error = ref('')
 const selected = ref<ArchiveFile>()
 const activeSplit = ref(0)
 const revision = ref(0)
+const splitTabs = computed(
+  () =>
+    inspection.value?.splits?.map(({ subset, name }, value) => ({
+      label: subset + ' / ' + name,
+      value,
+    })) ?? [],
+)
 const split = computed(() => inspection.value?.splits?.[activeSplit.value])
 const chunk = computed(() =>
   inspection.value?.files.find((entry) => entry.name === split.value?.files[0]),
@@ -210,9 +216,6 @@ watch(
 .actions {
   flex-wrap: wrap;
   justify-content: flex-end;
-}
-.split-tab {
-  border: none;
 }
 .section {
   padding: 12px;

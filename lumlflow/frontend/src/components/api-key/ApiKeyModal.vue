@@ -1,29 +1,27 @@
 <template>
-  <Dialog
+  <LuiDialog
     :visible="visible"
-    header="LUML API key"
-    modal
     dismissable-mask
-    :draggable="false"
-    :pt="DIALOG_PT"
+    class="w-[600px]! rounded-lg!"
     @update:visible="onVisibleChange"
   >
+    <template #header><span class="uppercase">LUML API key</span></template>
     <div class="mb-6 text-muted-color" v-html="textContent"></div>
     <div>
-      <InputText v-model="apiKey" placeholder="Enter api key" fluid :invalid="!!error" />
-      <Message v-if="error" severity="error" size="small" variant="simple" class="mt-2">
+      <LuiInput v-model="apiKey" placeholder="Enter api key" fluid :invalid="!!error" />
+      <LuiMessage v-if="error" severity="error" size="small" variant="simple" class="mt-2">
         {{ error }}
-      </Message>
+      </LuiMessage>
     </div>
     <template #footer>
-      <Button :label="buttonLabel" :loading="loading" @click="add" />
+      <LuiButton :label="buttonLabel" :loading="loading" @click="add" />
     </template>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
-import { Dialog, InputText, Button, Message, useToast } from 'primevue'
-import { API_KEY_SCHEMA, DIALOG_PT } from './data'
+import { LuiDialog, LuiInput, LuiButton, LuiMessage, useToast } from '@luml/lui'
+import { API_KEY_SCHEMA } from './data'
 import { computed, ref, watch } from 'vue'
 import { useAuthStore } from '@/store/auth'
 import { AxiosError } from 'axios'

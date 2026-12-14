@@ -6,6 +6,7 @@ import type { Choice } from './types'
 const props = defineProps<{
   items: T[]
   ariaLabel?: string
+  size?: 'small'
   lazy?: boolean
 }>()
 const model = defineModel<string | number>()
@@ -24,6 +25,7 @@ const active = computed(() => model.value ?? props.items.find((item) => !item.di
         v-for="item in items"
         :key="item.value"
         class="tab"
+        :class="size"
         :value="item.value"
         :disabled="item.disabled"
       >
@@ -55,10 +57,14 @@ const active = computed(() => model.value ?? props.items.find((item) => !item.di
   font-weight: var(--p-tabs-tab-font-weight);
   color: var(--p-tabs-tab-color);
   background: var(--p-tabs-tab-background);
-  padding: 1rem 1.125rem;
+  padding: var(--p-tabs-tab-padding, 1rem 1.125rem);
   border: none;
   border-bottom: var(--p-tabs-tab-border-width) solid var(--p-tabs-tab-border-color);
   cursor: pointer;
+}
+.tab.small {
+  gap: 0.375rem;
+  padding: 0.25rem 0.5rem;
 }
 .tab:where(:hover:not(:disabled)) {
   color: var(--p-tabs-tab-hover-color);

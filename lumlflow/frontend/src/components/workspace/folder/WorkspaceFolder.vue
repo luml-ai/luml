@@ -1,10 +1,10 @@
 <template>
   <div>
-    <Card>
-      <template #content>
+    <div class="flow-card">
+      <div>
         <label class="flex justify-end items-center gap-2 text-sm text-muted-color mb-2">
           Show hidden
-          <ToggleSwitch
+          <LuiSwitch
             :model-value="pendingHidden ?? store.showHidden"
             :disabled="pendingHidden !== null"
             aria-label="Show hidden"
@@ -12,7 +12,7 @@
           />
         </label>
         <div v-if="store.isDirectoryLoading">
-          <Skeleton v-for="i in 4" :key="i" height="40px" class="not-last:mb-1" />
+          <LuiSkeleton v-for="i in 4" :key="i" height="40px" class="not-last:mb-1" />
         </div>
         <p v-else-if="items.length === 0" class="text-sm">This directory is empty</p>
         <template v-else>
@@ -25,7 +25,8 @@
             :renaming="renameTarget?.path === item.path"
             :busy="busy"
             @open="openItem"
-            @menu="openMenu"
+            @action="begin($event, item)"
+            @duplicate="report(duplicate(item))"
             @cancel="renameTarget = null"
             @rename="rename(item, $event)"
           />
@@ -37,7 +38,7 @@
               >Showing {{ items.length.toLocaleString('en-US') }} of
               {{ store.total.toLocaleString('en-US') }} items</span
             >
-            <Button
+            <LuiButton
               label="Show more"
               variant="text"
               size="small"
@@ -46,9 +47,8 @@
             />
           </div>
         </template>
-      </template>
-    </Card>
-    <Menu ref="menu" popup :model="actions" />
+      </div>
+    </div>
     <MoveEntryDialog
       v-if="moveTarget && store.currentDirectory"
       :item="moveTarget"
@@ -62,10 +62,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, useTemplateRef, watch } from 'vue'
-import { Button, Card, Menu, Skeleton, ToggleSwitch, useConfirm, useToast } from 'primevue'
-import type { ConfirmationOptions } from 'primevue/confirmationoptions'
-import type { MenuItem } from 'primevue/menuitem'
+import { ref, watch } from 'vue'
+import {
+  LuiButton,
+  LuiSkeleton,
+  LuiSwitch,
+  useConfirm,
+  useToast,
+  type ConfirmationOptions,
+} from '@luml/lui'
 import { WorkspaceRefusedError, workspaceApi } from '@/api/slices/workspace/workspace.api'
 import { FLOW_FILE_EXTENSION } from '@/components/workspace/workspace.const'
 import { useWorkspaceStore } from '@/store/workspace'
@@ -87,8 +92,6 @@ const emit = defineEmits<{
 const store = useWorkspaceStore()
 const toast = useToast()
 const confirm = useConfirm()
-const menu = useTemplateRef('menu')
-const menuTarget = ref<IWorkspaceFolderItem | null>(null)
 const renameTarget = ref<IWorkspaceFolderItem | null>(null)
 const moveTarget = ref<IWorkspaceFolderItem | null>(null)
 const busy = ref(false)
@@ -97,19 +100,13 @@ const pendingHidden = ref<boolean | null>(null)
 watch(
   () => store.currentDirectory,
   () => {
-    menu.value?.hide()
-    menuTarget.value = renameTarget.value = moveTarget.value = null
+    renameTarget.value = moveTarget.value = null
   },
 )
 
 function openItem(item: IWorkspaceFolderItem) {
   if (item.type === 'folder') emit('navigate', item.path)
   if (item.type === 'file') emit('open-file', item.path)
-}
-
-function openMenu(event: MouseEvent, item: IWorkspaceFolderItem) {
-  menuTarget.value = item
-  menu.value?.toggle(event)
 }
 
 async function report(task: Promise<unknown>) {
@@ -136,19 +133,6 @@ function ask(options: ConfirmationOptions) {
     }),
   )
 }
-
-const actions = computed<MenuItem[]>(() => {
-  const item = menuTarget.value
-  if (!item) return []
-  return [
-    { label: 'Rename', command: () => begin('rename', item) },
-    ...(item.type === 'flow'
-      ? [{ label: 'Duplicate', command: () => report(duplicate(item)) }]
-      : []),
-    { label: 'Move to…', command: () => begin('move', item) },
-    { label: 'Delete', command: () => begin('delete', item) },
-  ]
-})
 
 async function begin(action: 'rename' | 'move' | 'delete', item: IWorkspaceFolderItem) {
   if (busy.value) return

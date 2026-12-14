@@ -1,0 +1,28 @@
+<!doctype html>
+<div id="app"></div>
+<script type="module">
+  import '@luml/design-tokens/index.css'
+  import { createApp, h, ref } from 'vue'
+  import { LuiSelect } from '../src'
+
+  const options = ref([])
+  const model = ref(null)
+  function loadMore() {
+    const start = options.value.length
+    for (let i = start; i < start + 40; i++) {
+      options.value.push({ label: 'Option ' + i, value: i, group: 'Group ' + start })
+    }
+  }
+  loadMore()
+  createApp(() =>
+    h(LuiSelect, {
+      options: options.value,
+      modelValue: model.value,
+      'onUpdate:modelValue': (value) => (model.value = value),
+      itemSize: 32,
+      searchable: true,
+      openOnFocus: true,
+      onLoadMore: loadMore,
+    }),
+  ).mount('#app')
+</script>

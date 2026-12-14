@@ -1,10 +1,10 @@
 <template>
-  <Message v-if="flowStore.isBehindLaneHead && newestStep !== null" severity="warn" size="small">
+  <LuiMessage v-if="flowStore.isBehindLaneHead && newestStep !== null" severity="warn" size="small">
     <div class="behind-message">
       <span>
         The lane is on step {{ flowStore.currentHeadStep }}, not its latest step {{ newestStep }}.
       </span>
-      <Button
+      <LuiButton
         label="Back to latest"
         size="small"
         variant="text"
@@ -13,11 +13,11 @@
         @click="emit('back', newestStep)"
       />
     </div>
-  </Message>
+  </LuiMessage>
 </template>
 
 <script setup lang="ts">
-import { Button, Message } from 'primevue'
+import { LuiButton, LuiMessage } from '@luml/lui'
 import { computed } from 'vue'
 import { useFlowStore } from '@/store/flow'
 

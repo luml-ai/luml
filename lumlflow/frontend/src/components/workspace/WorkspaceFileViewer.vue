@@ -1,149 +1,141 @@
 <template>
-  <Card class="viewer" :class="{ locked: lock }" :style="{ '--agent-color': agentColor }">
-    <template #content>
-      <div class="viewer-inner">
-        <header class="flex items-start justify-between gap-4 pb-4">
-          <div class="min-w-0">
-            <div class="flex flex-wrap items-baseline gap-x-2.5">
-              <span class="font-medium break-all">{{ file.name }}</span>
-              <span class="text-sm text-muted-color">
-                {{ file.size === null ? 'Unknown size' : getSizeText(file.size, ' ') }}
-                · Modified {{ dateToText(file.modified_at, 'minute') }}
-              </span>
-            </div>
-            <div class="mt-2 flex items-center gap-1.5 text-muted-color">
-              <span class="break-all text-sm">{{ file.path }}</span>
-              <Button
-                text
-                severity="secondary"
-                class="icon-button"
-                aria-label="Copy path"
-                @click="copy"
-              >
-                <template #icon><component :is="copied ? Check : Copy" :size="18" /></template>
-              </Button>
-            </div>
+  <div class="flow-card viewer" :class="{ locked: lock }" :style="{ '--agent-color': agentColor }">
+    <div class="viewer-inner">
+      <header class="flex items-start justify-between gap-4 pb-4">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-baseline gap-x-2.5">
+            <span class="font-medium break-all">{{ file.name }}</span>
+            <span class="text-sm text-muted-color">
+              {{ file.size === null ? 'Unknown size' : getSizeText(file.size, ' ') }}
+              · Modified {{ dateToText(file.modified_at, 'minute') }}
+            </span>
           </div>
-          <Button
-            text
+          <div class="mt-2 flex items-center gap-1.5 text-muted-color">
+            <span class="break-all text-sm">{{ file.path }}</span>
+            <LuiCopyableValue :value="file.path" variant="icon" label="Copy path" :icon-size="18" />
+          </div>
+        </div>
+        <LuiButton
+          variant="text"
+          severity="secondary"
+          class="icon-button"
+          aria-label="Close preview"
+          @click="emit('close')"
+        >
+          <template #icon><X :size="18" /></template>
+        </LuiButton>
+      </header>
+
+      <div
+        v-if="lock"
+        class="live-strip"
+        role="status"
+        title="Read-only until 3 minutes after the agent's last change to this file."
+      >
+        <Lock :size="14" class="shrink-0" />
+        <span class="truncate"
+          >{{ lock.label === 'an agent' ? 'An agent' : lock.label }} is working on this file</span
+        >
+      </div>
+      <div
+        v-else-if="changedOutsideAt"
+        class="live-strip"
+        role="status"
+        title="Someone may still be editing it. Saving here warns if the file changes again."
+      >
+        <Info :size="14" class="shrink-0" />
+        <span class="truncate">Changed outside Flow at {{ changedOutsideAt }}</span>
+      </div>
+
+      <div class="viewer-body" :class="{ 'opacity-60': lock }">
+        <LuiMessage v-if="gone && editBase" severity="warn"
+          >This file was moved or deleted</LuiMessage
+        >
+        <div v-if="editBase" class="edit-actions">
+          <LuiButton
+            variant="text"
+            size="small"
             severity="secondary"
-            class="icon-button"
-            aria-label="Close preview"
-            @click="emit('close')"
-          >
-            <template #icon><X :size="18" /></template>
-          </Button>
-        </header>
-
-        <div
-          v-if="lock"
-          class="live-strip"
-          role="status"
-          title="Read-only until 3 minutes after the agent's last change to this file."
-        >
-          <Lock :size="14" class="shrink-0" />
-          <span class="truncate"
-            >{{ lock.label === 'an agent' ? 'An agent' : lock.label }} is working on this file</span
-          >
+            label="Cancel"
+            :disabled="saving"
+            @click="discard"
+          />
+          <LuiButton
+            label="Save"
+            size="small"
+            :disabled="readOnly || conflict"
+            @click="save(false)"
+          />
         </div>
-        <div
-          v-else-if="changedOutsideAt"
-          class="live-strip"
-          role="status"
-          title="Someone may still be editing it. Saving here warns if the file changes again."
-        >
-          <Info :size="14" class="shrink-0" />
-          <span class="truncate">Changed outside Flow at {{ changedOutsideAt }}</span>
-        </div>
-
-        <div class="viewer-body" :class="{ 'opacity-60': lock }">
-          <Message v-if="gone && editBase" severity="warn">This file was moved or deleted</Message>
-          <div v-if="editBase" class="edit-actions">
-            <Button
-              text
-              size="small"
-              severity="secondary"
-              label="Cancel"
-              :disabled="saving"
-              @click="discard"
-            />
-            <Button
-              label="Save"
-              size="small"
-              :disabled="readOnly || conflict"
-              @click="save(false)"
-            />
-          </div>
-          <Message v-if="editBase && conflict && !gone && !lock" severity="warn" size="small">
+        <LuiMessage v-if="editBase && conflict && !gone && !lock" severity="warn" size="small">
+          <div>
             This file changed on disk after you started to edit it.
             <div class="mt-2 flex gap-2">
-              <Button label="Overwrite" size="small" :disabled="saving" @click="save(true)" />
-              <Button
+              <LuiButton label="Overwrite" size="small" :disabled="saving" @click="save(true)" />
+              <LuiButton
                 label="Reload"
                 size="small"
-                text
+                variant="text"
                 severity="secondary"
                 :disabled="saving"
                 @click="reload"
               />
             </div>
-          </Message>
-          <UiCodeEditor
-            v-if="editBase"
-            v-model="draft"
-            :readonly="readOnly"
-            :language="getPreviewLanguage(file.name) ?? null"
-            :aria-label="`Contents of ${file.name}`"
-            max-height="none"
-            class="flex-1 min-h-0 overflow-auto"
+          </div>
+        </LuiMessage>
+        <LuiCodeView
+          v-if="editBase"
+          v-model="draft"
+          :readonly="readOnly"
+          :language="getPreviewLanguage(file.name) ?? null"
+          :aria-label="`Contents of ${file.name}`"
+          max-height="none"
+          class="flex-1 min-h-0 overflow-auto"
+        />
+        <template v-else>
+          <div v-if="disk && !gone" class="edit-actions">
+            <LuiButton
+              variant="text"
+              size="small"
+              severity="secondary"
+              label="Edit"
+              :disabled="!!lock || loading"
+              @click="startEdit"
+            >
+              <template #icon><Pencil :size="14" /></template>
+            </LuiButton>
+          </div>
+          <div v-if="statusText" class="preview-state" role="status">{{ statusText }}</div>
+          <LumlPackagePreview
+            v-else-if="isArchive"
+            :key="file.path"
+            :file="file"
+            :refresh-key="refreshKey"
           />
-          <template v-else>
-            <div v-if="disk && !gone" class="edit-actions">
-              <Button
-                text
-                size="small"
-                severity="secondary"
-                label="Edit"
-                :disabled="!!lock || loading"
-                @click="startEdit"
-              >
-                <template #icon><Pencil :size="14" /></template>
-              </Button>
-            </div>
-            <div v-if="statusText" class="preview-state" role="status">{{ statusText }}</div>
-            <LumlPackagePreview
-              v-else-if="isArchive"
-              :key="file.path"
-              :file="file"
-              :refresh-key="refreshKey"
-            />
-            <FilePreview
-              v-else-if="fileType && file.size !== null"
-              :key="refreshKey"
-              class="shared-preview"
-              :file-name="file.name"
-              :file-size="file.size"
-              supports-partial-preview
-              :source="previewSource"
-            />
-            <pre v-else-if="disk" class="plain-text">{{ disk.text }}</pre>
-          </template>
-        </div>
+          <FilePreview
+            v-else-if="fileType && file.size !== null"
+            :key="refreshKey"
+            class="shared-preview"
+            :file-name="file.name"
+            :file-size="file.size"
+            supports-partial-preview
+            :source="previewSource"
+          />
+          <pre v-else-if="disk" class="plain-text">{{ disk.text }}</pre>
+        </template>
       </div>
-    </template>
-  </Card>
+    </div>
+  </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { FilePreview, getFileExtension, getFileType, getPreviewLanguage } from '@luml/attachments'
-import { Button, Card, Message, useToast } from 'primevue'
-import { Check, Copy, Info, Lock, Pencil, X } from '@lucide/vue'
+import { LuiButton, LuiCodeView, LuiCopyableValue, LuiMessage, useToast } from '@luml/lui'
+import { Info, Lock, Pencil, X } from '@lucide/vue'
 import { workspaceApi, WorkspaceRefusedError } from '@/api/slices/workspace/workspace.api'
 import type { WorkspaceFile, WorkspaceFileLock } from '@/api/slices/workspace/workspace.interface'
 import LumlPackagePreview from './LumlPackagePreview.vue'
-import UiCodeEditor from '@/components/ui/code-editor/UiCodeEditor.vue'
-import { useCopy } from '@/composables/useCopy'
 import { dateToText } from '@/helpers/date'
 import { getErrorMessage } from '@/helpers/errors'
 import { getSizeText } from '@/helpers/string'
@@ -161,7 +153,6 @@ const props = defineProps<{
 const emit = defineEmits<{ close: []; saved: []; reloaded: []; dirty: [changed: boolean] }>()
 const toast = useToast()
 const flow = useFlowStore()
-const { copy, copied } = useCopy(() => props.file.path)
 
 type FileText = Awaited<ReturnType<typeof workspaceApi.readText>>
 const disk = shallowRef<FileText>()

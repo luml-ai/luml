@@ -1,16 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { FilePreview } from '@luml/attachments'
+import { LuiCodeView } from '@luml/lui'
+import { EditorView } from '@codemirror/view'
 import { syntaxTree } from '@codemirror/language'
 import { workspaceApi, WorkspaceRefusedError } from '@/api/slices/workspace/workspace.api'
 import type { WorkspaceFile, WorkspaceFileLock } from '@/api/slices/workspace/workspace.interface'
-import UiCodeEditor from '@/components/ui/code-editor/UiCodeEditor.vue'
 import WorkspaceFileViewer from '@/components/workspace/WorkspaceFileViewer.vue'
 import { settle } from './fakes'
 
 const toast = vi.hoisted(() => ({ add: vi.fn() }))
-vi.mock('primevue', async (original) => ({
-  ...(await original<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (original) => ({
+  ...(await original<typeof import('@luml/lui')>()),
   useToast: () => toast,
 }))
 vi.mock('@/store/flow', () => ({
@@ -47,7 +48,15 @@ async function click(name: string) {
   await found.trigger('click')
   await settle()
 }
-const editor = () => viewer.getComponent(UiCodeEditor)
+const editor = () => viewer.getComponent(LuiCodeView)
+async function editorView(): Promise<EditorView> {
+  const view = await vi.waitFor(() =>
+    EditorView.findFromDOM(editor().get<HTMLElement>('.cm-content').element),
+  )
+  if (!view) throw new Error('Editor view was not mounted')
+  return view
+}
+
 async function edit() {
   await click('Edit')
   editor().vm.$emit('update:modelValue', 'my draft')
@@ -69,6 +78,16 @@ afterEach(() => {
 })
 
 describe('workspace file previews', () => {
+  it('copies the complete file path and acknowledges success', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+    await open()
+    await viewer.get('[aria-label="Copy path"]').trigger('click')
+    await settle()
+    expect(writeText).toHaveBeenCalledWith(file().path)
+    expect(viewer.find('[aria-label="Copied"]').exists()).toBe(true)
+  })
+
   it('shows the size limit for large table and unknown files without requesting their contents', async () => {
     const fetch = vi.fn()
     vi.stubGlobal('fetch', fetch)
@@ -190,10 +209,8 @@ describe('workspace text editing', () => {
     vi.mocked(workspaceApi.readText).mockResolvedValue({ ...original, text: '{"nested": true}' })
     await open(file('config.json'))
     await click('Edit')
-    await vi.waitFor(() => {
-      const handle = editor().vm.editor
-      expect(handle && syntaxTree(handle.view.state).topNode.name).toBe('JsonText')
-    })
+    const view = await editorView()
+    expect(syntaxTree(view.state).topNode.name).toBe('JsonText')
   })
 
   it('compares revisions on refresh and overwrites only after explicit confirmation', async () => {
@@ -245,7 +262,7 @@ describe('workspace text editing', () => {
       await settle()
       expect(editor().props('modelValue')).toBe('my draft')
       await click('Reload')
-      expect(viewer.findComponent(UiCodeEditor).exists()).toBe(false)
+      expect(viewer.findComponent(LuiCodeView).exists()).toBe(false)
       expect(viewer.text()).toContain('No preview for this file type')
       expect(viewer.emitted('dirty')).toEqual([[true], [false]])
     },
@@ -273,8 +290,8 @@ describe('workspace text editing', () => {
       vi.mocked(workspaceApi.readText).mockResolvedValue({ ...original, text })
       await open()
       await click('Edit')
-      await vi.waitFor(() => expect(editor().vm.editor).toBeTruthy())
-      editor().vm.editor!.view.dispatch({ changes: { from: 1, to: 2, insert: 'N' } })
+      const view = await editorView()
+      view.dispatch({ changes: { from: 1, to: 2, insert: 'N' } })
       await click('Save')
       expect(workspaceApi.writeText).toHaveBeenCalledWith(
         file().path,
@@ -352,6 +369,6 @@ describe('workspace text editing', () => {
     viewer.vm.discard()
     await flushPromises()
     expect(viewer.text()).toContain('This file was moved or deleted')
-    expect(viewer.findComponent(UiCodeEditor).exists()).toBe(false)
+    expect(viewer.findComponent(LuiCodeView).exists()).toBe(false)
   })
 })

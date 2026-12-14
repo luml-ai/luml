@@ -2,8 +2,6 @@ import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import OverviewView from '../OverviewView.vue'
 
-const harness = vi.hoisted(() => ({ toastAdd: vi.fn() }))
-
 vi.mock('@/store/experiment', () => ({
   useExperimentStore: () => ({
     experiment: {
@@ -15,11 +13,6 @@ vi.mock('@/store/experiment', () => ({
       group_id: 'group-1',
     },
   }),
-}))
-vi.mock('primevue', () => ({
-  useToast: () => ({ add: harness.toastAdd }),
-  Card: { template: '<div><slot name="content" /></div>' },
-  Tag: { template: '<span><slot /></span>' },
 }))
 vi.mock('@/components/upload/UploadButton.vue', () => ({ default: { render: () => null } }))
 vi.mock('@/table-cards/ParametersCard.vue', () => ({ default: { render: () => null } }))
@@ -41,6 +34,6 @@ describe('OverviewView experiment ID', () => {
     await button.trigger('click')
 
     expect(writeText).toHaveBeenCalledExactlyOnceWith('01a2318500000000000000000000609a')
-    expect(harness.toastAdd).toHaveBeenCalledOnce()
+    expect(button.attributes('aria-label')).toBe('Experiment ID copied to clipboard')
   })
 })

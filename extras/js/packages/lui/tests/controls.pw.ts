@@ -148,3 +148,22 @@ test('rejects invalid picker input and allows reselecting a removed file', async
     await page.getByRole('button', { name: 'Remove file' }).click()
   }
 })
+
+test('virtualizes grouped options, pages at the end and filters the loaded choices', async ({
+  page,
+}) => {
+  await page.goto('/tests/select.html')
+  const select = page.getByRole('combobox')
+  await select.focus()
+  await expect(page.getByText('Group 0')).toBeVisible()
+  await expect(page.getByRole('option', { name: 'Option 0', exact: true })).toBeVisible()
+  await expect(page.getByText('Option 39')).toHaveCount(0)
+  await page.getByRole('listbox').evaluate((el) => (el.scrollTop = el.scrollHeight))
+  await expect(page.getByText('Group 40')).toBeAttached()
+  await select.fill('Option 51')
+  await expect(page.getByRole('option')).toHaveText(['Option 51'])
+  await select.press('ArrowDown')
+  await select.press('Enter')
+  await expect(select).toHaveValue('Option 51')
+  await expect(page.getByRole('listbox')).toBeHidden()
+})

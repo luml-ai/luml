@@ -1,58 +1,49 @@
 <template>
-  <Dialog
+  <LuiDialog
     v-model:visible="visible"
     header="CREATE NEW NOTEBOOK"
-    modal
     dismissable-mask
-    :draggable="false"
-    :pt="DIALOG_PT"
-    @update:visible="onVisibleChange"
+    class="w-[600px]! rounded-lg!"
+    @hide="resetForm()"
   >
-    <Form
-      id="create-flow-form"
-      :resolver="resolver"
-      :initial-values="initialValues"
-      :validate-on-value-update="submitAttempted"
-      @submit="submit"
-    >
-      <FormField v-slot="$field" name="name">
-        <label for="name" class="inline-block mb-2 required">Name</label>
-        <InputGroup>
-          <InputText
-            v-model="initialValues.name"
-            id="name"
-            fluid
-            placeholder="Name your notebook"
-          />
-          <InputGroupAddon>{{ FLOW_FILE_EXTENSION }}</InputGroupAddon>
-        </InputGroup>
-        <Message v-if="$field?.invalid" severity="error" size="small" variant="simple">
-          {{ $field.error?.message }}
-        </Message>
-      </FormField>
-    </Form>
+    <form id="create-flow-form" @submit="submit">
+      <label for="name" class="inline-block mb-2 required">Name</label>
+      <LuiInput
+        v-model="name"
+        id="name"
+        class="pr-0!"
+        fluid
+        placeholder="Name your notebook"
+        :invalid="!!errors.name"
+        :aria-describedby="errors.name ? 'name-error' : undefined"
+      >
+        <template #suffix>
+          <span class="extension">{{ FLOW_FILE_EXTENSION }}</span>
+        </template>
+      </LuiInput>
+      <LuiMessage v-if="errors.name" id="name-error" severity="error" size="small" variant="simple">
+        {{ errors.name }}
+      </LuiMessage>
+    </form>
     <template #footer>
-      <Button
+      <LuiButton
         type="submit"
         label="Create notebook"
-        :loading="loading"
-        :disabled="!initialValues.name || loading"
+        :loading="isSubmitting"
+        :disabled="!name"
         form="create-flow-form"
         fluid
         rounded
       />
     </template>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
-import type { DialogPassThroughOptions } from 'primevue'
-import { Button, Dialog, InputGroup, InputGroupAddon, InputText, Message } from 'primevue'
+import { LuiButton, LuiDialog, LuiInput, LuiMessage, useToast } from '@luml/lui'
 import { ref } from 'vue'
-import { Form, FormField, type FormSubmitEvent } from '@primevue/forms'
-import { zodResolver } from '@primevue/forms/resolvers/zod'
+import { useForm } from 'vee-validate'
 import z from 'zod'
-import { useToast } from 'primevue/usetoast'
 import { errorToast, successToast } from '@/toasts'
 import { FLOW_FILE_EXTENSION } from '@/components/workspace/workspace.const'
 import { useWorkspaceStore } from '@/store/workspace'
@@ -66,28 +57,13 @@ const props = withDefaults(defineProps<Props>(), {
   existingNames: () => [],
 })
 
-const DIALOG_PT: DialogPassThroughOptions = {
-  root: {
-    class: 'w-[600px] rounded-lg!',
-  },
-  header: {
-    class: 'text-xl uppercase',
-  },
-  content: {
-    class: 'pb-7',
-  },
-}
-
 const toast = useToast()
-
 const workspaceStore = useWorkspaceStore()
+const visible = ref(false)
 
-const initialValues = ref({
-  name: '',
-})
-
-const resolver: ReturnType<typeof zodResolver> = zodResolver(
-  z.object({
+const { defineField, errors, handleSubmit, isSubmitting, resetForm, submitCount } = useForm({
+  initialValues: { name: '' },
+  validationSchema: z.object({
     name: z
       .string()
       .min(1, { message: NAME_REQUIRED_MESSAGE })
@@ -100,54 +76,35 @@ const resolver: ReturnType<typeof zodResolver> = zodResolver(
           })
         }
       }),
-  }) as never,
-)
+  }),
+})
+const [name] = defineField('name', () => ({ validateOnModelUpdate: submitCount.value > 0 }))
 
-const visible = ref(false)
-
-const loading = ref(false)
-
-const submitAttempted = ref(false)
-
-function open() {
+function open(): void {
   visible.value = true
 }
 
 defineExpose({ open })
 
-function onVisibleChange(visible: boolean) {
-  if (visible) return
-  resetForm()
-}
-
-function resetForm() {
-  initialValues.value = {
-    name: '',
-  }
-  submitAttempted.value = false
-}
-
-function submit(event: FormSubmitEvent) {
-  submitAttempted.value = true
-  if (!event.valid) return
-
-  const values = event.values as typeof initialValues.value
-  createFlow(`${values.name}${FLOW_FILE_EXTENSION}`)
-}
-
-async function createFlow(name: string) {
-  loading.value = true
+const submit = handleSubmit(async (values) => {
   try {
-    await workspaceStore.createFlow(name)
-    resetForm()
+    await workspaceStore.createFlow(`${values.name}${FLOW_FILE_EXTENSION}`)
     visible.value = false
     toast.add(successToast('Notebook created successfully'))
   } catch (error) {
     toast.add(errorToast(error))
-  } finally {
-    loading.value = false
   }
-}
+})
 </script>
 
-<style scoped></style>
+<style scoped>
+.extension {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  margin-block: calc(-1 * var(--p-inputtext-padding-y));
+  padding-inline: var(--p-inputgroup-addon-padding);
+  color: var(--p-inputgroup-addon-color);
+  border-left: 1px solid var(--p-inputgroup-addon-border-color);
+}
+</style>

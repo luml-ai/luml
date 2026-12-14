@@ -73,7 +73,7 @@ describe('the Agents panel', () => {
     expect(wrapper.text()).toContain('not set up')
     expect(wrapper.text()).toContain('lumlflow guide')
 
-    await wrapper.get('input[type="checkbox"]').setValue(true)
+    await wrapper.get('[role="checkbox"]').trigger('click')
     await panelButton(wrapper, 'Set up').trigger('click')
     await nextTick()
 
@@ -123,7 +123,7 @@ describe('the Agents panel', () => {
       },
     })
 
-    expect(wrapper.findAll('input[type="checkbox"]')).toHaveLength(0)
+    expect(wrapper.findAll('[role="checkbox"]')).toHaveLength(0)
     expect(wrapper.text()).toContain('the config does not parse')
     expect(wrapper.text()).toContain('Settings > Tools > AI Assistant > MCP')
     expect(wrapper.text()).toContain('mcpServers')

@@ -1,46 +1,38 @@
 <template>
-  <template v-if="summary">
-    <button type="button" class="summary" aria-haspopup="dialog" @click="popover?.toggle($event)">
-      {{ summary }}
-    </button>
-    <Popover ref="popover" :pt="POPOVER_PT">
-      <ul class="open-flows">
-        <li v-for="row in rows" :key="row.path">
-          <RouterLink
-            :to="{ name: ROUTE_NAMES.WORKSPACE_FLOW, query: { directory: row.path } }"
-            class="open-flow"
-          >
-            <FlowStateMarker
-              :kernel="row.kernel"
-              :label="row.active_runs"
-              :agents="row.leased_sessions"
-              :last-activity="row.last_activity"
-            />
-            <span class="open-flow-name">{{ row.name }}</span>
-            <span v-if="row.directory" class="open-flow-directory">{{ row.directory }}</span>
-          </RouterLink>
-        </li>
-      </ul>
-    </Popover>
-  </template>
+  <LuiPopover v-if="summary" class="[--p-popover-content-padding:0.5rem]">
+    <template #trigger>
+      <button type="button" class="summary">{{ summary }}</button>
+    </template>
+    <ul class="open-flows">
+      <li v-for="row in rows" :key="row.path">
+        <RouterLink
+          :to="{ name: ROUTE_NAMES.WORKSPACE_FLOW, query: { directory: row.path } }"
+          class="open-flow"
+        >
+          <FlowStateMarker
+            :kernel="row.kernel"
+            :label="row.active_runs"
+            :agents="row.leased_sessions"
+            :last-activity="row.last_activity"
+          />
+          <span class="open-flow-name">{{ row.name }}</span>
+          <span v-if="row.directory" class="open-flow-directory">{{ row.directory }}</span>
+        </RouterLink>
+      </li>
+    </ul>
+  </LuiPopover>
 </template>
 
 <script setup lang="ts">
 import type { OpenFlow } from '@/api/slices/workspace/workspace.interface'
-import type { PopoverPassThroughOptions } from 'primevue'
-import { Popover } from 'primevue'
-import { computed, useTemplateRef } from 'vue'
+import { LuiPopover } from '@luml/lui'
+import { computed } from 'vue'
 import { useWorkspaceStore } from '@/store/workspace'
 import { baseName, parentDirectory } from '@/helpers/path'
 import { ROUTE_NAMES } from '@/router/router.const'
 import FlowStateMarker from '@/components/workspace/FlowStateMarker.vue'
 
-const POPOVER_PT: PopoverPassThroughOptions = {
-  content: { class: 'p-2' },
-}
-
 const workspaceStore = useWorkspaceStore()
-const popover = useTemplateRef<InstanceType<typeof Popover>>('popover')
 
 const summary = computed(() => {
   const totals = workspaceStore.openFlowsTotals

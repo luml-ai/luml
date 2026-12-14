@@ -4,18 +4,17 @@
     :path="path"
     @navigate="router.push({ name: ROUTE_NAMES.WORKSPACES, query: { directory: $event } })"
   />
-  <!-- Message draws its border as an outline outside its box; main clips anything past its edges. -->
-  <Message severity="info" class="mx-(--p-message-border-width) mb-4"
-    >Read-only experiment from {{ baseName(path) }}</Message
+  <LuiMessage severity="info" role="status" class="archive-notice mb-4"
+    >Read-only experiment from {{ baseName(path) }}</LuiMessage
   >
-  <Message v-if="changed" severity="warn" class="mx-(--p-message-border-width)">
+  <LuiMessage v-if="changed" severity="warn" class="archive-notice">
     <div class="flex items-center gap-4">
       <span>This archive has changed since it was opened.</span>
-      <Button label="Reload" size="small" @click="reloads++" />
+      <LuiButton label="Reload" size="small" @click="reloads++" />
     </div>
-  </Message>
+  </LuiMessage>
   <p v-else-if="error" role="alert">{{ error }}</p>
-  <Skeleton v-else-if="!archive" height="16rem" />
+  <LuiSkeleton v-else-if="!archive" height="16rem" />
   <template v-else>
     <h1 class="text-2xl font-medium mb-3">{{ name }}</h1>
     <DetailsTabs v-model="tab" class="mb-4" />
@@ -23,16 +22,14 @@
       <ParametersCard :parameters="parameters" />
       <div>
         <h3 class="text-lg mb-4">About this experiment</h3>
-        <Card>
-          <template #content>
-            <dl class="grid grid-cols-[auto_1fr] gap-4">
-              <template v-for="(value, field) in metadata" :key="field">
-                <dt>{{ field }}</dt>
-                <dd>{{ value }}</dd>
-              </template>
-            </dl>
-          </template>
-        </Card>
+        <div class="flow-card">
+          <dl class="grid grid-cols-[auto_1fr] gap-4">
+            <template v-for="(value, field) in metadata" :key="field">
+              <dt>{{ field }}</dt>
+              <dd>{{ value }}</dd>
+            </template>
+          </dl>
+        </div>
       </div>
     </div>
     <template v-else-if="tab === 'Metrics'">
@@ -77,7 +74,7 @@
 <script setup lang="ts">
 import { computed, markRaw, onUnmounted, provide, ref, shallowRef, toRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Button, Card, Message, Skeleton } from 'primevue'
+import { LuiButton, LuiMessage, LuiSkeleton } from '@luml/lui'
 import {
   DynamicMetrics,
   MarkdownRendererKey,
@@ -223,3 +220,12 @@ watch(
   { immediate: true },
 )
 </script>
+
+<style scoped>
+.archive-notice {
+  margin-inline: var(--p-message-border-width);
+  padding: 0.5rem 0.75rem;
+  border: none;
+  outline: var(--p-message-border-width) solid var(--message-border);
+}
+</style>

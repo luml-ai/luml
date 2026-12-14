@@ -54,6 +54,13 @@ it('collapses the previous accordion section in single mode and allows closing a
   expect(b.attributes('aria-expanded')).toBe('false')
 })
 
+it('applies small sizing to the tab triggers only when requested', async () => {
+  const view = mount(LuiTabs, { props: { items: [{ label: 'Code', value: 'code' }] } })
+  expect(view.get('[role="tab"]').classes()).not.toContain('small')
+  await view.setProps({ size: 'small' })
+  expect(view.get('[role="tab"]').classes()).toContain('small')
+})
+
 it('supports panel-free route tabs and honors a numeric zero selection', () => {
   const view = mount(LuiTabs, {
     props: {

@@ -1,24 +1,36 @@
 <template>
   <div class="zoom" :class="`zoom-${align}`">
-    <Button variant="text" severity="secondary" size="small" class="p-0!" @click="emit('zoomOut')">
+    <LuiButton
+      variant="text"
+      severity="secondary"
+      size="small"
+      class="p-0!"
+      @click="emit('zoomOut')"
+    >
       <template #icon>
         <ZoomOut :size="14" />
       </template>
-    </Button>
+    </LuiButton>
     <div class="zoom-value">
       <input v-model="modelValue" type="number" class="zoom-input" @input="changeZoom" />
       <span>%</span>
     </div>
-    <Button variant="text" severity="secondary" size="small" class="p-0!" @click="emit('zoomIn')">
+    <LuiButton
+      variant="text"
+      severity="secondary"
+      size="small"
+      class="p-0!"
+      @click="emit('zoomIn')"
+    >
       <template #icon>
         <ZoomIn :size="14" />
       </template>
-    </Button>
+    </LuiButton>
   </div>
 </template>
 
 <script setup lang="ts">
-import { Button } from 'primevue'
+import { LuiButton } from '@luml/lui'
 import { ZoomIn, ZoomOut } from '@lucide/vue'
 
 interface Emits {

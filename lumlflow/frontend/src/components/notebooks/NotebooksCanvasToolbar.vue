@@ -8,31 +8,35 @@
       @zoom-change="(value) => emit('zoomChange', value)"
     />
     <div class="pointers">
-      <Button
+      <LuiButton
         class="pointer-button"
         variant="text"
         :severity="cursorMode === 'hand' ? 'primary' : 'secondary'"
+        aria-label="Pan canvas"
+        :aria-pressed="cursorMode === 'hand'"
         size="small"
         @click="cursorMode = 'hand'"
       >
         <template #icon>
           <Pointer :size="14" />
         </template>
-      </Button>
-      <Button
+      </LuiButton>
+      <LuiButton
         class="pointer-button"
         variant="text"
         :severity="cursorMode === 'pointer' ? 'primary' : 'secondary'"
+        aria-label="Select cells"
+        :aria-pressed="cursorMode === 'pointer'"
         size="small"
         @click="cursorMode = 'pointer'"
       >
         <template #icon>
           <MousePointer2 :size="14" />
         </template>
-      </Button>
+      </LuiButton>
     </div>
     <span v-tooltip.left="'Reset layout'" class="flex">
-      <Button
+      <LuiButton
         class="pointer-button"
         variant="text"
         severity="secondary"
@@ -44,7 +48,7 @@
         <template #icon>
           <LayoutGrid :size="14" />
         </template>
-      </Button>
+      </LuiButton>
     </span>
   </div>
 </template>
@@ -56,7 +60,7 @@ import type {
 } from '@/components/notebooks/notebooks.interface'
 import { computed, ref, watch } from 'vue'
 import { useVueFlow } from '@vue-flow/core'
-import { Button } from 'primevue'
+import { LuiButton } from '@luml/lui'
 import { LayoutGrid, Pointer, MousePointer2 } from '@lucide/vue'
 import UiZoom from '@/components/ui/UiZoom.vue'
 

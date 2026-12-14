@@ -73,7 +73,7 @@ When the work is done, no package in the repository depends on `primevue` or any
 - [x] Move the attachments and experiments packages to lui
   Both packages and their demo apps use only lui, the platform and Flow mount lui's hosts, and the screenshot comparisons pass.
 - [x] Move the monitoring UI to lui
-- [ ] Move the Flow frontend to lui
+- [x] Move the Flow frontend to lui
 - [ ] Move the platform's shared UI and app shell to lui
   The platform's shared components, its layout, navigation and global registration use lui.
 - [ ] Move the platform's organization, orbit and user screens to lui

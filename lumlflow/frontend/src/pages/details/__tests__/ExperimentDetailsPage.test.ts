@@ -31,9 +31,9 @@ vi.mock('@/hooks/useExperimentProvider', async () => {
     }),
   }
 })
-vi.mock('primevue', () => ({
+vi.mock('@luml/lui', async (original) => ({
+  ...(await original<typeof import('@luml/lui')>()),
   useToast: () => ({ add: harness.toastAdd }),
-  Skeleton: { render: () => null },
 }))
 vi.mock('@luml/experiments', () => ({
   useEvalsStore: () => ({ resetProvider: vi.fn() }),

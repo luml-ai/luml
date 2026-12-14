@@ -7,6 +7,7 @@ import {
   ComboboxAnchor,
   ComboboxInput,
   ComboboxTrigger,
+  ComboboxVirtualizer,
   ComboboxContent,
   ComboboxPortal,
   ComboboxEmpty,
@@ -31,15 +32,25 @@ const props = defineProps<
     editable?: boolean
     clearable?: boolean
     loading?: boolean
+    itemSize?: number
+    openOnFocus?: boolean
+    hideEmpty?: boolean
   }
 >()
 const model = defineModel<Value | Value[] | null>()
-const emit = defineEmits<{ search: [query: string]; hide: [] }>()
+const emit = defineEmits<{ search: [query: string]; hide: []; loadMore: [] }>()
 const open = ref(false)
 const query = ref('')
+const byValue = computed(() => new Map(props.options.map((option) => [option.value, option])))
 const groups = computed(() => {
   const result = new Map<string, Choice[]>()
   for (const option of props.options) {
+    if (
+      props.itemSize &&
+      props.searchable &&
+      !option.label.toLowerCase().includes(query.value.toLowerCase())
+    )
+      continue
     const key = option.group ?? ''
     const items = result.get(key)
     if (items) items.push(option)
@@ -47,9 +58,23 @@ const groups = computed(() => {
   }
   return result
 })
+const virtualOptions = computed(() => {
+  const values: (Value | { group: string })[] = []
+  for (const [group, options] of groups.value) {
+    if (group) values.push({ group })
+    for (const option of options) values.push(option.value)
+  }
+  return values
+})
+function onScroll(event: Event): void {
+  const viewport = event.currentTarget as HTMLElement
+  if (!props.loading && viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 1) {
+    emit('loadMore')
+  }
+}
 const selected = computed(() => (Array.isArray(model.value) ? model.value : []))
 function label(value: Value): string {
-  return props.options.find((option) => option.value === value)?.label ?? String(value)
+  return byValue.value.get(value)?.label ?? String(value)
 }
 const display = computed(() => {
   if (open.value && props.searchable && !props.editable) return query.value
@@ -71,6 +96,7 @@ function search(event: Event): void {
     :max="selectionLimit"
     :name="name"
     open-on-click
+    :open-on-focus="openOnFocus"
     :ignore-filter="editable && !searchable"
     :reset-search-term-on-select="false"
     :reset-search-term-on-blur="false"
@@ -126,29 +152,59 @@ function search(event: Event): void {
       </button>
       <LoaderCircle v-if="loading" class="lui-spin" size="1em" aria-label="Loading" />
       <ComboboxTrigger class="lui-action" aria-label="Show options" :disabled="disabled"
-        ><ChevronDown size="1em"
-      /></ComboboxTrigger>
+        ><slot name="trigger-icon"><ChevronDown size="1em" /></slot
+      ></ComboboxTrigger>
     </ComboboxAnchor>
     <ComboboxPortal>
-      <ComboboxContent class="lui-options" position="popper" :side-offset="4">
+      <ComboboxContent
+        v-if="!hideEmpty || groups.size"
+        class="lui-options"
+        position="popper"
+        :side-offset="4"
+        @scroll="onScroll"
+      >
         <slot name="header" />
-        <ComboboxEmpty class="option"
+        <ComboboxEmpty v-if="!itemSize || !virtualOptions.length" class="option"
           ><slot name="empty">{{ loading ? 'Loading' : 'No results' }}</slot></ComboboxEmpty
         >
-        <ComboboxGroup v-for="[group, items] in groups" :key="group">
-          <ComboboxLabel v-if="group" class="group">{{ group }}</ComboboxLabel>
+        <ComboboxVirtualizer
+          v-if="itemSize"
+          v-slot="{ option }"
+          :options="virtualOptions"
+          :estimate-size="itemSize"
+          :overscan="3"
+        >
+          <div v-if="typeof option === 'object'" class="group" :style="{ height: itemSize + 'px' }">
+            {{ option.group }}
+          </div>
           <ComboboxItem
-            v-for="option in items"
-            :key="option.value"
+            v-else
             class="option"
-            :value="option.value"
-            :text-value="option.label"
-            :disabled="option.disabled"
+            :value="option"
+            :text-value="label(option)"
+            :disabled="byValue.get(option)?.disabled"
+            :style="{ width: '100%', height: itemSize + 'px' }"
           >
-            <slot name="option" :option="option">{{ option.label }}</slot>
+            <slot name="option" :option="byValue.get(option)!">{{ label(option) }}</slot>
             <ComboboxItemIndicator><Check size="1em" /></ComboboxItemIndicator>
           </ComboboxItem>
-        </ComboboxGroup>
+        </ComboboxVirtualizer>
+        <template v-else>
+          <ComboboxGroup v-for="[group, items] in groups" :key="group">
+            <ComboboxLabel v-if="group" class="group">{{ group }}</ComboboxLabel>
+            <ComboboxItem
+              v-for="option in items"
+              :key="option.value"
+              class="option"
+              :value="option.value"
+              :text-value="option.label"
+              :disabled="option.disabled"
+            >
+              <slot name="option" :option="option">{{ option.label }}</slot>
+              <ComboboxItemIndicator><Check size="1em" /></ComboboxItemIndicator>
+            </ComboboxItem>
+          </ComboboxGroup>
+        </template>
         <slot name="footer" />
       </ComboboxContent>
     </ComboboxPortal>
@@ -173,6 +229,9 @@ function search(event: Event): void {
 input[readonly] {
   cursor: pointer;
 }
+:global(.lui-options > [data-reka-virtualizer]) {
+  flex: none;
+}
 :global(.lui-options) {
   z-index: 1000;
   box-sizing: border-box;
@@ -188,6 +247,7 @@ input[readonly] {
 }
 .option,
 .group {
+  box-sizing: border-box;
   padding: 0.5rem 0.75rem;
 }
 .group {

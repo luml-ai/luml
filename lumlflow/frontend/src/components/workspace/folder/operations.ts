@@ -1,14 +1,9 @@
 import { WorkspaceRefusedError } from '@/api/slices/workspace/workspace.api'
-import type { ConfirmationOptions } from 'primevue/confirmationoptions'
+import type { ConfirmationOptions } from '@luml/lui'
 import { deleteFlowConfirmOptions } from '@/confirm/confirm'
 import type { IWorkspaceFolderItem } from './interface'
 
 export const FILE_PATH_NOTE = 'Cells that read this file by path are not updated.'
-export const ENTRY_DIALOG_PT = {
-  root: { class: 'w-[600px] max-w-[95vw] rounded-lg!' },
-  header: { class: 'text-xl uppercase' },
-  content: { class: 'pb-7' },
-}
 
 export function invalidName(name: string) {
   if (name === '') return 'Name is required'
