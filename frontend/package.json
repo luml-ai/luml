@@ -30,6 +30,7 @@
     "@luml/attachments": "*",
     "@luml/design-tokens": "*",
     "@luml/experiments": "*",
+    "@luml/lui": "*",
     "@primevue/forms": "^4.3.9",
     "@primevue/themes": "^4.3.9",
     "@scalar/api-reference": "^1.76.0",

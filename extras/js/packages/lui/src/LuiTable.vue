@@ -412,7 +412,12 @@ watch([() => props.columns, () => props.rows.length, () => props.groupBy], () =>
           <tr aria-hidden="true" :style="{ height: top + 'px' }" />
         </tbody>
         <tbody v-for="item in visibleGroups" :key="item.index" :class="{ striped: item.index % 2 }">
-          <tr v-for="(row, offset) in groups[item.index]" :key="row.id" class="data">
+          <tr
+            v-for="(row, offset) in groups[item.index]"
+            :key="row.id"
+            class="data"
+            :data-index="row.index"
+          >
             <template v-for="({ column, index }, i) in visible" :key="column.key">
               <td v-if="i === pinnedCount && left" aria-hidden="true" />
               <td

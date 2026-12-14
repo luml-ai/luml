@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Table, tableFromArrays, tableToIPC } from 'apache-arrow'
 import { Form } from '@primevue/forms'
 import { ProgressBar } from 'primevue'
+import { stubVirtualViewport } from '../../../extras/js/tests/virtualViewport'
 import { workspaceApi } from '@/api/slices/workspace/workspace.api'
 import type { ArchiveInspection } from '@/api/slices/workspace/workspace.interface'
 import { apiService } from '@/api/api.service'
@@ -50,6 +51,7 @@ async function open(inspection?: ArchiveInspection) {
   await flushPromises()
 }
 beforeEach(() => {
+  stubVirtualViewport()
   vi.stubGlobal('Blob', NodeBlob)
   localStorage.setItem('lumlflow.flow.token', 'fixture')
 })

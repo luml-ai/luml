@@ -7,7 +7,7 @@ import { dependencies, peerDependencies } from './package.json'
 
 const externals = [...Object.keys(peerDependencies), ...Object.keys(dependencies)]
 
-const bundledForBrowser = new Set(['@lucide/vue'])
+const bundledForBrowser = new Set(['@lucide/vue', 'zod'])
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
@@ -27,7 +27,6 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: {
         '@': fileURLToPath(new URL('./src', import.meta.url)),
-        '@luml/lui': fileURLToPath(new URL('../lui/src/index.ts', import.meta.url)),
       },
     },
     build: {
@@ -45,11 +44,10 @@ export default defineConfig(({ mode }) => {
         output: {
           globals: {
             vue: 'Vue',
-            primevue: 'PrimeVue',
+            '@luml/lui': 'Lui',
+            'vee-validate': 'VeeValidate',
             pinia: 'Pinia',
             arquero: 'aq',
-            dompurify: 'DOMPurify',
-            marked: 'marked',
             '@vueuse/core': 'VueUse',
             'js-yaml': 'jsyaml',
             jszip: 'JSZip',

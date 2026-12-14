@@ -9,6 +9,8 @@ import { Message } from 'primevue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import { useAnnotationsStore, type ExperimentSnapshotModelSource } from '@luml/experiments'
+import { LuiServices } from '@luml/lui'
+import { stubVirtualViewport } from '../../../extras/js/tests/virtualViewport'
 import { workspaceApi } from '@/api/slices/workspace/workspace.api'
 import { api } from '@/api/client'
 import ArchiveExperimentPage from '@/pages/workspaces/ArchiveExperimentPage.vue'
@@ -66,6 +68,7 @@ let reads: { name: string; range: string | null }[] = []
 let page: VueWrapper
 let router: Router
 beforeEach(() => {
+  stubVirtualViewport()
   archive = generation1
   reads = []
   vi.spyOn(api, 'post').mockResolvedValue({ data: { signature: 'scoped', expires: 1234 } })
@@ -95,7 +98,7 @@ function open(file = path) {
   page = mount(ArchiveExperimentPage, {
     props: { path: file },
     global: {
-      plugins: [router, createPinia(), ToastService, ConfirmationService],
+      plugins: [router, createPinia(), LuiServices, ToastService, ConfirmationService],
       stubs: { DynamicMetricsItem: true },
     },
   })

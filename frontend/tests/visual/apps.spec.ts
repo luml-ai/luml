@@ -127,6 +127,27 @@ test.describe('Flow', () => {
       await page.getByRole('tab', { name: 'Traces' }).click()
       await expect(page.getByText('trace-1')).toBeVisible()
       await expect(page).toHaveScreenshot('experiments-traces.png')
+
+      await page.getByRole('button', { name: 'Edit columns' }).click()
+      await page.getByRole('switch', { name: 'state' }).click()
+      await page.getByRole('button', { name: 'Apply' }).click()
+      await expect(page.getByRole('columnheader', { name: 'state' })).toHaveCount(0)
+
+      await page.getByRole('button', { name: 'Filters' }).click()
+      const filters = page.getByRole('dialog', { name: 'Filters' })
+      await filters.getByRole('button', { name: 'Apply' }).click()
+      const field = filters.getByRole('combobox', { name: 'Field' })
+      await expect(field).toHaveAttribute('aria-invalid', 'true')
+      await field.click()
+      await page.getByRole('option', { name: 'span_count' }).click()
+      await filters.getByRole('combobox', { name: 'Operator' }).click()
+      await page.getByRole('option', { name: '>', exact: true }).click()
+      await filters.getByPlaceholder('Put value').fill('1')
+      await filters.getByRole('button', { name: 'Apply' }).click()
+      await expect(page.getByText('No traces found...')).toBeVisible()
+      await page.getByRole('button', { name: 'Filters' }).click()
+      await filters.getByRole('button', { name: 'Clear all' }).click()
+      await expect(page.getByText('trace-1')).toBeVisible()
     })
 
     test('evals', async ({ page }) => {

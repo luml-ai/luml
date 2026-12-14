@@ -70,7 +70,7 @@ When the work is done, no package in the repository depends on `primevue` or any
   lui has dialog, drawer, popover, menu, context menu, split button, tabs, accordion, stepper, breadcrumb, paginator, splitter, tree and virtual list, and the toast, confirm and tooltip services. The gallery page shows each one.
 - [x] Move shared app components into lui
   lui has the column picker, value view, code view, tags input and copyable value listed in Proposals, shown in the gallery page. The apps still use their own copies until their migration task replaces them.
-- [ ] Move the attachments and experiments packages to lui
+- [x] Move the attachments and experiments packages to lui
   Both packages and their demo apps use only lui, the platform and Flow mount lui's hosts, and the screenshot comparisons pass.
 - [ ] Move the monitoring UI to lui
 - [ ] Move the Flow frontend to lui

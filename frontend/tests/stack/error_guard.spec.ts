@@ -135,6 +135,17 @@ test.describe('the error guard', () => {
     expect(await guard.problems(true)).toBeNull()
   })
 
+  test('lui error toasts are reported while success messages stay quiet', async () => {
+    await page.evaluate(() => {
+      document.body.innerHTML = `
+        <li class="lui-toast" data-severity="success">Saved</li>
+        <li class="lui-toast" data-severity="error">Read failed</li>`
+    })
+    expect(await guard.problems()).toBe(
+      ['1 unexpected error(s) in the browser:', `  toast: Read failed ${APP}/app`].join('\n'),
+    )
+  })
+
   test('a toast that becomes an error toast by its class alone is reported', async () => {
     await page.evaluate((toastClass) => {
       const toast = document.createElement('div')
@@ -156,11 +167,11 @@ test.describe('the error guard', () => {
         <div data-testid="metric-chart" data-metric-key="train/loss">
           <svg data-testid="chart-error"></svg>
         </div>
-        <div data-testid="experiment-status-notice" class="p-message p-message-error">
+        <div data-testid="experiment-status-notice" class="lui-message" data-severity="error">
           Read failed
         </div>
-        <div data-testid="experiment-status-notice" class="p-message p-message-warn">Skipped</div>
-        <div data-testid="experiment-status-notice" class="p-message p-message-info">Full</div>
+        <div data-testid="experiment-status-notice" class="lui-message" data-severity="warn">Skipped</div>
+        <div data-testid="experiment-status-notice" class="lui-message" data-severity="info">Full</div>
         <div class="state-content warning">Too big</div>
         <div class="table-preview"><p><span class="error">Not this one</span></p></div>`
       const later = () => {

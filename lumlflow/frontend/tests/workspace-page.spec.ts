@@ -1,4 +1,4 @@
-import { largeParquet } from '../../../extras/js/tests/attachmentSelection'
+import { largeParquet, stubVirtualViewport } from '../../../extras/js/tests/attachmentSelection'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent } from 'vue'
 import { createPinia } from 'pinia'
@@ -214,6 +214,7 @@ describe('Workspace file selection', () => {
   })
 
   it('pages through the first thousand Workspace Parquet rows using partial transfers', async () => {
+    stubVirtualViewport()
     const parquet = largeParquet()
     const { size } = parquet
     const entry = { ...file, path: '/project/train.parquet', name: 'train.parquet', size }
@@ -237,7 +238,7 @@ describe('Workspace file selection', () => {
     expect(wrapper.findAll('thead th').map((cell) => cell.text())).toEqual(['sample.id', 'score'])
     expect(wrapper.get('tbody td').text()).toBe('0')
     await wrapper.get('[aria-label="Last Page"]').trigger('click')
-    expect(wrapper.get('tbody tr:last-child td').text()).toBe('999')
+    expect(wrapper.findAll('tbody tr').at(-1)!.get('td').text()).toBe('999')
     expect(parquet.transferred).toBeGreaterThan(0)
     expect(parquet.transferred).toBeLessThan(size)
   })

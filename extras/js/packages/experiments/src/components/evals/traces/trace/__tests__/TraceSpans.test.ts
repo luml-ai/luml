@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
-import PrimeVue from 'primevue/config'
 import type { TraceSpan as TraceSpanType } from '@/interfaces/interfaces'
 import TraceSpans from '../TraceSpans.vue'
 import TraceSpan from '../TraceSpan.vue'
@@ -24,7 +23,7 @@ afterEach(() => {
 function mountTree(tree: TraceSpanType[], selectedSpanId?: string) {
   return mount(TraceSpans, {
     props: { tree, selectedSpanId, count: 0, maxSpanTime: 1000, minSpanTime: 0 },
-    global: { plugins: [[PrimeVue, { unstyled: true }]], stubs: { AnnotationsTag: true } },
+    global: { stubs: { AnnotationsTag: true } },
   })
 }
 

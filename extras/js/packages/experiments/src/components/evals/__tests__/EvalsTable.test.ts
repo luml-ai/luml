@@ -1,15 +1,14 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import PrimeVue from 'primevue/config'
 import { nextTick } from 'vue'
 import { useEvalsStore } from '@/store/evals'
 import type { EvalsInfo, ExperimentSnapshotProvider } from '@/interfaces/interfaces'
 import EvalsTable from '../EvalsTable.vue'
 import EvalsToolbar from '../EvalsToolbar.vue'
 
-vi.mock('primevue', async (original) => ({
-  ...(await original<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (original) => ({
+  ...(await original<typeof import('@luml/lui')>()),
   useToast: () => ({ add: vi.fn() }),
 }))
 const download = vi.hoisted(() => vi.fn())
@@ -66,7 +65,6 @@ function renderTable(data: EvalsInfo[], compare = false) {
       filters: ['scores.accuracy >= 0'],
     },
     global: {
-      plugins: [[PrimeVue, { unstyled: true }]],
       directives: { tooltip: {} },
       stubs: { EvalsToolbar: true },
     },

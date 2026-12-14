@@ -1,8 +1,9 @@
 import { Blob as NodeBlob } from 'node:buffer'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import PrimeVue from 'primevue/config'
-import ToastService from 'primevue/toastservice'
+import { LuiServices, LuiToast } from '@luml/lui'
+import { h } from 'vue'
+import { stubVirtualViewport } from '../../../../../../tests/virtualViewport'
 import ModelAttachments from '../../../ModelAttachments.vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -11,7 +12,11 @@ import FilePreview from '../../FilePreview.vue'
 import { urlPreviewBytes } from '../../../utils/previewBytes'
 
 beforeEach(() => vi.stubGlobal('Blob', NodeBlob))
-afterEach(() => vi.unstubAllGlobals())
+beforeEach(stubVirtualViewport)
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
 
 describe('standalone preview', () => {
   it.each([
@@ -42,6 +47,33 @@ describe('standalone preview', () => {
     wrapper.unmount()
   })
 
+  it('copies the selected path and shows one notification through the host', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    const provider = {
+      isEmpty: () => false,
+      getTree: () => [{ type: 'file' as const, name: 'notes.txt', path: 'docs/notes.txt' }],
+      getAttachmentContent: async () => ({ blob: new Blob(['hello']), size: 5 }),
+    }
+    const wrapper = mount(
+      { render: () => [h(ModelAttachments, { provider }), h(LuiToast)] },
+      { global: { plugins: [LuiServices] } },
+    )
+    try {
+      await flushPromises()
+      await wrapper.get('[role="treeitem"]').trigger('click')
+      await flushPromises()
+      await wrapper.get('[aria-label="Copy path"]').trigger('click')
+      await flushPromises()
+      expect(writeText).toHaveBeenCalledExactlyOnceWith('docs/notes.txt')
+      const messages = document.querySelectorAll('.lui-toasts li')
+      expect(messages).toHaveLength(1)
+      expect(messages[0]?.textContent).toContain('Path copied to clipboard')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('refuses a large TAR video before calling a full-content downloader', async () => {
     const size = 300 * 1024 ** 2
     const getFileFromBucket = vi.fn()
@@ -55,13 +87,12 @@ describe('standalone preview', () => {
     await provider.init()
     const wrapper = mount(ModelAttachments, {
       props: { provider },
-      global: {
-        plugins: [PrimeVue, ToastService],
-        directives: { tooltip: {} },
-      },
+      global: { plugins: [LuiServices] },
     })
     try {
-      await wrapper.get('.node').trigger('click')
+      await flushPromises()
+      await wrapper.get('[role="treeitem"]').trigger('click')
+      await flushPromises()
       expect(wrapper.text()).toContain('File is too large for preview')
       expect(getFileFromBucket).not.toHaveBeenCalled()
     } finally {
@@ -73,11 +104,6 @@ describe('standalone preview', () => {
     ['html', 'iframe'],
     ['xml', '.table-preview'],
   ])('preserves the default %s view and offers highlighted source', async (extension, selector) => {
-    vi.stubGlobal('matchMedia', () => ({
-      matches: false,
-      addEventListener() {},
-      removeEventListener() {},
-    }))
     vi.stubGlobal(
       'URL',
       class extends URL {
@@ -90,7 +116,6 @@ describe('standalone preview', () => {
     const raw = '<row><title>Report</title></row>'
     const wrapper = mount(FilePreview, {
       props: { fileName: `report.${extension}`, source: new Blob([raw]) },
-      global: { plugins: [PrimeVue] },
     })
     try {
       await flushPromises()
@@ -99,7 +124,7 @@ describe('standalone preview', () => {
         .findAll('button')
         .find((button) => button.text() === 'Raw')!
         .trigger('click')
-      expect(wrapper.get('.cm-content').text()).toBe(raw)
+      await vi.waitFor(() => expect(wrapper.get('.cm-content').text()).toBe(raw))
       expect(wrapper.find('.cm-line span').exists()).toBe(true)
     } finally {
       wrapper.unmount()
@@ -162,20 +187,13 @@ describe('standalone preview', () => {
         })
       }),
     )
-    vi.stubGlobal('matchMedia', () => ({
-      matches: false,
-      addEventListener() {},
-      removeEventListener() {},
-    }))
     const wrapper = mount(ModelAttachments, {
       props: { provider },
-      global: {
-        plugins: [[PrimeVue, { unstyled: true }], ToastService],
-        directives: { tooltip: {} },
-      },
+      global: { plugins: [LuiServices] },
     })
     try {
-      await wrapper.get('.node').trigger('click')
+      await flushPromises()
+      await wrapper.get('[role="treeitem"]').trigger('click')
       await vi.waitFor(() => expect(wrapper.text()).toContain('Showing first 1,000 of 1,024 rows'))
       expect(provider.getPreviewSource).toHaveBeenCalledWith(node.path, node.size)
       expect(provider.getAttachmentContent).not.toHaveBeenCalled()
@@ -206,11 +224,6 @@ describe('standalone preview', () => {
         ),
     )
     vi.stubGlobal('fetch', fetch)
-    vi.stubGlobal('matchMedia', () => ({
-      matches: false,
-      addEventListener() {},
-      removeEventListener() {},
-    }))
     const wrapper = mount(FilePreview, {
       props: {
         fileName: 'data.csv',
@@ -220,7 +233,6 @@ describe('standalone preview', () => {
         totalRows: 1_000_000,
         source: '/split',
       },
-      global: { plugins: [[PrimeVue, { unstyled: true }]] },
     })
     try {
       await vi.waitFor(() =>

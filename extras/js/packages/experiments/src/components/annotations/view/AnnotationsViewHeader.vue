@@ -4,17 +4,22 @@
       <Pencil :size="16" color="var(--p-primary-color)" />
       <span>Annotations ({{ props.count }})</span>
     </div>
-    <Button severity="secondary" variant="outlined" @click="$emit('close')">
+    <LuiButton
+      aria-label="Hide annotations"
+      severity="secondary"
+      variant="outlined"
+      @click="$emit('close')"
+    >
       <template #icon>
         <EyeOff :size="14" />
       </template>
-    </Button>
+    </LuiButton>
   </div>
 </template>
 
 <script setup lang="ts">
 import { Pencil, EyeOff } from '@lucide/vue'
-import { Button } from 'primevue'
+import { LuiButton } from '@luml/lui'
 
 interface Emits {
   (event: 'close'): void

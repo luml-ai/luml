@@ -103,6 +103,7 @@ it('keeps a toast without a lifetime until cleared and escapes untrusted details
   await nextTick()
   await vi.advanceTimersByTimeAsync(60000)
   const toast = document.querySelector('.lui-toasts li')
+  expect(toast?.getAttribute('data-severity')).toBe('warn')
   expect(toast?.textContent).toContain('<a>Details</a>')
   expect(toast?.querySelector('a,button')).toBeNull()
   await view.get('button').trigger('click')

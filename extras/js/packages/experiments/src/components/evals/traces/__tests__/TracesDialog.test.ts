@@ -1,74 +1,87 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
-import PrimeVue from 'primevue/config'
-import Tooltip from 'primevue/tooltip'
-import { defineComponent, h } from 'vue'
+import { createPinia } from 'pinia'
+import { createApp } from 'vue'
+import { LuiServices, LuiSelect } from '@luml/lui'
 import { mockVirtualLayout } from '@/components/ui/__tests__/virtualLayout'
-import UiMultiTypeText from '@/components/ui/UiMultiTypeText.vue'
+import type { EvalsInfo, ExperimentSnapshotProvider } from '@/interfaces/interfaces'
+import { useEvalsStore } from '@/store/evals'
 import TracesDialog from '../TracesDialog.vue'
-
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
-  useToast: () => ({ add: vi.fn() }),
-}))
+import { closeNestedViewer } from './closeNestedViewer'
 
 enableAutoUnmount(afterEach)
 
-const DialogStub = {
-  name: 'Dialog',
-  props: ['closeOnEscape'],
-  template: '<div class="dialog-stub"><slot /></div>',
-}
-
-// Both panels of the evaluation show their values through UiMultiTypeText.
-const LongValueStub = defineComponent({
-  name: 'LongValue',
-  setup: () => () => h(UiMultiTypeText, { title: 'value', text: 'x'.repeat(3_000) }),
-})
-
 beforeEach(() => {
-  vi.stubGlobal(
-    'matchMedia',
-    vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
-  )
   mockVirtualLayout(670)
-  setActivePinia(createPinia())
+  createApp({}).use(LuiServices).use(createPinia())
 })
 
 afterEach(() => {
   vi.restoreAllMocks()
 })
 
+function evaluation(modelId: string): EvalsInfo {
+  return {
+    id: 'one',
+    dataset_id: 'dataset',
+    modelId,
+    inputs: { input: modelId },
+    outputs: {},
+    refs: {},
+    scores: {},
+    metadata: {},
+    annotations: null,
+  }
+}
+
+function mountDialog(data: EvalsInfo[]) {
+  const store = useEvalsStore()
+  store.setProvider({
+    getTraceId: async () => null,
+    getEvalAnnotations: async () => [],
+    getEvalById: async (modelId: string, id: string) => ({ ...evaluation(modelId), id }),
+  } as unknown as ExperimentSnapshotProvider)
+  store.setCurrentEvalData(data)
+  return mount(TracesDialog, {
+    props: { visible: true, modelsInfo: {} },
+    global: {
+      plugins: [LuiServices],
+      stubs: { EvalsScoresSingle: true, AnnotationsButton: true },
+    },
+  })
+}
+
 describe('TracesDialog', () => {
-  it.each(['TracesInputs', 'TracesModels'])(
-    'keeps Escape from closing the evaluation while a value viewer of %s is open',
+  it.each(['inputs', 'outputs', 'refs'] as const)(
+    'closes the expanded %s value with Escape before closing the evaluation',
     async (panel) => {
-      const wrapper = mount(TracesDialog, {
-        props: { visible: true, modelsInfo: {} },
-        global: {
-          plugins: [[PrimeVue, { unstyled: true }]],
-          directives: { tooltip: Tooltip },
-          stubs: {
-            Dialog: DialogStub,
-            TracesInputs: true,
-            TracesModels: true,
-            EvalsTabs: true,
-            [panel]: LongValueStub,
-          },
-        },
-      })
+      const row = evaluation('model')
+      row[panel] = { value: 'example\n'.repeat(1000) }
+      const wrapper = mountDialog([row])
       await flushPromises()
-      const evalDialog = () => wrapper.findAllComponents(DialogStub)[0]!
-      expect(evalDialog().props('closeOnEscape')).toBe(true)
-
-      const showAll = wrapper.findAll('button').find((button) => button.text() === 'Show all')
-      await showAll!.trigger('click')
-      expect(evalDialog().props('closeOnEscape')).toBe(false)
-
-      wrapper.findAllComponents(DialogStub)[1]!.vm.$emit('update:visible', false)
-      await flushPromises()
-      expect(evalDialog().props('closeOnEscape')).toBe(true)
+      expect(document.querySelector('[role="dialog"]')?.getAttribute('aria-modal')).toBe('false')
+      await closeNestedViewer(wrapper)
     },
   )
+
+  it('switches inputs between compared models', async () => {
+    const wrapper = mountDialog([evaluation('first'), evaluation('second')])
+    await flushPromises()
+    expect(document.body.textContent).toContain('first')
+    wrapper.getComponent(LuiSelect).vm.$emit('update:modelValue', 'second')
+    await flushPromises()
+    expect(document.body.textContent).toContain('second')
+    expect(document.body.textContent).not.toContain('first')
+  })
+
+  it('requests the evaluation selected on the tabs', async () => {
+    useEvalsStore().setEvalsIdsList(['one', 'two'])
+    mountDialog([evaluation('model')])
+    await flushPromises()
+    document
+      .querySelectorAll<HTMLElement>('[role="tab"]')[1]!
+      .dispatchEvent(new MouseEvent('mousedown'))
+    await flushPromises()
+    expect(useEvalsStore().currentEvalId).toBe('two')
+  })
 })

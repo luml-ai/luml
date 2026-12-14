@@ -1,4 +1,4 @@
-import type { ConfirmationOptions } from 'primevue/confirmationoptions'
+import type { ConfirmationOptions } from '@luml/lui'
 
 export const deleteAnnotationConfirmOptions = (
   name: string,

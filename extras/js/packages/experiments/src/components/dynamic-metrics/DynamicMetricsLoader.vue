@@ -1,12 +1,12 @@
 <template>
   <div class="wrapper">
-    <Skeleton style="height: 300px; width: 100%"></Skeleton>
-    <Skeleton style="height: 300px; width: 100%"></Skeleton>
+    <LuiSkeleton style="height: 300px; width: 100%"></LuiSkeleton>
+    <LuiSkeleton style="height: 300px; width: 100%"></LuiSkeleton>
   </div>
 </template>
 
 <script setup lang="ts">
-import { Skeleton } from 'primevue'
+import { LuiSkeleton } from '@luml/lui'
 </script>
 
 <style scoped>

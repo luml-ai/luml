@@ -1,10 +1,11 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
-import { initPrimeVue } from '@/demo/lib/primevue'
+import { LuiServices } from '@luml/lui'
+import '@luml/lui/style.css'
 import '@/demo/assets/index.css'
 import EvalsBenchmark from './EvalsBenchmark.vue'
 
 const app = createApp(EvalsBenchmark)
 app.use(createPinia())
-initPrimeVue(app)
+app.use(LuiServices)
 app.mount('#app')

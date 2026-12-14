@@ -4,7 +4,7 @@ import type { ExperimentSnapshotProvider, SpanPayload } from '@/interfaces/inter
 import { useEvalsStore } from '..'
 import { useTraceStore } from '../../trace'
 
-vi.mock('primevue', () => ({ useToast: () => ({ add: vi.fn() }) }))
+vi.mock('@luml/lui', () => ({ useToast: () => ({ add: vi.fn() }) }))
 
 function payload(spanId: string): SpanPayload {
   return { attributes: spanId, events: null, links: null, status_message: null }

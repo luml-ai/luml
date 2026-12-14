@@ -2,14 +2,14 @@
   <div class="content">
     <TraceItemsHeader v-model:open="opened" :items-count="count"></TraceItemsHeader>
     <div class="list">
-      <VirtualScroller
+      <LuiVirtualList
         :items="rows"
         :item-size="TRACE_ROW_HEIGHT"
-        :pt="{ content: { style: 'width: 100%' } }"
+        :item-key="(item) => item.span.span_id"
         class="scroller"
       >
         <template #item="{ item }">
-          <div :key="item.span.span_id" class="row">
+          <div class="row">
             <TraceSpan
               :data="item.span"
               :nesting="item.depth"
@@ -22,7 +22,7 @@
             ></TraceSpan>
           </div>
         </template>
-      </VirtualScroller>
+      </LuiVirtualList>
     </div>
   </div>
 </template>
@@ -30,7 +30,7 @@
 <script setup lang="ts">
 import type { TraceSpan as TraceSpanType } from '@/interfaces/interfaces'
 import { computed, ref, shallowRef, watch } from 'vue'
-import { VirtualScroller } from 'primevue'
+import { LuiVirtualList } from '@luml/lui'
 import { flattenTraceTree, spansWithChildren } from './traceRows'
 import TraceItemsHeader from './TraceItemsHeader.vue'
 import TraceSpan from './TraceSpan.vue'

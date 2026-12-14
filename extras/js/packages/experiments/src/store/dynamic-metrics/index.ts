@@ -3,8 +3,8 @@ import type { MetricBucketStore, MetricCatalogs } from '@/metric-buckets/MetricB
 import { useEvalsStore } from '../evals'
 import { defineStore } from 'pinia'
 import { computed, markRaw, ref, shallowRef } from 'vue'
-import { useToast } from 'primevue'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { useToast } from '@luml/lui'
+import { simpleErrorToast } from '@/lib/data/toasts'
 import { catalogMetricEntries } from '@/lib/metric-charts/bucketTraces'
 import { METRICS_LIMIT } from './dynamic-metrics.data'
 

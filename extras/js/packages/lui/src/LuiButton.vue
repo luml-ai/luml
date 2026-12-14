@@ -72,6 +72,9 @@ const token = computed(() => {
   border-radius: var(--p-button-border-radius);
   cursor: pointer;
 }
+.lui-button:not(:has(.lui-badge)) {
+  overflow: hidden;
+}
 .small {
   font-size: var(--p-button-sm-font-size);
   padding: var(--p-button-sm-padding-y) var(--p-button-sm-padding-x);

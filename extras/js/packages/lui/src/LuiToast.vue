@@ -30,6 +30,7 @@ const icons = {
       v-for="[id, message] in messages"
       :key="id"
       class="lui-toast"
+      :data-severity="message.severity ?? 'info'"
       :duration="message.life"
       :style="{
         '--toast-color': 'var(--p-toast-' + (message.severity ?? 'info') + '-color)',

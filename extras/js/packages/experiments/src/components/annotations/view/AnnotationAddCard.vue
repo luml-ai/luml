@@ -1,17 +1,17 @@
 <template>
   <div class="card">
-    <Button rounded severity="secondary" @click="$emit('add')">
+    <LuiButton aria-label="Add annotation" rounded severity="secondary" @click="$emit('add')">
       <template #icon>
         <Plus :size="14" />
       </template>
-    </Button>
+    </LuiButton>
     <h3 class="title">Add annotation</h3>
     <p class="text">Start by creating an Annotation to organize your model score</p>
   </div>
 </template>
 
 <script setup lang="ts">
-import { Button } from 'primevue'
+import { LuiButton } from '@luml/lui'
 import { Plus } from '@lucide/vue'
 
 interface Emits {

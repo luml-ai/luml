@@ -8,7 +8,7 @@ import { useEvalsStore } from '..'
 
 const toastAdd = vi.hoisted(() => vi.fn())
 
-vi.mock('primevue', () => ({ useToast: () => ({ add: toastAdd }) }))
+vi.mock('@luml/lui', () => ({ useToast: () => ({ add: toastAdd }) }))
 
 type Rows = { id: string }[]
 

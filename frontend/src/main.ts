@@ -1,4 +1,6 @@
 import './assets/main.css'
+import { LuiServices } from '@luml/lui'
+import '@luml/lui/style.css'
 import '@luml/experiments/style.css'
 import '@luml/attachments/style.css'
 import { createApp } from 'vue'
@@ -13,6 +15,7 @@ import VueApexCharts from 'vue3-apexcharts'
 
 const app = createApp(App)
 
+app.use(LuiServices)
 app.use(createPinia())
 app.use(router)
 

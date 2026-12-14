@@ -1,4 +1,6 @@
 <template>
+  <LuiToast />
+  <LuiConfirmDialog />
   <UICustomToast />
   <d-confirm-dialog style="width: 21.75rem" />
   <app-template>
@@ -7,6 +9,7 @@
 </template>
 
 <script setup lang="ts">
+import { LuiConfirmDialog, LuiToast } from '@luml/lui'
 import { RouterView } from 'vue-router'
 import AppTemplate from './templates/AppTemplate.vue'
 import { onBeforeMount } from 'vue'

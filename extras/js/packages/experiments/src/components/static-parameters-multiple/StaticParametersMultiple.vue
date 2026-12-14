@@ -1,11 +1,11 @@
 <template>
   <UiCard title="Compare parameters">
     <template #header-right>
-      <Button severity="secondary" variant="text" @click="scaled = true">
+      <LuiButton severity="secondary" variant="text" @click="scaled = true">
         <template #icon>
           <Maximize2 :size="14" />
         </template>
-      </Button>
+      </LuiButton>
     </template>
     <UiScalable v-model="scaled" title="Compare parameters">
       <StaticParametersMultipleTable
@@ -27,7 +27,7 @@
 <script setup lang="ts">
 import type { ExperimentSnapshotStaticParams, ModelsInfo } from '../../interfaces/interfaces'
 import { computed, ref } from 'vue'
-import { Button } from 'primevue'
+import { LuiButton } from '@luml/lui'
 import { Maximize2 } from '@lucide/vue'
 import UiCard from '../ui/UiCard.vue'
 import UiScalable from '../ui/UiScalable.vue'

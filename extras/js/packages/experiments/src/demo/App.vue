@@ -3,7 +3,7 @@
     <div class="app-header">
       <h1 class="app-title">Luml Experiment Demo</h1>
       <input type="file" multiple @change="handleFileChange" />
-      <Button label="Toggle Theme" @click="toggleTheme" />
+      <LuiButton label="Toggle Theme" @click="toggleTheme" />
     </div>
     <ExperimentSnapshot
       v-if="provider"
@@ -13,15 +13,15 @@
       :models-info="modelsInfo"
     />
   </div>
-  <Toast position="top-right" />
-  <ConfirmDialog />
+  <LuiToast />
+  <LuiConfirmDialog />
 </template>
 
 <script setup lang="ts">
 import type { ExperimentSnapshotProvider, ModelInfo } from '@/interfaces/interfaces'
 import type { Model } from '@fnnx-ai/web'
 import { onBeforeMount, ref } from 'vue'
-import { Button, Toast, ConfirmDialog } from 'primevue'
+import { LuiButton, LuiToast, LuiConfirmDialog } from '@luml/lui'
 import { FnnxService } from './lib/fnnx/FnnxService'
 import {
   ExperimentSnapshotDatabaseProvider,

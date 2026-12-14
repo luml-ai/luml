@@ -16,7 +16,7 @@ let browser, server, origin
 // The script-tag build's browser globals: everything else is bundled into it.
 const peers = {
   Vue: 'vue',
-  PrimeVue: 'primevue',
+  Lui: '@luml/lui',
   aq: 'arquero',
   Arrow: 'apache-arrow',
   marked: 'marked',
@@ -30,18 +30,18 @@ async function hostScript(globals) {
       contents: [
         ...Object.entries(globals).map(([name, id]) => `import * as ${name} from '${id}'`),
         "import DOMPurify from 'dompurify'",
-        "import config from 'primevue/config'",
         `Object.assign(window, { DOMPurify, ${Object.keys(globals).join(',')} })`,
-        `window.preview = props => Vue.createApp(window['luml-attachments'].FilePreview, props).use(config, {unstyled:true}).mount('#app')`,
+        `window.preview = props => Vue.createApp(window['luml-attachments'].FilePreview, props).use(Lui.LuiServices).mount('#app')`,
       ].join('\n'),
     },
     bundle: true,
     format: 'iife',
+    outfile: 'host.js',
     write: false,
     minify: true,
     define: { 'process.env.NODE_ENV': '"production"' },
   })
-  return host.outputFiles[0].contents
+  return host.outputFiles.find((file) => file.path.endsWith('.js')).contents
 }
 
 before(async () => {
@@ -52,6 +52,7 @@ before(async () => {
     ['/host.js', await hostScript(peers)],
     ['/host-without-arrow.js', await hostScript(withoutArrow)],
   ])
+  const styles = await readFile('../lui/dist/lui.css', 'utf8')
   scripts.set('/luml-attachments.umd.js', await readFile('dist/luml-attachments.umd.js'))
   scripts.set('/worker.js', await readFile('public/attachment-preview-sw.js'))
   // These two MP4 extents contain the index and real VP9/Opus chunks on
@@ -86,7 +87,7 @@ before(async () => {
       res
         .writeHead(200, { 'Content-Type': 'text/html' })
         .end(
-          `<div id="app"></div><script src="${host}"></script><script src="/luml-attachments.umd.js"></script>`,
+          `<style>${styles}</style><div id="app"></div><script src="${host}"></script><script src="/luml-attachments.umd.js"></script>`,
         )
     }
   })
@@ -103,7 +104,7 @@ after(async () => {
 
 for (const extension of ['arrow', 'parquet']) {
   test(`the browser-global script opens the ${extension} table`, async () => {
-    const page = await browser.newPage()
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
     try {
       await page.goto(origin)
       const fileName = 'samples.' + extension
@@ -118,14 +119,15 @@ for (const extension of ['arrow', 'parquet']) {
         { fileName, bytes: [...bytes] },
       )
       await page.getByText('Showing first 1,000 of 1,024 rows').waitFor()
-      assert.equal(await page.locator('tbody tr').count(), 10)
+      await page.locator('tbody tr.data').nth(9).waitFor()
+      assert.equal(await page.locator('tbody tr.data').count(), 10)
     } finally {
       await page.close()
     }
   })
 }
 
-test('the browser-global script highlights code with its bundled CodeMirror', async () => {
+test('the browser-global script highlights code with lui', async () => {
   const page = await browser.newPage()
   try {
     await page.goto(origin)

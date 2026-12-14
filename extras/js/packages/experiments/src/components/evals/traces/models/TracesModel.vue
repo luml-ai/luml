@@ -8,10 +8,10 @@
             <span>{{ name }}</span>
           </div>
           <div class="header-right">
-            <Button v-if="spansExist" severity="secondary" variant="outlined" @click="showSpans">
+            <LuiButton v-if="spansExist" severity="secondary" variant="outlined" @click="showSpans">
               <ListTree :size="16" />
               Trace
-            </Button>
+            </LuiButton>
             <AnnotationsButton
               v-if="isAnnotationsButtonVisible"
               :count="annotationsStore.evalAnnotations.length"
@@ -20,12 +20,12 @@
           </div>
         </header>
         <div class="items-list">
-          <UiMultiTypeText
+          <LuiValueView
             v-for="item in outputs"
             :key="item.title"
             :title="item.title"
             :text="item.text"
-          ></UiMultiTypeText>
+          />
         </div>
       </div>
       <div v-if="references" class="references">
@@ -36,12 +36,12 @@
           </div>
         </header>
         <div class="items-list">
-          <UiMultiTypeText
+          <LuiValueView
             v-for="item in references"
             :key="item.title"
             :title="item.title"
             :text="item.text"
-          ></UiMultiTypeText>
+          />
         </div>
       </div>
     </div>
@@ -52,11 +52,16 @@
           <span>Scores</span>
           <span style="color: var(--p-text-muted-color)">({{ scores.length }})</span>
         </div>
-        <Button severity="secondary" variant="text" @click="toggleScores">
+        <LuiButton
+          severity="secondary"
+          variant="text"
+          :aria-label="scoresBlockHeight ? 'Collapse scores' : 'Expand scores'"
+          @click="toggleScores"
+        >
           <template #icon>
             <component :is="scoresBlockHeight ? Minimize2 : Maximize2" :size="16"></component>
           </template>
-        </Button>
+        </LuiButton>
       </header>
       <div
         class="scores-block-content"
@@ -86,14 +91,13 @@ let latestSpansRequest = 0
 
 <script setup lang="ts">
 import { CircuitBoard, FileText, Minimize2, Maximize2, ListTree } from '@lucide/vue'
-import { Button, useToast } from 'primevue'
+import { LuiButton, LuiValueView, useToast } from '@luml/lui'
 import { computed, onBeforeMount, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useEvalsStore } from '@/store/evals'
-import { showReadErrorToast } from '@/lib/primevue/data/toasts'
+import { showReadErrorToast } from '@/lib/data/toasts'
 import { useAnnotationsStore } from '@/store/annotations'
 import { getErrorMessage, isEmpty } from '@/helpers/helpers'
 import { isSnapshotWorkerTerminated } from '@/providers/snapshot-source/errors'
-import UiMultiTypeText from '../../../ui/UiMultiTypeText.vue'
 import EvalsScoresSingle from '../../scores/single/EvalsScoresSingle.vue'
 import AnnotationsButton from '../../../annotations/AnnotationsButton.vue'
 import AnnotationsView from '../../../annotations/view/AnnotationsView.vue'

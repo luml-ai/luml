@@ -1,12 +1,12 @@
 <template>
-  <Tag class="tag">
+  <LuiTag class="tag">
     {{ props.count }}
     <Pencil :size="12" />
-  </Tag>
+  </LuiTag>
 </template>
 
 <script setup lang="ts">
-import { Tag } from 'primevue'
+import { LuiTag } from '@luml/lui'
 import { Pencil } from '@lucide/vue'
 
 interface Props {

@@ -32,7 +32,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useToast } from 'primevue'
+import { useToast } from '@luml/lui'
 import FileTree from './components/FileTree.vue'
 import FilePreview from './components/FilePreview.vue'
 import FilePreviewHeader from './components/preview/FilePreviewHeader.vue'

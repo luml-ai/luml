@@ -39,6 +39,11 @@ it('updates pinned columns, their divider and subheaders from zero through all c
     slots: { subheader: 'summary' },
   })
   await nextTick()
+  expect(wrapper.findAll('tr.data').map((row) => row.attributes('data-index'))).toEqual([
+    '0',
+    '1',
+    '2',
+  ])
   expect(wrapper.findAll('th[scope="col"].pinned')).toHaveLength(1)
   await wrapper.setProps({ pinnedColumns: 0 })
   expect(wrapper.findAll('.pinned')).toHaveLength(0)

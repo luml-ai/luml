@@ -1,5 +1,4 @@
-import type { ToastMessageOptions } from 'primevue'
-import type { ToastServiceMethods } from 'primevue/toastservice'
+import type { ToastMessageOptions, useToast } from '@luml/lui'
 import { isSnapshotWorkerTerminated } from '@/providers/snapshot-source/errors'
 
 export const simpleErrorToast = (detail: string, title?: string): ToastMessageOptions => ({
@@ -18,7 +17,7 @@ export const simpleSuccessToast = (detail: string, title?: string): ToastMessage
 
 /** A read cancelled because its view closed and terminated the worker is not reported. */
 export function showReadErrorToast(
-  toast: Pick<ToastServiceMethods, 'add'>,
+  toast: Pick<ReturnType<typeof useToast>, 'add'>,
   error: unknown,
   detail: string,
 ): void {

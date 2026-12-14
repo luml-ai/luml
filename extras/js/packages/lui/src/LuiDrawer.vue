@@ -23,6 +23,7 @@ withDefaults(
     icon?: Component
     maxWidth?: string
     modal?: boolean
+    flush?: boolean
     footerActions?: FooterActions
   }>(),
   { maxWidth: '420px' },
@@ -30,7 +31,13 @@ withDefaults(
 const visible = defineModel<boolean>('visible', { default: false })
 </script>
 <template>
-  <LuiDialog v-model:visible="visible" class="lui-drawer" :style="{ maxWidth }" :modal="modal">
+  <LuiDialog
+    v-model:visible="visible"
+    class="lui-drawer"
+    :style="{ maxWidth }"
+    :modal="modal"
+    :flush="flush"
+  >
     <template #header>
       <slot name="header">
         <span class="drawer-title">

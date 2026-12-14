@@ -29,6 +29,7 @@ def test_frontend_ci_runs_required_checks_in_order() -> None:
     ]
     assert _commands(jobs["unit"]) == [
         "npm ci --include=optional",
+        "npm run build --workspace=@luml/lui",
         "npm run build-only --workspace=@luml/attachments",
         "npm run build-only --workspace=@luml/experiments",
         "npm run type-check",

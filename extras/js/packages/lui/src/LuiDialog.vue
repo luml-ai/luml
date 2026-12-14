@@ -17,6 +17,7 @@ const props = withDefaults(
     draggable?: boolean
     modal?: boolean
     closable?: boolean
+    flush?: boolean
     closeOnEscape?: boolean
     dismissableMask?: boolean
   }>(),
@@ -78,10 +79,10 @@ function startDrag(event: PointerEvent): void {
             <slot name="header">{{ header }}</slot>
           </DialogTitle>
           <DialogClose v-if="closable" class="lui-action" aria-label="Close">
-            <X :size="18" />
+            <slot name="close-icon"><X :size="18" /></slot>
           </DialogClose>
         </div>
-        <div class="body"><slot /></div>
+        <div class="body" :class="{ flush }"><slot /></div>
         <div v-if="$slots.footer" class="footer"><slot name="footer" /></div>
       </DialogContent>
     </DialogPortal>
@@ -144,6 +145,8 @@ function startDrag(event: PointerEvent): void {
 .body {
   flex: 1 1 auto;
   overflow: auto;
+}
+.body:not(.flush) {
   padding: 0 var(--p-dialog-header-padding) var(--p-dialog-header-padding);
 }
 .footer {

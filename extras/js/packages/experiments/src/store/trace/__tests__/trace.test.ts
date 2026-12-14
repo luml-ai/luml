@@ -7,7 +7,7 @@ import { useTraceStore } from '..'
 
 const toastAdd = vi.hoisted(() => vi.fn())
 
-vi.mock('primevue', () => ({ useToast: () => ({ add: toastAdd }) }))
+vi.mock('@luml/lui', () => ({ useToast: () => ({ add: toastAdd }) }))
 
 describe('trace store', () => {
   let calls: string[]

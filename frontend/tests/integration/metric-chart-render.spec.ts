@@ -357,8 +357,6 @@ const HARNESS_ID = 'virtual:metric-chart-harness'
 // time a card turns `final`, the observer notes what Plotly had drawn at that very moment.
 const CHART_HARNESS = `
 import { createApp, h, ref } from 'vue'
-import PrimeVue from 'primevue/config'
-import Tooltip from 'primevue/tooltip'
 import DynamicMetricsItem from '@/components/dynamic-metrics/DynamicMetricsItem.vue'
 import { ThemeKey } from '@/lib/theme/ThemeProvider'
 
@@ -409,8 +407,6 @@ createApp({
       modelsInfo: { m1: { name: 'Model A', color: '#2673fd' } },
     }),
 })
-  .use(PrimeVue, { unstyled: true })
-  .directive('tooltip', Tooltip)
   .provide(ThemeKey, ref('light'))
   .mount('#app')
 `

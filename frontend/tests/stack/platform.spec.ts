@@ -6,7 +6,7 @@ import {
   PRESIGNED_URL_MIN_RENEW_AGE_MS,
   PRESIGNED_URL_REUSE_MS,
 } from '../../src/lib/bucket-service/presigned-url-cache'
-import { ERROR_TOAST, expect, test } from './error_guard'
+import { ERROR_TOAST_SELECTOR, expect, test } from './error_guard'
 import {
   SLOW_LINK,
   ThrottleProxy,
@@ -1105,8 +1105,8 @@ for (const storageName of Object.keys(data.storages)) {
             await clickFirstTrace(page, 'trace-0000')
             const dialog = traceDialog(page)
             await expectRegularTrace(dialog, 0)
-            await expect(spanRow(dialog, 'request').locator('.p-tag')).toHaveText('1')
-            await expect(spanRow(dialog, 'embed').locator('.p-tag')).toHaveCount(0)
+            await expect(spanRow(dialog, 'request').locator('.tag')).toHaveText('1')
+            await expect(spanRow(dialog, 'embed').locator('.tag')).toHaveCount(0)
             await dialog.locator('.body .header-right').getByRole('button', { name: '1' }).click()
             const annotation = dialog.locator('.view .wrapper')
             await expect(annotation).toHaveCount(1)
@@ -1151,7 +1151,7 @@ for (const storageName of Object.keys(data.storages)) {
           expectEvalCsv(filtered.rows, filter.ids)
           await evalsToolbar.getByRole('button', { name: 'Filters' }).click()
           await page
-            .locator('.table-filter-popover')
+            .getByRole('dialog', { name: 'Filters' })
             .getByRole('button', { name: 'Clear all' })
             .click()
           await expectScoresIn(dataset, TRACES.averages)
@@ -1183,7 +1183,10 @@ for (const storageName of Object.keys(data.storages)) {
             value: `'${filter.tier}'`,
           })
           // Shortest first: a regular trace takes (10 + index) ms, so the ids in index order.
-          await page.getByRole('columnheader', { name: 'execution time' }).click()
+          await page
+            .getByRole('columnheader', { name: 'execution time' })
+            .getByRole('button')
+            .click()
           const firstIds = traceRows(page).locator('td:first-child')
           await expect(firstIds.first()).toHaveText(filter.ids[0]!, { timeout: 60_000 })
           expect((await firstIds.allInnerTexts()).slice(0, 10).map((text) => text.trim())).toEqual(
@@ -1193,7 +1196,7 @@ for (const storageName of Object.keys(data.storages)) {
           expectTraceCsv(filtered.rows, filter.ids)
           await tracesToolbar.getByRole('button', { name: 'Filters' }).click()
           await page
-            .locator('.table-filter-popover')
+            .getByRole('dialog', { name: 'Filters' })
             .getByRole('button', { name: 'Clear all' })
             .click()
           await expect(firstIds.first()).toHaveText('trace-0000', { timeout: 60_000 })
@@ -1331,7 +1334,9 @@ async function expectUsableWhileLoading(
   })
   await open()
   const card = chartCard(page, 'train/loss')
-  const loading = page.locator('.p-skeleton').or(card.locator('.p-progressspinner'))
+  const loading = page
+    .locator('.lui-skeleton')
+    .or(card.getByRole('progressbar', { name: 'Loading' }))
   await expect(loading.first()).toBeVisible()
   const root = page.locator('html')
   await page.getByText('Dark', { exact: true }).click()
@@ -1642,7 +1647,7 @@ test.describe('slow network to storage', () => {
     await showBigTraceFirst(page, traces)
     await proxy.configure({ refuseMatching: escapeRegExp(traces.bucket_location) })
     await clickFirstTrace(page, TRACES.big.trace_id)
-    await expect(page.locator(`.${ERROR_TOAST}`).first()).toBeVisible()
+    await expect(page.locator(ERROR_TOAST_SELECTOR).first()).toBeVisible()
     await network.settled()
   })
 
@@ -1678,7 +1683,7 @@ test.describe('slow network to storage', () => {
       )
       .toBe(true)
     // Static params and metrics are loading: skeletons and no chart yet.
-    await expect(view.locator('> .p-skeleton').first()).toBeVisible()
+    await expect(view.locator('> .lui-skeleton').first()).toBeVisible()
     await expect(chartCard(page, 'train/loss')).toHaveCount(0)
     await leaveWhileHeld(page, large)
   })
@@ -2257,7 +2262,7 @@ test.describe('slow network to storage', () => {
 
       await test.step('an export rejects with the read error and saves no file', async () => {
         await tableToolbar(page, 'Search evals').getByRole('button', { name: 'Export CSV' }).click()
-        await expect(page.locator(`.${ERROR_TOAST}`)).toContainText(storageError)
+        await expect(page.locator(ERROR_TOAST_SELECTOR)).toContainText(storageError)
         await network.settled()
         expect(failedReads()).toBe(2 * perCall)
         expect(downloads).toEqual([])
@@ -2284,14 +2289,14 @@ test.describe('slow network to storage', () => {
 
   /** Every row of the traces table, scrolled through to its end: its trace ids in order. */
   async function allTraceIds(page: Page, count: number): Promise<string[]> {
-    const scroller = page.locator('.traces-table .p-virtualscroller')
+    const scroller = page.locator('.traces-table .viewport')
     const seen = new Map<number, string>()
     await expect
       .poll(
         async () => {
           const rows = await traceRows(page).evaluateAll((items) =>
             items.map((item) => [
-              Number(item.getAttribute('data-p-index')),
+              Number(item.getAttribute('data-index')),
               item.querySelector('td')?.textContent?.trim() ?? '',
             ]),
           )
@@ -2319,8 +2324,8 @@ test.describe('slow network to storage', () => {
     await page.clock.install()
     await openTraceSnapshot(page, storage, traces)
     // A page further down, so the provider's cursor is past the first page.
-    await scrollToEndOnce(page.locator('.traces-table .p-virtualscroller'))
-    await expect(traceRows(page).last()).toHaveAttribute('data-p-index', /^(2\d|[3-9]\d)$/, {
+    await scrollToEndOnce(page.locator('.traces-table .viewport'))
+    await expect(traceRows(page).last()).toHaveAttribute('data-index', /^(2\d|[3-9]\d)$/, {
       timeout: 60_000,
     })
     await network.settled()
@@ -2329,12 +2334,10 @@ test.describe('slow network to storage', () => {
 
     // trace_data.py: a regular trace takes (10 + index) ms and the big one is the longest.
     const regular = Object.entries(TRACES.traces).sort(([, a], [, b]) => a.index - b.index)
-    await page.getByRole('columnheader', { name: 'execution time' }).click()
-    await page
-      .locator('.traces-table .p-virtualscroller')
-      .evaluate((element) => element.scrollTo(0, 0))
+    await page.getByRole('columnheader', { name: 'execution time' }).getByRole('button').click()
+    await page.locator('.traces-table .viewport').evaluate((element) => element.scrollTo(0, 0))
     for (const [id, expected] of regular.slice(0, 3)) {
-      const row = page.locator(`.traces-table tbody tr[data-p-index="${expected.index}"]`)
+      const row = page.locator(`.traces-table tbody tr[data-index="${expected.index}"]`)
       await expectTraceRow(row, id, expected, expected.eval_id)
     }
     expect(network.issuesOf(traces), 'the aged link was renewed').toBe(issued + 1)
@@ -2449,7 +2452,7 @@ test.describe('slow network to storage', () => {
     const failedReads = network.of(failed).length
 
     await tableToolbar(page, 'Search evals').getByRole('button', { name: 'Export CSV' }).click()
-    await expect(page.locator(`.${ERROR_TOAST}`)).toContainText(openError)
+    await expect(page.locator(ERROR_TOAST_SELECTOR)).toContainText(openError)
     await network.settled()
     expect(downloads).toEqual([])
     // The member that did not open is not read again for the export.
@@ -2469,7 +2472,9 @@ test.describe('slow network to storage', () => {
     const dialog = page.getByRole('dialog')
     const status = dialog.getByTestId('scaled-status')
     await expect(dialog.getByTestId('metric-plot')).toBeVisible()
-    await expect(status.locator('.p-progressspinner')).toHaveCount(0, { timeout: 60_000 })
+    await expect(status.getByRole('progressbar', { name: 'Loading' })).toHaveCount(0, {
+      timeout: 60_000,
+    })
     await expect(status.getByTestId('chart-error')).toHaveCount(0)
     await network.settled()
     const reads = network.of(large).length
@@ -2477,7 +2482,7 @@ test.describe('slow network to storage', () => {
     await failingRead(large, null)
     await dragZoom(page, dialog, 0.4)
     await expect(status.getByTestId('chart-error')).toBeVisible({ timeout: 60_000 })
-    await expect(status.locator('.p-progressspinner')).toHaveCount(0)
+    await expect(status.getByRole('progressbar', { name: 'Loading' })).toHaveCount(0)
     await status.getByTestId('chart-error').hover()
     await expect(
       page.getByText(/large: The storage request failed\. Reload the page\./),

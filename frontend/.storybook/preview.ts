@@ -1,6 +1,8 @@
 import type { Preview } from '@storybook/vue3'
 import { setup } from '@storybook/vue3'
 import { createPinia } from 'pinia'
+import { LuiServices } from '@luml/lui'
+import '@luml/lui/style.css'
 import PrimeVue from 'primevue/config'
 import ToastService from 'primevue/toastservice'
 import { dPreset } from '../src/lib/primevue/preset'
@@ -21,6 +23,7 @@ if (typeof window !== 'undefined') {
 const pinia = createPinia()
 
 setup((app) => {
+  app.use(LuiServices)
   app.use(pinia)
   app.use(PrimeVue, {
     theme: {

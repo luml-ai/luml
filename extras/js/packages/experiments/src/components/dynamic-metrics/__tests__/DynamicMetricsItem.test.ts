@@ -122,7 +122,7 @@ async function mountChart(setup: Setup) {
     },
     global: {
       provide: { [ThemeKey]: theme },
-      stubs: { DynamicMetricsItemContent: ContentStub, ProgressSpinner: true },
+      stubs: { DynamicMetricsItemContent: ContentStub, LuiProgressSpinner: true },
       directives: { tooltip: {} },
     },
   })
@@ -450,7 +450,7 @@ describe('DynamicMetricsItem comparison', () => {
       },
       global: {
         provide: { [ThemeKey]: ref('light') },
-        stubs: { DynamicMetricsItemContent: ContentStub, ProgressSpinner: true },
+        stubs: { DynamicMetricsItemContent: ContentStub, LuiProgressSpinner: true },
       },
     })
     mounted.push(wrapper)
@@ -509,7 +509,7 @@ describe('DynamicMetricsItem lifecycle', () => {
       },
       global: {
         provide: { [ThemeKey]: ref('light') },
-        stubs: { DynamicMetricsItemContent: ContentStub, ProgressSpinner: true },
+        stubs: { DynamicMetricsItemContent: ContentStub, LuiProgressSpinner: true },
       },
     })
     await settle()
@@ -543,7 +543,7 @@ describe('DynamicMetricsItem lifecycle', () => {
         },
         global: {
           provide: { [ThemeKey]: ref('light') },
-          stubs: { DynamicMetricsItemContent: ContentStub, ProgressSpinner: true },
+          stubs: { DynamicMetricsItemContent: ContentStub, LuiProgressSpinner: true },
         },
       })
       await settle()
@@ -607,7 +607,7 @@ describe('DynamicMetricsItem fullscreen status', () => {
     source.hold()
     mock.fire(scaled, 'plotly_relayout', { 'xaxis.range': [1000, 1999] })
     await settle()
-    expect(scaledStatus().findComponent({ name: 'ProgressSpinner' }).exists()).toBe(true)
+    expect(scaledStatus().findComponent({ name: 'LuiProgressSpinner' }).exists()).toBe(true)
     expect(content.props('loading')).toBe(false)
 
     source.bucketErrors.add('m1')
@@ -615,7 +615,7 @@ describe('DynamicMetricsItem fullscreen status', () => {
     await settle()
     expect(lineOf('m1', scaled).x.length).toBeGreaterThan(0)
     expect(scaledStatus().find('[data-testid="chart-error"]').exists()).toBe(true)
-    expect(scaledStatus().findComponent({ name: 'ProgressSpinner' }).exists()).toBe(false)
+    expect(scaledStatus().findComponent({ name: 'LuiProgressSpinner' }).exists()).toBe(false)
     expect(content.props('error')).toBeNull()
   })
 

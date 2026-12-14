@@ -25,6 +25,7 @@
     "@luml/attachments": "*",
     "@luml/design-tokens": "*",
     "@luml/experiments": "*",
+    "@luml/lui": "*",
     "@primeuix/themes": "^2.0.3",
     "@primevue/forms": "^4.3.9",
     "@tailwindcss/vite": "^4.1.18",
