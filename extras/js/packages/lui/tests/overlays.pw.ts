@@ -206,8 +206,8 @@ test('dragging by the header stays in bounds and reopening recenters the dialog'
   const trigger = page.getByRole('button', { name: 'Open dialog' })
   const panel = page.getByRole('dialog', { name: 'Eval details' })
   await trigger.click()
-  const origin = (await panel.boundingBox())!
   await panel.getByRole('heading').hover()
+  const origin = (await panel.boundingBox())!
   await page.mouse.down()
   await page.mouse.move(0, 0)
   await page.mouse.up()
@@ -215,6 +215,6 @@ test('dragging by the header stays in bounds and reopening recenters the dialog'
   await expect.poll(async () => (await panel.boundingBox())!.x).toBeCloseTo(0, 0)
   await page.keyboard.press('Escape')
   await trigger.click()
-  await expect(panel).toBeVisible()
+  await panel.getByRole('heading').hover()
   expect((await panel.boundingBox())!.x).toBeCloseTo(origin.x)
 })

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
 import { LuiConfirmDialog, LuiServices, LuiToast, useConfirm, useToast, vTooltip } from '../src'
@@ -46,7 +46,7 @@ it('routes a nested request to one matching host in its own app and settles only
   )!
   yes.click()
   yes.click()
-  await nextTick()
+  await flushPromises()
   expect(accept).toHaveBeenCalledTimes(1)
   expect(reject).not.toHaveBeenCalled()
   expect(onHide).not.toHaveBeenCalled()

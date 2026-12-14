@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import { ChevronDown, CircleX } from '@lucide/vue'
 import {
   ComboboxAnchor,
@@ -9,6 +9,7 @@ import {
   ComboboxPortal,
   ComboboxRoot,
   ComboboxTrigger,
+  useFilter,
 } from 'reka-ui'
 import { inputAttrs } from './controlAttrs'
 import { vTooltip } from './tooltip'
@@ -27,13 +28,31 @@ const props = defineProps<{
 }>()
 const model = defineModel<string[]>({ default: () => [] })
 const query = ref('')
+// Reusing a closing portal makes Reka hide its listbox from assistive technology.
+const opening = ref(0)
+const { contains } = useFilter({ sensitivity: 'base' })
+const closingSuggestions = shallowRef<string[]>()
 const suggestions = computed(() => {
+  if (closingSuggestions.value) return closingSuggestions.value
   if (props.suggestOnInput && !query.value.trim()) return []
   const values = new Set([query.value.trim(), ...props.items])
   values.delete('')
   for (const tag of model.value) values.delete(tag)
   return [...values]
 })
+
+function onOpenChange(open: boolean): void {
+  if (open) {
+    closingSuggestions.value = undefined
+    opening.value++
+  } else if (props.suggestOnInput) {
+    // Reka clears its filter on close, before the listbox finishes animating.
+    closingSuggestions.value = props.searchable
+      ? suggestions.value.filter((tag) => contains(tag, query.value))
+      : suggestions.value
+    query.value = ''
+  }
+}
 
 function remove(tag: string | undefined): void {
   if (!tag || props.disabled || props.disabledValues?.includes(tag)) return
@@ -65,6 +84,8 @@ function onEnter(event: KeyboardEvent): void {
 <template>
   <ComboboxRoot
     v-model="model"
+    @update:open="onOpenChange"
+    :reset-search-term-on-blur="!suggestOnInput"
     @update:model-value="query = ''"
     :name="name"
     :disabled="disabled"
@@ -118,9 +139,11 @@ function onEnter(event: KeyboardEvent): void {
     <ComboboxPortal>
       <ComboboxContent
         v-if="suggestions.length"
+        :key="opening"
         class="lui-options"
         position="popper"
         :side-offset="4"
+        @after-leave="closingSuggestions = undefined"
       >
         <ComboboxItem v-for="tag in suggestions" :key="tag" :value="tag" class="option">
           {{ tag }}

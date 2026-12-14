@@ -72,7 +72,7 @@ const visible = defineModel<boolean>('visible', { default: false })
   top: min(80px, 12dvh);
   height: max(calc(100dvh - 120px), 82dvh);
   width: 94vw;
-  transform: none;
+  translate: none;
   color: var(--p-drawer-color);
   background: var(--p-drawer-background);
   border-color: var(--p-drawer-border-color);
@@ -92,14 +92,19 @@ const visible = defineModel<boolean>('visible', { default: false })
 }
 @media (prefers-reduced-motion: no-preference) {
   :global(.lui-drawer[data-state='open']) {
-    animation: slide-in 0.3s ease;
+    animation: slide-in 0.5s cubic-bezier(0.32, 0.72, 0, 1);
   }
   :global(.lui-drawer[data-state='closed']) {
-    animation: slide-in 0.3s ease reverse;
+    animation: slide-out 0.5s cubic-bezier(0.32, 0.72, 0, 1);
   }
 }
 @keyframes slide-in {
   from {
+    transform: translateX(110%);
+  }
+}
+@keyframes slide-out {
+  to {
     transform: translateX(110%);
   }
 }

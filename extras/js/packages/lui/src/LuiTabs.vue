@@ -1,6 +1,6 @@
 <script setup lang="ts" generic="T extends Choice">
 import { computed } from 'vue'
-import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
+import { TabsContent, TabsIndicator, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import type { Choice } from './types'
 
 const props = defineProps<{
@@ -31,6 +31,7 @@ const active = computed(() => model.value ?? props.items.find((item) => !item.di
       >
         <slot name="tab" :item="item">{{ item.label }}</slot>
       </TabsTrigger>
+      <TabsIndicator class="indicator" />
     </TabsList>
     <template v-if="$slots.default">
       <TabsContent v-for="item in items" :key="item.value" class="panel" :value="item.value">
@@ -42,11 +43,29 @@ const active = computed(() => model.value ?? props.items.find((item) => !item.di
 
 <style scoped>
 .list {
+  position: relative;
   display: flex;
   overflow-x: auto;
   background: var(--p-tabs-tablist-background);
   box-shadow: inset 0 calc(-1 * var(--p-tabs-tablist-border-width))
     var(--p-tabs-tablist-border-color);
+}
+.indicator {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: var(--p-tabs-active-bar-height);
+  width: var(--reka-tabs-indicator-size);
+  transform: translateX(var(--reka-tabs-indicator-position));
+  background: var(--p-tabs-active-bar-background);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .indicator {
+    transition-property: transform, width;
+    transition-duration: 250ms;
+    transition-timing-function: cubic-bezier(0.35, 0, 0.25, 1);
+  }
 }
 .tab {
   display: inline-flex;
@@ -74,7 +93,6 @@ const active = computed(() => model.value ?? props.items.find((item) => !item.di
 .tab[data-state='active'] {
   color: var(--p-tabs-tab-active-color);
   background: var(--p-tabs-tab-active-background);
-  border-color: var(--p-tabs-tab-active-border-color);
 }
 .tab:disabled {
   opacity: var(--p-disabled-opacity);

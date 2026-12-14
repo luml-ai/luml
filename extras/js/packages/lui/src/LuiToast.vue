@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Check, CircleX, Info, TriangleAlert, X } from '@lucide/vue'
+import { shallowReactive, watchEffect } from 'vue'
 import {
   ToastClose,
   ToastDescription,
@@ -8,10 +9,15 @@ import {
   ToastTitle,
   ToastViewport,
 } from 'reka-ui'
-import { useServices } from './services'
+import { useServices, type ToastMessageOptions } from './services'
 
 defineOptions({ inheritAttrs: false })
 const { messages } = useServices()
+// Keep each ToastRoot mounted until Reka finishes its exit animation.
+const rendered = shallowReactive(new Map<number, ToastMessageOptions>())
+watchEffect(() => {
+  for (const [id, message] of messages) rendered.set(id, message)
+})
 // Reka pauses the entire viewport on focus. Each toast needs its own hover timer.
 const timers = new Map<number, { timeout?: number; started: number; remaining: number }>()
 
@@ -51,8 +57,10 @@ const icons = {
       <ToastViewport v-bind="$attrs" class="lui-toasts" label="Notifications ({hotkey})" />
     </Teleport>
     <ToastRoot
-      v-for="[id, message] in messages"
+      v-for="[id, message] in rendered"
       :key="id"
+      :open="messages.has(id)"
+      as-child
       class="lui-toast"
       :data-severity="message.severity ?? 'info'"
       @vue:mounted="resume(id, message.life)"
@@ -70,34 +78,36 @@ const icons = {
       }"
       @update:open="!$event && messages.delete(id)"
     >
-      <slot name="message" :message="message">
-        <component
-          :is="icons[message.severity ?? 'info']"
-          size="var(--p-toast-icon-size)"
-          aria-hidden="true"
-        />
-        <div class="text">
-          <ToastTitle v-if="message.summary">{{ message.summary }}</ToastTitle>
-          <ToastDescription v-if="message.detail" class="detail">{{
-            message.detail
-          }}</ToastDescription>
-          <button
-            v-if="message.action"
-            type="button"
-            class="action"
-            @click="message.action.onClick"
-          >
-            {{ message.action.label }}
-          </button>
-        </div>
-      </slot>
-      <ToastClose
-        v-if="message.closable !== false"
-        class="lui-action"
-        aria-label="Dismiss notification"
-      >
-        <X size="var(--p-toast-close-icon-size)" />
-      </ToastClose>
+      <li :inert="!messages.has(id)" @vue:unmounted="rendered.delete(id)">
+        <slot name="message" :message="message">
+          <component
+            :is="icons[message.severity ?? 'info']"
+            size="var(--p-toast-icon-size)"
+            aria-hidden="true"
+          />
+          <div class="text">
+            <ToastTitle v-if="message.summary">{{ message.summary }}</ToastTitle>
+            <ToastDescription v-if="message.detail" class="detail">{{
+              message.detail
+            }}</ToastDescription>
+            <button
+              v-if="message.action"
+              type="button"
+              class="action"
+              @click="message.action.onClick"
+            >
+              {{ message.action.label }}
+            </button>
+          </div>
+        </slot>
+        <ToastClose
+          v-if="message.closable !== false"
+          class="lui-action"
+          aria-label="Dismiss notification"
+        >
+          <X size="var(--p-toast-close-icon-size)" />
+        </ToastClose>
+      </li>
     </ToastRoot>
   </ToastProvider>
 </template>
@@ -158,5 +168,28 @@ const icons = {
 }
 .lui-action:hover {
   background: var(--toast-hover);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :global(.lui-toast[data-state='open']) {
+    animation: toast-in 300ms ease-out;
+  }
+  :global(.lui-toast[data-state='closed']) {
+    pointer-events: none;
+    animation: toast-out 250ms ease-in;
+  }
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    scale: 0.6;
+  }
+}
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    scale: 0.6;
+    translate: 0 -100%;
+    margin-bottom: calc(-1 * (var(--reka-toast-height) + var(--p-toast-content-gap)));
+  }
 }
 </style>

@@ -3,9 +3,86 @@
     transform: rotate(360deg);
   }
 }
+.lui-mask {
+  position: fixed;
+  inset: 0;
+  background: var(--p-mask-background);
+  z-index: 1000;
+}
 @media (prefers-reduced-motion: no-preference) {
   .lui-spin {
     animation: lui-spin 1s linear infinite;
+  }
+  .lui-button,
+  .lui-action,
+  .lui-control,
+  .lui-choice,
+  .lui-toggle,
+  .lui-toggle > span,
+  .lui-drop,
+  .lui-breadcrumb a,
+  .lui-paginator button,
+  .lui-table th button,
+  .lui-cell-dialog button,
+  .lui-tabs .tab,
+  .lui-accordion .trigger,
+  .lui-stepper :is(.trigger, .number, .separator),
+  .lui-tree-node,
+  .lui-splitter .handle,
+  .lui-calendar .day,
+  .lui-options .option,
+  .lui-menu-item,
+  .lui-menu-item > svg {
+    transition-property: background-color, border-color, color, outline-color, box-shadow;
+    transition-duration: var(--p-transition-duration);
+  }
+  :is(.lui-popover, .lui-menu, .lui-options, .lui-calendar) {
+    transform-origin: var(--reka-popper-transform-origin);
+  }
+  :is(
+    .lui-dialog:not(.lui-drawer),
+    .lui-cell-dialog,
+    .lui-popover,
+    .lui-menu,
+    .lui-options,
+    .lui-calendar
+  ) {
+    animation: lui-overlay-in 300ms cubic-bezier(0.19, 1, 0.22, 1);
+    &[data-state='closed'] {
+      animation-name: lui-overlay-out;
+      pointer-events: none;
+    }
+  }
+  .lui-mask[data-state='open'] {
+    animation: lui-mask-in 300ms;
+  }
+  .lui-tooltip {
+    animation: lui-mask-in 250ms;
+  }
+  .lui-mask[data-state='closed'] {
+    animation: lui-mask-out 300ms;
+  }
+}
+@keyframes lui-overlay-in {
+  from {
+    opacity: 0;
+    scale: 0.93;
+  }
+}
+@keyframes lui-overlay-out {
+  to {
+    opacity: 0;
+    scale: 0.93;
+  }
+}
+@keyframes lui-mask-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes lui-mask-out {
+  to {
+    opacity: 0;
   }
 }
 .lui-button,

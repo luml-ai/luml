@@ -17,7 +17,7 @@ const model = defineModel<string | number | null>()
   >
     <label v-for="option in options" :key="option.value">
       <RadioGroupItem class="lui-choice radio" :value="option.value" :disabled="option.disabled">
-        <RadioGroupIndicator class="dot" />
+        <RadioGroupIndicator class="dot" force-mount />
       </RadioGroupItem>
       <slot :option="option">{{ option.label }}</slot>
     </label>
@@ -50,5 +50,13 @@ label {
   height: var(--p-radiobutton-icon-size);
   background: var(--p-radiobutton-icon-checked-color);
   border-radius: 50%;
+}
+.dot[data-state='unchecked'] {
+  scale: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dot {
+    transition: scale var(--p-transition-duration);
+  }
 }
 </style>

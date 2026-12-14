@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useId } from 'vue'
+import { computed, shallowRef, useId, watch } from 'vue'
 import { DialogDescription } from 'reka-ui'
 import LuiButton from './LuiButton.vue'
 import LuiDialog from './LuiDialog.vue'
@@ -8,11 +8,15 @@ import { useServices } from './services'
 defineOptions({ inheritAttrs: false })
 const props = defineProps<{ group?: string }>()
 const { confirmations } = useServices()
-const request = computed(() => confirmations.get(props.group))
+const active = computed(() => confirmations.get(props.group))
+const request = shallowRef(active.value)
+watch(active, (value) => {
+  if (value) request.value = value
+})
 const description = useId()
 
 function finish(action: 'accept' | 'reject' | 'onHide'): void {
-  const current = request.value
+  const current = active.value
   confirmations.delete(props.group)
   current?.[action]?.()
 }
@@ -20,7 +24,8 @@ function finish(action: 'accept' | 'reject' | 'onHide'): void {
 <template>
   <LuiDialog
     v-if="request"
-    visible
+    :visible="!!active"
+    @after-hide="request = undefined"
     class="lui-confirm"
     role="alertdialog"
     :header="request.header ?? 'Confirmation'"

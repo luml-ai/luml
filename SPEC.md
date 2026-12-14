@@ -45,7 +45,7 @@ The fix makes lui behave and look like the PrimeVue UI it replaced, within the e
 
 - [x] Fix lui tooltips, toasts and button presses
   Tooltips open, close and size as in Design, toasts close on time, and buttons and other pressable controls no longer start text drags.
-- [ ] Add transitions to lui components
+- [x] Add transitions to lui components
   Overlays, accordion, tabs, toasts and controls animate as in Design, and reduced motion is respected.
 - [ ] Fix lui type sizes and dark-mode colors
   Buttons, inputs and tooltips use the old type sizes. Dark mode has no light surfaces from lui or from native controls. The code view and tabs use tokens, and the literal-color test passes. Table stripes are visible, the wrap switch uses lui's switch, and model names fit their column.

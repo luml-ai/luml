@@ -272,6 +272,7 @@ const bands = computed(() => {
 const gridId = useId()
 const active = ref({ row: 0, col: 0 })
 const detail = ref<{ label: string; text: string }>()
+const detailOpen = ref(false)
 const activeId = computed(() => `${gridId}-${active.value.row}-${active.value.col}`)
 function select(row: number, col: number): void {
   active.value = { row, col }
@@ -280,6 +281,7 @@ function select(row: number, col: number): void {
 
 function openCell(row: number, column: TableColumn): void {
   detail.value = { label: column.label, text: cellText(column, props.rows[row][column.key]) }
+  detailOpen.value = true
 }
 
 function onKey(event: KeyboardEvent): void {
@@ -453,15 +455,15 @@ watch([() => props.columns, () => props.rows.length, () => props.groupBy], () =>
       </table>
       <slot v-if="!rows.length" name="empty" />
     </div>
-    <DialogRoot :open="!!detail" @update:open="detail = undefined">
+    <DialogRoot v-model:open="detailOpen">
       <DialogPortal>
-        <DialogOverlay class="mask" />
+        <DialogOverlay class="lui-mask" />
         <DialogContent
-          class="detail"
+          class="lui-cell-dialog"
           :aria-describedby="undefined"
           @close-auto-focus.prevent="grid?.focus({ preventScroll: true })"
         >
-          <DialogTitle>{{ detail?.label }}</DialogTitle>
+          <DialogTitle @vue:unmounted="detail = undefined">{{ detail?.label }}</DialogTitle>
           <DialogClose aria-label="Close">×</DialogClose>
           <pre>{{ detail?.text }}</pre>
         </DialogContent>
@@ -472,7 +474,7 @@ watch([() => props.columns, () => props.rows.length, () => props.groupBy], () =>
 
 <style scoped>
 .lui-table,
-.detail {
+.lui-cell-dialog {
   font-size: var(--p-app-font-size);
   color: var(--p-datatable-row-color);
 }
@@ -599,30 +601,24 @@ table:focus .active {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
 }
-.mask {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  background: var(--p-mask-background);
-}
-.detail {
+.lui-cell-dialog {
   position: fixed;
   z-index: 1001;
   top: 50%;
   left: 50%;
-  transform: translate(-50%, -50%);
+  translate: -50% -50%;
   width: min(640px, 80vw);
   background: var(--p-overlay-modal-background);
   padding: var(--p-overlay-modal-padding);
   border-radius: var(--p-overlay-modal-border-radius);
   box-shadow: var(--p-overlay-modal-shadow);
 }
-.detail h2 {
+.lui-cell-dialog h2 {
   margin: 0 var(--p-form-field-padding-x) 0 0;
   font-size: var(--p-app-lg-font-size);
   overflow-wrap: anywhere;
 }
-.detail button {
+.lui-cell-dialog button {
   position: absolute;
   top: var(--p-overlay-modal-padding);
   right: var(--p-overlay-modal-padding);

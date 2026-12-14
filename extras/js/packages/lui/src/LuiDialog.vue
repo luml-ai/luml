@@ -91,18 +91,12 @@ function startDrag(event: PointerEvent): void {
   </DialogRoot>
 </template>
 <style scoped>
-:global(.lui-mask) {
-  position: fixed;
-  inset: 0;
-  background: var(--p-mask-background);
-  z-index: 1000;
-}
 :global(.lui-dialog) {
   position: fixed;
   z-index: 1000;
   top: 50%;
   left: 50%;
-  transform: translate(-50%, -50%);
+  translate: -50% -50%;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;

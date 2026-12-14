@@ -19,6 +19,8 @@ const model = defineModel<boolean>({ default: false })
   padding: 0 var(--p-toggleswitch-gap);
 }
 .thumb {
+  position: relative;
+  inset-inline-start: 0;
   width: var(--p-toggleswitch-handle-size);
   height: var(--p-toggleswitch-handle-size);
   border-radius: var(--p-toggleswitch-handle-border-radius);
@@ -30,6 +32,13 @@ const model = defineModel<boolean>({ default: false })
 }
 .lui-switch[data-state='checked'] {
   background: var(--p-toggleswitch-checked-background);
-  justify-items: end;
+}
+.lui-switch[data-state='checked'] .thumb {
+  inset-inline-start: calc(100% - var(--p-toggleswitch-handle-size));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .thumb {
+    transition: inset-inline-start var(--p-transition-duration);
+  }
 }
 </style>

@@ -35,7 +35,7 @@ const model = defineModel<string | string[]>()
         </AccordionTrigger>
       </AccordionHeader>
       <AccordionContent class="content">
-        <slot :item="item" />
+        <div class="body"><slot :item="item" /></div>
       </AccordionContent>
     </AccordionItem>
   </AccordionRoot>
@@ -82,9 +82,40 @@ const model = defineModel<string | string[]>()
     var(--p-accordion-header-focus-ring-color);
   outline-offset: var(--p-accordion-header-focus-ring-offset);
 }
-.content {
+.body {
   background: var(--p-accordion-content-background);
   color: var(--p-accordion-content-color);
   padding: 0 var(--p-accordion-header-padding) var(--p-accordion-header-padding);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chevron {
+    transition: transform 200ms ease-out;
+  }
+  .content[data-state='open'] {
+    animation: expand 200ms ease-out;
+  }
+  .content[data-state='closed']:not([hidden]) {
+    animation: collapse 200ms ease-out;
+  }
+}
+@keyframes expand {
+  from {
+    overflow: clip;
+    height: 0;
+  }
+  to {
+    overflow: clip;
+    height: var(--reka-accordion-content-height);
+  }
+}
+@keyframes collapse {
+  from {
+    overflow: clip;
+    height: var(--reka-accordion-content-height);
+  }
+  to {
+    overflow: clip;
+    height: 0;
+  }
 }
 </style>

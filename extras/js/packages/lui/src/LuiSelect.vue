@@ -41,6 +41,8 @@ const props = defineProps<
 const model = defineModel<Value | Value[] | null>()
 const emit = defineEmits<{ search: [query: string]; hide: []; loadMore: [] }>()
 const open = ref(false)
+// Reusing a closing portal makes Reka hide its listbox from assistive technology.
+const opening = ref(0)
 const query = ref('')
 const byValue = computed(() => new Map(props.options.map((option) => [option.value, option])))
 const selectedOption = computed(() => {
@@ -111,7 +113,8 @@ function search(event: Event): void {
     :style="$attrs.style"
     @update:open="
       (value) => {
-        if (!value) {
+        if (value) opening++
+        else {
           query = ''
           emit('hide')
         }
@@ -167,6 +170,7 @@ function search(event: Event): void {
     <ComboboxPortal>
       <ComboboxContent
         v-if="!hideEmpty || groups.size"
+        :key="opening"
         class="lui-options"
         :class="{ 'compact-options': compact }"
         position="popper"
