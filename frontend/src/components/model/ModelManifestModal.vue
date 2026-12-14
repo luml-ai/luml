@@ -12,11 +12,7 @@
         <span>Artifact manifest</span>
       </h2>
     </template>
-    <UiMultiTypeText
-      :title="''"
-      :text="manifest"
-      :initial-type="ContentTypeEnum.yaml"
-    ></UiMultiTypeText>
+    <LuiValueView :title="''" :text="manifest" initial-type="yaml"></LuiValueView>
   </Dialog>
 </template>
 
@@ -24,8 +20,7 @@
 import type { Manifest } from '@fnnx-ai/common/dist/interfaces'
 import { Dialog, type DialogPassThroughOptions } from 'primevue'
 import { FileJson2 } from '@lucide/vue'
-import { ContentTypeEnum } from '../ui/multi-type-text/interfaces'
-import UiMultiTypeText from '../ui/multi-type-text/UiMultiTypeText.vue'
+import { LuiValueView } from '@luml/lui'
 
 type Props = {
   manifest: Manifest

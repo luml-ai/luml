@@ -128,7 +128,7 @@ describe('TracksCreator validation', () => {
     const wrapper = mountCreator()
     await fillRequiredFields(wrapper)
     for (let index = 0; index < 3; index++) {
-      await wrapper.get('.remove-icon').trigger('click')
+      await wrapper.get('[aria-label^="Remove "]').trigger('click')
     }
 
     await wrapper.get('button[type="submit"]').trigger('click')

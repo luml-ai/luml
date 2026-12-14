@@ -34,6 +34,9 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
+import DFloatLabel from 'primevue/floatlabel'
+import DInputText from 'primevue/inputtext'
 import { computed, ref, watch } from 'vue'
 import { Textarea } from 'primevue'
 import { cutStringOnMiddle } from '@/helpers/helpers'

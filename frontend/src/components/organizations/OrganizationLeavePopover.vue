@@ -1,17 +1,23 @@
 <template>
-  <Button severity="contrast" variant="text" @click="onClick" class="button">
+  <LuiButton
+    severity="contrast"
+    variant="text"
+    @click="onClick"
+    class="button"
+    aria-label="Leave organization"
+  >
     <template #icon>
       <LogOut :size="14" />
     </template>
-  </Button>
+  </LuiButton>
 </template>
 
 <script setup lang="ts">
-import { Button, useConfirm, useToast } from 'primevue'
+import { LuiButton, useConfirm, useToast } from '@luml/lui'
 import { LogOut } from '@lucide/vue'
 import { useOrganizationStore } from '@/stores/organization'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
-import { leaveOrganizationConfirmOptions } from '@/lib/primevue/data/confirm'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
+import { leaveOrganizationConfirmOptions } from '@/constants/confirm'
 import { getErrorMessage } from '@/helpers/helpers'
 import { useRouter } from 'vue-router'
 

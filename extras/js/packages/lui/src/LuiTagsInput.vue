@@ -37,6 +37,18 @@ function remove(tag: string | undefined): void {
   model.value = model.value.filter((value) => value !== tag)
 }
 
+function moveFocus(event: KeyboardEvent): void {
+  const current = event.currentTarget as HTMLElement
+  if (props.disabled || event.isComposing) return
+  if (current instanceof HTMLInputElement && current.selectionEnd !== 0) return
+  const next =
+    event.key === 'ArrowLeft' ? current.previousElementSibling : current.nextElementSibling
+  if (next instanceof HTMLElement) {
+    event.preventDefault()
+    next.focus()
+  }
+}
+
 function onEnter(event: KeyboardEvent): void {
   if (event.isComposing || !query.value) return
   const tag = query.value.trim()
@@ -61,7 +73,15 @@ function onEnter(event: KeyboardEvent): void {
     :style="$attrs.style"
   >
     <ComboboxAnchor class="lui-control fluid" :class="{ disabled, invalid }">
-      <span v-for="tag in model" :key="tag" v-tooltip="itemsTooltips?.[tag]" class="chip">
+      <span
+        v-for="tag in model"
+        :key="tag"
+        v-tooltip="itemsTooltips?.[tag]"
+        class="chip"
+        tabindex="-1"
+        @keydown.left.right="moveFocus"
+        @keydown.delete.prevent="remove(tag)"
+      >
         {{ tag }}
         <button
           v-if="!disabled"
@@ -70,7 +90,6 @@ function onEnter(event: KeyboardEvent): void {
           :aria-label="'Remove ' + tag"
           :disabled="disabledValues?.includes(tag)"
           @click.stop="remove(tag)"
-          @keydown.delete.prevent="remove(tag)"
         >
           <CircleX :size="14" />
         </button>
@@ -81,6 +100,7 @@ function onEnter(event: KeyboardEvent): void {
         :disabled="disabled"
         :placeholder="model.length ? '' : placeholder"
         @keydown.enter.capture="onEnter"
+        @keydown.left="moveFocus"
         @keydown.backspace="!query && !$event.isComposing && remove(model.at(-1))"
       />
       <ComboboxTrigger class="lui-action" :disabled="disabled" aria-label="Show tags">

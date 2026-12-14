@@ -9,6 +9,7 @@
     <Form
       v-slot="$form"
       id="track-edit-form"
+      ref="form"
       :initialValues
       :resolver="resolver"
       class="form"
@@ -37,15 +38,17 @@
         </div>
         <div class="field">
           <label for="stages" class="label">Stages</label>
-          <UiTagsSelect
-            v-model="initialValues.stages"
-            id="stages"
-            name="stages"
-            placeholder="Type to add stages"
-            :items="['Production', 'Pre-Production', 'Staging']"
-            :itemsTooltips="stagesTooltips"
-            :disabledValues="lockedStages"
-          />
+          <FormField v-slot="stageField" name="stages" as-child>
+            <LuiTagsInput
+              :model-value="stageField.value"
+              @update:model-value="stageField.props.onInput({ value: $event })"
+              id="stages"
+              placeholder="Type to add stages"
+              :items="['Production', 'Pre-Production', 'Staging']"
+              :itemsTooltips="stagesTooltips"
+              :disabledValues="lockedStages"
+            />
+          </FormField>
           <Message v-if="$form.stages?.invalid" severity="error" size="small" variant="simple">
             {{ $form.stages.error?.message }}
           </Message>
@@ -62,16 +65,17 @@ import { useTracksStore } from '@/stores/tracks'
 import { useOrbitsStore } from '@/stores/orbits'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import { Bolt } from '@lucide/vue'
-import { computed, ref, watch } from 'vue'
-import { Form, type FormSubmitEvent } from '@primevue/forms'
+import { computed, ref, useTemplateRef, watch } from 'vue'
+import { Form, FormField, type FormInstance, type FormSubmitEvent } from '@primevue/forms'
 import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
 import { getErrorMessage, type ApiError } from '@/helpers/helpers'
 import { deleteTrackConfirmOptions } from '@/lib/primevue/data/confirm'
 import { zodResolver } from '@primevue/forms/resolvers/zod'
 import z from 'zod'
 import UiDialogRight, { type FooterActions } from '../ui/dialogs/UiDialogRight.vue'
-import UiTagsSelect from '../ui/UiTagsSelect.vue'
+import { LuiTagsInput } from '@luml/lui'
 
+const form = useTemplateRef<FormInstance>('form')
 const tracksStore = useTracksStore()
 const orbitsStore = useOrbitsStore()
 const canDelete = computed(
@@ -165,7 +169,10 @@ function buildStagesPayload(snapshot: TrackStage[], names: string[]) {
 
 async function reloadStages(trackId: string) {
   const stages = await tracksStore.refreshTrackStages(trackId)
-  initialValues.value.stages = stages.map((stage) => stage.name)
+  form.value?.setFieldValue(
+    'stages',
+    stages.map((stage) => stage.name),
+  )
 }
 
 function updateVisible(visible: boolean) {

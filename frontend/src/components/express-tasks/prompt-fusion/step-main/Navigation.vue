@@ -12,6 +12,7 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
 import { AnalyticsService, AnalyticsTrackKeysEnum } from '@/lib/analytics/AnalyticsService'
 import { ArrowLeft, LogOut } from '@lucide/vue'
 import { useRoute, useRouter } from 'vue-router'

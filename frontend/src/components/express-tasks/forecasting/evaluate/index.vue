@@ -150,6 +150,7 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import DatePicker from 'primevue/datepicker'

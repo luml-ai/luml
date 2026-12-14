@@ -21,6 +21,8 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
+import DDialog from 'primevue/dialog'
 import {
   type ProvidersEnum,
   type BaseProviderInfo,

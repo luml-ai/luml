@@ -24,8 +24,7 @@ function mountSetup(props: Partial<typeof defaults> = {}) {
   return mount(ForecastSetup, {
     props: { ...defaults, ...props },
     global: {
-      components: { DSelect: modelStub('DSelect') },
-      stubs: { DatePicker: modelStub('DatePicker') },
+      stubs: { Select: modelStub('DSelect'), DatePicker: modelStub('DatePicker') },
     },
   })
 }

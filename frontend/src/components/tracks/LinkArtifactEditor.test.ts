@@ -65,7 +65,8 @@ async function mountEditor(initialEntry = entry) {
     global: {
       plugins: [pinia, [PrimeVue, { unstyled: true }]],
       stubs: {
-        Dialog: {
+        UiDialogRight: {
+          name: 'UiDialogRight',
           props: ['visible'],
           template: '<div v-if="visible"><slot /><slot name="footer" /></div>',
         },

@@ -59,6 +59,7 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
 import { ref } from 'vue'
 import OwnershipTransferInvitations from './OwnershipTransferInvitations.vue'
 import { Trash2, Check } from '@lucide/vue'

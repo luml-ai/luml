@@ -1,14 +1,19 @@
+import { h, type Component } from 'vue'
 import { enableAutoUnmount, flushPromises, mount, shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import UiCopyButton from './UiCopyButton.vue'
-import UiMultiTypeText from './multi-type-text/UiMultiTypeText.vue'
+import { LuiServices, LuiToast, LuiValueView } from '@luml/lui'
 import DeploymentErrorModal from '../deployments/error/DeploymentErrorModal.vue'
 import UploadData from './UploadData.vue'
-import UICustomToast from './UICustomToast.vue'
+import PrimeVueHosts from '@/lib/primevue/PrimeVueHosts.vue'
 
 const mocks = vi.hoisted(() => ({ toast: vi.fn(), push: vi.fn() }))
 vi.mock('primevue', async (importOriginal) => ({
   ...(await importOriginal<typeof import('primevue')>()),
+  useToast: () => ({ add: mocks.toast }),
+}))
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: mocks.toast }),
 }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: mocks.push }) }))
@@ -22,6 +27,7 @@ const button = {
   emits: ['click'],
 }
 const global = {
+  plugins: [LuiServices],
   stubs: {
     Button: button,
     'd-button': button,
@@ -41,7 +47,7 @@ afterEach(() => vi.unstubAllGlobals())
 describe('clipboard feedback', () => {
   it.each([
     ['copy button', UiCopyButton, { text: 'text' }],
-    ['multi type text', UiMultiTypeText, { text: { value: 'text' }, title: 'Result' }],
+    ['multi type text', LuiValueView, { text: { value: 'text' }, title: 'Result' }],
     [
       'deployment error',
       DeploymentErrorModal,
@@ -55,16 +61,25 @@ describe('clipboard feedback', () => {
           writeText: vi.fn().mockRejectedValue(new DOMException('Denied', 'NotAllowedError')),
         },
       })
-      const wrapper = mount(component as typeof UiCopyButton, {
-        props: props as { text: string },
-        global,
-      })
-      await wrapper.get('button').trigger('click')
+      const wrapper = mount(
+        { render: () => h('div', [h(LuiToast), h(component as Component, props)]) },
+        {
+          global,
+        },
+      )
+      const copyButton = wrapper.find('[aria-label="Copy"]')
+      await (copyButton.exists() ? copyButton : wrapper.get('button')).trigger('click')
       await flushPromises()
       expect(wrapper.find(copiedIcon).exists()).toBe(false)
-      expect(mocks.toast).toHaveBeenCalledWith(
-        expect.objectContaining({ severity: 'error', detail: 'Failed to copy to clipboard' }),
-      )
+      if (component === DeploymentErrorModal) {
+        expect(mocks.toast).toHaveBeenCalledWith(
+          expect.objectContaining({ severity: 'error', detail: 'Failed to copy to clipboard' }),
+        )
+      } else {
+        expect(document.querySelector('.lui-toast[data-severity="error"]')?.textContent).toContain(
+          'Failed to copy to clipboard',
+        )
+      }
     },
   )
 
@@ -133,7 +148,7 @@ describe('sample dataset loading', () => {
 
 describe('toast action routes', () => {
   function mountToast(params: string) {
-    return shallowMount(UICustomToast, {
+    return shallowMount(PrimeVueHosts, {
       global: {
         stubs: {
           Toast: {

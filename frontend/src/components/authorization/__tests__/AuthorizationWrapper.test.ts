@@ -1,7 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import PrimeVue from 'primevue/config'
-import Message from 'primevue/message'
+import { LuiMessage } from '@luml/lui'
 import AuthorizationWrapper from '../AuthorizationWrapper.vue'
 
 const mocks = vi.hoisted(() => ({
@@ -22,11 +21,6 @@ function renderCallback(query: string, hideSso = true) {
   window.history.replaceState({}, '', `/sign-in?${query}`)
   return mount(AuthorizationWrapper, {
     props: { title: 'Sign in', image: 'image.svg', hideSso },
-    global: {
-      plugins: [PrimeVue],
-      components: { DMessage: Message },
-      stubs: { 'd-button': true },
-    },
   })
 }
 
@@ -79,7 +73,7 @@ describe('OAuth callback', () => {
       await flushPromises()
 
       expect(login).toHaveBeenCalledExactlyOnceWith('code', provider)
-      expect(wrapper.getComponent(Message).text()).toBe('invalid_grant')
+      expect(wrapper.getComponent(LuiMessage).text()).toBe('invalid_grant')
       expect(mocks.loadUser).not.toHaveBeenCalled()
       expect(mocks.push).not.toHaveBeenCalled()
       wrapper.unmount()
@@ -98,7 +92,7 @@ describe('OAuth callback', () => {
     const wrapper = renderCallback('code=code&state=google.signed.state', false)
     await flushPromises()
 
-    expect(wrapper.getComponent(Message).text()).toBe(message)
+    expect(wrapper.getComponent(LuiMessage).text()).toBe(message)
     expect(mocks.loadUser).not.toHaveBeenCalled()
     expect(mocks.push).not.toHaveBeenCalled()
     wrapper.unmount()
@@ -111,7 +105,7 @@ describe('OAuth callback', () => {
     await flushPromises()
 
     expect(mocks.loginWithGoogle).toHaveBeenCalledOnce()
-    expect(wrapper.getComponent(Message).text()).toBe('Unable to load user')
+    expect(wrapper.getComponent(LuiMessage).text()).toBe('Unable to load user')
     expect(mocks.push).not.toHaveBeenCalled()
     wrapper.unmount()
   })

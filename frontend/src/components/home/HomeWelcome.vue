@@ -8,9 +8,9 @@
       </p>
     </div>
     <router-link v-if="!authStore.isAuth" :to="{ name: 'sign-up' }" custom v-slot="{ navigate }">
-      <d-button label="Get started free" @click="navigate" />
+      <LuiButton label="Get started free" @click="navigate" />
     </router-link>
-    <d-button
+    <LuiButton
       v-else-if="showQuickStart"
       label="Check out Quick start"
       severity="secondary"
@@ -18,11 +18,12 @@
     >
       <span>Check out Quick start</span>
       <Sparkles :size="14" />
-    </d-button>
+    </LuiButton>
   </section>
 </template>
 
 <script setup lang="ts">
+import { LuiButton } from '@luml/lui'
 import { useAuthStore } from '@/stores/auth'
 import { Sparkles } from '@lucide/vue'
 

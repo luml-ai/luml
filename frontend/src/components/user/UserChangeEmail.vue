@@ -40,6 +40,12 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
+import DFloatLabel from 'primevue/floatlabel'
+import DInputText from 'primevue/inputtext'
+import DMessage from 'primevue/message'
+import DPassword from 'primevue/password'
+import { Form as DForm } from '@primevue/forms'
 import { ref } from 'vue'
 import type { FormSubmitEvent } from '@primevue/forms'
 import { api } from '@/lib/api'

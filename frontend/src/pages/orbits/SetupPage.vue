@@ -78,6 +78,7 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
 import { computed, ref, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ChartSpline, Folders, Rocket, Satellite } from '@lucide/vue'

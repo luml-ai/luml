@@ -17,6 +17,7 @@
 </template>
 
 <script setup lang="ts">
+import DDialog from 'primevue/dialog'
 import { onBeforeMount, onBeforeUnmount, ref } from 'vue'
 import { promptFusionService } from '@/lib/promt-fusion/PromptFusionService'
 import PredictContent from '@/components/predict/index.vue'

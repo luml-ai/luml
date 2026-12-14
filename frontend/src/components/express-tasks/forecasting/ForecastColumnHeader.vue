@@ -50,6 +50,7 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
 import type { MenuItem } from 'primevue/menuitem'
 import {
   CalendarCheck,

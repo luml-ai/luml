@@ -102,6 +102,14 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
+import DFloatLabel from 'primevue/floatlabel'
+import DIconField from 'primevue/iconfield'
+import DInputIcon from 'primevue/inputicon'
+import DInputText from 'primevue/inputtext'
+import DMessage from 'primevue/message'
+import DPassword from 'primevue/password'
+import { Form as DForm } from '@primevue/forms'
 import AuthorizationWrapper from '@/components/authorization/AuthorizationWrapper.vue'
 import MainImage from '@/assets/img/form-bg.webp'
 

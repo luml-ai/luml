@@ -26,60 +26,58 @@
           :column-types="columnTypes"
           @apply="(event) => $emit('changeFilters', event)"
         />
-        <table-edit
+        <LuiColumnPicker
           :columns="allColumns"
           :selected-columns="selectedColumns"
           :target="target"
           @edit="(event) => $emit('edit', event)"
         />
-        <d-button severity="secondary" variant="outlined" @click="exportCallback">
+        <LuiButton severity="secondary" variant="outlined" @click="exportCallback">
           <span class="button-label">Export</span>
           <CloudDownload width="14" height="14" />
-        </d-button>
+        </LuiButton>
       </div>
     </header>
     <div :style="{ height: tableHeight + 'px' }">
-      <DataTable
-        v-if="value.length"
-        :value="value"
-        showGridlines
-        stripedRows
-        scrollable
-        :scrollHeight="tableHeight + 'px'"
-        :multiSortMeta="multiSortMeta"
-        sortMode="multiple"
-        :virtualScrollerOptions="{ itemSize: 31 }"
-        size="small"
-        :style="{ fontSize: '14px' }"
-        class="table-with-external-border"
-      >
-        <Column
-          v-for="column in currentColumns"
-          :key="column"
-          :id="column"
-          :field="column"
-          style="min-width: 13rem"
+      <div v-if="value.length" class="scroll">
+        <div
+          class="table"
+          role="table"
+          aria-label="Data preview"
+          :style="{ '--columns': currentColumns.length }"
         >
-          <template #body="{ data }">
-            {{ formatCellValue(data[column]) }}
-          </template>
-          <template #header>
-            <slot name="column-header" :column="column">
-              <table-column-header
-                :values="value"
-                :column="column"
-                :group="group"
-                :target="target"
-                :column-type="columnTypes[column]"
-                :show-menu="showColumnHeaderMenu"
-                :inputs-outputs-columns="inputsOutputsColumns"
-                @change-group="(event) => $emit('changeGroup', event)"
-                @set-target="(event) => $emit('setTarget', event)"
-              />
-            </slot>
-          </template>
-        </Column>
-      </DataTable>
+          <div class="row heading" role="row">
+            <div
+              v-for="column in currentColumns"
+              :key="column"
+              role="columnheader"
+              :aria-label="column"
+            >
+              <slot name="column-header" :column="column">
+                <table-column-header
+                  :column="column"
+                  :group="group"
+                  :target="target"
+                  :column-type="columnTypes[column]"
+                  :show-menu="showColumnHeaderMenu"
+                  :inputs-outputs-columns="inputsOutputsColumns"
+                  @change-group="(event) => $emit('changeGroup', event)"
+                  @set-target="(event) => $emit('setTarget', event)"
+                />
+              </slot>
+            </div>
+          </div>
+          <LuiVirtualList :items="rows" :item-size="31" role="rowgroup">
+            <template #item="{ item, index }">
+              <div role="row" class="row" :class="{ striped: index % 2 }">
+                <div v-for="column in currentColumns" :key="column" role="cell">
+                  {{ formatCellValue(item[column]) }}
+                </div>
+              </div>
+            </template>
+          </LuiVirtualList>
+        </div>
+      </div>
       <div v-else class="placeholder">Values not found...</div>
     </div>
   </div>
@@ -104,11 +102,10 @@ import type { FilterItem } from '@/lib/data-table/interfaces'
 import type { ColumnType, PromptFusionColumn } from '@/hooks/useDataTable'
 import TableSort from './TableSort.vue'
 import TableFilters from './TableFilters.vue'
-import TableEdit from './TableEdit.vue'
+import { LuiButton, LuiColumnPicker, LuiVirtualList } from '@luml/lui'
 import TableColumnHeader from './TableColumnHeader.vue'
 import TableInputOutputs from './TableInputOutputs.vue'
 import { CloudDownload } from '@lucide/vue'
-import { DataTable, Column } from 'primevue'
 import { computed, onBeforeMount, onBeforeUnmount, ref } from 'vue'
 
 type Props = {
@@ -140,7 +137,34 @@ const props = withDefaults(defineProps<Props>(), {
 })
 defineEmits<Emits>()
 
-const multiSortMeta = ref([])
+const multiSortMeta = ref<{ field: string; order: 1 | -1 }[]>([])
+const collator = new Intl.Collator(undefined, { numeric: true })
+const rows = computed(() => {
+  const values = props.value as Record<string, unknown>[]
+  if (!multiSortMeta.value.length) return values
+
+  return values.slice().sort((left, right) => {
+    for (const { field, order } of multiSortMeta.value) {
+      const a = left[field]
+      const b = right[field]
+      if (a === b) continue
+      if (a == null || b == null) {
+        if (a == null && b == null) continue
+        return a == null ? 1 : -1
+      }
+      const result =
+        typeof a === 'string' && typeof b === 'string'
+          ? collator.compare(a, b)
+          : a < b
+            ? -1
+            : a > b
+              ? 1
+              : 0
+      if (result) return order * result
+    }
+    return 0
+  })
+})
 const tableHeight = ref(0)
 
 const currentColumns = computed(() => (props.value.length ? Object.keys(props.value[0]) : []))
@@ -210,6 +234,47 @@ onBeforeUnmount(() => {
   display: flex;
   gap: 8px;
   justify-content: flex-end;
+}
+
+.scroll {
+  overflow-x: auto;
+  height: 100%;
+}
+
+.table {
+  height: 100%;
+  min-width: calc(var(--columns) * 13rem);
+  display: flex;
+  flex-direction: column;
+  font-size: 14px;
+  color: var(--p-datatable-row-color);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  height: 100%;
+  border-bottom: 1px solid var(--p-datatable-body-cell-border-color);
+}
+
+.heading {
+  height: auto;
+  background: var(--p-datatable-header-cell-background);
+}
+
+.striped {
+  background: var(--p-datatable-row-striped-background);
+}
+
+.row > div {
+  padding: 6px 8px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.row > div + div {
+  border-left: 1px solid var(--p-datatable-body-cell-border-color);
 }
 
 .placeholder {

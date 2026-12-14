@@ -30,7 +30,7 @@ const mountPredictFile = (predictCallback: () => Promise<unknown>) =>
     global: {
       stubs: {
         FileInput: true,
-        DButton: {
+        Button: {
           props: ['label', 'disabled'],
           template: '<button :disabled="disabled">{{ label }}</button>',
         },

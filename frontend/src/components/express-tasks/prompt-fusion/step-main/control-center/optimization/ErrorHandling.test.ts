@@ -39,7 +39,7 @@ async function openOptimization() {
     global: {
       stubs: {
         teleport: true,
-        'd-button': {
+        Button: {
           props: ['label'],
           emits: ['click'],
           template: '<button @click="$emit(\'click\')">{{ label }}<slot /></button>',

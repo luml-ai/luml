@@ -27,6 +27,9 @@
 </template>
 
 <script setup lang="ts">
+import DInputText from 'primevue/inputtext'
+import DMessage from 'primevue/message'
+import { Form as DForm } from '@primevue/forms'
 import type { FormSubmitEvent } from '@primevue/forms'
 import { ref } from 'vue'
 import { z } from 'zod'

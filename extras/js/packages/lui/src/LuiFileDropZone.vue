@@ -7,6 +7,8 @@ import LuiProgressSpinner from './LuiProgressSpinner.vue'
 
 const props = withDefaults(
   defineProps<{
+    inputId?: string
+    modelValue?: Pick<File, 'name' | 'size'> | null
     accept?: string[]
     acceptText?: string
     uploadText?: string
@@ -18,8 +20,9 @@ const props = withDefaults(
   }>(),
   { uploadText: 'choose a file', loadingMessage: 'Loading' },
 )
-const model = defineModel<File | null>()
-const emit = defineEmits<{ reject: [file: File] }>()
+const emit = defineEmits<{ 'update:modelValue': [file: File | null]; reject: [file: File] }>()
+const localFile = ref<File | null>(null)
+const model = computed(() => (props.modelValue === undefined ? localFile.value : props.modelValue))
 const active = ref(false)
 const rejected = ref(false)
 const busy = computed(
@@ -31,6 +34,11 @@ const size = computed(() => {
     ? (bytes / 1024).toFixed(3) + ' KB'
     : (bytes / (1024 * 1024)).toFixed(3) + ' MB'
 })
+
+function update(file: File | null): void {
+  if (props.modelValue === undefined) localFile.value = file
+  emit('update:modelValue', file)
+}
 
 function select(file?: File): void {
   active.value = false
@@ -47,7 +55,7 @@ function select(file?: File): void {
       return mime === type || (type === 'text/csv' && name.endsWith('.csv'))
     })
   if (rejected.value) emit('reject', file)
-  else model.value = file
+  else update(file)
 }
 </script>
 <template>
@@ -75,7 +83,7 @@ function select(file?: File): void {
           class="lui-action"
           :disabled="disabled"
           aria-label="Remove file"
-          @click="model = null"
+          @click="update(null)"
         >
           <slot name="remove"><Trash2 :size="14" /></slot>
         </button>
@@ -97,6 +105,7 @@ function select(file?: File): void {
         <label>
           {{ error || rejected ? 'Try again' : uploadText }}
           <input
+            :id="inputId"
             type="file"
             :accept="accept?.join(',')"
             :disabled="disabled"

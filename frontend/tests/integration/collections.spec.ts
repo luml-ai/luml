@@ -16,6 +16,30 @@ test.describe('Collections', () => {
   })
 
   test.describe('List', () => {
+    test('tag filters discard unsubmitted choices and keep applied selections', async ({
+      page,
+      apiMocks,
+    }) => {
+      await apiMocks.get('**/collections/tags', ['training', 'testing'])
+      await page.goto(orbitRegistryUrl)
+      const tags = page.getByRole('button', { name: 'Tags', exact: true })
+      const training = page.getByRole('switch', { name: 'training' })
+      await tags.click()
+      await training.click()
+      await page.keyboard.press('Escape')
+      await expect(tags).toHaveText('Tags')
+
+      await tags.click()
+      await expect(training).not.toBeChecked()
+      await page.getByPlaceholder('Find tag').fill('train')
+      await expect(page.getByRole('switch', { name: 'testing' })).toBeHidden()
+      await training.click()
+      await page.getByRole('button', { name: 'Apply' }).click()
+      await expect(tags).toHaveText('training')
+      await tags.click()
+      await expect(training).toBeChecked()
+    })
+
     test('renders a populated collections list', async ({ page }) => {
       await page.goto(orbitRegistryUrl)
 
@@ -237,7 +261,7 @@ test.describe('Collections', () => {
 
       await page.goto(orbitRegistryUrl)
       const card = page.locator('.card').filter({ hasText: 'Main Collection' })
-      await card.locator('.p-button-icon-only').click()
+      await card.getByRole('button', { name: 'Edit Main Collection' }).click()
 
       const dialog = page
         .getByRole('dialog')
@@ -268,7 +292,7 @@ test.describe('Collections', () => {
       await page.goto(orbitRegistryUrl)
 
       const card = page.locator('.card').filter({ hasText: 'Main Collection' })
-      await card.locator('.p-button-icon-only').click()
+      await card.getByRole('button', { name: 'Edit Main Collection' }).click()
 
       const dialog = page
         .getByRole('dialog')

@@ -30,6 +30,7 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
 import type { NodeField } from '../../interfaces'
 import { Trash } from '@lucide/vue'
 import CustomTextarea from '@/components/ui/CustomTextarea.vue'

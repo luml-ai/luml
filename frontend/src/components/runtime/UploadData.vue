@@ -30,6 +30,7 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
 import { computed, ref } from 'vue'
 import FileInput from '../ui/FileInput.vue'
 import { ArrowRight } from '@lucide/vue'

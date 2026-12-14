@@ -12,10 +12,11 @@
       </div>
     </template>
   </Toast>
+  <ConfirmDialog style="width: 21.75rem" />
 </template>
 
 <script setup lang="ts">
-import Toast from 'primevue/toast'
+import { Toast, ConfirmDialog } from 'primevue'
 import { useRouter } from 'vue-router'
 import { Check, Info, AlertTriangle, XCircle } from '@lucide/vue'
 import DOMPurify from 'dompurify'

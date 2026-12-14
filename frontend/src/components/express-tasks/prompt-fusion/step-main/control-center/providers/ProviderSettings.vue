@@ -33,6 +33,10 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
+import DCheckbox from 'primevue/checkbox'
+import DDialog from 'primevue/dialog'
+import DInputText from 'primevue/inputtext'
 import type { ProviderSetting } from '@/lib/promt-fusion/prompt-fusion.interfaces'
 import { ref, watch } from 'vue'
 import {

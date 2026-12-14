@@ -32,6 +32,7 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
 import { onBeforeMount, onBeforeUnmount, ref } from 'vue'
 import { Play, CloudDownload } from '@lucide/vue'
 import ProvidersComponent from '@/components/express-tasks/prompt-fusion/step-main/control-center/providers/index.vue'

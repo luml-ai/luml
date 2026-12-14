@@ -84,14 +84,11 @@ label {
   background-color: var(--p-card-background);
 }
 
-.p-dialog-mask:has(.modal-transparent-mask) {
-  background-color: transparent !important;
+body.p-overflow-hidden {
+  --scrollbar-width: var(--p-scrollbar-width);
 }
 
-.p-tooltip {
-  font-size: 14px;
-}
-
+.lui-button,
 .p-button {
   font-size: 14px !important;
   font-weight: 500;
@@ -140,13 +137,15 @@ label {
   justify-content: space-between;
 }
 
-.p-avatar {
+.p-avatar,
+.lui-avatar {
   background:
     linear-gradient(226deg, #add8fb 28%, #dfa3f0 98.72%),
     linear-gradient(226deg, #dfa3f0 28%, #add8fb 98.72%) !important;
 }
 
-[data-theme='dark'] .p-avatar {
+[data-theme='dark'] .p-avatar,
+[data-theme='dark'] .lui-avatar {
   background: linear-gradient(42deg, #2673fd 15.39%, #828bf7 61.22%, #dfa3f0 97.28%) !important;
 }
 

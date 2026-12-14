@@ -10,6 +10,7 @@ import TrackEditor from './TrackEditor.vue'
 import TracksList from './TracksList.vue'
 
 enableAutoUnmount(afterEach)
+HTMLElement.prototype.scrollIntoView = vi.fn()
 afterEach(() => vi.unstubAllGlobals())
 
 const mocks = vi.hoisted(() => ({ updateTrack: vi.fn(), getTrack: vi.fn(), toastAdd: vi.fn() }))
@@ -79,7 +80,7 @@ function mountPanel(initialTrack = track) {
         plugins: [pinia, [PrimeVue, { unstyled: true }]],
         directives: { tooltip: {} },
         stubs: {
-          Dialog: {
+          LuiDialog: {
             props: ['visible'],
             template: '<div v-if="visible"><slot /><slot name="footer" /></div>',
           },
@@ -92,7 +93,6 @@ function mountPanel(initialTrack = track) {
             emits: ['edit-click'],
             template: '<button class="edit-track" @click="$emit(\'edit-click\')">Edit</button>',
           },
-          Teleport: true,
         },
       },
     },
@@ -122,24 +122,24 @@ describe('TrackEditor stages', () => {
     const { wrapper } = mountPanel()
     await openPanel(wrapper)
 
-    expect(wrapper.findAll('[data-pc-name="chip"]').map((chip) => chip.text())).toEqual([
-      'Review',
-      'Staging',
-    ])
+    expect(wrapper.findAll('.chip').map((chip) => chip.text())).toEqual(['Review', 'Staging'])
     expect(wrapper.get('input[role="combobox"]').attributes('disabled')).toBeUndefined()
   })
 
   it('saves added and removed stages with existing IDs and displays the saved stages on reopen', async () => {
     const { wrapper, store } = mountPanel()
     await openPanel(wrapper)
-    await wrapper.findAll('.remove-icon')[1].trigger('click')
+    await wrapper.findAll('[aria-label^="Remove "]')[1].trigger('click')
     const input = wrapper.get('input[role="combobox"]')
-    await input.trigger('focus')
+    await input.trigger('click')
     await input.setValue('Canary')
+    await flushPromises()
     await vi.waitFor(() => {
-      expect(wrapper.find('[role="option"][aria-label="Canary"]').exists()).toBe(true)
+      const options = document.querySelectorAll<HTMLElement>('[role="option"]')
+      const canary = Array.from(options).find((option) => option.textContent?.trim() === 'Canary')
+      expect(canary).toBeDefined()
+      canary?.click()
     })
-    await wrapper.get('[role="option"][aria-label="Canary"]').trigger('click')
     await flushPromises()
     const savedStages = [stages[0], { ...stages[1], id: 'stage-3', name: 'Canary' }]
     mocks.updateTrack.mockResolvedValue({ ...track, stages: savedStages })
@@ -156,22 +156,16 @@ describe('TrackEditor stages', () => {
     expect(store.editorVisible).toBe(false)
     expect(store.tracksList[0].stages).toEqual(savedStages)
     await openPanel(wrapper)
-    expect(wrapper.findAll('[data-pc-name="chip"]').map((chip) => chip.text())).toEqual([
-      'Review',
-      'Canary',
-    ])
+    expect(wrapper.findAll('.chip').map((chip) => chip.text())).toEqual(['Review', 'Canary'])
   })
 
   it('prevents removing stages linked to artifacts without locking unused stages', async () => {
     const { wrapper, store } = mountPanel()
     await openPanel(wrapper)
-    await wrapper.findAll('.remove-icon')[0].trigger('click')
-    expect(wrapper.findAll('[data-pc-name="chip"]').map((chip) => chip.text())).toEqual([
-      'Review',
-      'Staging',
-    ])
-    await wrapper.findAll('.remove-icon')[1].trigger('click')
-    expect(wrapper.findAll('[data-pc-name="chip"]').map((chip) => chip.text())).toEqual(['Review'])
+    await wrapper.findAll('[aria-label^="Remove "]')[0].trigger('click')
+    expect(wrapper.findAll('.chip').map((chip) => chip.text())).toEqual(['Review', 'Staging'])
+    await wrapper.findAll('[aria-label^="Remove "]')[1].trigger('click')
+    expect(wrapper.findAll('.chip').map((chip) => chip.text())).toEqual(['Review'])
     expect(store.tracksList[0].stages).toEqual(stages)
   })
 
@@ -180,10 +174,10 @@ describe('TrackEditor stages', () => {
     await openPanel(wrapper)
     const input = wrapper.get('input[role="combobox"]')
     await input.trigger('keydown', { key: 'Backspace', code: 'Backspace' })
-    expect(wrapper.findAll('[data-pc-name="chip"]').map((chip) => chip.text())).toEqual(['Review'])
+    expect(wrapper.findAll('.chip').map((chip) => chip.text())).toEqual(['Review'])
     await input.trigger('keydown', { key: 'Backspace', code: 'Backspace' })
     await input.trigger('keydown', { key: 'Backspace', code: 'Backspace' })
-    expect(wrapper.findAll('[data-pc-name="chip"]').map((chip) => chip.text())).toEqual(['Review'])
+    expect(wrapper.findAll('.chip').map((chip) => chip.text())).toEqual(['Review'])
 
     await wrapper.get('form').trigger('submit')
     await flushPromises()
@@ -202,23 +196,23 @@ describe('TrackEditor stages', () => {
     const input = wrapper.get('input[role="combobox"]')
     await input.trigger('focus')
     await input.trigger('keydown', { key: 'ArrowLeft', code: 'ArrowLeft' })
-    const listbox = wrapper.get('ul[role="listbox"][aria-orientation="horizontal"]')
-    await listbox.trigger('keydown', { key: 'ArrowLeft', code: 'ArrowLeft' })
-    await listbox.trigger('keydown', { key: 'Backspace', code: 'Backspace' })
-    expect(wrapper.findAll('[data-pc-name="chip"]').map((chip) => chip.text())).toEqual([
-      'Review',
-      'Staging',
-    ])
+    const [linked, unused] = wrapper.findAll('.chip')
+    expect(document.activeElement).toBe(unused.element)
+    await unused.trigger('keydown', { key: 'ArrowLeft' })
+    expect(document.activeElement).toBe(linked.element)
+    await linked.trigger('keydown', { key: 'Backspace' })
+    expect(wrapper.findAll('.chip').map((chip) => chip.text())).toEqual(['Review', 'Staging'])
 
-    await listbox.trigger('keydown', { key: 'ArrowRight', code: 'ArrowRight' })
-    await listbox.trigger('keydown', { key: 'Backspace', code: 'Backspace' })
-    expect(wrapper.findAll('[data-pc-name="chip"]').map((chip) => chip.text())).toEqual(['Review'])
+    await linked.trigger('keydown', { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(unused.element)
+    await unused.trigger('keydown', { key: 'Backspace' })
+    expect(wrapper.findAll('.chip').map((chip) => chip.text())).toEqual(['Review'])
   })
 
   it('allows Backspace to edit stage input text when the last selected stage is linked', async () => {
     const { wrapper } = mountPanel()
     await openPanel(wrapper)
-    await wrapper.findAll('.remove-icon')[1].trigger('click')
+    await wrapper.findAll('[aria-label^="Remove "]')[1].trigger('click')
     const input = wrapper.get('input[role="combobox"]')
     await input.setValue('Canary')
     const event = new KeyboardEvent('keydown', {
@@ -230,7 +224,7 @@ describe('TrackEditor stages', () => {
     input.element.dispatchEvent(event)
 
     expect(event.defaultPrevented).toBe(false)
-    expect(wrapper.findAll('[data-pc-name="chip"]').map((chip) => chip.text())).toEqual(['Review'])
+    expect(wrapper.findAll('.chip').map((chip) => chip.text())).toEqual(['Review'])
   })
 
   it('saves metadata changes without sending or fetching stages', async () => {
@@ -250,7 +244,7 @@ describe('TrackEditor stages', () => {
   it('reloads the current stages when they were changed by someone else', async () => {
     const { wrapper, store } = mountPanel()
     await openPanel(wrapper)
-    await wrapper.findAll('.remove-icon')[1].trigger('click')
+    await wrapper.findAll('[aria-label^="Remove "]')[1].trigger('click')
     const currentStages = [stages[0], { ...stages[1], id: 'stage-9', name: 'Hotfix' }]
     mocks.updateTrack.mockRejectedValue({
       response: {
@@ -266,10 +260,9 @@ describe('TrackEditor stages', () => {
     expect(mocks.getTrack).toHaveBeenCalledExactlyOnceWith('org-1', 'orbit-1', 'track-1')
     expect(store.editorVisible).toBe(true)
     expect(store.tracksList[0].stages).toEqual(currentStages)
-    expect(wrapper.findAll('[data-pc-name="chip"]').map((chip) => chip.text())).toEqual([
-      'Review',
-      'Hotfix',
-    ])
+    expect(wrapper.findAll('.chip').map((chip) => chip.text())).toEqual(['Review', 'Hotfix'])
+    const form = wrapper.getComponent(Form).vm as unknown as FormInstance
+    expect(form.getFieldState('stages')?.value).toEqual(['Review', 'Hotfix'])
     expect(mocks.toastAdd).toHaveBeenCalledWith(
       expect.objectContaining({
         severity: 'error',
@@ -278,7 +271,7 @@ describe('TrackEditor stages', () => {
     )
 
     mocks.updateTrack.mockReset().mockResolvedValue(track)
-    await wrapper.findAll('.remove-icon')[1].trigger('click')
+    await wrapper.findAll('[aria-label^="Remove "]')[1].trigger('click')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
 
@@ -307,7 +300,7 @@ describe('TrackEditor stages', () => {
   it('shows a validation message when every stage is removed', async () => {
     const { wrapper } = mountPanel({ ...track, stages: [stages[1]] })
     await openPanel(wrapper)
-    await wrapper.get('.remove-icon').trigger('click')
+    await wrapper.get('[aria-label^="Remove "]').trigger('click')
 
     await wrapper.get('form').trigger('submit')
     await flushPromises()
@@ -333,14 +326,14 @@ describe('TrackEditor stages', () => {
   it('keeps unsaved stages available for retry when saving fails', async () => {
     const { wrapper, store } = mountPanel()
     await openPanel(wrapper)
-    await wrapper.findAll('.remove-icon')[1].trigger('click')
+    await wrapper.findAll('[aria-label^="Remove "]')[1].trigger('click')
     mocks.updateTrack.mockRejectedValue(new Error('Could not save stages'))
     await wrapper.get('form').trigger('submit')
     await flushPromises()
 
     expect(store.editorVisible).toBe(true)
     expect(store.tracksList[0].stages).toEqual(stages)
-    expect(wrapper.findAll('[data-pc-name="chip"]').map((chip) => chip.text())).toEqual(['Review'])
+    expect(wrapper.findAll('.chip').map((chip) => chip.text())).toEqual(['Review'])
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
     expect(mocks.toastAdd).toHaveBeenCalledWith(
       expect.objectContaining({ severity: 'error', detail: 'Could not save stages' }),

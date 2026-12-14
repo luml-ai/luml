@@ -57,6 +57,10 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
+import DInputText from 'primevue/inputtext'
+import DMessage from 'primevue/message'
+import DSelect from 'primevue/select'
 import { Brackets, Trash } from '@lucide/vue'
 import { PromptFieldTypeEnum, type NodeField } from '../../interfaces'
 

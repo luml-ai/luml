@@ -62,6 +62,27 @@ it('forwards field attributes and blocks keyboard and pointer removal when disab
   expect(wrapper.emitted('update:modelValue')).toBeUndefined()
 })
 
+it('navigates tags from the input and protects locked values from keyboard deletion', async () => {
+  const wrapper = mount(LuiTagsInput, {
+    attachTo: document.body,
+    props: { modelValue: ['locked', 'editable'], items: [], disabledValues: ['locked'] },
+  })
+  const input = wrapper.get('input')
+  const [locked, editable] = wrapper.findAll('.chip')
+  input.element.focus()
+  await flushPromises()
+  await input.trigger('keydown', { key: 'ArrowLeft' })
+  expect(document.activeElement).toBe(editable.element)
+  await editable.trigger('keydown', { key: 'ArrowLeft' })
+  expect(document.activeElement).toBe(locked.element)
+  await locked.trigger('keydown', { key: 'Backspace' })
+  expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+  await locked.trigger('keydown', { key: 'ArrowRight' })
+  expect(document.activeElement).toBe(editable.element)
+  await editable.trigger('keydown', { key: 'Delete' })
+  expect(wrapper.emitted('update:modelValue')).toEqual([[['locked']]])
+})
+
 it('shows indented objects, copies compact JSON, and supports initial YAML', async () => {
   const writeText = vi.fn().mockResolvedValue(undefined)
   vi.stubGlobal('navigator', { clipboard: { writeText } })

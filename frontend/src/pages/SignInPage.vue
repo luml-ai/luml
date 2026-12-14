@@ -79,6 +79,14 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
+import DFloatLabel from 'primevue/floatlabel'
+import DIconField from 'primevue/iconfield'
+import DInputIcon from 'primevue/inputicon'
+import DInputText from 'primevue/inputtext'
+import DMessage from 'primevue/message'
+import DPassword from 'primevue/password'
+import { Form as DForm } from '@primevue/forms'
 import type { FormSubmitEvent } from '@primevue/forms'
 import type { IPostSignInRequest } from '@/lib/api/api.interfaces'
 

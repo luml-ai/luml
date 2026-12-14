@@ -80,6 +80,7 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
 import { getErrorMessage } from '@/helpers/helpers'
 import { computed, onBeforeMount, onBeforeUnmount, ref, watch } from 'vue'
 import { SlidersHorizontal, X } from '@lucide/vue'

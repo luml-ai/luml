@@ -7,7 +7,7 @@
           variant="text"
           severity="secondary"
           size="small"
-          @click="zoomOutFunction"
+          @click="zoomOutFunction()"
         >
           <template #icon>
             <zoom-out :size="14" />
@@ -22,7 +22,7 @@
           variant="text"
           severity="secondary"
           size="small"
-          @click="zoomInFunction"
+          @click="zoomInFunction()"
         >
           <template #icon>
             <zoom-in :size="14" />
@@ -92,6 +92,8 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
+import DDivider from 'primevue/divider'
 import { ZoomIn, ZoomOut, Pointer, MousePointer2, CirclePlus } from '@lucide/vue'
 import { useVueFlow } from '@vue-flow/core'
 import { computed, ref, watch } from 'vue'

@@ -39,6 +39,8 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
+import DSelect from 'primevue/select'
 import {
   ModelTypeEnum,
   ProviderModelsEnum,

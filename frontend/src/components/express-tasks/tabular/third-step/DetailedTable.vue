@@ -99,6 +99,7 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
 import { computed, ref } from 'vue'
 
 import { DataTable, Column, Dialog } from 'primevue'

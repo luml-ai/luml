@@ -77,8 +77,7 @@ vi.mock('primevue', async (importOriginal) => ({
 }))
 
 const global = {
-  stubs: { 'd-button': false },
-  components: { 'd-button': { props: ['label'], template: '<button>{{ label }}</button>' } },
+  stubs: { Button: { props: ['label'], template: '<button>{{ label }}</button>' } },
 }
 const trackProps = {
   id: 'track',

@@ -179,3 +179,18 @@ it('announces an indeterminate upload and accepts a retry after a rejected drop'
   expect(zone.find('[role="alert"]').exists()).toBe(false)
   expect(zone.text()).toContain('valid.csv')
 })
+
+it('displays metadata after processing without retaining the original file', async () => {
+  const zone = mount(LuiFileDropZone, { props: { inputId: 'csv', modelValue: null } })
+  expect(zone.get('input').attributes('id')).toBe('csv')
+  const file = new File(['data'], 'raw.csv')
+  await zone.trigger('drop', { dataTransfer: { files: [file] } })
+  expect(zone.emitted('update:modelValue')).toEqual([[file]])
+  await zone.setProps({ modelValue: { name: 'processed.csv', size: 1024 } })
+  expect(zone.text()).toContain('processed.csv')
+  expect(zone.text()).toContain('1.000 KB')
+  await zone.get('button').trigger('click')
+  expect(zone.emitted('update:modelValue')?.at(-1)).toEqual([null])
+  await zone.setProps({ modelValue: null })
+  expect(zone.find('input').exists()).toBe(true)
+})

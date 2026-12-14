@@ -16,6 +16,7 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
 import AuthorizationWrapper from '@/components/authorization/AuthorizationWrapper.vue'
 
 import MainImage from '@/assets/img/form-bg.webp'

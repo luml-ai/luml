@@ -97,6 +97,14 @@
 </template>
 
 <script setup lang="ts">
+import DAvatar from 'primevue/avatar'
+import DButton from 'primevue/button'
+import DFloatLabel from 'primevue/floatlabel'
+import DIconField from 'primevue/iconfield'
+import DInputIcon from 'primevue/inputicon'
+import DInputText from 'primevue/inputtext'
+import DMessage from 'primevue/message'
+import { Form as DForm } from '@primevue/forms'
 import { ref, watch } from 'vue'
 import type { FormSubmitEvent } from '@primevue/forms'
 import { PencilLine } from '@lucide/vue'

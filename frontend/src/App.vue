@@ -1,8 +1,7 @@
 <template>
-  <LuiToast />
-  <LuiConfirmDialog />
-  <UICustomToast />
-  <d-confirm-dialog style="width: 21.75rem" />
+  <LuiToast class="notifications" />
+  <LuiConfirmDialog style="width: 21.75rem" />
+  <PrimeVueHosts />
   <app-template>
     <RouterView />
   </app-template>
@@ -15,7 +14,7 @@ import AppTemplate from './templates/AppTemplate.vue'
 import { onBeforeMount } from 'vue'
 import { useThemeStore } from './stores/theme'
 import { useAppScrollbarFix } from './hooks/useAppScrollbarFix'
-import UICustomToast from './components/ui/UICustomToast.vue'
+import PrimeVueHosts from './lib/primevue/PrimeVueHosts.vue'
 
 const themeStore = useThemeStore()
 useAppScrollbarFix()
@@ -25,4 +24,14 @@ onBeforeMount(() => {
 })
 </script>
 
-<style scoped></style>
+<style>
+.lui-toasts.notifications {
+  top: 80px;
+}
+
+@media (max-width: 768px) {
+  .lui-toasts.notifications {
+    right: 5px;
+  }
+}
+</style>

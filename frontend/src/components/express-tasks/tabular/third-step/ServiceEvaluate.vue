@@ -77,6 +77,8 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
+import DDialog from 'primevue/dialog'
 import { Tasks, type TrainingImportance } from '@/lib/data-processing/interfaces'
 import { computed, onBeforeMount, ref } from 'vue'
 import { WandSparkles, Info, LogOut } from '@lucide/vue'

@@ -13,13 +13,13 @@
     <div v-if="isActivesVisible" class="actives">
       <user-toolbar v-if="authStore.isAuth" />
       <div v-else class="buttons">
-        <d-button
+        <LuiButton
           label="Log in"
           severity="contrast"
           variant="text"
           @click="$router.push({ name: 'sign-in', query: { redirect: $route.fullPath } })"
         />
-        <d-button
+        <LuiButton
           class="sign-up-button"
           label="Sign up"
           severity="primary"
@@ -27,8 +27,10 @@
           @click="$router.push({ name: 'sign-up', query: { redirect: $route.fullPath } })"
         />
       </div>
-      <d-button
+      <LuiButton
         class="burger-button"
+        aria-label="Toggle navigation"
+        :aria-expanded="isBurgerOpen"
         variant="text"
         severity="contrast"
         @click="$emit('burgerClick')"
@@ -39,17 +41,17 @@
             <Menu v-else :size="24" />
           </transition>
         </template>
-      </d-button>
+      </LuiButton>
     </div>
   </header>
 </template>
 
 <script setup lang="ts">
+import { LuiButton, useToast } from '@luml/lui'
 import { watch } from 'vue'
-import { useToast } from 'primevue'
 import { api } from '@/lib/api'
 import { useOrganizationStore } from '@/stores/organization'
-import { simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { simpleSuccessToast } from '@/constants/toasts'
 import UserToolbar from '../user/UserToolbar.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useUserStore } from '@/stores/user'
@@ -110,6 +112,7 @@ watch(
 <style scoped>
 .header {
   padding: 10px 16px;
+  padding-right: calc(var(--scrollbar-width, 0px) + 16px);
   min-height: 64px;
   display: flex;
   align-items: center;
@@ -117,9 +120,6 @@ watch(
   border-bottom: 1px solid var(--p-divider-border-color);
   background-color: var(--p-content-hover-background);
   flex-wrap: wrap;
-}
-.p-overflow-hidden .header {
-  padding-right: calc(var(--p-scrollbar-width) + 16px);
 }
 .logo {
   height: 36px;

@@ -47,13 +47,15 @@
         </div>
         <div class="field">
           <label for="stages" class="label">Stages</label>
-          <UiTagsSelect
-            v-model="initialValues.stages"
-            id="stages"
-            name="stages"
-            placeholder="Type to add stages"
-            :items="['Production', 'Pre-Production', 'Staging']"
-          />
+          <FormField v-slot="stageField" name="stages" as-child>
+            <LuiTagsInput
+              :model-value="stageField.value"
+              @update:model-value="stageField.props.onInput({ value: $event })"
+              id="stages"
+              placeholder="Type to add stages"
+              :items="['Production', 'Pre-Production', 'Staging']"
+            />
+          </FormField>
           <Message v-if="$form.stages?.invalid" severity="error" size="small" variant="simple">
             {{ $form.stages.error?.message }}
           </Message>
@@ -69,14 +71,14 @@ import type { TrackCreateIn } from '@/lib/api/orbit-tracks/interfaces'
 import { Button, Dialog, InputText, Message, Select, Textarea, useToast } from 'primevue'
 import { ARTIFACT_TYPE_OPTIONS, TRACKS_CREATOR_DIALOG_PT } from './tracks.const'
 import { useTracksStore } from '@/stores/tracks'
-import { Form, type FormSubmitEvent } from '@primevue/forms'
+import { Form, FormField, type FormSubmitEvent } from '@primevue/forms'
 import { ref } from 'vue'
 import { zodResolver } from '@primevue/forms/resolvers/zod'
 import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
 import { ArtifactTypeEnum } from '@/lib/api/artifacts/interfaces'
 import { getErrorMessage } from '@/helpers/helpers'
 import z from 'zod'
-import UiTagsSelect from '../ui/UiTagsSelect.vue'
+import { LuiTagsInput } from '@luml/lui'
 
 const tracksStore = useTracksStore()
 

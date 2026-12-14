@@ -12,6 +12,7 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
 import { ArrowRight } from '@lucide/vue'
 
 type Emits = {

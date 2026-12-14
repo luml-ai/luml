@@ -54,6 +54,7 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
 import type { CreateSatelliteResponse } from '@/lib/api/satellites/interfaces'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'

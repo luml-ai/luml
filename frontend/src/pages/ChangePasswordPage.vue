@@ -60,6 +60,11 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
+import DFloatLabel from 'primevue/floatlabel'
+import DMessage from 'primevue/message'
+import DPassword from 'primevue/password'
+import { Form as DForm } from '@primevue/forms'
 import { onBeforeMount, ref } from 'vue'
 import AuthorizationWrapper from '@/components/authorization/AuthorizationWrapper.vue'
 

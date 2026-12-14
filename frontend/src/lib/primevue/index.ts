@@ -1,7 +1,5 @@
 import type { App } from 'vue'
 import PrimeVue from 'primevue/config'
-import { addComponents } from './components'
-import { addDirectives } from './directives'
 import { dPreset } from './preset'
 import ToastService from 'primevue/toastservice'
 import { ConfirmationService } from 'primevue'
@@ -15,9 +13,6 @@ export const initPrimeVue = (app: App) => {
       },
     },
   })
-
-  addComponents(app)
-  addDirectives(app)
 
   app.use(ToastService)
   app.use(ConfirmationService)

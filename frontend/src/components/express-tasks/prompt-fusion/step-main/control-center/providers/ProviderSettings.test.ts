@@ -1,7 +1,6 @@
 import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import PrimeVue from 'primevue/config'
-import { Button, Checkbox, InputText } from 'primevue'
 import ProviderSettings from './ProviderSettings.vue'
 import { LocalStorageService } from '@/utils/services/LocalStorageService'
 import { getProviders, loadProviders } from '@/lib/promt-fusion/prompt-fusion.data'
@@ -28,8 +27,7 @@ function mountSettings() {
     },
     global: {
       plugins: [PrimeVue],
-      components: { 'd-button': Button, 'd-checkbox': Checkbox, 'd-input-text': InputText },
-      stubs: { 'd-dialog': { template: '<div><slot /><slot name="footer" /></div>' } },
+      stubs: { Dialog: { template: '<div><slot /><slot name="footer" /></div>' } },
     },
   })
 }

@@ -6,12 +6,13 @@
           {{ title }}
         </div>
         <div class="id-container">
-          <Tag severity="secondary">
+          <LuiTag severity="secondary">
             <UiId :id="id" class="id"></UiId>
-          </Tag>
+          </LuiTag>
         </div>
-        <Button
+        <LuiButton
           v-if="editAvailable"
+          :aria-label="'Edit ' + title"
           severity="secondary"
           variant="text"
           @click.prevent.stop="emits('edit-click')"
@@ -19,7 +20,7 @@
           <template #icon>
             <Bolt :size="14" />
           </template>
-        </Button>
+        </LuiButton>
       </div>
       <div class="info">
         <div class="info-item">
@@ -48,9 +49,9 @@
 </template>
 
 <script setup lang="ts">
+import { LuiButton, LuiTag } from '@luml/lui'
 import type { RouteLocationRaw } from 'vue-router'
 import type { OrbitCollectionTypeEnum } from '@/lib/api/orbit-collections/interfaces'
-import { Button, Tag } from 'primevue'
 import { Bolt, Database, History } from '@lucide/vue'
 import { COLLECTION_TYPE_CONFIG } from '../orbits/tabs/registry/collection.const'
 import { computed } from 'vue'
@@ -102,6 +103,7 @@ const updatedText = computed(() => {
   background-color: var(--p-autocomplete-chip-focus-background);
 }
 .header {
+  min-height: 39px;
   display: flex;
   align-items: center;
   gap: 8px;

@@ -104,6 +104,8 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
+import DMessage from 'primevue/message'
 import type { NodeData, FieldVariant, NodeField } from '../../interfaces'
 import { computed } from 'vue'
 import { PROMPT_NODES_ICONS, NodeTypeEnum } from '../../interfaces'

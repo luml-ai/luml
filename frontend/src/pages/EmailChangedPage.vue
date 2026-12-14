@@ -12,6 +12,7 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
 import { computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AuthorizationWrapper from '@/components/authorization/AuthorizationWrapper.vue'

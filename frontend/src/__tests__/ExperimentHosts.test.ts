@@ -4,7 +4,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import PrimeVue from 'primevue/config'
 import ConfirmationService from 'primevue/confirmationservice'
-import ConfirmDialog from 'primevue/confirmdialog'
+import ToastService from 'primevue/toastservice'
 import { LuiServices } from '@luml/lui'
 import {
   TracesDialog,
@@ -15,7 +15,10 @@ import {
 import App from '../App.vue'
 
 vi.mock('../templates/AppTemplate.vue', () => ({ default: { template: '<slot />' } }))
-vi.mock('../components/ui/UICustomToast.vue', () => ({ default: { render: () => null } }))
+vi.mock('vue-router', async (original) => ({
+  ...(await original<typeof import('vue-router')>()),
+  useRouter: () => ({}),
+}))
 vi.mock('../stores/theme', () => ({ useThemeStore: () => ({ checkTheme: vi.fn() }) }))
 vi.mock('../hooks/useAppScrollbarFix', () => ({ useAppScrollbarFix: vi.fn() }))
 
@@ -69,8 +72,13 @@ it('opens one lui confirmation for an eval annotation while PrimeVue is active',
   mount(App, {
     attachTo: document.body,
     global: {
-      plugins: [createPinia(), LuiServices, [PrimeVue, { unstyled: true }], ConfirmationService],
-      components: { DConfirmDialog: ConfirmDialog },
+      plugins: [
+        createPinia(),
+        LuiServices,
+        [PrimeVue, { unstyled: true }],
+        ConfirmationService,
+        ToastService,
+      ],
       stubs: { RouterView: evalView },
     },
   })

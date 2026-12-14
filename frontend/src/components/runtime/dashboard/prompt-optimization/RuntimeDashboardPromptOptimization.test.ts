@@ -2,7 +2,6 @@ import type { Model } from '@fnnx-ai/web'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import PrimeVue from 'primevue/config'
-import { Button, Checkbox, InputText } from 'primevue'
 import { promptFusionService } from '@/lib/promt-fusion/PromptFusionService'
 import { ProvidersEnum } from '@/lib/promt-fusion/prompt-fusion.interfaces'
 import { LocalStorageService } from '@/utils/services/LocalStorageService'
@@ -56,9 +55,8 @@ async function mountRuntime(provider = ProvidersEnum.openAi) {
     props: { model, modelId: 'runtime-model' },
     global: {
       plugins: [PrimeVue],
-      components: { 'd-button': Button, 'd-checkbox': Checkbox, 'd-input-text': InputText },
       stubs: {
-        'd-dialog': { template: '<div><slot /><slot name="footer" /></div>' },
+        Dialog: { template: '<div><slot /><slot name="footer" /></div>' },
         PresentationArea: true,
         FileInput: true,
         SelectButton: true,

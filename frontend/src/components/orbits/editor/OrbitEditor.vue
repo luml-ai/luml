@@ -66,6 +66,7 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
 import {
   PermissionEnum,
   type Orbit as OrbitType,

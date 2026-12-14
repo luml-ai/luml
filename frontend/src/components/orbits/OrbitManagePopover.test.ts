@@ -30,11 +30,10 @@ describe('OrbitManagePopover count label', () => {
       global: {
         directives: { tooltip: () => undefined },
         stubs: {
-          Popover: { template: '<div><slot /></div>' },
+          LuiPopover: { template: '<div><slot /></div>' },
           OrbitCreator: true,
           OrbitEditor: true,
           UiId: true,
-          'd-button': true,
         },
       },
     })

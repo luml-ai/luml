@@ -69,6 +69,7 @@
 </template>
 
 <script setup lang="ts">
+import DSelect from 'primevue/select'
 import DatePicker from 'primevue/datepicker'
 import type { ForecastingAggregation, ForecastingFrequency } from '@/lib/data-processing/interfaces'
 

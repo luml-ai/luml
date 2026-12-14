@@ -44,7 +44,7 @@ describe('prompt fusion optimization errors', () => {
       global: {
         stubs: {
           Teleport: true,
-          DButton: {
+          Button: {
             props: ['label'],
             template: '<button><slot>{{ label }}</slot></button>',
           },

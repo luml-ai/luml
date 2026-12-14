@@ -14,7 +14,7 @@ import type {
   MetricBucketsRequest,
   MetricBucketsResponse,
 } from '@luml/experiments'
-import { Toast } from 'primevue'
+import { LuiToast, LuiConfirmDialog } from '@luml/lui'
 import StorybookPageWrapper from './StorybookPageWrapper.vue'
 import type { GetEvalsByDatasetParams } from '../../../extras/js/packages/experiments/dist/interfaces/interfaces'
 import '@luml/experiments/style.css'
@@ -573,10 +573,11 @@ const meta: Meta<typeof ExperimentSnapshot> = {
   },
   decorators: [
     (story) => ({
-      components: { story, Toast, StorybookPageWrapper },
+      components: { story, LuiToast, LuiConfirmDialog, StorybookPageWrapper },
       template: `
         <StorybookPageWrapper>
-          <Toast />
+          <LuiToast />
+          <LuiConfirmDialog />
           <story />
         </StorybookPageWrapper>
       `,

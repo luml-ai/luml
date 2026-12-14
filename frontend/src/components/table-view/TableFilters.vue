@@ -1,37 +1,31 @@
 <template>
-  <d-overlay-badge v-if="filters.length" :value="filters.length">
-    <d-button severity="secondary" variant="outlined" @click="toggleFilter">
-      <span class="button-label">Filter</span>
-      <Filter width="14" height="14" />
-    </d-button>
-  </d-overlay-badge>
-  <d-button v-else severity="secondary" variant="outlined" @click="toggleFilter">
-    <span class="button-label">Filter</span>
-    <Filter width="14" height="14" />
-  </d-button>
-  <d-popover ref="filterPopover">
+  <LuiPopover v-model:open="isPopoverOpen" aria-label="Filter">
+    <template #trigger>
+      <LuiButton class="trigger" severity="secondary" variant="outlined" aria-label="Filter">
+        <span class="button-label">Filter</span>
+        <Filter :size="14" />
+        <LuiBadge v-if="filters.length" :value="filters.length" class="count" />
+      </LuiButton>
+    </template>
     <div class="popover-wrapper" :style="{ width: '39.9rem' }">
       <div class="filters-list">
         <div v-for="filter in currentFilters" :key="filter.id" class="filter-item">
-          <d-select
-            placeholder="Column"
-            :options="columnSelectOptions"
-            v-model="filter.column"
-            @click.stop
-          />
-          <d-select
+          <LuiSelect placeholder="Column" :options="columnSelectOptions" v-model="filter.column" />
+          <LuiSelect
             placeholder="Operator"
-            :options="getFilterTypeSelectOptions(filter.column)"
+            :options="
+              getFilterTypeSelectOptions(filter.column).map((value) => ({ label: value, value }))
+            "
             v-model="filter.filterType"
-            @click.stop
           />
-          <d-input-text
+          <LuiInput
             class="input"
             placeholder="Value"
-            v-model="filter.parameter"
+            :model-value="filter.parameter"
+            @update:model-value="filter.parameter = String($event ?? '')"
             :type="getInputType(filter.column)"
           />
-          <d-button
+          <LuiButton
             v-if="currentFilters.length > 1"
             severity="secondary"
             variant="outlined"
@@ -40,26 +34,27 @@
             <template #icon>
               <Trash2 width="14" height="14" />
             </template>
-          </d-button>
+          </LuiButton>
         </div>
       </div>
-      <d-divider />
+      <div class="divider" />
       <div class="popover-footer">
-        <d-button label="Add filter" variant="text" @click="addMoreFilter">
+        <LuiButton label="Add filter" variant="text" @click="addMoreFilter">
           <template #icon>
             <Plus width="14" height="14" />
           </template>
-        </d-button>
+        </LuiButton>
         <div class="popover-footer-buttons">
-          <d-button label="Clear" severity="secondary" variant="outlined" @click="clear" />
-          <d-button label="Apply" severity="secondary" @click="apply" />
+          <LuiButton label="Clear" severity="secondary" variant="outlined" @click="clear" />
+          <LuiButton label="Apply" severity="secondary" @click="apply" />
         </div>
       </div>
     </div>
-  </d-popover>
+  </LuiPopover>
 </template>
 
 <script setup lang="ts">
+import { LuiBadge, LuiButton, LuiInput, LuiPopover, LuiSelect } from '@luml/lui'
 import type { ColumnType } from '@/hooks/useDataTable'
 import { computed, ref } from 'vue'
 import { FilterType, type FilterItem } from '@/lib/data-table/interfaces'
@@ -82,7 +77,7 @@ type Emits = {
 
 const props = defineProps<Props>()
 const emit = defineEmits<Emits>()
-const filterPopover = ref()
+const isPopoverOpen = ref(false)
 const currentFilters = ref<FilterItem[]>(getCurrentFilters())
 
 const columnSelectOptions = computed(() => {
@@ -94,7 +89,7 @@ const columnSelectOptions = computed(() => {
     if (!filterAcc.includes(item.name)) filterAcc.push(item.name)
   })
 
-  return filterAcc
+  return filterAcc.map((value) => ({ label: value, value }))
 })
 const getFilterTypeSelectOptions = computed(() => (column: string) => {
   const columnType = props.columnTypes[column]
@@ -120,7 +115,7 @@ const getInputType = computed(() => (column: string) => {
     case 'number':
       return 'number'
     default:
-      return 'string'
+      return 'text'
   }
 })
 
@@ -136,15 +131,12 @@ function getCurrentFilters() {
         },
       ]
 }
-function toggleFilter(event: Event) {
-  filterPopover.value.toggle(event)
-}
 function deleteFilter(id: number) {
   currentFilters.value = currentFilters.value.filter((filter) => filter.id !== id)
 }
 function addMoreFilter() {
   currentFilters.value.push({
-    id: currentFilters.value.length + 1,
+    id: (currentFilters.value.at(-1)?.id ?? 0) + 1,
     column: '',
     filterType: FilterType.Equals,
     parameter: '',
@@ -160,18 +152,30 @@ function clear() {
     },
   ]
   emit('apply', [])
-  filterPopover.value.toggle()
+  isPopoverOpen.value = false
 }
 function apply() {
   const availableFilters = currentFilters.value.filter(
-    (filter) => filter.column && filter.filterType && filter.parameter,
+    (filter) => filter.column && filter.filterType && filter.parameter !== '',
   )
   emit('apply', JSON.parse(JSON.stringify(availableFilters)))
-  filterPopover.value.toggle()
+  isPopoverOpen.value = false
 }
 </script>
 
 <style scoped>
+.trigger {
+  position: relative;
+}
+.trigger .count {
+  position: absolute;
+  top: 0;
+  right: 0;
+  transform: translate(50%, -50%);
+}
+.divider {
+  margin: 1rem 0;
+}
 .popover-wrapper {
   padding: 1.5rem;
   width: 639px;

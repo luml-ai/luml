@@ -14,6 +14,7 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
 import type { Model } from '@fnnx-ai/web'
 import { computed, watch } from 'vue'
 import { FNNX_PRODUCER_TAGS_MANIFEST_ENUM } from '@/lib/fnnx/FnnxService'

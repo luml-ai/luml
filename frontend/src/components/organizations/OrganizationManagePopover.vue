@@ -1,14 +1,23 @@
 <template>
   <div class="org-popover-wrapper">
-    <d-button variant="text" class="menu-link" @click="toggle">
-      <Users :size="14" class="icon"></Users>
-      <span class="label">{{ organizationStore.currentOrganization?.name }}</span>
-      <ChevronDown :size="20" class="icon" />
-    </d-button>
-    <Popover ref="popover" appendTo="self" class="popover-without-arrow" style="width: 330px">
+    <LuiPopover
+      v-model:open="open"
+      append-to="self"
+      :arrow="false"
+      align="end"
+      style="width: min(330px, calc(100vw - 32px))"
+      aria-label="Switch to Organization"
+    >
+      <template #trigger>
+        <LuiButton variant="text" class="menu-link">
+          <Users :size="14" class="icon"></Users>
+          <span class="label">{{ organizationStore.currentOrganization?.name }}</span>
+          <ChevronDown :size="20" class="icon" />
+        </LuiButton>
+      </template>
       <div class="popover-content">
         <header class="header">
-          <Avatar size="large" :label="currentOrganizationAvatarLabel" />
+          <LuiAvatar size="large" :label="currentOrganizationAvatarLabel" />
           <div class="header-content">
             <div class="name">{{ organizationStore.currentOrganization?.name }}</div>
             <div class="members-row">
@@ -39,41 +48,41 @@
           </div>
         </div>
         <footer class="footer">
-          <d-button severity="secondary" @click="onCreateClick">
+          <LuiButton severity="secondary" @click="onCreateClick">
             <Plus :size="14" />
             <span>Create new</span>
-          </d-button>
-          <d-button
+          </LuiButton>
+          <RouterLink
             v-if="organizationStore.currentOrganization"
-            asChild
-            variant="outlined"
-            severity="secondary"
-            :disabled="isSettingsDisabled"
-            v-slot="slotProps"
+            custom
+            v-slot="{ href, navigate }"
+            :to="{
+              name: 'organization-members',
+              params: { id: organizationStore.currentOrganization.id },
+            }"
           >
-            <button v-if="isSettingsDisabled" :class="slotProps.class" disabled>
-              <Bolt :size="14" />
-              <span>Settings</span>
-            </button>
-            <router-link
-              v-else
-              :to="{
-                name: 'organization-members',
-                params: { id: organizationStore.currentOrganization.id },
-              }"
-              :class="slotProps.class"
-              @click="toggle"
+            <LuiButton
+              variant="outlined"
+              severity="secondary"
+              :disabled="isSettingsDisabled"
+              :href="isSettingsDisabled ? undefined : href"
+              @click="
+                (event: MouseEvent) => {
+                  open = false
+                  navigate(event)
+                }
+              "
             >
               <Bolt :size="14" />
               <span>Settings</span>
-            </router-link>
-          </d-button>
+            </LuiButton>
+          </RouterLink>
         </footer>
       </div>
-    </Popover>
-    <Dialog v-model:visible="isCreateMode" modal :draggable="false" style="max-width: 500px">
+    </LuiPopover>
+    <LuiDialog v-model:visible="isCreateMode" modal :draggable="false" style="max-width: 500px">
       <template #header>
-        <h2 class="creator-title">Create a new Organization</h2>
+        <span class="creator-title">Create a new Organization</span>
       </template>
       <div>
         <p class="creator-text">
@@ -81,16 +90,16 @@
         </p>
         <OrganizationCreator @close="isCreateMode = false"></OrganizationCreator>
       </div>
-    </Dialog>
+    </LuiDialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Users, ChevronDown, Plus, Bolt } from '@lucide/vue'
-import { Popover, Avatar, Dialog, useToast } from 'primevue'
+import { LuiButton, LuiPopover, LuiAvatar, LuiDialog, useToast } from '@luml/lui'
 import { getErrorMessage } from '@/helpers/helpers'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 import { useOrganizationStore } from '@/stores/organization'
 import OrganizationCreator from './OrganizationCreator.vue'
 import OrganizationLeavePopover from './OrganizationLeavePopover.vue'
@@ -103,7 +112,7 @@ const { switchOrganization } = useOrganizationSwitch()
 
 const organizationStore = useOrganizationStore()
 
-const popover = ref()
+const open = ref(false)
 const isCreateMode = ref(false)
 const isSettingsDisabled = computed(
   () =>
@@ -115,19 +124,15 @@ const currentOrganizationAvatarLabel = computed(() =>
   organizationStore.currentOrganization?.name.charAt(0).toUpperCase(),
 )
 
-function toggle(event: Event) {
-  popover.value.toggle(event)
-}
-
 function onCreateClick() {
-  popover.value.hide()
+  open.value = false
   isCreateMode.value = true
 }
 
 async function onOrganizationClick(organizationId: string) {
   try {
     await switchOrganization(organizationId)
-    popover.value.hide()
+    open.value = false
   } catch (e) {
     toast.add(simpleErrorToast(getErrorMessage(e, 'Failed to switch organization')))
   }
@@ -262,25 +267,12 @@ async function onOrganizationClick(organizationId: string) {
   color: var(--p-text-muted-color);
   margin-bottom: 28px;
 }
-
-:deep(.p-popover) {
-  top: calc(100% + 4px) !important;
-  left: auto !important;
-  right: 0 !important;
-  transform: none !important;
-}
 .list-scroll {
   max-height: 200px;
   overflow-y: auto;
 }
 
 @media (max-width: 768px) {
-  :deep(.p-popover) {
-    left: 0 !important;
-    right: auto !important;
-    max-width: calc(100vw - 32px);
-  }
-
   .menu-link {
     width: 100%;
   }

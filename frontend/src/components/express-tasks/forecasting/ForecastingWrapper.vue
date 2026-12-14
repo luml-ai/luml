@@ -102,6 +102,7 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
 import { computed, ref, watch } from 'vue'
 import type {
   Tasks,

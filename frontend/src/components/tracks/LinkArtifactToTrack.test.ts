@@ -65,7 +65,7 @@ function mountLinkDialog() {
       plugins: [[PrimeVue, { unstyled: true }]],
       directives: { tooltip: {} },
       stubs: {
-        Dialog: { template: '<div><slot /><slot name="footer" /></div>' },
+        LuiDialog: { template: '<div><slot /><slot name="footer" /></div>' },
         TracksSelect: {
           components: { InputText },
           template: '<InputText name="track_id" />',

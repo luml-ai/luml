@@ -45,12 +45,12 @@ function mountPredict() {
           template:
             '<div>{{ successMessageOnly }}<span v-if="error">Prediction failed</span></div>',
         },
-        DButton: {
+        Button: {
           props: ['label'],
           template: '<button :aria-label="label">{{ label }}</button>',
         },
-        DFloatLabel: { template: '<div><slot /></div>' },
-        DInputText: {
+        FloatLabel: { template: '<div><slot /></div>' },
+        InputText: {
           props: ['modelValue'],
           template: `<input :value="modelValue" @input="$emit('update:modelValue', $event.target.value)" />`,
         },

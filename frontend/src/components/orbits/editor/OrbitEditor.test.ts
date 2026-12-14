@@ -119,7 +119,7 @@ describe('OrbitSettingsDialog', () => {
         plugins: [pinia],
 
         stubs: {
-          Dialog: {
+          LuiDialog: {
             template:
               '<div v-if="visible"><slot name="header"></slot><slot></slot><slot name="footer"></slot></div>',
             props: ['visible', 'position', 'draggable', 'pt'],
@@ -203,7 +203,7 @@ describe('OrbitSettingsDialog', () => {
           'd-button': {
             template: '<span><slot :class="\'\'"></slot></span>',
           },
-          Button: {
+          LuiButton: {
             template:
               '<button :type="type" :form="form" :disabled="disabled || loading" :variant="variant" :severity="severity" @click="$emit(\'click\', $event)"><slot></slot></button>',
             props: ['type', 'form', 'loading', 'disabled', 'variant', 'severity'],

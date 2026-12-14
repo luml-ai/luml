@@ -52,6 +52,8 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
+import DDivider from 'primevue/divider'
 import { PROMPT_NODES_ICONS, type NodeData } from '../../interfaces'
 import { Ellipsis } from '@lucide/vue'
 import { computed, ref } from 'vue'

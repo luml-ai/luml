@@ -43,6 +43,7 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
 import {
   type ClassificationMetrics,
   type RegressionMetrics,

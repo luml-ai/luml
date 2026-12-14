@@ -42,6 +42,8 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
+import DInputText from 'primevue/inputtext'
 import { computed, ref, watch } from 'vue'
 import { EvaluationModesEnum } from '@/lib/promt-fusion/prompt-fusion.interfaces'
 import { Trash2, Plus } from '@lucide/vue'

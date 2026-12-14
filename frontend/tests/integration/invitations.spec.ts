@@ -146,7 +146,7 @@ test.describe('Invitation links', () => {
 
     await expect(page).toHaveURL(/\/invitations$/)
     await expect(
-      page.getByRole('heading', { name: 'The agent-native MLOps platform' }),
+      page.locator('h1').filter({ hasText: 'The agent-native MLOps platform' }),
     ).toBeVisible()
     await expect(
       page.getByRole('dialog').getByRole('heading', { name: 'invitation center' }),

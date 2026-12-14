@@ -127,6 +127,7 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
 import { getErrorMessage } from '@/helpers/helpers'
 import type { CreateOrbitPayload, IGetUserResponse } from '@/lib/api/api.interfaces'
 import type { DialogPassThroughOptions, MultiSelectPassThroughOptions } from 'primevue'

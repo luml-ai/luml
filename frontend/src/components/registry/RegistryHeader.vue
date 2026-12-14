@@ -15,6 +15,7 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
 import { Folders, Plus } from '@lucide/vue'
 import { useAuthStore } from '@/stores/auth'
 import { useCollectionsStore } from '@/stores/collections'

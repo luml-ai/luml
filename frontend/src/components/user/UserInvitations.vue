@@ -1,7 +1,7 @@
 <template>
   <div class="user-notification">
     <div v-if="invitationsStore.hasPendingInvitations" class="user-notification__circle"></div>
-    <d-button
+    <LuiButton
       rounded
       severity="help"
       class="bell-button"
@@ -11,29 +11,27 @@
       <template #icon>
         <Bell :size="12" />
       </template>
-    </d-button>
+    </LuiButton>
 
-    <Dialog
+    <LuiDialog
       v-model:visible="visible"
       modal
       :draggable="false"
       :style="{ maxWidth: '1000px', width: '100%', padding: '18px' }"
     >
       <template #header>
-        <div>
-          <h3 class="title">invitation center</h3>
-        </div>
+        <span class="title">invitation center</span>
       </template>
       <h4 class="sub-title">Organization collaborators have access to specific orbits.</h4>
       <InvitationsList />
-    </Dialog>
+    </LuiDialog>
   </div>
 </template>
 
 <script setup lang="ts">
+import { LuiButton, LuiDialog } from '@luml/lui'
 import { ref, watch } from 'vue'
 import { Bell } from '@lucide/vue'
-import { Dialog } from 'primevue'
 import { useRoute, useRouter } from 'vue-router'
 import { useInvitationsStore } from '@/stores/invitations'
 import InvitationsList from './InvitationsList.vue'

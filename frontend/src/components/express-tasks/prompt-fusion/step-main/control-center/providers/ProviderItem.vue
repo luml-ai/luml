@@ -24,6 +24,7 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
 import { ProviderStatus, type BaseProviderInfo } from '@/lib/promt-fusion/prompt-fusion.interfaces'
 import { Bolt } from '@lucide/vue'
 import { promptFusionService } from '@/lib/promt-fusion/PromptFusionService'

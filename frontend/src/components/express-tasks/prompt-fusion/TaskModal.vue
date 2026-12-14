@@ -47,6 +47,8 @@
 </template>
 
 <script setup lang="ts">
+import DButton from 'primevue/button'
+import DDialog from 'primevue/dialog'
 import { AnalyticsService, AnalyticsTrackKeysEnum } from '@/lib/analytics/AnalyticsService'
 
 type Props = {
