@@ -18,6 +18,7 @@ from luml.infra.exceptions import (
 from luml.models import (
     AgentOrm,
     ArtifactOrm,
+    BeltOrm,
     CollectionOrm,
     LiveSessionOrm,
     OrbitOrm,
@@ -44,6 +45,10 @@ class OrganizationResource(StrEnum):
     MANAGED_RELAY_SESSIONS = "managed_relay_sessions"
     OWN_RELAY_SESSIONS = "own_relay_sessions"
 
+
+BELTS_LIMIT = "belts"
+# Ten times the default artifacts limit: a belt is a building block, not a file.
+BELTS_LIMIT_DEFAULT = 500
 
 type UsageCounter = Callable[[AsyncSession, UUID], Awaitable[int]]
 
@@ -85,7 +90,10 @@ class RegisteredLimit:
 def registered_limits() -> Mapping[str, RegisteredLimit]:
     """Load RegisteredLimit objects from the luml.organization_limits entry points."""
     definitions = {
-        "agents": RegisteredLimit("agents limit per organization", 1, _count_agents)
+        "agents": RegisteredLimit("agents limit per organization", 1, _count_agents),
+        BELTS_LIMIT: RegisteredLimit(
+            "belts limit per organization", BELTS_LIMIT_DEFAULT, _count_belts
+        ),
     }
     for entry in entry_points(group="luml.organization_limits"):
         try:
@@ -142,6 +150,15 @@ async def _count_agents(session: AsyncSession, organization_id: UUID) -> int:
         select(func.count(AgentOrm.id)).where(
             AgentOrm.organization_id == organization_id, AgentOrm.retired_at.is_(None)
         )
+    )
+    return result.scalar_one()
+
+
+async def _count_belts(session: AsyncSession, organization_id: UUID) -> int:
+    result = await session.execute(
+        select(func.count(BeltOrm.id))
+        .join(OrbitOrm, BeltOrm.orbit_id == OrbitOrm.id)
+        .where(OrbitOrm.organization_id == organization_id)
     )
     return result.scalar_one()
 

@@ -1,0 +1,47 @@
+import uuid
+from datetime import datetime
+
+from sqlalchemy import UUID, CheckConstraint, DateTime, ForeignKey, String
+from sqlalchemy.orm import Mapped, mapped_column
+
+from luml.models.base import Base, TimestampMixin
+from luml.schemas.belts import Belt
+
+
+class BeltOrm(TimestampMixin, Base):
+    __tablename__ = "belts"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('uncharted', 'counted', 'charted')", name="belts_kind"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid7
+    )
+    orbit_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("orbits.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("belts.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    kind: Mapped[str] = mapped_column(String, nullable=False)
+    bucket_location: Mapped[str] = mapped_column(String, nullable=False)
+    locked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    deleting_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    def __repr__(self) -> str:
+        return f"Belt(id={self.id!r}, kind={self.kind!r})"
+
+    def to_belt(self) -> Belt:
+        return Belt.model_validate(self)

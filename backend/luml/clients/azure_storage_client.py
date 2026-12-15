@@ -81,6 +81,7 @@ class AzureBlobClient(BaseStorageClient):
         blob_name: str,
         permission: BlobSasPermissions,
         content_settings: ContentSettings | None = None,
+        expires: timedelta | None = None,
     ) -> str:
         try:
             sas_token = generate_blob_sas(
@@ -89,7 +90,7 @@ class AzureBlobClient(BaseStorageClient):
                 blob_name=blob_name,
                 account_key=self._account_key,
                 permission=permission,
-                expiry=datetime.now(UTC) + timedelta(hours=self._url_expire),
+                expiry=datetime.now(UTC) + self._lifetime(expires),
                 content_settings=content_settings,
             )
 
@@ -119,10 +120,13 @@ class AzureBlobClient(BaseStorageClient):
         with suppress(ResourceNotFoundError):
             self._client.delete_blob(object_name)
 
-    async def get_upload_url(self, object_name: str) -> str:
+    async def get_upload_url(
+        self, object_name: str, expires: timedelta | None = None
+    ) -> str:
         return self._generate_sas_url(
             object_name,
             BlobSasPermissions(write=True, create=True),
+            expires=expires,
         )
 
     async def get_download_url(self, object_name: str) -> str:

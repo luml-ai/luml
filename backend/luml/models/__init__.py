@@ -6,6 +6,7 @@ from luml.models.agent_work import AgentWorkOrm
 from luml.models.artifacts import ArtifactOrm
 from luml.models.auth import AuthRelay, AuthSatellite, AuthUser
 from luml.models.base import Base, TimestampMixin
+from luml.models.belt import BeltOrm
 from luml.models.bucket_secrets import BucketSecretOrm
 from luml.models.collection import CollectionOrm
 from luml.models.deployment import DeploymentOrm
@@ -64,6 +65,7 @@ __all__ = [
     "StatsEmailSendOrm",
     "BucketSecretOrm",
     "ArtifactOrm",
+    "BeltOrm",
     "CollectionOrm",
     "AuthRelay",
     "AuthSatellite",

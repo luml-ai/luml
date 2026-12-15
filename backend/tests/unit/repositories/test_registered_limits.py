@@ -34,7 +34,7 @@ def test_broken_package_limits_are_skipped(
     monkeypatch.setattr(limits, "entry_points", entries)
     with caplog.at_level(logging.ERROR, logger=limits.__name__):
         definitions = limits.registered_limits.__wrapped__()
-    assert list(definitions) == ["agents", "reports"]
+    assert list(definitions) == ["agents", "belts", "reports"]
     assert definitions["agents"].label == "agents limit per organization"
     skipped = [record.args for record in caplog.records]
     assert skipped == [("members",), ("agents",), ("invalid",), ("missing",)]

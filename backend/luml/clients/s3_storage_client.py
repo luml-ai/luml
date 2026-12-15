@@ -123,12 +123,14 @@ class S3Client(BaseStorageClient):
     def delete_object(self, object_name: str) -> None:
         self._client.remove_object(self._bucket_name, object_name)
 
-    async def get_upload_url(self, object_name: str) -> str:
+    async def get_upload_url(
+        self, object_name: str, expires: timedelta | None = None
+    ) -> str:
         try:
             return self._client.presigned_put_object(
                 bucket_name=self._bucket_name,
                 object_name=object_name,
-                expires=timedelta(hours=self._url_expire),
+                expires=self._lifetime(expires),
             )
         except Exception as error:
             raise BucketConnectionError(

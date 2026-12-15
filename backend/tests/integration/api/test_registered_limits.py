@@ -223,7 +223,12 @@ async def test_broken_package_limits_do_not_break_pages_or_other_limits(
 ) -> None:
     data = seeded_organization
     org_id = data.organization.id
-    assert set(limits.registered_limits()) == {"agents", "failing", "reports"}
+    assert set(limits.registered_limits()) == {
+        "agents",
+        "belts",
+        "failing",
+        "reports",
+    }
     assert limits.registered_limits()["agents"].label == "agents limit per organization"
     details = await client.get(f"/v1/organizations/{org_id}")
     assert details.status_code == 200
@@ -251,6 +256,7 @@ async def test_broken_package_limits_do_not_break_pages_or_other_limits(
     assert admin.status_code == 200
     assert {row["name"] for row in admin.json()["registered_limits"]} == {
         "agents",
+        "belts",
         "failing",
         "reports",
     }

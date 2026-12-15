@@ -1,0 +1,7 @@
+# Apply log
+
+- **Add uncharted belts** — decided: The design leaves the folder spelling open. A root belt uses `organization-<id>/orbit-<id>/belt-<id>`, and each child appends another `belt-<id>` so cleanup can identify the innermost belt from its path.
+- **Add uncharted belts** — decided: The spec leaves chunk name syntax and batch size open. A batch accepts 1 to 1,000 distinct names of up to 255 ASCII letters, digits, dots, hyphens or underscores, starting with a letter or digit. This bounds signing work and keeps each chunk in one path segment, with a 1,024-character limit on the full key.
+- **Add uncharted belts** — decided: The design calls for short-lived uploads. Index and chunk upload URLs expire after 15 minutes to limit writes after a lock, and S3 signing requires a configured region and credentials to avoid a bucket lookup or an unsigned URL.
+- **Add uncharted belts** — decided: The spec leaves the interval between requesting deletion and confirming it open. During that interval the client can request fresh delete URLs, while the affected belts refuse uploads, changes to their lock state and new children so the set of indexes cannot grow.
+- **Add uncharted belts** — decided: The spec does not say when an orbit may switch buckets. As with artifacts, the orbit keeps its bucket until the last belt row is gone so reads and index deletions still reach the original objects.

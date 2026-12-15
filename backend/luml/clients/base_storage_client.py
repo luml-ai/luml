@@ -1,5 +1,6 @@
 import math
 from abc import ABC, abstractmethod
+from datetime import timedelta
 from typing import Any, NamedTuple
 
 from luml.constants import MAX_FILE_SIZE_BYTES, USE_MULTIPART_BYTES
@@ -25,7 +26,10 @@ class StorageRange(NamedTuple):
 
 
 class BaseStorageClient(ABC):
-    _url_expire = 12  # hours
+    _url_expire: int = 12  # hours
+
+    def _lifetime(self, expires: timedelta | None) -> timedelta:
+        return expires if expires is not None else timedelta(hours=self._url_expire)
 
     @staticmethod
     def _calculate_optimal_chunk_size(file_size: int) -> int:
@@ -102,7 +106,9 @@ class BaseStorageClient(ABC):
         pass
 
     @abstractmethod
-    async def get_upload_url(self, object_name: str) -> str:
+    async def get_upload_url(
+        self, object_name: str, expires: timedelta | None = None
+    ) -> str:
         pass
 
     @abstractmethod
