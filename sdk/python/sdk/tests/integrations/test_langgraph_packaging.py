@@ -5,6 +5,7 @@ from textwrap import indent
 from typing import TypedDict
 
 import pytest
+from fnnx.extras.builder import PyfuncBuilder
 from fnnx.runtime import Runtime
 from langgraph.graph import StateGraph
 from langgraph.pregel import Pregel
@@ -300,3 +301,32 @@ def test_invalid_messages_are_rejected(factory: str, tmp_path: Path) -> None:
             {"payload": {"graph_input": graph_input}},
             dynamic_attributes={},
         )
+
+
+def test_builder_without_schema_dict_support(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def define_dtype(self: PyfuncBuilder, name: str, dtype: type) -> None:
+        # fnnx 0.0.8 to 0.0.11 accept only a model class
+        self._extra_dtypes[name] = dtype.model_json_schema()
+
+    monkeypatch.setattr(PyfuncBuilder, "define_dtype", define_dtype)
+    path = str(tmp_path / "chat.luml")
+    save_langgraph(
+        _langgraph_fixtures.build_chat_graph,
+        path=path,
+        dependencies=["fnnx>=0.0.8"],
+        extra_code_modules=None,
+    )
+    result = Runtime(path).compute(
+        {
+            "payload": {
+                "graph_input": {"messages": [{"role": "user", "content": "ping"}]}
+            }
+        },
+        dynamic_attributes={},
+    )["graph_output"]["result"]
+    assert [(m["type"], m["content"]) for m in result["messages"]] == [
+        ("human", "ping"),
+        ("ai", "pong"),
+    ]

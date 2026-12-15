@@ -100,6 +100,16 @@ def _build_schemas(graph: Pregel) -> tuple[dict, type[BaseModel]]:
     return input_jsonschema, output_schema
 
 
+def _schema_model(schema: dict) -> type[BaseModel]:
+    # fnnx builders before 0.0.12 accept only a model class, not a schema dict
+    class InputModel(BaseModel):
+        @classmethod
+        def model_json_schema(cls, *args: Any, **kwargs: Any) -> dict:  # noqa: ANN401
+            return schema
+
+    return InputModel
+
+
 def _secret(name: str) -> Var:
     return Var(name=name, description="", tags=["dataforce.studio::runtime_secret:v1"])
 
@@ -127,7 +137,7 @@ def _add_dependencies(
 
 def _add_io(builder: PyfuncBuilder, graph: Pregel) -> None:
     input_schema, output_schema = _build_schemas(graph)
-    builder.define_dtype("ext::input", input_schema)
+    builder.define_dtype("ext::input", _schema_model(input_schema))
     builder.define_dtype("ext::output", output_schema)
     builder.add_input(JSON(name="payload", content_type="JSON", dtype="ext::input"))
     builder.add_output(
