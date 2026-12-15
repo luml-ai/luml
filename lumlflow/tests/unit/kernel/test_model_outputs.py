@@ -206,4 +206,9 @@ def test_publishing_a_stored_value_luml_cannot_package_says_to_rerun(
 def test_the_kernels_flavor_table_matches_the_sdks() -> None:
     tracker = pytest.importorskip("luml.experiments.tracker")
 
-    assert models.MODULE_PREFIX_TO_FLAVOR == tracker._MODULE_PREFIX_TO_FLAVOR
+    assert models.MODULE_PREFIX_TO_FLAVOR == {
+        prefix: flavor
+        for prefix, flavor in tracker._MODULE_PREFIX_TO_FLAVOR.items()
+        if flavor not in models.PREPACKAGED_FLAVORS
+    }
+    assert models.PREPACKAGED_FLAVORS <= set(tracker._MODULE_PREFIX_TO_FLAVOR.values())
