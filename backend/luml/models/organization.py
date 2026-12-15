@@ -23,7 +23,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 
-from luml.infra.agent_transports import PRISMA_CLIENT, agent_status
+from luml.infra.agent_transports import ONLINE_WINDOW, PRISMA_CLIENT, agent_status
 from luml.models import BucketSecretOrm
 from luml.models.base import Base, TimestampMixin
 from luml.schemas.agent import (
@@ -151,6 +151,10 @@ class AgentOrm(TimestampMixin, Base):
     capabilities: Mapped[AgentCapabilities] = mapped_column(JSON, server_default="{}")
     paired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    offline_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    declared_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reconnected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    offline_time: Mapped[timedelta] = mapped_column(server_default="0 seconds")
     retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     transport: Mapped[str] = mapped_column(
         String, default=PRISMA_CLIENT, server_default=PRISMA_CLIENT
@@ -190,6 +194,41 @@ class AgentOrm(TimestampMixin, Base):
     @property
     def supports_secrets(self) -> bool:
         return self.capabilities.get("secrets", {}).get("version") == 1
+
+    @property
+    def last_connection_at(self) -> datetime | None:
+        if self.reconnected_at is None or self.declared_at is None:
+            return self.reconnected_at or self.declared_at
+        return max(self.declared_at, self.reconnected_at)
+
+    def _offline_start(self, now: datetime) -> datetime:
+        if self.offline_since is not None:
+            return self.offline_since
+        if self.transport == PRISMA_CLIENT and self.last_seen_at:
+            return min(now, self.last_seen_at + ONLINE_WINDOW)
+        return now
+
+    def offline_time_at(self, now: datetime) -> timedelta:
+        return self.offline_time + (now - self._offline_start(now))
+
+    def observe_availability(self, now: datetime, *, online: bool) -> None:
+        if online and self.offline_since is not None:
+            self.offline_time = self.offline_time_at(now)
+            self.reconnected_at = now
+            self.offline_since = None
+        elif not online and self.offline_since is None:
+            self.offline_since = self._offline_start(now)
+
+    def mark_seen(self, now: datetime) -> None:
+        if (
+            self.offline_since
+            or self.last_seen_at is None
+            or now - self.last_seen_at >= ONLINE_WINDOW
+        ):
+            self.offline_time = self.offline_time_at(now)
+            self.reconnected_at = now
+            self.offline_since = None
+        self.last_seen_at = now
 
     def advance_backup_schedule(self, now: datetime) -> None:
         self.next_backup_at = (

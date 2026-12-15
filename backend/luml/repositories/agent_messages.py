@@ -8,7 +8,7 @@ from importlib.metadata import entry_points
 from uuid import UUID, uuid7
 
 from fastapi import status
-from sqlalchemy import ColumnElement, delete, or_, select, update
+from sqlalchemy import ColumnElement, delete, func, or_, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from luml.infra import agent_transports
@@ -35,6 +35,8 @@ logger = logging.getLogger(__name__)
 CONFIRMATION_RETENTION = timedelta(days=3)
 OUTCOME_TIMEOUT_SECONDS = 5
 STOPPED_RESPONDING = "The agent stopped responding."
+ONLINE_EXPIRY_TYPES = ("setup changed", "update", "memory backup", "memory restore")
+OPERATION_LIFETIME = timedelta(days=1)
 BUCKET_RETRY_DELAY = timedelta(minutes=15)
 
 
@@ -53,6 +55,8 @@ class MessageType:
     lifetime: timedelta
     replace: bool
     on_outcome: Callable[[MessageOutcome], Awaitable[None]] | TransactionalOutcome
+    retain_until_confirmed: bool = False
+    on_reconnect: Callable[[AgentMessage, AgentOrm], AgentMessage] | None = None
 
     def __post_init__(self) -> None:
         if not self.package.strip() or self.lifetime <= timedelta(0):
@@ -142,14 +146,14 @@ def registered_message_types() -> Mapping[str, MessageType]:
         ),
         "update": MessageType(
             "luml",
-            timedelta(days=1),
+            OPERATION_LIFETIME,
             False,
             TransactionalOutcome(_client_update_outcome),
         ),
     }
     for kind in ("memory backup", "memory restore"):
         types[kind] = MessageType(
-            "luml", timedelta(days=1), False, TransactionalOutcome(_memory_outcome)
+            "luml", OPERATION_LIFETIME, False, TransactionalOutcome(_memory_outcome)
         )
     for entry in entry_points(group="luml.agent_message_types"):
         try:
@@ -250,6 +254,67 @@ async def cancel_memory_operation(session: AsyncSession, agent: AgentOrm) -> Non
         agent.memory_message_id = None
 
 
+async def mark_agent_seen(
+    session: AsyncSession, agent: AgentOrm, now: datetime
+) -> None:
+    last_seen = agent.last_seen_at or agent.paired_at
+    if last_seen is not None:
+        offline_at = agent.offline_since or last_seen + agent_transports.ONLINE_WINDOW
+        if offline_at < now:
+            # Work queued during the outage starts with at most its full lifetime.
+            await session.execute(
+                update(AgentMessageOrm)
+                .where(
+                    AgentMessageOrm.agent_id == agent.id,
+                    AgentMessageOrm.package == "luml",
+                    AgentMessageOrm.type.in_(ONLINE_EXPIRY_TYPES),
+                    AgentMessageOrm.handed_out_at.is_(None),
+                    AgentMessageOrm.confirmed_at.is_(None),
+                )
+                .values(
+                    expires_at=func.least(
+                        AgentMessageOrm.expires_at + (now - offline_at),
+                        now + OPERATION_LIFETIME,
+                    )
+                )
+            )
+    agent.mark_seen(now)
+
+
+def expired_messages(now: datetime) -> ColumnElement[bool]:
+    retained = [
+        (kind, definition.package)
+        for kind, definition in registered_message_types().items()
+        if definition.retain_until_confirmed
+    ]
+    offline_before_expiry = (
+        select(AgentOrm.id)
+        .where(
+            AgentOrm.id == AgentMessageOrm.agent_id,
+            AgentOrm.transport == agent_transports.PRISMA_CLIENT,
+            func.coalesce(
+                AgentOrm.offline_since,
+                func.coalesce(AgentOrm.last_seen_at, AgentOrm.paired_at)
+                + agent_transports.ONLINE_WINDOW,
+            )
+            < AgentMessageOrm.expires_at,
+        )
+        .exists()
+    )
+    paused = (
+        (AgentMessageOrm.package == "luml")
+        & AgentMessageOrm.type.in_(ONLINE_EXPIRY_TYPES)
+        & AgentMessageOrm.handed_out_at.is_(None)
+        & AgentMessageOrm.confirmed_at.is_(None)
+        & offline_before_expiry
+    )
+    return (
+        (AgentMessageOrm.expires_at <= now)
+        & ~paused
+        & tuple_(AgentMessageOrm.type, AgentMessageOrm.package).not_in(retained)
+    )
+
+
 async def mark_abandoned(
     session: AsyncSession, now: datetime, *conditions: ColumnElement[bool]
 ) -> None:
@@ -262,7 +327,7 @@ async def mark_abandoned(
         update(AgentMessageOrm)
         .where(
             *conditions,
-            AgentMessageOrm.expires_at <= now,
+            expired_messages(now),
             AgentMessageOrm.handed_out_at.is_not(None),
             AgentMessageOrm.confirmed_at.is_(None),
         )
@@ -271,7 +336,11 @@ async def mark_abandoned(
 
 
 async def claim_messages(
-    session: AsyncSession, agent_id: UUID, limit: int | None = None
+    session: AsyncSession,
+    agent_id: UUID,
+    limit: int | None = None,
+    *,
+    reconnected_at: datetime | None = None,
 ) -> tuple[list[AgentMessage], list[UUID]]:
     """Hand out the agent's unconfirmed messages in a transaction that holds its
     row lock. Also returns the expired messages to notify after commit."""
@@ -282,7 +351,7 @@ async def claim_messages(
             delete(AgentMessageOrm)
             .where(
                 AgentMessageOrm.agent_id == agent_id,
-                AgentMessageOrm.expires_at <= now,
+                expired_messages(now),
             )
             .returning(AgentMessageOrm.id)
         )
@@ -300,10 +369,21 @@ async def claim_messages(
     definitions = registered_message_types()
     messages = []
     for row in rows:
-        row.handed_out_at = now
-        if definition := definitions.get(row.type):
+        message = AgentMessage.model_validate(row)
+        definition = definitions.get(row.type)
+        if definition and definition.package == row.package:
+            if (
+                definition.on_reconnect
+                and reconnected_at
+                and row.handed_out_at
+                and row.handed_out_at < reconnected_at
+            ):
+                agent = await session.get(AgentOrm, agent_id)
+                assert agent is not None
+                message = definition.on_reconnect(message, agent)
             row.expires_at = now + definition.lifetime
-        messages.append(AgentMessage.model_validate(row))
+        row.handed_out_at = row.handed_out_at or now
+        messages.append(message)
     return messages, expired
 
 
@@ -316,11 +396,16 @@ async def settle_message(
     """
     row = await session.scalar(
         select(AgentMessageOrm)
-        .where(AgentMessageOrm.id == message_id, AgentMessageOrm.agent_id == agent_id)
+        .where(
+            AgentMessageOrm.id == message_id,
+            AgentMessageOrm.agent_id == agent_id,
+            AgentMessageOrm.handed_out_at.is_not(None)
+            | ~expired_messages(datetime.now(UTC)),
+        )
         .with_for_update()
     )
     now = datetime.now(UTC)
-    if row is None or (row.handed_out_at is None and row.expires_at <= now):
+    if row is None:
         raise NotFoundError("Agent message not found")
     if row.confirmed_at is None:
         row.confirmed_at = now
@@ -360,8 +445,10 @@ class AgentMessageQueue(RepositoryBase):
         self, agent_id: UUID, limit: int | None = None
     ) -> list[AgentMessage]:
         async with self._get_session() as session, session.begin():
-            await _lock_active_agent(session, agent_id)
-            messages, expired = await claim_messages(session, agent_id, limit)
+            agent = await _lock_active_agent(session, agent_id)
+            messages, expired = await claim_messages(
+                session, agent_id, limit, reconnected_at=agent.last_connection_at
+            )
         await self._notify(expired)
         return messages
 
@@ -377,14 +464,16 @@ class AgentMessageQueue(RepositoryBase):
         async with self._get_session() as session, session.begin():
             agent = await _paired_agent(session, auth)
             now = datetime.now(UTC)
-            agent.last_seen_at = now
+            await mark_agent_seen(session, agent, now)
             if agent.supports_memory and agent.backup_schedule:
                 if agent.next_backup_at is None:
                     agent.advance_backup_schedule(now)
                 elif agent.next_backup_at <= now and agent.memory_message_id is None:
                     await stage_memory_operation(session, agent)
                     agent.advance_backup_schedule(now)
-            messages, expired = await claim_messages(session, agent.id)
+            messages, expired = await claim_messages(
+                session, agent.id, reconnected_at=agent.last_connection_at
+            )
         await self._notify(expired)
         return messages
 
@@ -422,7 +511,7 @@ class AgentMessageQueue(RepositoryBase):
             await session.execute(
                 delete(AgentMessageOrm).where(
                     or_(
-                        AgentMessageOrm.expires_at <= now,
+                        expired_messages(now),
                         AgentMessageOrm.confirmed_at <= now - CONFIRMATION_RETENTION,
                     )
                 )

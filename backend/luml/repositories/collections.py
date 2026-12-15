@@ -3,12 +3,13 @@ from uuid import UUID
 
 from sqlalchemy import String, cast, func, or_, select
 
-from luml.infra.exceptions import CollectionDeleteError
-from luml.models import ArtifactOrm, CollectionOrm
+from luml.infra.exceptions import CollectionDeleteError, CollectionNotFoundError
+from luml.models import ArtifactOrm, CollectionOrm, OrbitOrm
 from luml.repositories.base import CrudMixin, RepositoryBase
 from luml.schemas.collections import (
     Collection,
     CollectionCreate,
+    CollectionType,
     CollectionTypeFilter,
     CollectionUpdate,
 )
@@ -24,6 +25,44 @@ class CollectionRepository(RepositoryBase, CrudMixin):
                 collection,
             )
             return db_collection.to_collection()
+
+    async def other_types_collection(
+        self, orbit_id: UUID, collection_id: UUID
+    ) -> Collection:
+        async with self._get_session() as session:
+            # Two work uploads can need the same destination for the first time.
+            source_name = await session.scalar(
+                select(CollectionOrm.name)
+                .join(OrbitOrm, OrbitOrm.id == CollectionOrm.orbit_id)
+                .where(CollectionOrm.id == collection_id, OrbitOrm.id == orbit_id)
+                .with_for_update(of=OrbitOrm)
+            )
+            if source_name is None:
+                raise CollectionNotFoundError()
+            name = f"{source_name} (other types)"
+            existing = await session.scalar(
+                select(CollectionOrm)
+                .where(
+                    CollectionOrm.orbit_id == orbit_id,
+                    CollectionOrm.name == name,
+                    CollectionOrm.type == CollectionType.MIXED,
+                )
+                .order_by(CollectionOrm.id)
+                .limit(1)
+            )
+            if existing is not None:
+                return existing.to_collection()
+            created = await self.create_model(
+                session,
+                CollectionOrm,
+                CollectionCreate(
+                    orbit_id=orbit_id,
+                    description="",
+                    name=name,
+                    type=CollectionType.MIXED,
+                ),
+            )
+            return created.to_collection()
 
     async def get_collection(self, collection_id: UUID | None) -> Collection | None:
         if collection_id is None:

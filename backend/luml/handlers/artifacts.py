@@ -214,6 +214,25 @@ class ArtifactHandler:
 
         raise ArtifactTypeMismatchError("Could not define artifact type.")
 
+    def _validate_upload(
+        self, artifact: ArtifactCreateIn, collection: Collection
+    ) -> tuple[ArtifactType, bool]:
+        artifact_type = self._define_artifact_type(artifact)
+
+        if artifact.type and artifact_type != artifact.type:
+            raise ArtifactTypeMismatchError(
+                "Artifact's real type does not match the type you specified."
+            )
+
+        needs_fallback = not is_artifact_type_allowed(collection.type, artifact_type)
+        if needs_fallback and current_agent_work.get() is None:
+            raise ArtifactTypeMismatchError()
+
+        if artifact_type == ArtifactType.SKILL:
+            check_skill_artifact(artifact.manifest, list(artifact.file_index))
+
+        return artifact_type, needs_fallback
+
     async def create_artifact(
         self,
         user_id: UUID,
@@ -235,18 +254,7 @@ class ArtifactHandler:
             organization_id, orbit_id, collection_id
         )
 
-        artifact_type = self._define_artifact_type(artifact)
-
-        if artifact.type and artifact_type != artifact.type:
-            raise ArtifactTypeMismatchError(
-                "Artifact's real type does not match the type you specified."
-            )
-
-        if not is_artifact_type_allowed(collection.type, artifact_type):
-            raise ArtifactTypeMismatchError()
-
-        if artifact_type == ArtifactType.SKILL:
-            check_skill_artifact(artifact.manifest, list(artifact.file_index))
+        artifact_type, needs_fallback = self._validate_upload(artifact, collection)
 
         await self._check_organization_artifacts_limit(organization_id)
 
@@ -261,6 +269,12 @@ class ArtifactHandler:
                 lineage_inputs
             ):
                 raise ArtifactNotFoundError()
+
+        if needs_fallback:
+            collection = await self.__collection_repository.other_types_collection(
+                orbit_id, collection_id
+            )
+            collection_id = collection.id
 
         unique_id = uuid4().hex
         object_name = f"{unique_id}-{artifact.file_name}"
@@ -306,11 +320,12 @@ class ArtifactHandler:
                 await self.__repository.delete_artifact(created_artifact.id)
                 raise
 
-        if (work := current_agent_work.get()) and upload_data.url is not None:
-            url = ArtifactTransfer.issue(
-                work, created_artifact.id, "POST" if upload_data.multipart else "PUT"
-            )
-            upload_data = upload_data.model_copy(update={"url": url})
+        if work := current_agent_work.get():
+            created_artifact.collection_name = collection.name
+            if upload_data.url is not None:
+                method = "POST" if upload_data.multipart else "PUT"
+                url = ArtifactTransfer.issue(work, created_artifact.id, method)
+                upload_data = upload_data.model_copy(update={"url": url})
         return CreateArtifactResponse(
             artifact=created_artifact, upload_details=upload_data
         )
@@ -331,7 +346,7 @@ class ArtifactHandler:
             Action.UPDATE,
             orbit_id,
         )
-        await self._check_orbit_and_collection_access(
+        _, collection = await self._check_orbit_and_collection_access(
             organization_id, orbit_id, collection_id
         )
 
@@ -359,6 +374,8 @@ class ArtifactHandler:
         if not updated:
             raise ArtifactNotFoundError()
 
+        if current_agent_work.get() is not None:
+            updated.collection_name = collection.name
         return updated
 
     async def request_download_url(

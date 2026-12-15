@@ -20,6 +20,7 @@ from luml.repositories.agent_access import (
 )
 from luml.repositories.agent_messages import (
     cancel_memory_operation,
+    expired_messages,
     stage_memory_operation,
 )
 from luml.repositories.base import RepositoryBase
@@ -123,16 +124,19 @@ async def pending_operation(
     agent = await agent_for_key(session, key_hash, lock=lock)
     require_memory(agent)
     message = (
-        await session.get(AgentMessageOrm, message_id)
+        await session.scalar(
+            select(AgentMessageOrm).where(
+                AgentMessageOrm.id == message_id,
+                AgentMessageOrm.agent_id == agent.id,
+                AgentMessageOrm.confirmed_at.is_(None),
+                AgentMessageOrm.handed_out_at.is_not(None)
+                | ~expired_messages(datetime.now(UTC)),
+            )
+        )
         if agent.memory_message_id == message_id
         else None
     )
-    if (
-        message is None
-        or message.agent_id != agent.id
-        or message.confirmed_at is not None
-        or (message.handed_out_at is None and message.expires_at <= datetime.now(UTC))
-    ):
+    if message is None:
         raise NotFoundError("Memory operation is no longer pending")
     return agent, message
 

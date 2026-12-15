@@ -30,7 +30,11 @@ from luml.repositories.agent_access import (
     require_active,
     require_prisma_client,
 )
-from luml.repositories.agent_messages import cancel_memory_operation, stage_message
+from luml.repositories.agent_messages import (
+    cancel_memory_operation,
+    mark_agent_seen,
+    stage_message,
+)
 from luml.repositories.base import RepositoryBase
 from luml.repositories.limits import reserve_registered_organization_slot
 from luml.repositories.skills import RemovedFiles, delete_own_skills
@@ -364,7 +368,9 @@ class AgentRepository(RepositoryBase):
             agent.llm = declaration.llm
             agent.client_version = declaration.client_version
             agent.capabilities = declaration.capabilities
-            agent.last_seen_at = now
+            await mark_agent_seen(session, agent, now)
+            # A fresh client process declares itself even within the online window.
+            agent.declared_at = now
             if agent.update_failure and agent.installed_update:
                 agent.clear_client_update()
             return Agent.model_validate(agent)

@@ -871,6 +871,7 @@ class ArtifactResource(ArtifactResourceBase, ListedResource):
             collection_id=collection_id,
         )
         artifact = created_artifact_data.artifact
+        collection_id = artifact.collection_id
 
         try:
             upload_service = UploadService(self._client.bucket_secrets)
@@ -2326,6 +2327,7 @@ class AsyncArtifactResource(ArtifactResourceBase, ListedResource):
             collection_id=collection_id,
         )
         artifact = created_artifact_data.artifact
+        collection_id = artifact.collection_id
 
         try:
             upload_service = AsyncUploadService(self._client.bucket_secrets)

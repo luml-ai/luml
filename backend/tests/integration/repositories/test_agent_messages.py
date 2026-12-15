@@ -21,7 +21,9 @@ from luml.repositories.agent_messages import (
     MessageType,
     TransactionalOutcome,
 )
-from luml.schemas.agent_message import MessageConfirmation, MessageOutcome
+from luml.repositories.agents import AgentRepository
+from luml.schemas.agent import AgentDeclaration
+from luml.schemas.agent_message import AgentMessage, MessageConfirmation, MessageOutcome
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
@@ -355,6 +357,65 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> type[Clock]:
     return Clock
 
 
+@pytest.mark.parametrize(
+    "kind", ["setup changed", "update", "memory backup", "memory restore"]
+)
+@pytest.mark.parametrize("maintenance", [False, True])
+async def test_queued_operation_counts_only_online_time(
+    engine: AsyncEngine,
+    agents: tuple[AuthAgent, AuthAgent],
+    clock: type[Clock],
+    kind: str,
+    maintenance: bool,
+) -> None:
+    auth, _ = agents
+    queue = AgentMessageQueue(engine)
+    await queue.poll(auth)
+    early = await queue.enqueue(auth.id, kind, {}, key="early")
+    clock.advance(timedelta(days=2))
+    late = await queue.enqueue(auth.id, kind, {})
+    clock.advance(timedelta(days=2))
+    if maintenance:
+        await queue.maintain()
+    assert await queue.poll(auth) == [early, late]
+
+
+@pytest.mark.parametrize(
+    "kind", ["setup changed", "update", "memory backup", "memory restore"]
+)
+async def test_operation_uses_remaining_online_time_across_two_outages(
+    engine: AsyncEngine,
+    agents: tuple[AuthAgent, AuthAgent],
+    clock: type[Clock],
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+) -> None:
+    auth, _ = agents
+    queue = AgentMessageQueue(engine)
+    await queue.poll(auth)
+    early = await queue.enqueue(auth.id, kind, {}, key="early")
+    # The first operation has four online minutes of its day left.
+    async with AsyncSession(engine) as session, session.begin():
+        await session.execute(
+            update(AgentMessageOrm)
+            .where(AgentMessageOrm.id == early.id)
+            .values(expires_at=clock.now() + timedelta(minutes=4))
+        )
+    clock.advance(timedelta(days=2))
+    late = await queue.enqueue(auth.id, kind, {})
+    monkeypatch.setattr("luml.repositories.agents.datetime", clock)
+    await AgentRepository(engine).pair(
+        auth.key_hash,
+        AgentDeclaration(harness="test", llm=None, client_version="1", capabilities={}),
+    )
+    await queue.maintain()
+    async with AsyncSession(engine) as session:
+        assert await session.get(AgentMessageOrm, early.id)
+    clock.advance(timedelta(days=2))
+    await queue.maintain()
+    assert await queue.poll(auth) == [late]
+
+
 async def test_handed_out_message_waits_for_its_confirmation_while_agent_polls(
     engine: AsyncEngine,
     agents: tuple[AuthAgent, AuthAgent],
@@ -374,6 +435,57 @@ async def test_handed_out_message_waits_for_its_confirmation_while_agent_polls(
     assert [(o.id, o.status, o.reason) for o in outcomes] == [
         (message.id, "failed", "disk full")
     ]
+
+
+async def test_retained_messages_survive_offline_and_probe_only_prior_deliveries(
+    engine: AsyncEngine,
+    agents: tuple[AuthAgent, AuthAgent],
+    outcomes: list[MessageOutcome],
+    clock: type[Clock],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def probe(message: AgentMessage, _agent: AgentOrm) -> AgentMessage:
+        return message.model_copy(update={"content": {"action": "probe"}})
+
+    definitions = dict(agent_messages.registered_message_types())
+    definitions["work"] = replace(
+        definitions["test"], retain_until_confirmed=True, on_reconnect=probe
+    )
+    monkeypatch.setattr(agent_messages, "registered_message_types", lambda: definitions)
+    auth, _ = agents
+    queue = AgentMessageQueue(engine)
+    running = await queue.enqueue(auth.id, "work", {"action": "start"})
+    assert await queue.poll(auth) == [running]
+    waiting = await queue.enqueue(auth.id, "work", {"action": "start"})
+    settled = await queue.enqueue(auth.id, "work", {})
+    running_probe = running.model_copy(update={"content": {"action": "probe"}})
+    waiting_probe = waiting.model_copy(update={"content": {"action": "probe"}})
+    clock.advance(timedelta(days=8))
+    await queue.maintain()
+    done = MessageConfirmation(status="done")
+    await queue.confirm(auth, settled.id, done)
+    await queue.maintain()
+    await queue.confirm(auth, settled.id, done)
+    assert await queue.poll(auth) == [running_probe, waiting]
+    clock.advance(timedelta(minutes=1))
+    assert await queue.poll(auth) == [running_probe, waiting]
+    monkeypatch.setattr("luml.repositories.agents.datetime", clock)
+    clock.advance(timedelta(seconds=1))
+    await AgentRepository(engine).pair(
+        auth.key_hash,
+        AgentDeclaration(harness="test", llm=None, client_version="1", capabilities={}),
+    )
+    assert await queue.poll(auth) == [running_probe, waiting_probe]
+    clock.advance(timedelta(days=8))
+    assert await queue.poll(auth) == [running_probe, waiting_probe]
+    for item in (running, waiting):
+        await queue.confirm(auth, item.id, done)
+    assert [o.status for o in outcomes] == ["done"] * 3
+    assert not await queue.poll(auth)
+    clock.advance(timedelta(days=8))
+    await queue.maintain()
+    async with AsyncSession(engine) as session:
+        assert not (await session.scalars(select(AgentMessageOrm.id))).all()
 
 
 @pytest.mark.parametrize("cleanup", ["maintain", "poll"])

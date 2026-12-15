@@ -1766,9 +1766,12 @@ async def test_agent_private_flow_ownership_and_relay_grant_revocation(
     assert (await client.post(f"{session_url}/end")).json()["status"] == "ended"
 
 
+@pytest.mark.parametrize("artifact_type", ["model", "experiment"])
 async def test_agent_artifact_urls_require_open_work_and_preserve_published_bytes(
+    artifact_type: str,
     client: AsyncClient,
     seeded_satellite: SatelliteFixtureData,
+    seeded_collection: CollectionFixtureData,
     orbit_agent: tuple[UUID, dict[str, str]],
     package_work: AgentWorkRepository,
     caplog: pytest.LogCaptureFixture,
@@ -1824,7 +1827,7 @@ async def test_agent_artifact_urls_require_open_work_and_preserve_published_byte
                 "extra_values": {},
                 "file_index": {},
                 "manifest": {
-                    "artifact_type": "model",
+                    "artifact_type": artifact_type,
                     "variant": "mock",
                     "producer_name": "probe",
                     "producer_version": "1",
@@ -1834,6 +1837,16 @@ async def test_agent_artifact_urls_require_open_work_and_preserve_published_byte
             },
         )
         assert saved.is_success, saved.text
+        artifact = saved.json()["artifact"]
+        destination = artifact["collection_id"]
+        expected_name = seeded_collection.collection.name
+        if artifact_type == "experiment":
+            assert destination != str(seeded_collection.collection.id)
+            expected_name += " (other types)"
+        else:
+            assert destination == str(seeded_collection.collection.id)
+        assert artifact["collection_name"] == expected_name
+        assert f"collection-{destination}/" in artifact["bucket_location"]
         target = saved.json()["upload_details"]["url"]
         source = (
             await client.get(
@@ -1844,14 +1857,13 @@ async def test_agent_artifact_urls_require_open_work_and_preserve_published_byte
         async with AsyncClient(trust_env=False) as transfers:
             assert (await transfers.get(source)).content == b"member data"
             assert (await transfers.put(target, content=b"agent")).is_success
-            artifact_id = saved.json()["artifact"]["id"]
-            assert (
-                await client.patch(
-                    f"{artifacts}/{artifact_id}",
-                    headers=headers,
-                    json={"status": "uploaded"},
-                )
-            ).is_success
+            updated = await client.patch(
+                f"{orbit}/collections/{destination}/artifacts/{artifact['id']}",
+                headers=headers,
+                json={"status": "uploaded"},
+            )
+            assert updated.is_success, updated.text
+            assert updated.json()["collection_name"] == expected_name
             assert (await transfers.put(target, content=b"other")).is_client_error
             await package_work.close(work)
             assert (await transfers.get(source)).status_code == 403

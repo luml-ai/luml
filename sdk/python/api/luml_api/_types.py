@@ -231,6 +231,7 @@ class CollectionsList(PaginatedList[Collection]):
 
 
 class Artifact(BaseModel, BaseOrmConfig):
+    collection_name: str | None = None
     id: str
     collection_id: str | None
     file_name: str
@@ -260,7 +261,7 @@ class DeploymentBase(BaseModel):
 class ArtifactListed(Artifact):
     created_by_user: str | None = None
     deployments: list[DeploymentBase] = []
-    collection_name: str
+    collection_name: str  # ty: ignore[incompatible-mutable-override]
 
 
 class ArtifactsList(PaginatedList[Artifact]):

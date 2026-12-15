@@ -256,13 +256,18 @@ class ArtifactBase(BaseModel, BaseOrmConfig):
 
 
 class Artifact(ArtifactBase):
+    collection_name: str | None = Field(
+        default=None, exclude_if=lambda name: name is None
+    )
     manifest: LumlArtifactManifest | Manifest
     file_index: dict[str, tuple[int, int]]
 
 
 class ArtifactListed(Artifact):
     deployments: list[DeploymentBase] = []
-    collection_name: str = Field(validation_alias=AliasPath("collection", "name"))
+    collection_name: str = Field(  # ty: ignore[incompatible-mutable-override]
+        validation_alias=AliasPath("collection", "name")
+    )
 
 
 class ArtifactListedBase(ArtifactBase):

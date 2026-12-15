@@ -70,6 +70,19 @@ def test_prisma_client_is_built_in_and_packages_register_more(
     assert transports["sandbox"] is sandbox
 
 
+def test_offline_observations_on_another_transport_accumulate_once() -> None:
+    start = datetime(2026, 12, 1, tzinfo=UTC)
+    agent = _agent("sandbox", offline_time=timedelta())
+    agent.observe_availability(start, online=False)
+    agent.observe_availability(start + timedelta(hours=8), online=False)
+    assert agent.offline_time_at(start + timedelta(days=1)) == timedelta(days=1)
+    returned = start + timedelta(days=2)
+    agent.observe_availability(returned, online=True)
+    agent.observe_availability(returned + timedelta(minutes=10), online=True)
+    assert agent.reconnected_at == returned
+    assert agent.offline_time == timedelta(days=2)
+
+
 def test_broken_transports_are_skipped(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
