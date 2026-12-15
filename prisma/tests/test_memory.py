@@ -1,7 +1,9 @@
 import asyncio
 import hashlib
+import json
 import os
 from contextlib import suppress
+from functools import partial
 from pathlib import Path
 from uuid import uuid4
 from zipfile import ZipFile, ZipInfo
@@ -174,6 +176,9 @@ async def test_archive_transfer_and_corrupt_download(
     receipt = {"size": len(original), "sha256": hashlib.sha256(original).hexdigest()}
 
     assert packed == receipt
+    (memory / "file").write_bytes(b"edited")
+    replacement = tmp_path / "replacement"
+    assert pack_folder(memory, replacement)["size"] == packed["size"]
 
     def bucket(request: httpx2.Request) -> httpx2.Response:
         assert "Authorization" not in request.headers
@@ -181,14 +186,111 @@ async def test_archive_transfer_and_corrupt_download(
             assert request.content == original
             assert (request.headers.get("x-ms-blob-type") == "BlockBlob") == azure
             return httpx2.Response(200)
-        return httpx2.Response(200, stream=httpx2.ByteStream(b"x" * len(original)))
+        return httpx2.Response(200, stream=httpx2.ByteStream(replacement.read_bytes()))
 
     async with httpx2.AsyncClient(transport=httpx2.MockTransport(bucket)) as client:
         url = "https://bucket.test/checkpoint"
         await upload(client, url, azure, archive)
         with pytest.raises(ValueError, match="integrity"):
             await download(client, url, tmp_path / "download", receipt)
-    assert (memory / "file").read_bytes() == b"memory"
+    assert (memory / "file").read_bytes() == b"edited"
+
+
+@pytest.mark.parametrize("recorded_size", [3, 5])
+async def test_restore_rejects_wrong_size_even_with_a_matching_checksum(
+    tmp_path: Path, recorded_size: int
+) -> None:
+    data = b"data"
+    receipt = {"size": recorded_size, "sha256": hashlib.sha256(data).hexdigest()}
+
+    def bucket(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, stream=httpx2.ByteStream(data))
+
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(bucket)) as client:
+        with pytest.raises(ValueError, match="recorded size|integrity"):
+            await download(
+                client, "https://bucket.test/archive", tmp_path / "zip", receipt
+            )
+
+
+@pytest.mark.parametrize(
+    ("failure", "reason"),
+    [
+        ("bad_xml", "Invalid multipart upload response"),
+        ("missing_id", "Missing checkpoint upload ID"),
+        ("bad_range", "Invalid checkpoint upload range"),
+        ("missing_etag", "part ETag"),
+        ("missing_block", "block ID"),
+        ("incomplete", "Incomplete checkpoint upload"),
+        ("refused", "Bucket refused"),
+        ("unavailable", "Bucket unavailable"),
+        ("embedded_error", "Bucket refused"),
+    ],
+)
+async def test_multipart_failure_never_records_a_checkpoint(
+    tmp_path: Path, failure: str, reason: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    memory = tmp_path / "memory"
+    memory.mkdir()
+    azure = failure == "missing_block"
+    url = "https://bucket.test/checkpoint"
+
+    def platform(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.path.endswith("/transfer")
+        body = json.loads(request.content)
+        if not azure and "upload_id" not in body:
+            return httpx2.Response(200, json={"multipart": True, "url": url})
+        if not azure:
+            assert body["upload_id"] == "upload"
+        size = body["size"] - 1 if failure == "incomplete" else body["size"]
+        part = {
+            "part_number": 1,
+            "start_byte": 1 if failure == "bad_range" else 0,
+            "end_byte": size - 1,
+            "part_size": size,
+            "url": url,
+        }
+        return httpx2.Response(
+            200,
+            json={
+                "multipart": True,
+                "azure": azure,
+                "parts": [part],
+                "complete_url": url + "?complete",
+            },
+        )
+
+    def bucket(request: httpx2.Request) -> httpx2.Response:
+        assert "Authorization" not in request.headers
+        if request.method == "PUT":
+            headers = {} if failure == "missing_etag" else {"ETag": "part"}
+            return httpx2.Response(200, headers=headers)
+        if request.url.query:
+            if failure == "embedded_error":
+                return httpx2.Response(
+                    200, text="<Error><Code>InvalidPart</Code></Error>"
+                )
+            return httpx2.Response(503 if failure == "unavailable" else 403)
+        if failure == "bad_xml":
+            return httpx2.Response(200, text="invalid")
+        identifier = "" if failure == "missing_id" else "<UploadId>upload</UploadId>"
+        return httpx2.Response(
+            200,
+            text=f"<InitiateMultipartUploadResult>{identifier}</InitiateMultipartUploadResult>",
+        )
+
+    async with httpx2.AsyncClient(
+        base_url="https://platform.test",
+        headers={"Authorization": "Bearer test"},
+        transport=httpx2.MockTransport(platform),
+    ) as client:
+        monkeypatch.setattr(
+            httpx2,
+            "AsyncClient",
+            partial(httpx2.AsyncClient, transport=httpx2.MockTransport(bucket)),
+        )
+        with pytest.raises(ValueError, match=reason):
+            await transfer_memory(client, memory, uuid4(), WorkGate(), restore=False)
 
 
 async def test_bucket_transfer_uses_proxy_settings_without_netrc_credentials(

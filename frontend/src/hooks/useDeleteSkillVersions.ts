@@ -1,5 +1,6 @@
 import { useConfirm, useToast } from 'primevue'
 import { api } from '@/lib/api'
+import { SkillFileDeletionError } from '@/lib/api/organization-skills/delete-files'
 import type { Skill, SkillScope, SkillVersion } from '@/lib/api/organization-skills/interfaces'
 import { deleteVersionsText, versionsInUseText } from '@/lib/skills/skill-versions'
 import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
@@ -41,6 +42,11 @@ export function useDeleteSkillVersions(handlers: {
           toast.add(simpleSuccessToast(ids.length === 1 ? 'Version deleted' : 'Versions deleted'))
           handlers.deleted(ids)
         } catch (error) {
+          if (error instanceof SkillFileDeletionError && error.deleted.length) {
+            handlers.deleted(
+              versions.filter((v) => error.deleted.includes(v.artifact.id)).map((v) => v.id),
+            )
+          }
           toast.add(simpleErrorToast(getErrorMessage(error, 'Could not delete the versions')))
         }
       },

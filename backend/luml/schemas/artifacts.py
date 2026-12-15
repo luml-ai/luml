@@ -227,6 +227,7 @@ class ArtifactCreate(ArtifactIn):
     type: ArtifactType  # ty: ignore[incompatible-mutable-override]
     collection_id: UUID | None
     bucket_location: str
+    multipart_owner_id: UUID | None = None
     unique_identifier: str
     status: ArtifactStatus = ArtifactStatus.PENDING_UPLOAD
     created_by_user: str | None = None

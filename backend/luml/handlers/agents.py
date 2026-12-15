@@ -12,6 +12,7 @@ from luml.models.auth import AuthAgent
 from luml.repositories.agent_secrets import AgentSecretRepository
 from luml.repositories.agent_work import AgentWorkRepository
 from luml.repositories.agents import AgentRepository
+from luml.repositories.skills import SkillScope
 from luml.schemas.agent import (
     Agent,
     AgentCreateIn,
@@ -24,7 +25,9 @@ from luml.schemas.agent import (
     SetupSecret,
 )
 from luml.schemas.agent_access import AgentViewer
+from luml.schemas.artifacts import ArtifactDeleteURL
 from luml.schemas.permissions import Action, Resource
+from luml.schemas.skills import SkillFileDeletion
 from luml.settings import config
 
 
@@ -185,12 +188,25 @@ class AgentHandler:
         agent.permissions = granted
         return agent
 
-    async def delete(
+    async def delete_urls(
         self, user_id: UUID, organization_id: UUID, agent_id: UUID
+    ) -> list[ArtifactDeleteURL]:
+        granted = await self.require(user_id, organization_id, agent_id, "delete")
+        if "own_skills" not in granted:
+            await self._repository.retire(organization_id, agent_id, allow_retired=True)
+        return await SkillHandler().file_delete_urls(
+            SkillScope(organization_id, agent_id)
+        )
+
+    async def delete(
+        self,
+        user_id: UUID,
+        organization_id: UUID,
+        agent_id: UUID,
+        deletion: SkillFileDeletion,
     ) -> None:
         await self.require(user_id, organization_id, agent_id, "delete")
-        removed = await self._repository.delete(organization_id, agent_id)
-        await SkillHandler().remove_files(removed)
+        await self._repository.delete(organization_id, agent_id, deletion)
 
     async def create_agent(
         self, user_id: UUID, organization_id: UUID, data: AgentCreateIn

@@ -12,6 +12,7 @@ class BaseFileHandler(ABC):
     """Abstract base class for file upload/download handlers."""
 
     on_progress: BaseProgressHandler | None = None
+    write_headers: dict[str, str] | None = None
 
     @staticmethod
     def _calculate_optimal_chunk_size(file_size: int) -> int:

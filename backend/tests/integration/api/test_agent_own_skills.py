@@ -11,6 +11,7 @@ from tests.integration.api.test_organization_skills import (
     Org,
     _add_skill,
     _choose_bucket,
+    _delete_files,
     _forget_messages,
     _notified,
     skill_artifact,
@@ -140,10 +141,7 @@ async def test_own_versions_follow_a_stage_or_stay_pinned(
     )
     assert in_use.status_code == 409
     assert in_use.json()["detail"].startswith("v1 is used by Orbie")
-    unused = await client.delete(
-        f"{path}/versions", params={"version_ids": [versions[2]["id"]]}
-    )
-    assert unused.status_code == 204
+    await _delete_files(client, f"{path}/versions", version_ids=[versions[2]["id"]])
 
 
 async def test_own_skill_names_are_unique_per_agent_and_yield_to_the_organization(
@@ -196,6 +194,7 @@ async def test_own_skill_rights_follow_the_agent_level(
     assert (await client.get(f"{own(org, 'Pixel')}/{pixel_skill}")).status_code == 200
     for change in (
         client.post(own(org, "Pixel"), json=skill_artifact("admin-notes")),
+        client.post(f"{own(org, 'Pixel')}/{pixel_skill}/delete-urls"),
         client.delete(f"{own(org, 'Pixel')}/{pixel_skill}"),
         client.post(
             f"{own(org, 'Pixel')}/{pixel_skill}/versions",
@@ -218,9 +217,9 @@ async def test_own_skill_rights_follow_the_agent_level(
 
     orbit_admin = _headers(org.orbit_admin)
     assert (await client.get(own(org, "Orbie"), headers=orbit_admin)).status_code == 403
-    assert (
-        await client.delete(f"{own(org, 'Satel')}/{satel_skill}", headers=orbit_admin)
-    ).status_code == 204
+    await _delete_files(
+        client, f"{own(org, 'Satel')}/{satel_skill}", headers=orbit_admin
+    )
 
     member = _headers(org.member)
     for request in (
@@ -248,9 +247,11 @@ async def test_own_skills_need_the_skills_capability_and_an_active_agent(
     for change in (
         client.post(own(org, "Lumen"), json=skill_artifact("more")),
         client.post(f"{path}/versions", json=skill_artifact("churn-notes")),
+        client.post(f"{path}/delete-urls"),
         client.delete(path),
     ):
         assert (await change).status_code == 409
+    await _delete_files(client, f"{org.path}/agents/{org.agents['Lumen']}")
 
 
 async def test_deleting_an_agent_deletes_its_own_skills_with_their_files(
@@ -260,12 +261,15 @@ async def test_deleting_an_agent_deletes_its_own_skills_with_their_files(
     second = await _add_own_version(client, org, "Orbie", first["skill"]["id"])
     await _add_own(client, org, "Codie")
 
-    deleted = await client.delete(f"{org.path}/agents/{org.agents['Orbie']}")
-    assert deleted.status_code == 204
-    removed = {call.args[0] for call in org.storage.delete_object.call_args_list}
-    assert removed == {
-        first["version"]["artifact"]["bucket_location"],
-        second["artifact"]["bucket_location"],
+    path = f"{org.path}/agents/{org.agents['Orbie']}"
+    assert (await client.delete(path)).status_code == 409
+    denied = await client.post(f"{path}/delete-urls", headers=_headers(org.member))
+    assert denied.status_code == 403
+    org.storage.get_delete_url.assert_not_called()
+    urls = await _delete_files(client, path)
+    assert {row["url"] for row in urls} == {
+        f"https://bucket/{v['artifact']['bucket_location']}?delete"
+        for v in [first["version"], second]
     }
     async with AsyncSession(org.engine) as session:
         tracks = await session.scalar(
@@ -273,6 +277,58 @@ async def test_deleting_an_agent_deletes_its_own_skills_with_their_files(
         )
         artifacts = await session.scalar(select(func.count(ArtifactOrm.id)))
     assert (tracks, artifacts) == (1, 1)
+
+
+async def test_admin_retires_personal_agent_before_skill_cleanup_and_can_retry(
+    client: AsyncClient, org: Org
+) -> None:
+    created = await _add_own(client, org, "Pixel", headers=_headers(org.personal_user))
+    artifact_id = created["version"]["artifact"]["id"]
+    path = f"{org.path}/agents/{org.agents['Pixel']}"
+
+    requested = await client.post(f"{path}/delete-urls")
+    assert requested.status_code == 200
+    assert [row["artifact_id"] for row in requested.json()] == [artifact_id]
+    assert (await client.get(path)).json()["status"] == "retired"
+
+    failed = await client.request("DELETE", path, json={"failed": [artifact_id]})
+    assert failed.status_code == 204
+    assert (await client.get(path)).json()["status"] == "retired"
+    assert [row["artifact_id"] for row in await _delete_files(client, path)] == [
+        artifact_id
+    ]
+    assert (await client.get(path)).status_code == 404
+
+
+async def test_failed_or_stale_file_deletions_keep_the_agent_and_skills(
+    client: AsyncClient, org: Org
+) -> None:
+    await _choose_bucket(client, org)
+    given = await _add_skill(client, org)
+    await client.post(
+        org.agent_skills("Orbie"), json={"skills": [{"skill_id": given["id"]}]}
+    )
+    own_skill = await _add_own(client, org, "Orbie")
+    path = f"{org.path}/agents/{org.agents['Orbie']}"
+    requested = await client.post(f"{path}/delete-urls")
+    [url] = requested.json()
+    artifact_id = own_skill["version"]["artifact"]["id"]
+    assert url["artifact_id"] == artifact_id
+    failed = await client.request("DELETE", path, json={"failed": [artifact_id]})
+    assert failed.status_code == 204
+    assert (await client.get(path)).status_code == 200
+    assert len((await client.get(org.agent_skills("Orbie"))).json()) == 1
+    versions_path = f"{own(org, 'Orbie')}/{own_skill['skill']['id']}/versions"
+    [version] = (await client.get(versions_path)).json()
+    assert version["artifact"]["status"] == "deletion_failed"
+    assert (await client.post(f"{path}/delete-urls")).status_code == 200
+    await _add_own_version(client, org, "Orbie", own_skill["skill"]["id"])
+    stale = await client.request("DELETE", path, json={"deleted": [artifact_id]})
+    assert stale.status_code == 409
+    assert len((await client.get(versions_path)).json()) == 2
+    assert len(await _delete_files(client, path)) == 2
+    assert (await client.get(path)).status_code == 404
+    assert (await client.get(f"{org.skills}/{given['id']}")).status_code == 200
 
 
 async def test_own_skill_artifacts_count_in_the_artifacts_limit(

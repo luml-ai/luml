@@ -4,13 +4,14 @@ from unittest.mock import AsyncMock, Mock
 from uuid import UUID, uuid7
 
 import pytest
-from httpx2 import AsyncClient
+from httpx2 import URL, AsyncClient
 from luml.handlers.skills import SkillHandler
+from luml.infra.exceptions import BucketConnectionError
 from luml.models import AgentMessageOrm, AgentSkillOrm, OrganizationOrm
 from luml.repositories.base import RepositoryBase
 from luml.repositories.bucket_secrets import BucketSecretRepository
 from luml.repositories.orbits import OrbitRepository
-from luml.schemas.bucket_secrets import S3BucketSecretCreate
+from luml.schemas.bucket_secrets import AzureBucketSecretCreate, S3BucketSecretCreate
 from luml.schemas.orbit import OrbitMemberCreate, OrbitRole
 from luml.schemas.organization import OrgRole
 from luml.schemas.storage import S3UploadDetails
@@ -21,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from tests.integration.api import test_agents
 from tests.integration.api.test_agent_levels import _orbit, _user
+from tests.support.bucket_secrets import CONNECTION_STRING
 from tests.support.seeds import OrganizationFixtureData
 
 app = test_agents.app
@@ -120,6 +122,9 @@ async def org(
         )
     )
     storage.get_download_url = AsyncMock(return_value="https://bucket/download")
+    storage.get_delete_url = AsyncMock(
+        side_effect=lambda location: f"https://bucket/{location}?delete"
+    )
     monkeypatch.setattr(SkillHandler, "_storage", AsyncMock(return_value=storage))
 
     member = await _user(data, new_user, OrgRole.MEMBER)
@@ -213,6 +218,28 @@ async def _versions(
     listed = await client.get(f"{org.skills}/{skill_id}/versions")
     assert listed.status_code == 200, listed.text
     return {version["version"]: version for version in listed.json()}
+
+
+async def _delete_files(
+    client: AsyncClient,
+    path: str,
+    *,
+    version_ids: list[str] | None = None,
+    headers: dict[str, str] | None = None,
+) -> list[dict[str, str]]:
+    params = {"version_ids": version_ids} if version_ids else None
+    requested = await client.post(f"{path}/delete-urls", params=params, headers=headers)
+    assert requested.status_code == 200, requested.text
+    urls = requested.json()
+    confirmed = await client.request(
+        "DELETE",
+        path,
+        params=params,
+        headers=headers,
+        json={"deleted": [entry["artifact_id"] for entry in urls]},
+    )
+    assert confirmed.status_code == 204, confirmed.text
+    return urls
 
 
 async def _stage_id(client: AsyncClient, org: Org, skill_id: str, name: str) -> str:
@@ -370,19 +397,17 @@ async def test_followers_move_with_their_stage_and_pinned_versions_block_deletio
         ("feature-review", "Staging", 4)
     ]
 
-    in_use = await client.delete(
-        version_path, params={"version_ids": [versions[3]["id"]]}
+    in_use = await client.post(
+        f"{version_path}/delete-urls", params={"version_ids": [versions[3]["id"]]}
     )
     assert in_use.status_code == 409
     assert "v3 is used by Orbie" in in_use.json()["detail"]
 
     await _forget_messages(org)
-    deleted = await client.delete(
-        version_path, params={"version_ids": [versions[4]["id"]]}
-    )
-    assert deleted.status_code == 204
+    org.storage.get_delete_url.assert_not_called()
+    await _delete_files(client, version_path, version_ids=[versions[4]["id"]])
     assert await _notified(org) == set()
-    org.storage.delete_object.assert_called_once_with(
+    org.storage.get_delete_url.assert_awaited_once_with(
         versions[4]["artifact"]["bucket_location"]
     )
     codie = (await client.get(org.agent_skills("Codie"))).json()
@@ -581,11 +606,11 @@ async def test_retired_agents_keep_skills_read_only_and_never_block(
         )
     assert holders == {UUID(org.agents["Lumen"])}
 
-    deleted = await client.delete(
+    await _delete_files(
+        client,
         f"{org.skills}/{skill_id}/versions",
-        params={"version_ids": [versions[1]["id"]]},
+        version_ids=[versions[1]["id"]],
     )
-    assert deleted.status_code == 204
     lumen = (await client.get(org.agent_skills("Lumen"))).json()
     assert [(s["version_id"], s["version"]) for s in lumen] == [(None, 1)]
 
@@ -641,13 +666,170 @@ async def test_deleting_a_skill_takes_it_from_agents_and_removes_its_files(
     )
     await _forget_messages(org)
 
-    deleted = await client.delete(f"{org.skills}/{skill_id}")
-    assert deleted.status_code == 204
+    path = f"{org.skills}/{skill_id}"
+    assert (await client.delete(path)).status_code == 409
+    requested = await client.post(f"{path}/delete-urls")
+    assert requested.status_code == 200
+    assert {row["artifact_id"]: row["url"] for row in requested.json()} == {
+        v["artifact"]["id"]: f"https://bucket/{v['artifact']['bucket_location']}?delete"
+        for v in versions.values()
+    }
+    assert await _notified(org) == set()
+    assert len((await client.get(org.agent_skills("Orbie"))).json()) == 1
+    assert {
+        v["artifact"]["status"]
+        for v in (await _versions(client, org, skill_id)).values()
+    } == {"pending_deletion"}
+    first, second = [v["artifact"]["id"] for v in versions.values()]
+    failed = await client.request(
+        "DELETE", path, json={"deleted": [first], "failed": [second]}
+    )
+    assert failed.status_code == 204
+    assert await _notified(org) == set()
+    assert len((await client.get(org.agent_skills("Orbie"))).json()) == 1
+    remaining = await _versions(client, org, skill_id)
+    assert {
+        v["artifact"]["id"]: v["artifact"]["status"] for v in remaining.values()
+    } == {
+        first: "pending_deletion",
+        second: "deletion_failed",
+    }
+    premature = await client.request("DELETE", path, json={"deleted": [first, second]})
+    assert premature.status_code == 409
+    await _delete_files(client, path)
     assert await _notified(org) == {"Orbie"}
     assert (await client.get(org.agent_skills("Orbie"))).json() == []
     assert (await client.get(f"{org.skills}/{skill_id}")).status_code == 404
-    removed = {call.args[0] for call in org.storage.delete_object.call_args_list}
-    assert removed == {v["artifact"]["bucket_location"] for v in versions.values()}
+
+
+async def test_delete_urls_use_the_bucket_of_the_skill_owner(
+    client: AsyncClient,
+    seeded_organization: OrganizationFixtureData,
+    payload: dict[str, str],
+) -> None:
+    data = seeded_organization
+    org_id = data.organization.id
+    path = f"/v1/organizations/{org_id}"
+    buckets = BucketSecretRepository(data.engine)
+    shared = await buckets.create_bucket_secret(
+        S3BucketSecretCreate(
+            organization_id=org_id,
+            endpoint="s3.invalid",
+            region="us-east-1",
+            bucket_name="shared",
+            access_key="test-access",
+            secret_key="test-secret",
+        )
+    )
+    own = await buckets.create_bucket_secret(
+        AzureBucketSecretCreate(
+            organization_id=org_id, endpoint=CONNECTION_STRING, bucket_name="own"
+        )
+    )
+    assert (
+        await client.put(
+            f"{path}/skills/bucket", json={"bucket_secret_id": str(shared.id)}
+        )
+    ).is_success
+    agent = (
+        await client.post(
+            f"{path}/agents", json={**payload, "bucket_secret_id": str(own.id)}
+        )
+    ).json()
+    assert (
+        await client.post(
+            "/agents/v1/pair",
+            headers={"Authorization": f"Bearer {agent['pairing_key']}"},
+            json=SKILLS_DECLARATION,
+        )
+    ).is_success
+    profile = f"{path}/agents/{agent['agent']['id']}"
+    skill = (await client.post(f"{path}/skills", json=skill_artifact())).json()
+    personal = (
+        await client.post(f"{profile}/own-skills", json=skill_artifact())
+    ).json()
+    [shared_file] = await _delete_files(client, f"{path}/skills/{skill['skill']['id']}")
+    [own_file] = await _delete_files(client, profile)
+    s3 = URL(shared_file["url"])
+    azure = URL(own_file["url"])
+    assert s3.path == f"/shared/{skill['version']['artifact']['bucket_location']}"
+    assert s3.params["X-Amz-Signature"]
+    assert azure.path == f"/own/{personal['version']['artifact']['bucket_location']}"
+    assert azure.params["sp"] == "d"
+    assert azure.params["sig"]
+
+
+async def test_version_deletion_only_confirms_the_requested_successes(
+    client: AsyncClient, org: Org
+) -> None:
+    await _choose_bucket(client, org)
+    skill_id = (await _add_skill(client, org))["id"]
+    await _add_version(client, org, skill_id)
+    await _add_version(client, org, skill_id)
+    versions = await _versions(client, org, skill_id)
+    path = f"{org.skills}/{skill_id}/versions"
+    params = {"version_ids": [versions[1]["id"], versions[2]["id"], versions[2]["id"]]}
+    first = versions[1]["artifact"]["id"]
+    second = versions[2]["artifact"]["id"]
+    stage_id = await _stage_id(client, org, skill_id, "Staging")
+    staged = await client.patch(
+        f"{path}/{versions[2]['id']}", json={"stage_id": stage_id}
+    )
+    assert staged.status_code == 200
+    request = await client.post(f"{path}/delete-urls", params=params)
+    assert request.status_code == 200
+    follow = await client.post(
+        org.agent_skills("Orbie"),
+        json={"skills": [{"skill_id": skill_id, "stage_id": stage_id}]},
+    )
+    assert follow.status_code == 409
+    assert sorted(row["artifact_id"] for row in request.json()) == sorted(
+        [first, second]
+    )
+    for outcome in (
+        {"deleted": [first]},
+        {"deleted": [first, second], "failed": [second]},
+        {"deleted": [first, versions[3]["artifact"]["id"]]},
+    ):
+        refused = await client.request("DELETE", path, params=params, json=outcome)
+        assert refused.status_code == 409
+    confirmed = await client.request(
+        "DELETE", path, params=params, json={"deleted": [first], "failed": [second]}
+    )
+    assert confirmed.status_code == 204
+    remaining = await _versions(client, org, skill_id)
+    assert {
+        number: item["artifact"]["status"] for number, item in remaining.items()
+    } == {
+        2: "deletion_failed",
+        3: "uploaded",
+    }
+    await _delete_files(client, path, version_ids=[versions[2]["id"]])
+    assert set(await _versions(client, org, skill_id)) == {3}
+
+
+async def test_signing_requires_delete_access_and_rolls_back_on_error(
+    client: AsyncClient, org: Org
+) -> None:
+    await _choose_bucket(client, org)
+    skill_id = (await _add_skill(client, org))["id"]
+    await _add_version(client, org, skill_id)
+    path = f"{org.skills}/{skill_id}"
+    denied = await client.post(f"{path}/delete-urls", headers=_headers(org.member))
+    assert denied.status_code == 403
+    unknown = await client.post(
+        f"{path}/versions/delete-urls", params={"version_ids": [str(uuid7())]}
+    )
+    assert unknown.status_code == 404
+    org.storage.get_delete_url.assert_not_called()
+    org.storage.get_delete_url.side_effect = [
+        "https://bucket/delete",
+        BucketConnectionError(),
+    ]
+    failed = await client.post(f"{path}/delete-urls")
+    assert failed.status_code == 400
+    versions = await _versions(client, org, skill_id)
+    assert [v["artifact"]["status"] for v in versions.values()] == ["uploaded"] * 2
 
 
 async def test_skill_artifacts_count_in_the_artifacts_limit(

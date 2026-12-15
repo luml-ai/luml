@@ -77,6 +77,9 @@ class ArtifactOrm(TimestampMixin, Base):
         _has_experiment_snapshot(file_index), deferred=True
     )
     bucket_location: Mapped[str] = mapped_column(String, nullable=False)
+    # Work IDs must outlive the work row so closing work never transfers ownership.
+    multipart_owner_id: Mapped[uuid.UUID | None]
+    multipart_upload_id: Mapped[str | None]
     size: Mapped[int] = mapped_column(BigInteger, nullable=False)
     unique_identifier: Mapped[str] = mapped_column(String, nullable=False)
     tags: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True, default=list)

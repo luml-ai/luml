@@ -1,5 +1,6 @@
 from collections import defaultdict
-from collections.abc import Collection, Iterable
+from collections.abc import AsyncGenerator, Collection, Iterable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -37,6 +38,7 @@ from luml.schemas.skills import (
     SkillAgent,
     SkillAgentIn,
     SkillChoice,
+    SkillFileDeletion,
     SkillUpdateIn,
     SkillVersion,
     SkillVersionUpdateIn,
@@ -47,12 +49,6 @@ DEFAULT_STAGES = ("Production", "Staging")
 DEFAULT_FOLLOWED_STAGE = "Production"
 
 type Wake = list[AgentTarget]
-
-
-@dataclass(frozen=True)
-class RemovedFiles:
-    bucket_secret_id: UUID | None
-    locations: list[str]
 
 
 @dataclass(frozen=True)
@@ -226,9 +222,12 @@ async def _choose(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
             )
         holder = await session.scalar(
-            select(TrackArtifactOrm).where(
+            select(TrackArtifactOrm)
+            .join(ArtifactOrm, ArtifactOrm.id == TrackArtifactOrm.artifact_id)
+            .where(
                 TrackArtifactOrm.track_id == track.id,
                 TrackArtifactOrm.stage_id == stage.id,
+                ArtifactOrm.status == ArtifactStatus.UPLOADED,
             )
         )
         if holder is None and current is None:
@@ -508,38 +507,60 @@ async def _refuse_given_name(
         )
 
 
-async def _delete_entries(
-    session: AsyncSession, entries: list[TrackArtifactOrm]
-) -> list[str]:
-    artifact_ids = [entry.artifact_id for entry in entries]
-    await session.execute(
-        delete(TrackArtifactOrm).where(
-            TrackArtifactOrm.id.in_([entry.id for entry in entries])
-        )
-    )
+async def _own_entries(session: AsyncSession, agent_id: UUID) -> list[TrackArtifactOrm]:
     return list(
-        await session.scalars(
-            delete(ArtifactOrm)
-            .where(
-                ArtifactOrm.id.in_(artifact_ids),
-                ArtifactOrm.collection_id.is_(None),
-            )
-            .returning(ArtifactOrm.bucket_location)
-        )
-    )
-
-
-async def delete_own_skills(session: AsyncSession, agent: AgentOrm) -> RemovedFiles:
-    """Delete the versions of an agent's own skills, in the caller's transaction;
-    the skills go with the agent. The caller removes the returned files."""
-    entries = list(
         await session.scalars(
             select(TrackArtifactOrm)
             .join(TrackOrm, TrackOrm.id == TrackArtifactOrm.track_id)
-            .where(TrackOrm.agent_id == agent.id)
+            .where(TrackOrm.agent_id == agent_id)
         )
     )
-    return RemovedFiles(agent.bucket_secret_id, await _delete_entries(session, entries))
+
+
+async def _delete_entries(
+    session: AsyncSession,
+    entries: list[TrackArtifactOrm],
+    deletion: SkillFileDeletion,
+    *,
+    partial: bool = False,
+) -> None:
+    artifact_ids = {entry.artifact_id for entry in entries}
+    if (
+        deletion.deleted & deletion.failed
+        or deletion.deleted | deletion.failed != artifact_ids
+        or any(
+            entry.artifact.status != ArtifactStatus.PENDING_DELETION
+            for entry in entries
+        )
+    ):
+        raise ApplicationError(
+            "Request delete URLs for the current skill files first",
+            status.HTTP_409_CONFLICT,
+        )
+    for entry in entries:
+        if entry.artifact_id in deletion.failed:
+            entry.artifact.status = ArtifactStatus.DELETION_FAILED
+    # Retain all assignments until a whole skill or agent can be removed.
+    if not deletion.deleted or (deletion.failed and not partial):
+        return
+    deleted_entries = [
+        entry.id for entry in entries if entry.artifact_id in deletion.deleted
+    ]
+    await session.execute(
+        delete(TrackArtifactOrm).where(TrackArtifactOrm.id.in_(deleted_entries))
+    )
+    await session.execute(
+        delete(ArtifactOrm).where(
+            ArtifactOrm.id.in_(deletion.deleted),
+            ArtifactOrm.collection_id.is_(None),
+        )
+    )
+
+
+async def delete_own_skills(
+    session: AsyncSession, agent: AgentOrm, deletion: SkillFileDeletion
+) -> None:
+    await _delete_entries(session, await _own_entries(session, agent.id), deletion)
 
 
 async def _deliveries(session: AsyncSession, agent: AgentOrm) -> list[SkillDelivery]:
@@ -840,54 +861,86 @@ class SkillRepository(RepositoryBase):
         entry.stage_id = stage_id
         return await _sync_followers(session, entry.track_id)
 
-    async def delete_versions(
-        self, scope: SkillScope, skill_id: UUID, version_ids: list[UUID]
-    ) -> RemovedFiles:
+    @staticmethod
+    async def _deletion_entries(
+        session: AsyncSession,
+        scope: SkillScope,
+        skill_id: UUID,
+        version_ids: list[UUID] | None,
+    ) -> list[TrackArtifactOrm]:
+        await _lock_owner(session, scope)
+        await _lock_skill(session, scope, skill_id)
+        query = select(TrackArtifactOrm).where(TrackArtifactOrm.track_id == skill_id)
+        if version_ids is None:
+            return list(await session.scalars(query))
         wanted = set(version_ids)
-        async with self._get_session() as session, session.begin():
-            await _lock_owner(session, scope)
-            await _lock_skill(session, scope, skill_id)
-            entries = list(
-                await session.scalars(
-                    select(TrackArtifactOrm).where(
-                        TrackArtifactOrm.track_id == skill_id,
-                        TrackArtifactOrm.id.in_(wanted),
-                    )
-                )
+        entries = list(
+            await session.scalars(query.where(TrackArtifactOrm.id.in_(wanted)))
+        )
+        if len(entries) != len(wanted):
+            raise NotFoundError("Version not found")
+        pinned = await session.execute(
+            select(TrackArtifactOrm.version, AgentOrm.name)
+            .join(AgentSkillOrm, AgentSkillOrm.entry_id == TrackArtifactOrm.id)
+            .join(AgentOrm, AgentOrm.id == AgentSkillOrm.agent_id)
+            .where(
+                TrackArtifactOrm.id.in_(wanted),
+                AgentSkillOrm.stage_id.is_(None),
+                AgentOrm.retired_at.is_(None),
             )
-            if len(entries) != len(wanted):
-                raise NotFoundError("Version not found")
-            pinned = await session.execute(
-                select(TrackArtifactOrm.version, AgentOrm.name)
-                .join(AgentSkillOrm, AgentSkillOrm.entry_id == TrackArtifactOrm.id)
-                .join(AgentOrm, AgentOrm.id == AgentSkillOrm.agent_id)
-                .where(
-                    TrackArtifactOrm.id.in_(wanted),
-                    AgentSkillOrm.stage_id.is_(None),
-                    AgentOrm.retired_at.is_(None),
-                )
-                .order_by(TrackArtifactOrm.version, AgentOrm.name)
+            .order_by(TrackArtifactOrm.version, AgentOrm.name)
+        )
+        users: dict[int, list[str]] = defaultdict(list)
+        for version, name in pinned.tuples():
+            users[version].append(name)
+        if users:
+            in_use = "; ".join(
+                f"v{version} is used by {', '.join(names)}"
+                for version, names in users.items()
             )
-            users: dict[int, list[str]] = defaultdict(list)
-            for version, name in pinned.tuples():
-                users[version].append(name)
-            if users:
-                in_use = "; ".join(
-                    f"v{version} is used by {', '.join(names)}"
-                    for version, names in users.items()
-                )
-                raise ApplicationError(
-                    f"{in_use}. Move its agents to another version first.",
-                    status.HTTP_409_CONFLICT,
-                )
-            return RemovedFiles(
-                await _bucket(session, scope), await _delete_entries(session, entries)
+            raise ApplicationError(
+                f"{in_use}. Move its agents to another version first.",
+                status.HTTP_409_CONFLICT,
             )
+        return entries
 
-    async def delete_skill(self, scope: SkillScope, skill_id: UUID) -> RemovedFiles:
+    @asynccontextmanager
+    async def request_deletion(
+        self,
+        scope: SkillScope,
+        skill_id: UUID | None,
+        version_ids: list[UUID] | None,
+    ) -> AsyncGenerator[list[Artifact]]:
+        """Only commit pending deletion if signing every URL succeeds."""
         async with self._get_session() as session, session.begin():
-            await _lock_owner(session, scope)
-            await _lock_skill(session, scope, skill_id)
+            if skill_id is None:
+                assert scope.agent_id is not None
+                await _lock_agents(session, scope.organization_id, [scope.agent_id])
+                entries = await _own_entries(session, scope.agent_id)
+            else:
+                entries = await self._deletion_entries(
+                    session, scope, skill_id, version_ids
+                )
+            for entry in entries:
+                entry.artifact.status = ArtifactStatus.PENDING_DELETION
+            yield [entry.artifact.to_artifact() for entry in entries]
+
+    async def delete_skill(
+        self,
+        scope: SkillScope,
+        skill_id: UUID,
+        deletion: SkillFileDeletion,
+        version_ids: list[UUID] | None,
+    ) -> None:
+        async with self._get_session() as session, session.begin():
+            entries = await self._deletion_entries(
+                session, scope, skill_id, version_ids
+            )
+            await _delete_entries(
+                session, entries, deletion, partial=version_ids is not None
+            )
+            if version_ids is not None or deletion.failed:
+                return
             agent_ids = list(
                 await session.scalars(
                     select(AgentSkillOrm.agent_id).where(
@@ -895,19 +948,9 @@ class SkillRepository(RepositoryBase):
                     )
                 )
             )
-            entries = list(
-                await session.scalars(
-                    select(TrackArtifactOrm).where(
-                        TrackArtifactOrm.track_id == skill_id
-                    )
-                )
-            )
-            locations = await _delete_entries(session, entries)
             await session.execute(delete(TrackOrm).where(TrackOrm.id == skill_id))
             woken = await setup_changed(session, agent_ids)
-            removed = RemovedFiles(await _bucket(session, scope), locations)
         await wake(woken)
-        return removed
 
     async def update_skill(
         self, organization_id: UUID, skill_id: UUID, data: SkillUpdateIn

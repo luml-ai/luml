@@ -25,11 +25,13 @@ async def test_multipart_location_requires_pending_upload_artifact(
         artifact.bucket_location,
     )
 
-    assert pending == (
-        (seeded_collection.orbit.id, artifact.id, artifact.size)
-        if status == ArtifactStatus.PENDING_UPLOAD
-        else None
-    )
+    if status == ArtifactStatus.PENDING_UPLOAD:
+        assert pending is not None
+        assert pending.orbit_id == seeded_collection.orbit.id
+        assert pending.artifact_id == artifact.id
+        assert pending.size == artifact.size
+    else:
+        assert pending is None
 
 
 @pytest.mark.parametrize("mismatch", ["bucket", "organization", "location"])

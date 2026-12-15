@@ -1,4 +1,5 @@
 import type { AxiosInstance } from 'axios'
+import { deleteSkillFiles } from '../organization-skills/delete-files'
 import type {
   AgentCharacter,
   AgentColor,
@@ -154,6 +155,6 @@ export class AgentsApi {
   }
 
   async delete(organizationId: string, agentId: string): Promise<void> {
-    await this.api.delete(`/v1/organizations/${organizationId}/agents/${agentId}`)
+    await deleteSkillFiles(this.api, `/v1/organizations/${organizationId}/agents/${agentId}`)
   }
 }

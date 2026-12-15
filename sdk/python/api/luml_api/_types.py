@@ -342,6 +342,7 @@ class PartDetails(BaseModel):
 class UploadDetails(BaseModel, BaseOrmConfig):
     type: BucketType
     url: str | None = None
+    headers: dict[str, str] = Field(default_factory=dict)
     multipart: bool = False
     bucket_location: str
     bucket_secret_id: str
@@ -352,6 +353,7 @@ class MultiPartUploadDetails(BaseModel, BaseOrmConfig):
     upload_id: str | None = None
     parts: list[PartDetails]
     complete_url: str
+    complete_headers: dict[str, str] = Field(default_factory=dict)
 
 
 class BucketMultipartUpload(BaseModel):

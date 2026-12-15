@@ -1,11 +1,8 @@
 import base64
-from contextlib import suppress
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from uuid import UUID
 
-from azure.core.exceptions import ResourceNotFoundError
 from azure.storage.blob import (
-    BlobBlock,
     BlobSasPermissions,
     BlobServiceClient,
     ContainerClient,
@@ -13,7 +10,7 @@ from azure.storage.blob import (
     generate_blob_sas,
 )
 
-from luml.clients.base_storage_client import BaseStorageClient, StorageRange
+from luml.clients.base_storage_client import BaseStorageClient
 from luml.infra.exceptions import BucketConnectionError
 from luml.schemas.bucket_secrets import (
     AzureBucketSecret,
@@ -89,7 +86,7 @@ class AzureBlobClient(BaseStorageClient):
                 blob_name=blob_name,
                 account_key=self._account_key,
                 permission=permission,
-                expiry=datetime.now(UTC) + timedelta(hours=self._url_expire),
+                expiry=datetime.now(UTC) + self._url_expire,
                 content_settings=content_settings,
             )
 
@@ -99,30 +96,10 @@ class AzureBlobClient(BaseStorageClient):
         except Exception as error:
             raise BucketConnectionError("Failed to generate SAS URL.") from error
 
-    def copy_object(self, source: str, destination: str) -> None:
-        url = self._generate_sas_url(source, BlobSasPermissions(read=True))
-        self._client.get_blob_client(destination).upload_blob_from_url(
-            url, overwrite=True
-        )
-
-    def compose_checkpoint(self, sources: list[StorageRange], destination: str) -> None:
-        blob = self._client.get_blob_client(destination)
-        blocks = []
-        for number, (key, offset, length) in enumerate(sources):
-            block = self._get_part_id(number)
-            url = self._generate_sas_url(key, BlobSasPermissions(read=True))
-            blob.stage_block_from_url(block, url, offset, length)
-            blocks.append(BlobBlock(block))
-        blob.commit_block_list(blocks)
-
-    def delete_object(self, object_name: str) -> None:
-        with suppress(ResourceNotFoundError):
-            self._client.delete_blob(object_name)
-
     async def get_upload_url(self, object_name: str) -> str:
         return self._generate_sas_url(
             object_name,
-            BlobSasPermissions(write=True, create=True),
+            BlobSasPermissions(create=True, write=not self._create_only),
         )
 
     async def get_download_url(self, object_name: str) -> str:
@@ -140,7 +117,7 @@ class AzureBlobClient(BaseStorageClient):
     async def get_complete_url(self, object_name: str) -> str:
         url = self._generate_sas_url(
             object_name,
-            BlobSasPermissions(write=True, create=True),
+            BlobSasPermissions(create=True, write=not self._create_only),
         )
 
         separator = "&" if "?" in url else "?"
@@ -154,7 +131,7 @@ class AzureBlobClient(BaseStorageClient):
             for part_number in range(1, parts_count + 1):
                 url = self._generate_sas_url(
                     object_name,
-                    BlobSasPermissions(write=True, create=True),
+                    BlobSasPermissions(create=True, write=not self._create_only),
                 )
                 separator = "&" if "?" in url else "?"
                 urls.append(
@@ -188,7 +165,7 @@ class AzureBlobClient(BaseStorageClient):
 
         self.validate_size(size)
 
-        if self._should_use_multipart(size):
+        if self.should_use_multipart(size):
             return AzureUploadDetails(
                 type=BucketType.AZURE,
                 multipart=True,

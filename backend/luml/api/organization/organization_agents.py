@@ -9,7 +9,9 @@ from luml.handlers.orbits import OrbitHandler
 from luml.infra.dependencies import UserAuthentication
 from luml.infra.endpoint_responses import endpoint_responses
 from luml.schemas.agent import Agent, AgentCreateIn, AgentPairingKey, AgentUpdateIn
+from luml.schemas.artifacts import ArtifactDeleteURL
 from luml.schemas.orbit import AgentOrbit
+from luml.schemas.skills import SkillFileDeletion
 
 agents_router = APIRouter(
     prefix="/{organization_id}/agents",
@@ -102,6 +104,18 @@ async def retire_agent(
     return await agent_handler.retire(request.user.id, organization_id, agent_id)
 
 
+@agents_router.post("/{agent_id}/delete-urls")
+async def agent_delete_urls(
+    request: Request, organization_id: UUID, agent_id: UUID
+) -> list[ArtifactDeleteURL]:
+    return await agent_handler.delete_urls(request.user.id, organization_id, agent_id)
+
+
 @agents_router.delete("/{agent_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_agent(request: Request, organization_id: UUID, agent_id: UUID) -> None:
-    await agent_handler.delete(request.user.id, organization_id, agent_id)
+async def delete_agent(
+    request: Request,
+    organization_id: UUID,
+    agent_id: UUID,
+    deletion: Annotated[SkillFileDeletion, Body(default_factory=SkillFileDeletion)],
+) -> None:
+    await agent_handler.delete(request.user.id, organization_id, agent_id, deletion)
