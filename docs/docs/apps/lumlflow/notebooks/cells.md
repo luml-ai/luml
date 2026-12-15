@@ -66,6 +66,31 @@ A `model` output is what *Upload to LUML* packages. It must be the fitted model 
 
 Logging a model with `ctx.tracker.log_model` links it to the run's experiment. That is a different thing from returning the model as a `model` output.
 
+Some flavors must be packaged in the cell, such as Pydantic AI agents. LUML rebuilds them from code, so a cell that returns one as is fails. Build the model in a function, package it with `ctx.tracker.log_model` and return the `ModelReference`. `ctx.tracker` needs an `experiment` output:
+
+```python
+# cells/support_agent.py
+
+
+class SupportAgent:
+    """Package the support agent."""
+
+    produces = {"model": "model", "run": "experiment"}
+
+    def materialize(self, ctx):
+        from pydantic_ai import Agent
+
+        def make_agent():
+            return Agent("openai:gpt-4o-mini", instructions="Answer briefly.")
+
+        model = ctx.tracker.log_model(
+            make_agent, flavor="pydantic_ai", env_vars=["OPENAI_API_KEY"]
+        )
+        return {"model": model, "run": ctx.tracker.record}
+```
+
+An agent defined in a module of the project can be passed as it is, or as `"module::agent"`.
+
 ### Experiment outputs
 
 An `experiment` output must be `ctx.tracker.record`. `ctx.tracker` writes to the Experiments tracker. Use it to log params, metrics, models, evals, traces and files. The notebook keeps a link to the experiment, and the experiment itself lives only in the tracker. Use **Open in Experiments** in the cell menu to open it.

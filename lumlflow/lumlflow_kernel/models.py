@@ -66,6 +66,17 @@ def unpackageable(subject: str, value: Any) -> str:
     but the cell returned".
     """
     kind = type(value)
+    for flavor in sorted(PREPACKAGED_FLAVORS):
+        # each of these flavors is also the module prefix its objects live under
+        if (kind.__module__ or "").startswith(flavor):
+            return (
+                f"{subject} a `{kind.__qualname__}` (module `{kind.__module__}`), "
+                f"a `{flavor}` model, which is a flavor that must be packaged in "
+                "the cell. build it in a function, package it with "
+                f'`ctx.tracker.log_model(make_model, flavor="{flavor}")` (the cell '
+                "also declares an `experiment` output) and return the "
+                "`ModelReference` that call returns"
+            )
     libraries = ", ".join(sorted(MODULE_PREFIX_TO_FLAVOR))
     return (
         f"{subject} a `{kind.__qualname__}` (module `{kind.__module__}`), which "
