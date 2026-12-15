@@ -289,9 +289,12 @@ run with CUDA, use:
 python verify_artifact.py model.luml inputs.json --accelerator cuda
 ```
 
-It filters accelerator, operating-system and platform conditions, and writes
-pip index options on their own requirement-file lines so the installer applies
-them. A CUDA run needs an available GPU environment.
+It filters accelerator, operating-system and platform conditions. Dependencies
+that share `extra_pip_args` are installed together in their own step with those
+options, so an index option such as `--index-url` serves only its dependencies;
+the rest come from the default index, and a later step never replaces a package
+installed from its own index. A `--hash` option stays on its dependency's line.
+A CUDA run needs an available GPU environment.
 
 ## Advanced custom models (PyfuncBuilder)
 

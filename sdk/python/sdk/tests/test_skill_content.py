@@ -12,6 +12,7 @@ import inspect
 import json
 import os
 import re
+import shutil
 import sys
 import tarfile
 from collections.abc import Callable, Iterator
@@ -313,11 +314,29 @@ def test_verify_script_builds_an_isolated_environment() -> None:
     script = _verify_script()
     spec = {"python_version": "3.12.4"}
     venv = Path("fresh-env")
-    python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    assert script.uv_commands(spec, Path("requirements.txt"), venv) == [
-        ["uv", "venv", "--python", "3.12", str(venv)],
-        ["uv", "pip", "install", "--python", str(python), "-r", "requirements.txt"],
+    assert script.venv_command(spec, venv) == [
+        "uv",
+        "venv",
+        "--python",
+        "3.12",
+        str(venv),
     ]
+
+
+def test_verify_script_keeps_hashes_on_their_requirement() -> None:
+    script = _verify_script()
+    assert script.split_pip_arguments(
+        "--extra-index-url https://a.example --hash=sha256:aa --hash sha256:bb"
+        " --extra-index-url 'https://b.example'"
+    ) == (
+        [
+            "--extra-index-url",
+            "https://a.example",
+            "--extra-index-url",
+            "https://b.example",
+        ],
+        ["--hash=sha256:aa", "--hash=sha256:bb"],
+    )
 
 
 def test_verify_script_reads_the_artifact_environment(
@@ -345,7 +364,7 @@ def test_verify_script_usage_without_arguments(
 
 
 @pytest.mark.parametrize("accelerator", ["cpu", "cuda"])
-def test_verify_script_selects_conditions_and_keeps_index_options_separate(
+def test_verify_script_selects_conditions_and_groups_pip_arguments(
     accelerator: str,
 ) -> None:
     import platform
@@ -376,14 +395,12 @@ def test_verify_script_selects_conditions_and_keeps_index_options_separate(
         ]
     }
     version = "1" if accelerator == "cpu" else "2"
-    assert script.requirements_text(spec, accelerator).splitlines() == [
-        "fnnx",
-        f"--index-url https://example.org/{accelerator}",
-        f"torch=={version}",
-        "host",
+    assert script.requirement_groups(spec, accelerator) == [
+        ("", ["fnnx", "host"]),
+        (f"--index-url https://example.org/{accelerator}", [f"torch=={version}"]),
     ]
     if accelerator == "cpu":
-        assert script.requirements_text(spec) == script.requirements_text(spec, "cpu")
+        assert script.requirement_groups(spec) == script.requirement_groups(spec, "cpu")
 
 
 def test_verify_script_uses_selected_requirements_and_runtime_device(
@@ -414,51 +431,94 @@ def test_verify_script_uses_selected_requirements_and_runtime_device(
         commands.append(command)
         if command[:3] == ["uv", "pip", "install"]:
             requirements = Path(command[command.index("-r") + 1])
-            assert requirements.read_text().splitlines() == [
-                "--extra-index-url https://example.org/wheels",
-                "cuda-only",
-            ]
+            assert requirements.read_text().splitlines() == ["cuda-only"]
+            assert command[-2:] == ["--extra-index-url", "https://example.org/wheels"]
         return subprocess.CompletedProcess(command, 0, stdout="{}", stderr="")
 
     monkeypatch.setattr(script.subprocess, "run", run)
     assert script.main([str(artifact), str(inputs), "--accelerator", "cuda"]) == 0
-    assert len(commands) == 3
+    assert [command[:3] for command in commands[:3]] == [
+        ["uv", "venv", "--python"],
+        ["uv", "pip", "install"],
+        ["uv", "pip", "freeze"],
+    ]
+    assert len(commands) == 4
     assert commands[-1][-3:] == [str(artifact), str(inputs), "cuda"]
     assert "device_map=sys.argv[3]" in script.RUNNER
 
 
+def _local_wheel(
+    index: Path, package: str, version: str, requires: tuple[str, ...] = ()
+) -> Path:
+    """Write a pure wheel exposing VERSION into a flat local index, return it."""
+    import zipfile
+
+    package_index = index / package.replace("_", "-")
+    package_index.mkdir(parents=True, exist_ok=True)
+    filename = f"{package}-{version}-py3-none-any.whl"
+    with zipfile.ZipFile(package_index / filename, "w") as wheel:
+        metadata = f"{package}-{version}.dist-info"
+        wheel.writestr(f"{package}.py", f"VERSION = '{version}'\n")
+        wheel.writestr(
+            f"{metadata}/METADATA",
+            f"Metadata-Version: 2.1\nName: {package}\nVersion: {version}\n"
+            + "".join(f"Requires-Dist: {requirement}\n" for requirement in requires),
+        )
+        wheel.writestr(
+            f"{metadata}/WHEEL",
+            "Wheel-Version: 1.0\nGenerator: test\n"
+            "Root-Is-Purelib: true\nTag: py3-none-any\n",
+        )
+        wheel.writestr(f"{metadata}/RECORD", "")
+    (package_index / "index.html").write_text(
+        "".join(
+            f'<a href="{wheel.name}">{wheel.name}</a>\n'
+            for wheel in sorted(package_index.glob("*.whl"))
+        )
+    )
+    return package_index / filename
+
+
+def _fresh_python(script: ModuleType, tmp_path: Path) -> Path:
+    import subprocess
+
+    venv = tmp_path / "venv"
+    result = subprocess.run(
+        script.venv_command({}, venv), capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, result.stderr
+    return venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+
+def _installed(python: Path, *modules: str) -> str:
+    import subprocess
+
+    code = "; ".join(f"import {module}" for module in modules)
+    versions = ", ".join(f"{module}.VERSION" for module in modules)
+    result = subprocess.run(
+        [str(python), "-I", "-c", f"{code}; print({versions})"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    return result.stdout.strip()
+
+
+needs_uv = pytest.mark.skipif(shutil.which("uv") is None, reason="needs uv on PATH")
+
+
+@needs_uv
 @pytest.mark.parametrize(("accelerator", "version"), [("cpu", "1"), ("cuda", "2")])
 def test_verify_script_installs_from_the_selected_local_index(
     accelerator: str, version: str, tmp_path: Path
 ) -> None:
-    import subprocess
-    import zipfile
-
     script = _verify_script()
     dependencies = []
     for device, wheel_version in [("cpu", "1"), ("cuda", "2")]:
         index = tmp_path / device
         for package in ("accelerator_check", "accelerator_companion"):
-            package_index = index / package.replace("_", "-")
-            package_index.mkdir(parents=True)
-            filename = f"{package}-{wheel_version}-py3-none-any.whl"
-            with zipfile.ZipFile(package_index / filename, "w") as wheel:
-                metadata = f"{package}-{wheel_version}.dist-info"
-                wheel.writestr(f"{package}.py", f"VERSION = '{wheel_version}'\n")
-                wheel.writestr(
-                    f"{metadata}/METADATA",
-                    f"Metadata-Version: 2.1\nName: {package}\n"
-                    f"Version: {wheel_version}\n",
-                )
-                wheel.writestr(
-                    f"{metadata}/WHEEL",
-                    "Wheel-Version: 1.0\nGenerator: test\n"
-                    "Root-Is-Purelib: true\nTag: py3-none-any\n",
-                )
-                wheel.writestr(f"{metadata}/RECORD", "")
-            (package_index / "index.html").write_text(
-                f'<a href="{filename}">{filename}</a>'
-            )
+            _local_wheel(index, package, wheel_version)
             dependencies.append(
                 {
                     "package": f"{package}=={wheel_version}",
@@ -467,25 +527,166 @@ def test_verify_script_installs_from_the_selected_local_index(
                 }
             )
     spec = {"dependencies": dependencies}
-    requirements = tmp_path / "requirements.txt"
-    requirements.write_text(script.requirements_text(spec, accelerator))
-    venv = tmp_path / "venv"
-    python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    for command in [
-        *script.uv_commands(spec, requirements, venv),
-        [
-            str(python),
-            "-I",
-            "-c",
-            "import accelerator_check, accelerator_companion; "
-            "print(accelerator_check.VERSION, accelerator_companion.VERSION)",
+    python = _fresh_python(script, tmp_path)
+    groups = script.requirement_groups(spec, accelerator)
+    result = script.install_requirements(python, groups, tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert _installed(python, "accelerator_check", "accelerator_companion") == (
+        f"{version} {version}"
+    )
+
+
+@needs_uv
+def test_verify_script_applies_an_index_only_to_its_dependency(
+    tmp_path: Path,
+) -> None:
+    # The special index lacks the default dependency and the default index lacks
+    # the special one, so either index applied to the whole install fails.
+    script = _verify_script()
+    default_index, special_index = tmp_path / "default", tmp_path / "special"
+    _local_wheel(default_index, "plain_dependency", "1")
+    _local_wheel(special_index, "indexed_dependency", "1")
+    spec = {
+        "dependencies": [
+            {"package": "plain_dependency==1"},
+            {
+                "package": "indexed_dependency==1",
+                "extra_pip_args": f"--index-url {special_index.as_uri()}",
+            },
+        ]
+    }
+    environment = {**os.environ, "UV_INDEX_URL": default_index.as_uri()}
+    environment.pop("UV_DEFAULT_INDEX", None)
+    python = _fresh_python(script, tmp_path)
+    result = script.install_requirements(
+        python, script.requirement_groups(spec), tmp_path, environment
+    )
+    assert result.returncode == 0, result.stderr
+    assert _installed(python, "plain_dependency", "indexed_dependency") == "1 1"
+
+
+@needs_uv
+def test_verify_script_never_replaces_a_package_from_its_own_index(
+    tmp_path: Path,
+) -> None:
+    script = _verify_script()
+    default_index, special_index = tmp_path / "default", tmp_path / "special"
+    _local_wheel(special_index, "shared_build", "1")
+    _local_wheel(default_index, "shared_build", "2")
+    _local_wheel(default_index, "needs_newer", "1", requires=("shared_build>=2",))
+    spec = {
+        "dependencies": [
+            {"package": "needs_newer==1"},
+            {
+                "package": "shared_build",
+                "extra_pip_args": f"--index-url {special_index.as_uri()}",
+            },
+        ]
+    }
+    environment = {**os.environ, "UV_INDEX_URL": default_index.as_uri()}
+    environment.pop("UV_DEFAULT_INDEX", None)
+    python = _fresh_python(script, tmp_path)
+    result = script.install_requirements(
+        python, script.requirement_groups(spec), tmp_path, environment
+    )
+    assert result.returncode != 0
+    assert _installed(python, "shared_build") == "1"
+
+
+@needs_uv
+def test_verify_script_accepts_several_index_options_and_hashes(
+    tmp_path: Path,
+) -> None:
+    import hashlib
+
+    script = _verify_script()
+    first, second = tmp_path / "first", tmp_path / "second"
+    _local_wheel(first, "first_dependency", "1")
+    wheel = _local_wheel(second, "second_dependency", "1")
+    digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
+    indexes = f"--index-url {first.as_uri()} --extra-index-url {second.as_uri()}"
+    spec = {
+        "dependencies": [
+            {"package": "first_dependency==1", "extra_pip_args": indexes},
+            {
+                "package": "second_dependency==1",
+                "extra_pip_args": f"{indexes} --hash=sha256:{digest}",
+            },
+        ]
+    }
+    python = _fresh_python(script, tmp_path)
+    result = script.install_requirements(
+        python, script.requirement_groups(spec), tmp_path
+    )
+    assert result.returncode == 0, result.stderr
+    assert _installed(python, "first_dependency", "second_dependency") == "1 1"
+
+    spec["dependencies"][1]["extra_pip_args"] = f"{indexes} --hash=sha256:{'0' * 64}"
+    python = _fresh_python(script, tmp_path / "wrong-hash")
+    result = script.install_requirements(
+        python, script.requirement_groups(spec), tmp_path
+    )
+    assert result.returncode != 0
+
+
+def _load_device(context: Any) -> float:  # noqa: ANN401
+    accelerator = context.accelerator
+    device = str(getattr(accelerator, "accelerator", accelerator))
+    return 100.0 if device == "cuda" else 0.0
+
+
+def _predict_with_selected_wheel(
+    inputs: dict[str, Any], state: float
+) -> dict[str, Any]:
+    import accelerator_check  # installed only by the verifier
+
+    x = np.asarray(inputs["x"], dtype=float)
+    return {"y": x + float(accelerator_check.VERSION) + state}
+
+
+@needs_uv
+@pytest.mark.parametrize(("accelerator", "expected"), [("cpu", 1.0), ("cuda", 102.0)])
+def test_verify_script_runs_a_saved_function_with_conditional_dependencies(
+    accelerator: str,
+    expected: float,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Default dependencies come from the default index; each accelerator's wheel
+    # comes from its own index, which lacks them. The prediction depends on both
+    # the installed wheel and the device the runtime passes to the function.
+    from luml.integrations.function import save_function
+    from luml.utils.packaging import Dependency
+
+    for device, version in [("cpu", "1"), ("cuda", "2")]:
+        _local_wheel(tmp_path / device, "accelerator_check", version)
+    artifact = tmp_path / "model.luml"
+    save_function(
+        _predict_with_selected_wheel,
+        {"x": np.array([0.0, 1.0])},
+        str(artifact),
+        load=_load_device,
+        outputs={"y": np.array([0.0, 1.0])},
+        extra_dependencies=[
+            Dependency(
+                f"accelerator-check=={version}",
+                accelerators=[device],
+                extra_pip_args=f"--index-url {(tmp_path / device).as_uri()}",
+            )
+            for device, version in [("cpu", "1"), ("cuda", "2")]
         ],
-    ]:
-        result = subprocess.run(
-            command, cwd=tmp_path, capture_output=True, text=True, check=False
-        )
-        assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == f"{version} {version}"
+        extra_code_modules=None,
+    )
+    inputs = tmp_path / "inputs.json"
+    inputs.write_text('{"x": [0.0, 1.0]}')
+
+    code = _verify_script().main(
+        [str(artifact), str(inputs), "--accelerator", accelerator]
+    )
+
+    output = capsys.readouterr().out
+    assert code == 0, output
+    assert json.loads(output.splitlines()[0]) == {"y": [expected, expected + 1]}
 
 
 def test_verify_script_rejects_device_indices(tmp_path: Path) -> None:
