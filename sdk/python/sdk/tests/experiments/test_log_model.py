@@ -397,3 +397,47 @@ def test_log_model_auto_detect_sklearn(
     mock_save.assert_called_once()
     assert isinstance(result, ModelReference)
     assert Path(result.path).exists()
+
+
+def test_log_model_passes_inputs_only_to_savers_that_take_them(
+    tracker_with_experiment: tuple[ExperimentTracker, str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tracker, exp_id = tracker_with_experiment
+    notes = tmp_path / "notes.txt"
+    notes.write_text("user data")
+    calls: list[tuple[str, object]] = []
+
+    def save_langgraph(graph: object, path: str | None = None) -> ModelReference:
+        calls.append(("langgraph", path))
+        target = tmp_path / "graph.luml"
+        target.write_bytes(b"graph")
+        return ModelReference(str(target))
+
+    def save_sklearn(
+        estimator: object, inputs: object, path: str | None = None
+    ) -> ModelReference:
+        calls.append(("sklearn", inputs))
+        target = tmp_path / "estimator.luml"
+        target.write_bytes(b"estimator")
+        return ModelReference(str(target))
+
+    for flavor, save in (("langgraph", save_langgraph), ("sklearn", save_sklearn)):
+        module = ModuleType(f"luml.integrations.{flavor}.packaging")
+        setattr(module, save.__name__, save)
+        monkeypatch.setitem(__import__("sys").modules, module.__name__, module)
+
+    tracker.log_model(
+        _make_fake_instance("langgraph.graph.state"),
+        inputs=str(notes),
+        experiment_id=exp_id,
+    )
+    tracker.log_model(
+        _make_fake_instance("sklearn.ensemble._forest"),
+        inputs=str(notes),
+        experiment_id=exp_id,
+    )
+
+    assert calls == [("langgraph", None), ("sklearn", str(notes))]
+    assert notes.read_text() == "user data"
