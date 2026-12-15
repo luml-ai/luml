@@ -17,10 +17,14 @@ from luml.infra.exceptions import (
 from luml.models import BeltOrm, BucketSecretOrm, OrbitOrm
 from luml.repositories.base import RepositoryBase
 from luml.repositories.limits import BELTS_LIMIT, reserve_registered_organization_slot
-from luml.schemas.belts import Belt, BeltKind, belt_location
+from luml.schemas.belts import (
+    BELT_DELETING,
+    MAX_CHUNK_NUMBER,
+    Belt,
+    BeltKind,
+    belt_location,
+)
 from luml.schemas.bucket_secrets import BucketSecret
-
-BELT_DELETING = "The belt is being deleted"
 
 
 async def _lock_orbit(session: AsyncSession, orbit_id: UUID) -> UUID:
@@ -72,7 +76,12 @@ class BeltRepository(RepositoryBase):
         return bucket.to_bucket_secret()
 
     async def create_belt(
-        self, session: AsyncSession, orbit_id: UUID, parent_id: UUID | None = None
+        self,
+        session: AsyncSession,
+        orbit_id: UUID,
+        parent_id: UUID | None = None,
+        *,
+        kind: BeltKind = BeltKind.UNCHARTED,
     ) -> BeltOrm:
         organization_id = await _lock_orbit(session, orbit_id)
         parent_location = None
@@ -89,7 +98,7 @@ class BeltRepository(RepositoryBase):
             id=belt_id,
             orbit_id=orbit_id,
             parent_id=parent_id,
-            kind=BeltKind.UNCHARTED,
+            kind=kind,
             bucket_location=belt_location(
                 organization_id, orbit_id, belt_id, parent_location
             ),
@@ -103,6 +112,21 @@ class BeltRepository(RepositoryBase):
         # Signing calls may overlap, but locking or deleting must wait for them.
         belt = await _get_belt(session, orbit_id, belt_id, read_only=True)
         return belt.to_belt()
+
+    async def allocate_chunk_numbers(
+        self, session: AsyncSession, orbit_id: UUID, belt_id: UUID, count: int
+    ) -> tuple[Belt, range]:
+        row = await _get_belt(session, orbit_id, belt_id)
+        row.to_belt().check_upload_allowed(BeltKind.COUNTED)
+        highest = row.highest_chunk_number
+        start = 0 if highest is None else highest + 1
+        numbers = range(start, start + count)
+        if numbers[-1] > MAX_CHUNK_NUMBER:
+            raise ApplicationError(
+                "Not enough chunk numbers left in this belt", status.HTTP_409_CONFLICT
+            )
+        row.highest_chunk_number = numbers[-1]
+        return row.to_belt(), numbers
 
     async def set_locked(self, orbit_id: UUID, belt_id: UUID, *, locked: bool) -> Belt:
         async with self.transaction() as session:

@@ -17,6 +17,7 @@ from luml.infra.exceptions import (
     OrbitNotFoundError,
     OrganizationLimitReachedError,
 )
+from luml.models import BeltOrm
 from luml.repositories.bucket_secrets import BucketSecretRepository
 from luml.repositories.orbits import OrbitRepository
 from luml.repositories.platform_admin import PlatformAdminRepository
@@ -25,6 +26,7 @@ from luml.schemas.bucket_secrets import BucketSecretUpdate, S3BucketSecretCreate
 from luml.schemas.orbit import OrbitUpdate
 from luml.schemas.platform_admin import OrganizationLimitsUpdate
 from minio import Minio
+from sqlalchemy import update
 
 from tests.support.builders import create_sibling_orbit, create_sibling_organization
 from tests.support.ids import OTHER_ORBIT_ID
@@ -92,6 +94,158 @@ async def test_chunk_urls_are_scoped_to_the_belt_across_lock_and_unlock(
     unlocked = await handler.unlock_belt(orbit_id, belt.id)
     assert unlocked.locked_at is None
     assert await handler.chunk_upload_urls(orbit_id, belt.id, ["next"])
+
+
+async def test_counted_belt_tolerates_holes_and_appends_after_unlock(
+    handler: BeltHandler, seeded_orbit: OrbitFixtureData
+) -> None:
+    orbit_id = seeded_orbit.orbit.id
+    created = await handler.create_belt(orbit_id, kind=BeltKind.COUNTED)
+    belt = created.belt
+    assert belt.kind == BeltKind.COUNTED
+    assert belt.highest_chunk_number is None
+    assert urlsplit(created.index_url).path == f"/test-bucket/{belt.index_location}"
+    with pytest.raises(ApplicationError):
+        await handler.counted_chunk_download_urls(orbit_id, belt.id, [0])
+
+    uploads = await handler.counted_chunk_upload_urls(orbit_id, belt.id, 10)
+    assert [item.number for item in uploads] == list(range(10))
+    for item in uploads:
+        url = urlsplit(item.url)
+        assert (
+            url.path == f"/test-bucket/{belt.bucket_location}/chunks/{item.number:019d}"
+        )
+        assert parse_qs(url.query)["X-Amz-Expires"] == ["900"]
+
+    uploaded_paths = {
+        urlsplit(item.url).path for item in uploads if item.number not in {3, 7}
+    }
+    locked = await handler.lock_belt(orbit_id, belt.id)
+    assert locked.locked_at is not None
+    with pytest.raises(ApplicationError, match="locked"):
+        await handler.counted_chunk_upload_urls(orbit_id, belt.id, 1)
+
+    reader = await handler.get_belt(orbit_id, belt.id)
+    assert reader.highest_chunk_number == 9
+    downloads = await handler.counted_chunk_download_urls(
+        orbit_id, belt.id, range(reader.highest_chunk_number + 1)
+    )
+    assert [item.number for item in downloads] == list(range(10))
+    assert all("X-Amz-Signature" in item.url for item in downloads)
+    assert [
+        item.number
+        for item in downloads
+        if urlsplit(item.url).path not in uploaded_paths
+    ] == [3, 7]
+    with pytest.raises(ApplicationError):
+        await handler.counted_chunk_download_urls(orbit_id, belt.id, [0, 10])
+
+    await handler.unlock_belt(orbit_id, belt.id)
+    more = await handler.counted_chunk_upload_urls(orbit_id, belt.id, 2)
+    assert [item.number for item in more] == [10, 11]
+    paths = [urlsplit(item.url).path for item in uploads + more]
+    assert paths == sorted(paths)
+
+
+async def test_concurrent_counted_batches_share_one_row_at_the_plan_limit(
+    handler: BeltHandler, seeded_orbit: OrbitFixtureData
+) -> None:
+    data = seeded_orbit
+    orbit_id = data.orbit.id
+    admin = PlatformAdminRepository(data.engine)
+    await admin.update_organization_limits(
+        data.organization.id, OrganizationLimitsUpdate(registered_limits={"belts": 1})
+    )
+    belt = (await handler.create_belt(orbit_id, kind=BeltKind.COUNTED)).belt
+    with pytest.raises(OrganizationLimitReachedError):
+        await handler.create_belt(orbit_id, kind=BeltKind.COUNTED)
+
+    batches = await asyncio.gather(
+        handler.counted_chunk_upload_urls(orbit_id, belt.id, 2),
+        handler.counted_chunk_upload_urls(orbit_id, belt.id, 3),
+    )
+    assert [len(batch) for batch in batches] == [2, 3]
+    numbers = sorted([item.number for item in batch] for batch in batches)
+    assert numbers in ([[0, 1], [2, 3, 4]], [[0, 1, 2], [3, 4]])
+    assert (await handler.get_belt(orbit_id, belt.id)).highest_chunk_number == 4
+    details = await admin.get_organization_details(data.organization.id)
+    assert details is not None
+    limit = next(row for row in details.registered_limits if row.name == "belts")
+    assert limit.used == 1
+
+
+async def test_counted_chunks_are_scoped_to_their_belt_kind_and_orbit(
+    handler: BeltHandler, seeded_orbit: OrbitFixtureData, clock: Mock
+) -> None:
+    orbit_id = seeded_orbit.orbit.id
+    outer = (await handler.create_belt(orbit_id)).belt
+    inner = (await handler.create_belt(orbit_id, outer.id, kind=BeltKind.COUNTED)).belt
+    assert inner.bucket_location == f"{outer.bucket_location}/belt-{inner.id}"
+    with pytest.raises(ApplicationError):
+        await handler.counted_chunk_upload_urls(orbit_id, outer.id, 1)
+    with pytest.raises(ApplicationError):
+        await handler.counted_chunk_download_urls(orbit_id, outer.id, [0])
+    with pytest.raises(NotFoundError):
+        await handler.get_belt(OTHER_ORBIT_ID, inner.id)
+    with pytest.raises(NotFoundError):
+        await handler.counted_chunk_upload_urls(OTHER_ORBIT_ID, inner.id, 1)
+
+    await handler.counted_chunk_upload_urls(orbit_id, inner.id, 1)
+    with pytest.raises(NotFoundError):
+        await handler.counted_chunk_download_urls(OTHER_ORBIT_ID, inner.id, [0])
+    with pytest.raises(ApplicationError):
+        await handler.chunk_upload_urls(orbit_id, inner.id, ["0000000000000000000"])
+    with pytest.raises(ApplicationError):
+        await handler.chunk_download_urls(orbit_id, inner.id, ["arbitrary"])
+
+    clock.now.return_value += timedelta(hours=1)
+    indexes = await handler.request_delete_urls(orbit_id, outer.id)
+    assert {item.belt_id for item in indexes} == {outer.id, inner.id}
+    with pytest.raises(ApplicationError, match="deleted"):
+        await handler.counted_chunk_upload_urls(orbit_id, inner.id, 1)
+    await handler.confirm_delete(orbit_id, outer.id)
+    with pytest.raises(NotFoundError):
+        await handler.get_belt(orbit_id, inner.id)
+
+
+async def test_counted_batch_signing_failure_does_not_consume_numbers(
+    handler: BeltHandler,
+    seeded_orbit: OrbitFixtureData,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    orbit_id = seeded_orbit.orbit.id
+    belt = (await handler.create_belt(orbit_id, kind=BeltKind.COUNTED)).belt
+    await handler.counted_chunk_upload_urls(orbit_id, belt.id, 1)
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            S3Client,
+            "get_upload_url",
+            AsyncMock(side_effect=["first", BucketConnectionError()]),
+        )
+        with pytest.raises(BucketConnectionError):
+            await handler.counted_chunk_upload_urls(orbit_id, belt.id, 2)
+    assert (await handler.get_belt(orbit_id, belt.id)).highest_chunk_number == 0
+    retry = await handler.counted_chunk_upload_urls(orbit_id, belt.id, 2)
+    assert [item.number for item in retry] == [1, 2]
+
+
+async def test_counted_batch_cannot_overflow_the_persisted_number(
+    handler: BeltHandler, seeded_orbit: OrbitFixtureData
+) -> None:
+    orbit_id = seeded_orbit.orbit.id
+    belt = (await handler.create_belt(orbit_id, kind=BeltKind.COUNTED)).belt
+    maximum = 2**63 - 1
+    async with seeded_orbit.engine.begin() as connection:
+        await connection.execute(
+            update(BeltOrm)
+            .where(BeltOrm.id == belt.id)
+            .values(highest_chunk_number=maximum - 1)
+        )
+    with pytest.raises(ApplicationError):
+        await handler.counted_chunk_upload_urls(orbit_id, belt.id, 2)
+    last = await handler.counted_chunk_upload_urls(orbit_id, belt.id, 1)
+    assert last[0].number == maximum
+    assert urlsplit(last[0].url).path.endswith(f"/chunks/{maximum}")
 
 
 async def test_delete_only_removes_the_requested_subtree_after_confirmation(

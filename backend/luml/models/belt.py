@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import UUID, CheckConstraint, DateTime, ForeignKey, String
+from sqlalchemy import UUID, BigInteger, CheckConstraint, DateTime, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from luml.models.base import Base, TimestampMixin
@@ -13,6 +13,11 @@ class BeltOrm(TimestampMixin, Base):
     __table_args__ = (
         CheckConstraint(
             "kind IN ('uncharted', 'counted', 'charted')", name="belts_kind"
+        ),
+        CheckConstraint(
+            "highest_chunk_number IS NULL OR "
+            "(kind = 'counted' AND highest_chunk_number >= 0)",
+            name="belts_highest_chunk_number",
         ),
     )
 
@@ -32,6 +37,7 @@ class BeltOrm(TimestampMixin, Base):
         index=True,
     )
     kind: Mapped[str] = mapped_column(String, nullable=False)
+    highest_chunk_number: Mapped[int | None] = mapped_column(BigInteger)
     bucket_location: Mapped[str] = mapped_column(String, nullable=False)
     locked_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True

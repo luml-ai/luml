@@ -1,4 +1,6 @@
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
+from typing import cast
 from unittest.mock import AsyncMock
 from uuid import UUID
 
@@ -6,7 +8,7 @@ import pytest
 from luml.handlers.belts import UPLOAD_URL_EXPIRY, BeltHandler
 from luml.infra.exceptions import ApplicationError, BucketConnectionError
 from luml.models import BeltOrm
-from luml.schemas.belts import Belt, BeltKind, belt_location
+from luml.schemas.belts import MAX_CHUNKS_PER_CALL, Belt, BeltKind, belt_location
 
 from tests.support.ids import ORBIT_ID, ORGANIZATION_ID
 from tests.support.mocks import CollaboratorMocks, mock_collaborators
@@ -83,8 +85,15 @@ class TestBeltCreation:
 
         assert created.belt.bucket_location.startswith(f"{outer.bucket_location}/")
         mocks.repository.create_belt.assert_awaited_once_with(
-            mocks.session, ORBIT_ID, outer.id
+            mocks.session, ORBIT_ID, outer.id, kind=BeltKind.UNCHARTED
         )
+
+    async def test_unsupported_kind_does_not_create_a_belt(
+        self, mocks: CollaboratorMocks[BeltHandler]
+    ) -> None:
+        with pytest.raises(ApplicationError, match="kind"):
+            await mocks.handler.create_belt(ORBIT_ID, kind=cast(BeltKind, "unknown"))
+        mocks.repository.create_belt.assert_not_awaited()
 
     async def test_create_belt_keeps_no_row_when_the_index_url_cannot_be_signed(
         self, mocks: CollaboratorMocks[BeltHandler], storage: AsyncMock
@@ -180,6 +189,62 @@ class TestBeltChunkURLs:
             ("part-1", "https://bucket/download")
         ]
         storage.get_download_url.assert_awaited_once_with(belt.chunk_location("part-1"))
+
+
+class TestCountedChunkURLs:
+    @pytest.mark.parametrize("count", [0, -1, True, 1.5, "1", MAX_CHUNKS_PER_CALL + 1])
+    async def test_invalid_upload_count_reserves_nothing(
+        self, mocks: CollaboratorMocks[BeltHandler], count: object
+    ) -> None:
+        with pytest.raises(ApplicationError):
+            await mocks.handler.counted_chunk_upload_urls(
+                ORBIT_ID, BELT_ID, cast(int, count)
+            )
+        mocks.repository.allocate_chunk_numbers.assert_not_awaited()
+
+    @pytest.mark.parametrize(
+        "numbers",
+        [
+            [],
+            [0, -1],
+            [True],
+            [1.5],
+            ["../index"],
+            [1, 1],
+            b"0",
+            range(MAX_CHUNKS_PER_CALL + 1),
+            range(2**63),
+        ],
+    )
+    async def test_invalid_download_numbers_are_not_signed(
+        self, mocks: CollaboratorMocks[BeltHandler], numbers: object
+    ) -> None:
+        with pytest.raises(ApplicationError):
+            await mocks.handler.counted_chunk_download_urls(
+                ORBIT_ID, BELT_ID, cast(Sequence[int], numbers)
+            )
+        mocks.repository.get_belt.assert_not_awaited()
+
+    async def test_downloads_keep_the_requested_order_across_awaits(
+        self, mocks: CollaboratorMocks[BeltHandler], storage: AsyncMock
+    ) -> None:
+        numbers = [10, 0, 2]
+        belt = _belt()
+        belt.kind = BeltKind.COUNTED
+        belt.highest_chunk_number = 10
+
+        async def change_numbers(*args: object, **kwargs: object) -> Belt:
+            numbers[0] = 11
+            return belt
+
+        mocks.repository.get_belt.side_effect = change_numbers
+        downloads = await mocks.handler.counted_chunk_download_urls(
+            ORBIT_ID, BELT_ID, numbers
+        )
+        assert [item.number for item in downloads] == [10, 0, 2]
+        assert [call.args[0] for call in storage.get_download_url.await_args_list] == [
+            f"{belt.bucket_location}/chunks/{number:019d}" for number in (10, 0, 2)
+        ]
 
 
 class TestBeltLocking:
