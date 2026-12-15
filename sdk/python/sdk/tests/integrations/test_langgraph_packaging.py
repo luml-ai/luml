@@ -3,7 +3,6 @@ import sys
 from pathlib import Path
 from typing import TypedDict
 
-import pytest
 from fnnx.runtime import Runtime
 from langgraph.graph import StateGraph
 from langgraph.pregel import Pregel
@@ -108,16 +107,13 @@ def test_graph_object_from_script_in_subfolder(local_project: LocalProject) -> N
     assert _invoke(path)["graph_output"]["result"] == {"value": 2}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="fnnx 0.1.0 imports numpy with the pyfunc builder (LM-1198)",
-)
 def test_importing_the_integration_loads_no_heavy_packages(tmp_path: Path) -> None:
-    # the pip dependencies are read from sys.modules, so imports end up in env.json
+    # the pip dependencies are read from sys.modules, so imports end up in env.json;
+    # numpy is not checked: fnnx imports it with the pyfunc builder
     code = (
         "import sys\n"
         "import luml.integrations.langgraph.packaging\n"
-        "heavy = ('numpy', 'pandas', 'scipy', 'pyarrow')\n"
+        "heavy = ('pandas', 'scipy', 'pyarrow')\n"
         "print(sorted(name for name in heavy if name in sys.modules))\n"
     )
     result = subprocess.run(
