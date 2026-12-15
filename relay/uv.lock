@@ -296,7 +296,7 @@ requires-dist = [
     { name = "httpx2", specifier = ">=2.16.0,<3.0.0" },
     { name = "luml-api", marker = "extra == 'luml'", editable = "../sdk/python/api" },
     { name = "starlette", marker = "extra == 'server'", specifier = ">=0.47.0,<2.0.0" },
-    { name = "uvicorn", marker = "extra == 'server'", specifier = ">=0.38.0,<1.0.0" },
+    { name = "uvicorn", marker = "extra == 'server'", specifier = ">=0.53.0,<1.0.0" },
     { name = "websockets", specifier = ">=15.0.1,<18.0.0" },
 ]
 provides-extras = ["server", "luml"]

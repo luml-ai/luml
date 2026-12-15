@@ -204,17 +204,20 @@ def organization_usage_query(
             .join(CollectionOrm, ArtifactOrm.collection_id == CollectionOrm.id)
             .join(OrbitOrm, CollectionOrm.orbit_id == OrbitOrm.id)
             .where(OrbitOrm.organization_id == organization_id)
+            .correlate(OrganizationOrm)
         )
         in_skills = (
             select(func.count(TrackArtifactOrm.id))
             .join(TrackOrm, TrackArtifactOrm.track_id == TrackOrm.id)
             .where(TrackOrm.organization_id == organization_id)
+            .correlate(OrganizationOrm)
         )
         in_own_skills = (
             select(func.count(TrackArtifactOrm.id))
             .join(TrackOrm, TrackArtifactOrm.track_id == TrackOrm.id)
             .join(AgentOrm, TrackOrm.agent_id == AgentOrm.id)
             .where(AgentOrm.organization_id == organization_id)
+            .correlate(OrganizationOrm)
         )
         return select(
             in_orbits.scalar_subquery()

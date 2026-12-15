@@ -1,8 +1,10 @@
 from typing import Any
 from uuid import UUID
 
+import pytest
 from httpx2 import AsyncClient
 from luml.models import ArtifactOrm, OrganizationOrm, TrackOrm
+from luml.repositories.platform_admin import PlatformAdminRepository
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,6 +18,7 @@ from tests.integration.api.test_organization_skills import (
     _notified,
     skill_artifact,
 )
+from tests.support.seeds import SatelliteFixtureData
 
 app = org_skills.app
 client = org_skills.client
@@ -329,6 +332,46 @@ async def test_failed_or_stale_file_deletions_keep_the_agent_and_skills(
     assert len(await _delete_files(client, path)) == 2
     assert (await client.get(path)).status_code == 404
     assert (await client.get(f"{org.skills}/{given['id']}")).status_code == 200
+
+
+async def test_platform_admin_reports_artifacts_only_for_the_owning_organization(
+    client: AsyncClient, org: Org, seeded_satellite: SatelliteFixtureData
+) -> None:
+    await _choose_bucket(client, org)
+    await _add_skill(client, org)
+    await _add_own(client, org, "Orbie")
+
+    admin = PlatformAdminRepository(org.engine)
+    page = await admin.search_organizations(None, limit=10, offset=0)
+    usage = {item.id: item.usage.artifacts for item in page.items}
+    assert usage.pop(seeded_satellite.organization.id) == 3
+    assert set(usage.values()) == {0}
+    other = await admin.get_organization_details(next(iter(usage)))
+    assert other is not None
+    assert other.usage.artifacts == 0
+
+
+@pytest.mark.parametrize("delete_owner", [False, True])
+async def test_deleting_organization_removes_organization_and_agent_skill_artifacts(
+    client: AsyncClient, org: Org, delete_owner: bool
+) -> None:
+    await _choose_bucket(client, org)
+    await _add_skill(client, org)
+    own_skill = await _add_own(client, org, "Orbie")
+    await _add_own_version(client, org, "Orbie", own_skill["skill"]["id"])
+    admin = PlatformAdminRepository(org.engine)
+    assert (await admin.get_stats()).artifacts == 3
+
+    if delete_owner:
+        assert (await client.delete("/v1/auth/users/me")).status_code == 200
+    else:
+        for member in (org.member, org.orbit_admin, org.personal_user):
+            left = await client.delete(f"{org.path}/leave", headers=_headers(member))
+            assert left.status_code == 204
+        assert (await client.delete(org.path)).status_code == 204
+
+    assert await admin.get_organization_details(org.organization_id) is None
+    assert (await admin.get_stats()).artifacts == 0
 
 
 async def test_own_skill_artifacts_count_in_the_artifacts_limit(

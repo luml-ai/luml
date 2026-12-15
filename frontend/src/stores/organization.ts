@@ -148,10 +148,10 @@ export const useOrganizationStore = defineStore('organization', () => {
     }
   }
 
-  async function getOrganizationDetails(id: string) {
+  async function getOrganizationDetails(id: string, { background = false } = {}) {
     const requestId = ++detailsRequestId
     const organizationId = organizationRequestId
-    loading.value = true
+    if (!background) loading.value = true
     try {
       const details = await api.getOrganization(id)
       if (

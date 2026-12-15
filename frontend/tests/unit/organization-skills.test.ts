@@ -5,8 +5,9 @@ import ConfirmationService from 'primevue/confirmationservice'
 import ToastService from 'primevue/toastservice'
 import Tooltip from 'primevue/tooltip'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Component } from 'vue'
+import { defineComponent, h, type Component } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import OrganizationLimits from '@/components/organizations/OrganizationLimits.vue'
 import OrganizationSkills from '@/components/organizations/OrganizationSkills.vue'
 import OrganizationTabs from '@/components/organizations/OrganizationTabs.vue'
 import SkillSettingsDialog from '@/components/skills/SkillSettingsDialog.vue'
@@ -69,7 +70,12 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function show(component: Component, props: Record<string, unknown> = {}, pinia = createPinia()) {
+function show(
+  component: Component,
+  props: Record<string, unknown> = {},
+  pinia = createPinia(),
+  stubs: Record<string, Component> = {},
+) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/:pathMatch(.*)*', name: 'any', component: { render: () => null } }],
@@ -86,7 +92,7 @@ function show(component: Component, props: Record<string, unknown> = {}, pinia =
     global: {
       plugins: [pinia, router, [PrimeVue, { unstyled: true }], ToastService, ConfirmationService],
       directives: { tooltip: Tooltip },
-      stubs: { UiPageLoader: true },
+      stubs: { UiPageLoader: true, ...stubs },
     },
   })
 }
@@ -213,6 +219,36 @@ describe('Skills tab', () => {
     show(OrganizationSkills, {}, organizationPinia(null, [PermissionEnum.list]))
     expect(await screen.findByText('Connect a bucket first')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Go to Buckets' })).toBeTruthy()
+  })
+
+  it.each([
+    { action: 'Add skill', confirm: 'Finish upload', used: 43 },
+    { action: 'Skill settings', confirm: 'Delete skill', used: 38 },
+  ])('updates the displayed artifact usage after $confirm', async ({ action, confirm, used }) => {
+    mockLists([skill], 1)
+    vi.spyOn(api.organizationSkills, 'listVersions').mockResolvedValue(versions)
+    const pinia = organizationPinia('eu-bucket', [PermissionEnum.list])
+    const store = useOrganizationStore(pinia)
+    vi.spyOn(api, 'getOrganization').mockResolvedValue({
+      ...store.organizationDetails!,
+      total_artifacts: used,
+      usage_limits: store.usageLimits.map((row) =>
+        row.name === 'artifacts' ? { ...row, used } : row,
+      ),
+    })
+    const page = defineComponent(() => () => [
+      h(OrganizationLimits, { rows: store.usageLimits }),
+      h(OrganizationSkills),
+    ])
+    show(page, {}, pinia, {
+      AddSkillDialog: { template: `<button @click="$emit('added')">Finish upload</button>` },
+      SkillSettingsDialog: { template: `<button @click="$emit('deleted')">Delete skill</button>` },
+    })
+
+    expect(screen.getByText('42/1000')).toBeTruthy()
+    await fireEvent.click(await screen.findByRole('button', { name: action }))
+    await fireEvent.click(await screen.findByRole('button', { name: confirm }))
+    expect(await screen.findByText(`${used}/1000`)).toBeTruthy()
   })
 
   it('lists the skills with their agents and filters them by the search', async () => {
