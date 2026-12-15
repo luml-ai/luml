@@ -48,7 +48,7 @@ def test_a_dict_declared_as_a_model_fails_the_run_and_says_what_to_return(
     assert record["error"]["message"] == (
         "`model` is declared as a `model`, but the cell returned a `dict` "
         "(module `builtins`), which LUML cannot package. a `model` output must "
-        "be the fitted model object itself from one of catboost, langgraph, "
+        "be the fitted model object itself from one of catboost, dspy, langgraph, "
         "lightgbm, sklearn, xgboost, returned as is (or the `ModelReference` "
         "that `ctx.tracker.log_model` returns), not a dict of weights, arrays "
         "or a wrapper around it. return the fitted model, or declare the output "

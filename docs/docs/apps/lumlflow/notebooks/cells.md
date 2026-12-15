@@ -62,7 +62,7 @@ Flow finds out how to save and show a value from the value itself. For example, 
 
 ### Model outputs
 
-A `model` output is what *Upload to LUML* packages. It must be the fitted model object itself, returned as is, from sklearn, xgboost, lightgbm, catboost or langgraph, or the `ModelReference` that `ctx.tracker.log_model` returns. Packaging uses a sample of the model's inputs. sklearn needs the sample. xgboost and lightgbm use it when it is there. catboost and langgraph do not use it. Flow takes the sample from the first rows of a dataframe the cell consumes, so consume the training frame as an input instead of loading it inside the cell. Anything else, such as a dict of weights, numpy arrays, a custom class or metrics, is an `asset`. A cell that declares `model` and returns something else fails, and the error says what it returned.
+A `model` output is what *Upload to LUML* packages. It must be the fitted model object itself, returned as is, from sklearn, xgboost, lightgbm, catboost, langgraph or dspy, or the `ModelReference` that `ctx.tracker.log_model` returns. Packaging uses a sample of the model's inputs. sklearn needs the sample. xgboost and lightgbm use it when it is there. catboost, langgraph and dspy do not use it. Flow takes the sample from the first rows of a dataframe the cell consumes, so consume the training frame as an input instead of loading it inside the cell. Anything else, such as a dict of weights, numpy arrays, a custom class or metrics, is an `asset`. A cell that declares `model` and returns something else fails, and the error says what it returned.
 
 Logging a model with `ctx.tracker.log_model` links it to the run's experiment. That is a different thing from returning the model as a `model` output.
 

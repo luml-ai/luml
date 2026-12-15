@@ -23,10 +23,10 @@ gives does not resolve, pass that path to `context` instead.
   `dataset`, `experiment` and `asset`. They classify the output; lumlflow infers
   the rendered kind from the value itself.
 - A `model` output is what "Upload to LUML" packages. Return the fitted model
-  object as is, from sklearn, xgboost, lightgbm, catboost or langgraph. The
+  object as is, from sklearn, xgboost, lightgbm, catboost, langgraph or dspy. The
   `ModelReference` that `ctx.tracker.log_model` returns works too. Packaging
   uses a sample of the model's inputs: sklearn needs one, xgboost and
-  lightgbm use one when there is one, catboost and langgraph take none. It is
+  lightgbm use one when there is one, catboost, langgraph and dspy take none. It is
   taken from the first rows of a dataframe the cell consumes, so consume the
   training frame as an input instead of loading it inside the cell. Anything
   else, such as a dict of weights, numpy arrays, a custom class or metrics, is

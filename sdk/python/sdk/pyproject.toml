@@ -93,8 +93,6 @@ dev = [
     "scipy-stubs>=1.17.1.4",
     "luml-relay[luml]>=0.1.1,<0.2.0",
     "luml-api>=0.6.0,<0.7.0",
-]
-dspy = [
     "dspy>=3.5.0,<4.0.0",
 ]
 
