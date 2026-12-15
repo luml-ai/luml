@@ -51,3 +51,22 @@ class BeltOrm(TimestampMixin, Base):
 
     def to_belt(self) -> Belt:
         return Belt.model_validate(self)
+
+
+class ChartedChunkOrm(Base):
+    __tablename__ = "charted_chunks"
+    __table_args__ = (
+        CheckConstraint(
+            "(size IS NULL AND checksum IS NULL) OR "
+            "(size IS NOT NULL AND size >= 0 AND checksum IS NOT NULL "
+            "AND btrim(checksum) <> '')",
+            name="charted_chunks_confirmation",
+        ),
+    )
+
+    belt_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("belts.id", ondelete="CASCADE"), primary_key=True
+    )
+    name: Mapped[str] = mapped_column(String(255), primary_key=True)
+    size: Mapped[int | None] = mapped_column(BigInteger)
+    checksum: Mapped[str | None] = mapped_column(String(255))

@@ -81,6 +81,12 @@ class CountedChunkURL(BaseModel):
     url: str
 
 
+class ChartedChunk(BaseModel, BaseOrmConfig):
+    name: str
+    size: int
+    checksum: str
+
+
 class BeltIndexURL(BaseModel):
     belt_id: UUID
     url: str

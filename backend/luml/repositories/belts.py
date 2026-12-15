@@ -11,10 +11,11 @@ from sqlalchemy.orm import raiseload
 from luml.infra.exceptions import (
     ApplicationError,
     BucketSecretNotFoundError,
+    ChunkNameTakenError,
     NotFoundError,
     OrbitNotFoundError,
 )
-from luml.models import BeltOrm, BucketSecretOrm, OrbitOrm
+from luml.models import BeltOrm, BucketSecretOrm, ChartedChunkOrm, OrbitOrm
 from luml.repositories.base import RepositoryBase
 from luml.repositories.limits import BELTS_LIMIT, reserve_registered_organization_slot
 from luml.schemas.belts import (
@@ -22,6 +23,7 @@ from luml.schemas.belts import (
     MAX_CHUNK_NUMBER,
     Belt,
     BeltKind,
+    ChartedChunk,
     belt_location,
 )
 from luml.schemas.bucket_secrets import BucketSecret
@@ -50,6 +52,19 @@ async def _get_belt(
     if belt is None:
         raise NotFoundError("Belt not found")
     return belt
+
+
+async def _pending_chunk(
+    session: AsyncSession, orbit_id: UUID, belt_id: UUID, name: str
+) -> ChartedChunkOrm:
+    belt = await _get_belt(session, orbit_id, belt_id)
+    belt.to_belt().check_upload_allowed(BeltKind.CHARTED)
+    chunk = await session.get(ChartedChunkOrm, (belt_id, name))
+    if chunk is None:
+        raise NotFoundError(f"Chunk '{name}' is not registered")
+    if chunk.size is not None:
+        raise ChunkNameTakenError(name, confirmed=True)
+    return chunk
 
 
 class BeltRepository(RepositoryBase):
@@ -128,11 +143,89 @@ class BeltRepository(RepositoryBase):
         row.highest_chunk_number = numbers[-1]
         return row.to_belt(), numbers
 
+    async def register_charted_chunks(
+        self,
+        session: AsyncSession,
+        orbit_id: UUID,
+        belt_id: UUID,
+        names: tuple[str, ...],
+        *,
+        take_over: bool,
+    ) -> Belt:
+        # All chunk mutations and the lock check serialize on the same belt row.
+        belt = (await _get_belt(session, orbit_id, belt_id)).to_belt()
+        belt.check_upload_allowed(BeltKind.CHARTED)
+        rows = await session.execute(
+            select(ChartedChunkOrm.name, ChartedChunkOrm.size).where(
+                ChartedChunkOrm.belt_id == belt_id, ChartedChunkOrm.name.in_(names)
+            )
+        )
+        confirmed_by_name = {name: size is not None for name, size in rows}
+        new_chunks: list[ChartedChunkOrm] = []
+        for name in names:
+            if name not in confirmed_by_name:
+                new_chunks.append(ChartedChunkOrm(belt_id=belt_id, name=name))
+            elif confirmed_by_name[name] or not take_over:
+                raise ChunkNameTakenError(name, confirmed=confirmed_by_name[name])
+
+        if new_chunks:
+            organization = await session.execute(
+                select(OrbitOrm.organization_id).where(OrbitOrm.id == orbit_id)
+            )
+            await reserve_registered_organization_slot(
+                session, organization.scalar_one(), BELTS_LIMIT, count=len(new_chunks)
+            )
+            session.add_all(new_chunks)
+        return belt
+
+    async def confirm_charted_chunk(
+        self, orbit_id: UUID, belt_id: UUID, chunk: ChartedChunk
+    ) -> None:
+        async with self.transaction() as session:
+            row = await _pending_chunk(session, orbit_id, belt_id, chunk.name)
+            row.size = chunk.size
+            row.checksum = chunk.checksum
+
+    async def withdraw_charted_chunk(
+        self, orbit_id: UUID, belt_id: UUID, name: str
+    ) -> None:
+        async with self.transaction() as session:
+            row = await _pending_chunk(session, orbit_id, belt_id, name)
+            await session.delete(row)
+
+    async def get_charted_chunks(
+        self,
+        session: AsyncSession,
+        orbit_id: UUID,
+        belt_id: UUID,
+        names: tuple[str, ...] | None = None,
+    ) -> tuple[Belt, list[ChartedChunk]]:
+        belt = await self.get_belt(session, orbit_id, belt_id)
+        belt.require_kind(BeltKind.CHARTED)
+        query = select(ChartedChunkOrm).where(
+            ChartedChunkOrm.belt_id == belt_id, ChartedChunkOrm.size.is_not(None)
+        )
+        if names is not None:
+            query = query.where(ChartedChunkOrm.name.in_(names))
+        rows = await session.scalars(query.order_by(ChartedChunkOrm.name))
+        chunks = [ChartedChunk.model_validate(row) for row in rows]
+        if names is not None and len(chunks) != len(names):
+            raise NotFoundError("One or more chunks are missing or unconfirmed")
+        return belt, chunks
+
     async def set_locked(self, orbit_id: UUID, belt_id: UUID, *, locked: bool) -> Belt:
         async with self.transaction() as session:
             belt = await _get_belt(session, orbit_id, belt_id)
             if belt.deleting_at is not None:
                 raise ApplicationError(BELT_DELETING, status.HTTP_409_CONFLICT)
+            if locked and belt.kind == BeltKind.CHARTED:
+                pending = select(ChartedChunkOrm.name).where(
+                    ChartedChunkOrm.belt_id == belt_id, ChartedChunkOrm.size.is_(None)
+                )
+                if await session.scalar(select(pending.exists())):
+                    raise ApplicationError(
+                        "The belt has unconfirmed chunks", status.HTTP_409_CONFLICT
+                    )
             belt.locked_at = datetime.now(UTC) if locked else None
             return belt.to_belt()
 

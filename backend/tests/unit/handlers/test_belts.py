@@ -247,6 +247,55 @@ class TestCountedChunkURLs:
         ]
 
 
+class TestChartedChunks:
+    @pytest.mark.parametrize("names", [[], ["a", "a"], ["../index"], "part"])
+    async def test_invalid_names_cannot_be_registered_or_read(
+        self, mocks: CollaboratorMocks[BeltHandler], names: Sequence[str]
+    ) -> None:
+        with pytest.raises(ApplicationError):
+            await mocks.handler.charted_chunk_upload_urls(ORBIT_ID, BELT_ID, names)
+        with pytest.raises(ApplicationError):
+            await mocks.handler.charted_chunk_download_urls(ORBIT_ID, BELT_ID, names)
+        mocks.repository.register_charted_chunks.assert_not_awaited()
+        mocks.repository.get_charted_chunks.assert_not_awaited()
+
+    async def test_truthy_string_cannot_authorize_takeover(
+        self, mocks: CollaboratorMocks[BeltHandler]
+    ) -> None:
+        with pytest.raises(ApplicationError):
+            await mocks.handler.charted_chunk_upload_urls(
+                ORBIT_ID, BELT_ID, ["part"], take_over=cast(bool, "false")
+            )
+        mocks.repository.register_charted_chunks.assert_not_awaited()
+
+    @pytest.mark.parametrize(
+        ("size", "checksum"),
+        [
+            (-1, "x"),
+            (2**63, "x"),
+            (True, "x"),
+            (1.5, "x"),
+            (1, None),
+            (1, ""),
+            (1, "   "),
+            (1, "abc\x00"),
+            (1, "x" * 256),
+        ],
+    )
+    async def test_invalid_confirmation_does_not_change_the_chunk(
+        self, mocks: CollaboratorMocks[BeltHandler], size: object, checksum: object
+    ) -> None:
+        with pytest.raises(ApplicationError):
+            await mocks.handler.confirm_charted_chunk(
+                ORBIT_ID,
+                BELT_ID,
+                "part",
+                size=cast(int, size),
+                checksum=cast(str, checksum),
+            )
+        mocks.repository.confirm_charted_chunk.assert_not_awaited()
+
+
 class TestBeltLocking:
     @pytest.mark.parametrize("locked", [True, False])
     async def test_locking_and_unlocking_a_belt(

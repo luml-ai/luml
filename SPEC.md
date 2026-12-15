@@ -61,6 +61,6 @@ The chunks of a deleted belt are removed by a cleanup that the owner of the buck
 - [x] Add uncharted belts
   A package can create a belt in an orbit or inside another belt, get signed URLs for the index and for chunk names it chooses, lock, unlock and delete the belt. Belts count against their own plan limit.
 - [x] Add counted belts
-- [ ] Add charted belts
+- [x] Add charted belts
 - [ ] Add a sample belt cleanup script for S3
   Run against a bucket, the script removes the folders of deleted belts and nothing else.

@@ -16,6 +16,7 @@ from luml.schemas.belts import (
     BeltChunkURL,
     BeltIndexURL,
     BeltKind,
+    ChartedChunk,
     CountedChunkURL,
     CreatedBelt,
     check_chunk_batch,
@@ -57,7 +58,7 @@ class BeltHandler:
         kind: BeltKind = BeltKind.UNCHARTED,
     ) -> CreatedBelt:
         """The client must write the index before uploading the first chunk."""
-        if kind not in (BeltKind.UNCHARTED, BeltKind.COUNTED):
+        if kind not in BeltKind:
             raise ApplicationError("Unsupported belt kind")
         async with self.__repository.transaction() as session:
             belt = await self.__repository.create_belt(
@@ -82,16 +83,21 @@ class BeltHandler:
         async with self.__repository.transaction() as session:
             belt = await self.__repository.get_belt(session, orbit_id, belt_id)
             belt.check_upload_allowed(BeltKind.UNCHARTED)
-            storage = await self._storage(session, orbit_id)
-            return [
-                BeltChunkURL(
-                    name=name,
-                    url=await storage.get_upload_url(
-                        belt.chunk_location(name), UPLOAD_URL_EXPIRY
-                    ),
-                )
-                for name in names
-            ]
+            return await self._named_upload_urls(session, belt, names)
+
+    async def _named_upload_urls(
+        self, session: AsyncSession, belt: Belt, names: tuple[str, ...]
+    ) -> list[BeltChunkURL]:
+        storage = await self._storage(session, belt.orbit_id)
+        return [
+            BeltChunkURL(
+                name=name,
+                url=await storage.get_upload_url(
+                    belt.chunk_location(name), UPLOAD_URL_EXPIRY
+                ),
+            )
+            for name in names
+        ]
 
     async def chunk_download_urls(
         self, orbit_id: UUID, belt_id: UUID, names: Sequence[str]
@@ -100,14 +106,19 @@ class BeltHandler:
         async with self.__repository.transaction() as session:
             belt = await self.__repository.get_belt(session, orbit_id, belt_id)
             belt.require_kind(BeltKind.UNCHARTED)
-            storage = await self._storage(session, orbit_id)
-            return [
-                BeltChunkURL(
-                    name=name,
-                    url=await storage.get_download_url(belt.chunk_location(name)),
-                )
-                for name in names
-            ]
+            return await self._named_download_urls(session, belt, names)
+
+    async def _named_download_urls(
+        self, session: AsyncSession, belt: Belt, names: tuple[str, ...]
+    ) -> list[BeltChunkURL]:
+        storage = await self._storage(session, belt.orbit_id)
+        return [
+            BeltChunkURL(
+                name=name,
+                url=await storage.get_download_url(belt.chunk_location(name)),
+            )
+            for name in names
+        ]
 
     async def counted_chunk_upload_urls(
         self, orbit_id: UUID, belt_id: UUID, count: int
@@ -153,6 +164,69 @@ class BeltHandler:
                 )
                 for number in numbers
             ]
+
+    async def charted_chunk_upload_urls(
+        self,
+        orbit_id: UUID,
+        belt_id: UUID,
+        names: Sequence[str],
+        *,
+        take_over: bool = False,
+    ) -> list[BeltChunkURL]:
+        """Register the batch atomically. Takeover retries pending names only."""
+        names = check_chunk_names(names)
+        if type(take_over) is not bool:
+            raise ApplicationError("Takeover must be a boolean")
+        async with self.__repository.transaction() as session:
+            belt = await self.__repository.register_charted_chunks(
+                session, orbit_id, belt_id, names, take_over=take_over
+            )
+            return await self._named_upload_urls(session, belt, names)
+
+    async def confirm_charted_chunk(
+        self, orbit_id: UUID, belt_id: UUID, name: str, *, size: int, checksum: str
+    ) -> None:
+        check_chunk_names([name])
+        if type(size) is not int or not 0 <= size < 2**63:
+            raise ApplicationError("Chunk size must be a nonnegative 64-bit integer")
+        if (
+            not isinstance(checksum, str)
+            or len(checksum) > 255
+            or not checksum.isprintable()
+            or not checksum.strip()
+        ):
+            raise ApplicationError(
+                "Provide a checksum of up to 255 printable characters"
+            )
+        await self.__repository.confirm_charted_chunk(
+            orbit_id, belt_id, ChartedChunk(name=name, size=size, checksum=checksum)
+        )
+
+    async def withdraw_charted_chunk(
+        self, orbit_id: UUID, belt_id: UUID, name: str
+    ) -> None:
+        check_chunk_names([name])
+        await self.__repository.withdraw_charted_chunk(orbit_id, belt_id, name)
+
+    async def list_charted_chunks(
+        self, orbit_id: UUID, belt_id: UUID
+    ) -> list[ChartedChunk]:
+        """Return confirmed chunks in name order."""
+        async with self.__repository.transaction() as session:
+            _, chunks = await self.__repository.get_charted_chunks(
+                session, orbit_id, belt_id
+            )
+            return chunks
+
+    async def charted_chunk_download_urls(
+        self, orbit_id: UUID, belt_id: UUID, names: Sequence[str]
+    ) -> list[BeltChunkURL]:
+        names = check_chunk_names(names)
+        async with self.__repository.transaction() as session:
+            belt, _ = await self.__repository.get_charted_chunks(
+                session, orbit_id, belt_id, names
+            )
+            return await self._named_download_urls(session, belt, names)
 
     async def lock_belt(self, orbit_id: UUID, belt_id: UUID) -> Belt:
         return await self.__repository.set_locked(orbit_id, belt_id, locked=True)
