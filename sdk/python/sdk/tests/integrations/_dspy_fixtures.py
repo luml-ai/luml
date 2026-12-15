@@ -27,6 +27,16 @@ def dspy_program(
         "    @classmethod\n"
         "    def load_state(cls, state):\n"
         "        return cls()\n"
+        "class ScriptedLM(DummyLM):\n"
+        "    def __init__(self, answers):\n"
+        "        super().__init__(answers)\n"
+        "        self.answers_state = answers\n"
+        "    def dump_state(self):\n"
+        '        return {"_dspy_lm_class": "dummy_model.ScriptedLM",\n'
+        '                "model": self.model, "answers": self.answers_state}\n'
+        "    @classmethod\n"
+        "    def load_state(cls, state):\n"
+        '        return cls(state["answers"])\n'
     )
     (tmp_path / "dspy_program.py").write_text(
         "import dspy\n"

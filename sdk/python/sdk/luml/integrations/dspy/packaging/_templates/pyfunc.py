@@ -1,11 +1,12 @@
+import copy
 import importlib
 import json
-from typing import Any
 
 import cloudpickle
 import dspy
 from fnnx.variants.pyfunc import PyFunc
-from pydantic import TypeAdapter, create_model
+from pydantic import BaseModel, create_model
+from pydantic.fields import FieldInfo
 
 
 def signature_for(program: dspy.Module) -> type[dspy.Signature]:
@@ -17,6 +18,39 @@ def signature_for(program: dspy.Module) -> type[dspy.Signature]:
     if not isinstance(signature, type) or not issubclass(signature, dspy.Signature):
         raise TypeError("DSPy Module must expose a typed signature")
     return signature
+
+
+def _annotation(field: FieldInfo) -> object:
+    # native reasoning is None when the provider returns no summary
+    return (
+        field.annotation | None
+        if field.annotation is dspy.Reasoning
+        else field.annotation
+    )
+
+
+def fields_model(name: str, fields: dict[str, FieldInfo]) -> type[BaseModel]:
+    return create_model(
+        name,
+        **{
+            field_name: (_annotation(field), copy.deepcopy(field))
+            for field_name, field in fields.items()
+        },
+    )  # ty: ignore[no-matching-overload]
+
+
+def output_schema(output_model: type[BaseModel]) -> dict:
+    # the published schema follows the rules compute() serializes with
+    return output_model.model_json_schema(mode="serialization", by_alias=False)
+
+
+def dump_output(output_model: type[BaseModel], values: dict | dspy.Prediction) -> dict:
+    # only declared fields: a prediction may also carry trajectories and tool data
+    output = output_model.model_validate(
+        {name: values.get(name) for name in output_model.model_fields}
+    )
+    # round_trip dumps DSPy types (e.g. Reasoning) as fields, not prompt text
+    return output.model_dump(mode="json", by_alias=False, round_trip=True)
 
 
 class DSPyFunc(PyFunc):
@@ -43,23 +77,16 @@ class DSPyFunc(PyFunc):
             else None
         )
         signature = signature_for(self.program)
-        self.input_model = create_model(
-            "Input",
-            **{
-                name: (field.annotation, field)
-                for name, field in signature.input_fields.items()
-            },
-        )  # ty: ignore[no-matching-overload]
+        self.input_model = fields_model("Input", signature.input_fields)
+        self.output_model = fields_model("Output", signature.output_fields)
 
     def compute(self, inputs: dict, dynamic_attributes: dict) -> dict:
         payload = self.input_model.model_validate(inputs["payload"])
         # context is thread-local and keeps independently loaded programs isolated
         with dspy.context(lm=self.lm):
             result = self.program(**dict(payload))
-        output = result.toDict() if isinstance(result, dspy.Prediction) else result
-        return {
-            "prediction": TypeAdapter(dict[str, Any]).dump_python(output, mode="json")
-        }
+        # the prediction itself, not toDict(): that dumps nested models by field name
+        return {"prediction": dump_output(self.output_model, result)}
 
     async def compute_async(self, inputs: dict, dynamic_attributes: dict) -> dict:
         from fnnx.utils import to_thread

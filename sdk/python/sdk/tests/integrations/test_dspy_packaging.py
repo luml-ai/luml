@@ -1,7 +1,12 @@
+import datetime
+import enum
 import importlib
+import io
 import json
+import subprocess
 import sys
 import tarfile
+import uuid
 from contextlib import nullcontext
 from pathlib import Path
 from types import ModuleType
@@ -9,14 +14,14 @@ from typing import Literal
 
 import pytest
 
-# the framework is optional outside its dedicated CI job
+# the framework is an optional dependency of the SDK
 pytest.importorskip("dspy")
 import dspy  # noqa: E402
 from fnnx.runtime import Runtime  # noqa: E402
 
 from luml.experiments.tracker import ExperimentTracker  # noqa: E402
 from luml.integrations.dspy import save_dspy  # noqa: E402
-from tests.integrations._utils import _run  # noqa: E402
+from tests.integrations._utils import _bundled, _run  # noqa: E402
 
 pytest_plugins = ["tests.integrations._dspy_fixtures"]
 
@@ -261,3 +266,235 @@ def test_module_without_signature_is_rejected(tmp_path: Path) -> None:
     with pytest.raises(TypeError, match="typed signature"):
         save_dspy(lambda: dspy.Module(), path=str(tmp_path / "bad.luml"))
     assert not (tmp_path / "bad.luml").exists()
+
+
+def _decoded_members(path: str) -> list[str]:
+    texts = []
+    with tarfile.open(path) as archive:
+        for member in archive.getmembers():
+            if member.isfile():
+                file = archive.extractfile(member)
+                assert file is not None
+                content = file.read()
+                texts.append(content.decode(errors="replace"))
+                if member.name.endswith(".json"):
+                    texts.append(
+                        json.dumps(
+                            json.load(io.BytesIO(content)), ensure_ascii=False
+                        ).replace('\\"', '"')
+                    )
+    return texts
+
+
+def test_provider_auth_fields_and_headers_are_not_packaged(
+    dspy_program: ModuleType, tmp_path: Path
+) -> None:
+    credentials = {
+        "azure_ad_token": "azure-ad-token-that-must-not-ship",
+        "aws_session_token": "aws-session-token-that-must-not-ship",
+    }
+    header = "custom-auth-header-that-must-not-ship"
+    lm = dspy.LM(
+        "openai/example",
+        temperature=0.5,
+        extra_headers={"X-Auth-Token": header, "X-Trace": "kept"},
+        **credentials,
+    )
+    dspy_program.program.lm = dspy.LM("openai/predictor", **credentials)
+    with dspy.context(lm=lm):
+        ref = save_dspy("dspy_program::program", path=str(tmp_path / "auth.luml"))
+    texts = _decoded_members(ref.path)
+    for secret in [*credentials.values(), header]:
+        assert not any(secret in text for text in texts)
+    settings = _json(ref.path, "variant_config.json")["extra_values"]["lm_state"]
+    assert settings["temperature"] == 0.5
+    assert settings["extra_headers"] == {"X-Trace": "kept"}
+
+
+def test_predictor_config_credentials_are_rejected(
+    dspy_program: ModuleType, tmp_path: Path
+) -> None:
+    def factory() -> dspy.Module:
+        return dspy.Predict(dspy_program.Answer, api_key="predictor-config-key")
+
+    with pytest.raises(ValueError, match="contains a configured secret"):
+        save_dspy(factory, path=str(tmp_path / "unsafe.luml"))
+    assert not (tmp_path / "unsafe.luml").exists()
+
+
+def test_escaped_secret_in_state_is_rejected(
+    dspy_program: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = 'escaped"credential\\value'
+    monkeypatch.setenv("PROVIDER_API_KEY", key)
+    dspy_program.program.demos = [dspy.Example(question=f"use {key}", answer=1)]
+    with pytest.raises(ValueError, match="contains a configured secret"):
+        save_dspy(
+            "dspy_program::program",
+            path=str(tmp_path / "unsafe.luml"),
+            env_vars=["PROVIDER_API_KEY"],
+        )
+    assert not (tmp_path / "unsafe.luml").exists()
+
+
+def test_short_placeholder_does_not_block_export(
+    dspy_program: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PROVIDER_API_KEY", "x")
+    ref = save_dspy(
+        "dspy_program::program",
+        path=str(tmp_path / "placeholder.luml"),
+        env_vars=["PROVIDER_API_KEY"],
+    )
+    assert [var["name"] for var in ref.get_manifest()["env_vars"]] == [
+        "PROVIDER_API_KEY"
+    ]
+
+
+def test_env_vars_must_be_a_list(dspy_program: ModuleType, tmp_path: Path) -> None:
+    with pytest.raises(TypeError, match="list of names"):
+        save_dspy(
+            "dspy_program::program",
+            path=str(tmp_path / "bad.luml"),
+            env_vars="PROVIDER_API_KEY",  # ty: ignore[invalid-argument-type]
+        )
+    assert not (tmp_path / "bad.luml").exists()
+
+
+@pytest.mark.parametrize(
+    ("script", "bundles_script"),
+    [
+        (
+            "import dspy_program\n"
+            "from luml.integrations.dspy import save_dspy\n"
+            'save_dspy(dspy_program.program, path="out.luml")\n',
+            False,
+        ),
+        (
+            "import dspy\n"
+            "from dspy_program import Answer\n"
+            "from luml.integrations.dspy import save_dspy\n"
+            "program = dspy.Predict(Answer)\n"
+            'if __name__ == "__main__":\n'
+            '    save_dspy(program, path="out.luml")\n',
+            True,
+        ),
+    ],
+    ids=["separate-module", "script-program"],
+)
+def test_calling_script_is_bundled_only_when_it_defines_the_program(
+    dspy_program: ModuleType, tmp_path: Path, script: str, bundles_script: bool
+) -> None:
+    (tmp_path / "train.py").write_text(script)
+    subprocess.run([sys.executable, "train.py"], check=True, cwd=tmp_path)
+    bundled = _bundled(str(tmp_path / "out.luml"))
+    assert "dspy_program.py" in bundled
+    assert ("train.py" in bundled) is bundles_script
+
+
+def test_prediction_contains_only_declared_fields(
+    dspy_program: ModuleType, tmp_path: Path
+) -> None:
+    (tmp_path / "agent.py").write_text(
+        "import dspy\n"
+        "from dspy_program import Answer\n"
+        "class Agent(dspy.Module):\n"
+        "    def __init__(self):\n"
+        "        super().__init__()\n"
+        "        self.signature = Answer\n"
+        "        self.predict = dspy.Predict(Answer)\n"
+        "    def forward(self, question):\n"
+        "        answer = self.predict(question=question).answer\n"
+        "        trajectory = {'tool': 'private'}\n"
+        "        return dspy.Prediction(answer=answer, trajectory=trajectory)\n"
+        "agent = Agent()\n"
+    )
+    importlib.import_module("agent")
+    lm = importlib.import_module("dummy_model").SavedDummyLM()
+    try:
+        with dspy.context(lm=lm):
+            ref = save_dspy("agent::agent", path=str(tmp_path / "agent.luml"))
+        result = Runtime(ref.path).compute(
+            {"payload": {"question": "question"}}, dynamic_attributes={}
+        )
+    finally:
+        sys.modules.pop("agent", None)
+    assert result == {"prediction": {"answer": 4}}
+
+
+def test_predictions_follow_the_published_schema(
+    dspy_program: ModuleType, tmp_path: Path
+) -> None:
+    (tmp_path / "typed_program.py").write_text(
+        "import dspy\n"
+        "from pydantic import BaseModel, Field\n"
+        "from dspy_program import Answer\n"
+        "class Inner(BaseModel):\n"
+        "    value: int = Field(alias='Value')\n"
+        "class Nested(dspy.Signature):\n"
+        "    question: str = dspy.InputField()\n"
+        "    answer: Inner = dspy.OutputField()\n"
+        "cot = dspy.ChainOfThought(Answer)\n"
+        "nested = dspy.Predict(Nested)\n"
+    )
+    importlib.import_module("typed_program")
+    scripted = importlib.import_module("dummy_model").ScriptedLM
+    cases = {
+        "cot": (
+            [{"plan": "think", "answer": "4"}],
+            {"reasoning": {"content": "think"}, "answer": 4},
+        ),
+        "nested": ([{"answer": '{"Value": 3}'}], {"answer": {"value": 3}}),
+    }
+    try:
+        for name, (answers, expected) in cases.items():
+            with dspy.context(lm=scripted(answers)):
+                ref = save_dspy(
+                    f"typed_program::{name}", path=str(tmp_path / f"{name}.luml")
+                )
+            result = Runtime(ref.path).compute(
+                {"payload": {"question": "question"}}, dynamic_attributes={}
+            )
+            assert result == {"prediction": expected}
+            schema = _json(ref.path, "dtypes.json")["ext::output"]
+            assert set(schema["properties"]) == set(expected)
+            for definition in schema.get("$defs", {}).values():
+                if definition["title"] == "Inner":
+                    assert set(definition["properties"]) == {"value"}
+                if definition["title"] == "Reasoning":
+                    assert set(definition["properties"]) == {"content"}
+    finally:
+        sys.modules.pop("typed_program", None)
+
+
+def test_tracker_sample_inputs_do_not_overwrite_files(
+    dspy_program: ModuleType, tmp_path: Path
+) -> None:
+    existing = tmp_path / "notes.txt"
+    existing.write_text("keep me")
+    tracker = ExperimentTracker(f"sqlite://{tmp_path / 'store'}")
+    with tracker:
+        tracker.start_experiment()
+        with pytest.raises(TypeError):
+            tracker.log_model(dspy_program.program, inputs=str(existing), flavor="dspy")
+    assert existing.read_text() == "keep me"
+
+
+def test_typed_demos_are_exported(dspy_program: ModuleType, tmp_path: Path) -> None:
+    class Color(enum.Enum):
+        RED = "red"
+
+    dspy_program.program.demos = [
+        dspy.Example(
+            question="question",
+            answer=1,
+            color=Color.RED,
+            day=datetime.date(2026, 1, 2),
+            id=uuid.UUID(int=1),
+        )
+    ]
+    ref = save_dspy("dspy_program::program", path=str(tmp_path / "typed.luml"))
+    demo = _json(ref.path, "variant_artifacts/extra_files/program.json")["demos"][0]
+    assert demo["color"] == "red"
+    assert demo["day"] == "2026-01-02"
+    assert demo["id"] == str(uuid.UUID(int=1))
