@@ -151,7 +151,7 @@ async def org(
         agents[name] = created.json()["agent"]["id"]
         keys[name] = created.json()["pairing_key"]
         paired = await client.post(
-            "/agents/v1/pair",
+            "/pct/v1/pair",
             headers={"Authorization": f"Bearer {keys[name]}"},
             json=declaration,
         )

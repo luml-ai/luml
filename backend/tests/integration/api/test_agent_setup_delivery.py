@@ -57,7 +57,7 @@ async def setup_org(org: Org) -> Org:
 
 async def _setup(client: AsyncClient, org: Org, agent: str) -> dict[str, Any]:
     response = await client.get(
-        "/agents/v1/setup", headers={"Authorization": f"Bearer {org.keys[agent]}"}
+        "/pct/v1/setup", headers={"Authorization": f"Bearer {org.keys[agent]}"}
     )
     assert response.status_code == 200, response.text
     assert response.headers["Cache-Control"] == "no-store"
@@ -250,7 +250,7 @@ async def test_nothing_is_delivered_for_a_capability_no_longer_declared(
         (SECRETS_CAPABILITIES, ["churn-notes"], {"GITHUB_TOKEN"}),
     ):
         paired = await client.post(
-            "/agents/v1/pair",
+            "/pct/v1/pair",
             headers=headers,
             json={**org_skills.SKILLS_DECLARATION, "capabilities": capabilities},
         )
@@ -282,7 +282,7 @@ async def test_the_token_of_a_piece_of_work_gets_no_setup(
     assert token.status_code == 200, token.text
 
     refused = await client.get(
-        "/agents/v1/setup",
+        "/pct/v1/setup",
         headers={"Authorization": f"Bearer {token.json()['token']}"},
     )
     assert refused.status_code == 403

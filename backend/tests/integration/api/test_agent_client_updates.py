@@ -51,7 +51,7 @@ async def pair(
     capability: int | None = 1,
 ) -> Response:
     response = await client.post(
-        "/agents/v1/pair",
+        "/pct/v1/pair",
         headers=worker,
         json={
             "harness": "mock",
@@ -87,7 +87,7 @@ async def test_requires_supported_capability_newer_release_and_active_pairing(
     available = {"status": "available", "reason": None, "version": "1.10"}
     assert (await pair(client, worker, "1.10rc1")).json()["client_update"] == available
     assert (await client.post(action, json={"version": "1.8"})).status_code == 409
-    assert (await client.post("/agents/v1/poll", headers=worker)).status_code == 204
+    assert (await client.post("/pct/v1/poll", headers=worker)).status_code == 204
     assert (await client.post(path + "/retire")).json()["client_update"] is None
     assert (await client.post(action, json=RELEASE)).status_code == 409
 
@@ -157,7 +157,7 @@ async def test_concurrent_requests_redelivery_rollback_failure_and_retry(
     assert [r.status_code for r in responses] == [200, 200]
     assert [r.json()["client_update"]["status"] for r in responses] == ["updating"] * 2
     wake.assert_awaited_once()
-    poll = "/agents/v1/poll"
+    poll = "/pct/v1/poll"
     [message] = (await client.post(poll, headers=worker)).json()
     assert message == {
         "id": message["id"],
@@ -168,7 +168,7 @@ async def test_concurrent_requests_redelivery_rollback_failure_and_retry(
     assert (await client.post(poll, headers=worker)).json() == [message]
     assert (await pair(client, worker, "1.10")).json()["client_update"] is None
     await pair(client, worker, "1.9")
-    confirm = f"/agents/v1/messages/{message['id']}/confirm"
+    confirm = f"/pct/v1/messages/{message['id']}/confirm"
     failure = {"status": "failed", "reason": "Could not save the selected version"}
     for _ in range(2):
         assert (
@@ -191,7 +191,7 @@ async def test_concurrent_requests_redelivery_rollback_failure_and_retry(
     await pair(client, worker, "1.10")
     assert (
         await client.post(
-            f"/agents/v1/messages/{retry['id']}/confirm",
+            f"/pct/v1/messages/{retry['id']}/confirm",
             headers=worker,
             json={"status": "done"},
         )
@@ -221,18 +221,18 @@ async def test_expiry_false_success_and_key_rotation(
         "reason"
     ] == "The update request was not delivered."
     await client.post(action, json=RELEASE)
-    [unverified] = (await client.post("/agents/v1/poll", headers=worker)).json()
-    confirm = f"/agents/v1/messages/{unverified['id']}/confirm"
+    [unverified] = (await client.post("/pct/v1/poll", headers=worker)).json()
+    confirm = f"/pct/v1/messages/{unverified['id']}/confirm"
     await client.post(confirm, headers=worker, json={"status": "done"})
     assert (await client.get(path)).json()["client_update"]["status"] == "failed"
     await client.post(action, json=RELEASE)
     replacement = (await client.post(path + "/re-pair")).json()
     assert replacement["agent"]["client_update"] is None
-    assert (await client.post("/agents/v1/poll", headers=worker)).status_code == 401
+    assert (await client.post("/pct/v1/poll", headers=worker)).status_code == 401
     worker = {"Authorization": f"Bearer {replacement['pairing_key']}"}
     await queue.maintain()
     assert (await pair(client, worker)).json()["client_update"]["status"] == "available"
-    assert (await client.post("/agents/v1/poll", headers=worker)).status_code == 204
+    assert (await client.post("/pct/v1/poll", headers=worker)).status_code == 204
 
 
 async def test_busy_agent_can_finish_a_picked_up_update_after_its_original_deadline(
@@ -244,7 +244,7 @@ async def test_busy_agent_can_finish_a_picked_up_update_after_its_original_deadl
     path, worker = agent
     await pair(client, worker)
     await client.post(path + "/update-client", json=RELEASE)
-    poll = "/agents/v1/poll"
+    poll = "/pct/v1/poll"
     [message] = (await client.post(poll, headers=worker)).json()
     future = datetime.now(UTC)
 
@@ -261,7 +261,7 @@ async def test_busy_agent_can_finish_a_picked_up_update_after_its_original_deadl
     assert (await client.get(path)).json()["client_update"]["status"] == "updating"
     await pair(client, worker, RELEASE["version"])
     response = await client.post(
-        f"/agents/v1/messages/{message['id']}/confirm",
+        f"/pct/v1/messages/{message['id']}/confirm",
         headers=worker,
         json={"status": "done"},
     )
@@ -278,7 +278,7 @@ async def test_update_fails_when_the_agent_stops_polling_after_picking_it_up(
     path, worker = agent
     await pair(client, worker)
     await client.post(path + "/update-client", json=RELEASE)
-    [message] = (await client.post("/agents/v1/poll", headers=worker)).json()
+    [message] = (await client.post("/pct/v1/poll", headers=worker)).json()
     future = datetime.now(UTC) + timedelta(days=2)
 
     class Later:
@@ -295,7 +295,7 @@ async def test_update_fails_when_the_agent_stops_polling_after_picking_it_up(
     }
     assert (
         await client.post(
-            f"/agents/v1/messages/{message['id']}/confirm",
+            f"/pct/v1/messages/{message['id']}/confirm",
             headers=worker,
             json={"status": "done"},
         )

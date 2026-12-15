@@ -51,14 +51,19 @@ async def _queue_lifespan(app: FastAPI) -> AsyncGenerator[None]:
 
 
 agent_worker_router = APIRouter(
-    prefix="/agents/v1",
+    prefix="/pct/v1",
     dependencies=[Depends(UserAuthentication(["agent"]))],
     tags=["agents-worker"],
     lifespan=_queue_lifespan,
 )
 agent_worker_router.include_router(memory_worker_router)
 agent_handler = AgentHandler()
-gateway_router = APIRouter(prefix="/agents/v1/gateway", tags=["agents-gateway"])
+gateway_router = APIRouter(prefix="/pct/v1/gateway", tags=["agents-gateway"])
+agent_work_router = APIRouter(
+    prefix="/agents/v1",
+    dependencies=[Depends(UserAuthentication(["agent"]))],
+    tags=["agents-worker"],
+)
 
 
 async def require_gateway_secret(request: Request) -> None:
@@ -124,7 +129,7 @@ async def confirm(
     await message_queue.confirm(request.user, message_id, confirmation)
 
 
-@agent_worker_router.post("/work/{work_id}/token")
+@agent_work_router.post("/work/{work_id}/token")
 async def work_token(
     request: Request, work_id: UUID, response: Response
 ) -> AgentWorkToken:

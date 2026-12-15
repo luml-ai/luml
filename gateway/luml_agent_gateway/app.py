@@ -45,7 +45,7 @@ async def _identity_active(issuer: str, agent_id: UUID, pairing: str, key: str) 
             return False
         async with httpx2.AsyncClient(timeout=2, trust_env=not local) as client:
             response = await client.post(
-                f"{issuer.rstrip('/')}/agents/v1/gateway/identities/{agent_id}",
+                f"{issuer.rstrip('/')}/pct/v1/gateway/identities/{agent_id}",
                 params={"pairing": pairing},
                 headers={"X-Agent-Gateway-Secret": key},
             )

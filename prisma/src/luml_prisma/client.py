@@ -135,7 +135,9 @@ async def fetch_work_access(
     client: httpx2.AsyncClient, platform_url: str, work_id: UUID
 ) -> WorkAccess:
     """Fetch a new token for a piece of work; the previous token stops working."""
-    response = await client.post(f"work/{work_id}/token")
+    response = await client.post(
+        f"{platform_url.rstrip('/')}/agents/v1/work/{work_id}/token"
+    )
     check_response(response)
     body = response.json()
     token = body["token"]
@@ -232,7 +234,7 @@ async def start(
     identity: Identity, path: Path, harness: MockHarness, poll_interval: float
 ) -> None:
     async with httpx2.AsyncClient(
-        base_url=f"{identity.platform_url}/agents/v1/",
+        base_url=f"{identity.platform_url.rstrip('/')}/pct/v1/",
         headers={"Authorization": f"Bearer {identity.key}"},
         trust_env=httpx2.URL(identity.platform_url).scheme == "https",
     ) as client:

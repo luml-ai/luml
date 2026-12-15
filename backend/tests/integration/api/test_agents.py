@@ -457,8 +457,8 @@ async def test_worker_key_is_scoped_and_declarations_are_validated(
         "client_version": "1.2.3",
         "capabilities": capabilities,
     }
-    pair = "/agents/v1/pair"
-    poll = "/agents/v1/poll"
+    pair = "/pct/v1/pair"
+    poll = "/pct/v1/poll"
     assert (await client.post(pair, json=declaration)).status_code == 403
     replacement = (await client.post(f"{path}/{agent_id}/regenerate-key")).json()
     old = {"Authorization": f"Bearer {key}"}
@@ -466,7 +466,7 @@ async def test_worker_key_is_scoped_and_declarations_are_validated(
     assert (await client.post(poll, headers=old)).status_code == 401
     worker = {"Authorization": f"Bearer {replacement['pairing_key']}"}
     for endpoint in ("setup", "gateway"):
-        url = f"/agents/v1/{endpoint}"
+        url = f"/pct/v1/{endpoint}"
         assert (await client.get(url)).status_code == 403
         assert (await client.get(url, headers=old)).status_code == 401
         assert (await client.get(url, headers=worker)).status_code == 409
@@ -491,13 +491,13 @@ async def test_worker_key_is_scoped_and_declarations_are_validated(
     assert agent["status"] == "online"
     for field, value in declaration.items():
         assert agent[field] == value
-    assert (await client.get("/agents/v1/setup", headers=worker)).json() == {
+    assert (await client.get("/pct/v1/setup", headers=worker)).json() == {
         **agent,
         "role": "",
         "skills": [],
         "secrets": [],
     }
-    assert (await client.get("/agents/v1/gateway", headers=worker)).status_code == 204
+    assert (await client.get("/pct/v1/gateway", headers=worker)).status_code == 204
     assert (await client.post(poll, headers=worker)).status_code == 204
     assert (await client.post(f"{path}/{agent_id}/regenerate-key")).status_code == 409
     redeclared = await client.post(
@@ -531,7 +531,7 @@ async def test_prisma_client_routes_refuse_agents_on_other_transports(
     created = (await client.post(path, json=payload)).json()
     agent_id = UUID(created["agent"]["id"])
     worker = {"Authorization": f"Bearer {created['pairing_key']}"}
-    pair = "/agents/v1/pair"
+    pair = "/pct/v1/pair"
     assert (
         await client.post(pair, headers=worker, json=MOCK_DECLARATION)
     ).status_code == 200
@@ -542,7 +542,7 @@ async def test_prisma_client_routes_refuse_agents_on_other_transports(
         config.AUTH_SECRET_KEY.encode(), created["pairing_key"].encode(), "sha256"
     ).hex()
     identity = await client.post(
-        f"/agents/v1/gateway/identities/{agent_id}",
+        f"/pct/v1/gateway/identities/{agent_id}",
         params={"pairing": pairing_fingerprint(key_hash)},
         headers={"X-Agent-Gateway-Secret": secret},
     )
@@ -554,11 +554,11 @@ async def test_prisma_client_routes_refuse_agents_on_other_transports(
 
     requests = [
         client.post(pair, headers=worker, json=MOCK_DECLARATION),
-        client.get("/agents/v1/setup", headers=worker),
-        client.get("/agents/v1/gateway", headers=worker),
-        client.post("/agents/v1/poll", headers=worker),
+        client.get("/pct/v1/setup", headers=worker),
+        client.get("/pct/v1/gateway", headers=worker),
+        client.post("/pct/v1/poll", headers=worker),
         client.post(
-            f"/agents/v1/messages/{message.id}/confirm",
+            f"/pct/v1/messages/{message.id}/confirm",
             headers=worker,
             json={"status": "done"},
         ),
@@ -566,7 +566,7 @@ async def test_prisma_client_routes_refuse_agents_on_other_transports(
     for request in requests:
         assert (await request).status_code == 403
     identity = await client.post(
-        f"/agents/v1/gateway/identities/{agent_id}",
+        f"/pct/v1/gateway/identities/{agent_id}",
         params={"pairing": pairing_fingerprint(key_hash)},
         headers={"X-Agent-Gateway-Secret": secret},
     )
@@ -591,7 +591,7 @@ async def test_profile_edits_are_limited_to_active_agents_and_reach_the_worker(
     assert (await client.post(profile + "/re-pair")).status_code == 409
     worker = {"Authorization": f"Bearer {created['pairing_key']}"}
     paired = (
-        await client.post("/agents/v1/pair", headers=worker, json=MOCK_DECLARATION)
+        await client.post("/pct/v1/pair", headers=worker, json=MOCK_DECLARATION)
     ).json() | {"permissions": ADMIN_PERMISSIONS}
     assert (await client.get(profile)).json() == paired
     assert paired["last_seen_at"] == paired["paired_at"]
@@ -614,9 +614,9 @@ async def test_profile_edits_are_limited_to_active_agents_and_reach_the_worker(
     avatar = {"character": "codie", "color": "gold"}
     edited = (await client.patch(profile, json=avatar)).json()
     assert edited == {**paired, **avatar, "name": "Renamed"}
-    [changed] = (await client.post("/agents/v1/poll", headers=worker)).json()
+    [changed] = (await client.post("/pct/v1/poll", headers=worker)).json()
     assert (changed["type"], changed["content"]) == ("setup changed", {})
-    assert (await client.get("/agents/v1/setup", headers=worker)).json()[
+    assert (await client.get("/pct/v1/setup", headers=worker)).json()[
         "name"
     ] == "Renamed"
 
@@ -646,7 +646,7 @@ async def test_role_is_private_persistent_and_editable_only_while_active(
     worker = {"Authorization": f"Bearer {created['pairing_key']}"}
     assert (await client.get(role_path)).json() == ""
     assert (await client.patch(profile, json={"role": "draft"})).status_code == 409
-    paired = await client.post("/agents/v1/pair", headers=worker, json=MOCK_DECLARATION)
+    paired = await client.post("/pct/v1/pair", headers=worker, json=MOCK_DECLARATION)
     assert paired.is_success
     assert (await client.get(role_path, headers=worker)).status_code == 403
     for invalid in [None, 42, "a\x00b", "é" * (512 * 1024 + 1)]:
@@ -656,23 +656,23 @@ async def test_role_is_private_persistent_and_editable_only_while_active(
     for value in (role, "", role):
         assert (await client.patch(profile, json={"role": value})).is_success
         assert (await client.get(role_path)).json() == value
-        assert (await client.get("/agents/v1/setup", headers=worker)).json()[
+        assert (await client.get("/pct/v1/setup", headers=worker)).json()[
             "role"
         ] == value
     assert "role" not in (await client.get(profile)).json()
     assert "role" not in (await client.get(members)).json()[0]
-    [notice] = (await client.post("/agents/v1/poll", headers=worker)).json()
+    [notice] = (await client.post("/pct/v1/poll", headers=worker)).json()
     assert (notice["type"], notice["content"]) == ("setup changed", {})
 
     moved = (await client.post(profile + "/re-pair")).json()
-    assert (await client.get("/agents/v1/setup", headers=worker)).status_code == 401
+    assert (await client.get("/pct/v1/setup", headers=worker)).status_code == 401
     assert (await client.get(role_path)).json() == role
     assert (await client.patch(profile, json={"role": ""})).status_code == 409
     worker = {"Authorization": f"Bearer {moved['pairing_key']}"}
     assert (
-        await client.post("/agents/v1/pair", headers=worker, json=MOCK_DECLARATION)
+        await client.post("/pct/v1/pair", headers=worker, json=MOCK_DECLARATION)
     ).is_success
-    assert (await client.get("/agents/v1/setup", headers=worker)).json()["role"] == role
+    assert (await client.get("/pct/v1/setup", headers=worker)).json()["role"] == role
     assert (await client.post(profile + "/retire")).is_success
     assert (await client.get(role_path)).json() == role
     assert (await client.patch(profile, json={"role": ""})).status_code == 409
@@ -689,7 +689,7 @@ async def _assert_worker_key_revoked(
         ("POST", f"messages/{message_id}/confirm", {"status": "done"}),
     ):
         refused = await client.request(
-            method, f"/agents/v1/{suffix}", headers=headers, json=body
+            method, f"/pct/v1/{suffix}", headers=headers, json=body
         )
         assert refused.status_code == 401
 
@@ -705,7 +705,7 @@ async def test_repair_keeps_profile_and_revokes_old_key_before_and_after_new_pai
     profile = f"{path}/{agent_id}"
     old = {"Authorization": f"Bearer {created['pairing_key']}"}
     paired = (
-        await client.post("/agents/v1/pair", headers=old, json=MOCK_DECLARATION)
+        await client.post("/pct/v1/pair", headers=old, json=MOCK_DECLARATION)
     ).json()
     waiting = await agent_api.message_queue.enqueue(agent_id, "setup changed", {})
     responses = await asyncio.gather(
@@ -725,15 +725,15 @@ async def test_repair_keeps_profile_and_revokes_old_key_before_and_after_new_pai
     }
     assert rotated.json()["agent"] == expected
     assert (await client.get(profile)).json() == expected
-    assert (await client.get("/agents/v1/setup", headers=new)).status_code == 409
+    assert (await client.get("/pct/v1/setup", headers=new)).status_code == 409
     await _assert_worker_key_revoked(client, old, waiting.id)
 
     response = await client.post(
-        "/agents/v1/pair", headers=new, json=MOCK_DECLARATION | {"harness": "second"}
+        "/pct/v1/pair", headers=new, json=MOCK_DECLARATION | {"harness": "second"}
     )
     assert response.json()["id"] == str(agent_id)
     assert response.json()["harness"] == "second"
-    assert (await client.post("/agents/v1/poll", headers=new)).json() == [
+    assert (await client.post("/pct/v1/poll", headers=new)).json() == [
         waiting.model_dump(mode="json")
     ]
     await _assert_worker_key_revoked(client, old, waiting.id)
@@ -754,7 +754,7 @@ async def test_delete_is_permanent_for_every_state_and_cleans_queue(
     worker = {"Authorization": f"Bearer {created['pairing_key']}"}
     if state != "not_paired":
         assert (
-            await client.post("/agents/v1/pair", headers=worker, json=MOCK_DECLARATION)
+            await client.post("/pct/v1/pair", headers=worker, json=MOCK_DECLARATION)
         ).is_success
     pending = await agent_api.message_queue.enqueue(agent_id, "probe", {})
     if state == "retired":
@@ -764,7 +764,7 @@ async def test_delete_is_permanent_for_every_state_and_cleans_queue(
         assert (await client.patch(profile, json={"name": "later"})).status_code == 409
         for suffix in ("retire", "re-pair", "regenerate-key"):
             assert (await client.post(f"{profile}/{suffix}")).status_code == 409
-        assert (await client.get("/agents/v1/setup", headers=worker)).status_code == 401
+        assert (await client.get("/pct/v1/setup", headers=worker)).status_code == 401
         async with AsyncSession(seeded_organization.engine) as session:
             assert await session.get(AgentMessageOrm, pending.id) is None
 
@@ -773,7 +773,7 @@ async def test_delete_is_permanent_for_every_state_and_cleans_queue(
     assert (await client.get(profile)).status_code == 404
     assert (await client.delete(profile)).status_code == 404
     assert (await client.get(path)).json() == []
-    assert (await client.post("/agents/v1/poll", headers=worker)).status_code == 401
+    assert (await client.post("/pct/v1/poll", headers=worker)).status_code == 401
     await agent_api.message_queue.maintain()
     outcome = probe_package.get_nowait()
     assert (outcome.id, outcome.status) == (pending.id, "not delivered")
@@ -806,7 +806,7 @@ async def live_platform(app: AppService) -> AsyncIterator[tuple[str, asyncio.Eve
         request: Request, call_next: RequestResponseEndpoint
     ) -> Response:
         response = await call_next(request)
-        if request.url.path == "/agents/v1/poll" and response.status_code == 204:
+        if request.url.path == "/pct/v1/poll" and response.status_code == 204:
             polled.set()
         return response
 
@@ -978,12 +978,12 @@ async def test_deleting_organization_revokes_gateway_access(
         "capabilities": {},
     }
     assert (
-        await client.post("/agents/v1/pair", json=declaration, headers=worker)
+        await client.post("/pct/v1/pair", json=declaration, headers=worker)
     ).is_success
     async with live_gateway(live_platform[0], monkeypatch):
-        identity = f"/agents/v1/gateway/identities/{created['agent']['id']}"
+        identity = f"/pct/v1/gateway/identities/{created['agent']['id']}"
         assert (await client.post(identity, headers=worker)).status_code == 401
-        grant = (await client.get("/agents/v1/gateway", headers=worker)).json()
+        grant = (await client.get("/pct/v1/gateway", headers=worker)).json()
         headers = {"Authorization": f"Bearer {grant['token']}"}
         async with connect(
             grant["url"], additional_headers=headers, proxy=None
@@ -1010,14 +1010,14 @@ async def test_profile_management_revokes_gateway_socket_and_grant(
     created = (await client.post(path, json=payload)).json()
     profile = f"{path}/{created['agent']['id']}"
     worker = {"Authorization": f"Bearer {created['pairing_key']}"}
-    pair = "/agents/v1/pair"
+    pair = "/pct/v1/pair"
     clock = Mock(wraps=datetime)
     clock.now.return_value = datetime(2026, 1, 1, tzinfo=UTC)
     monkeypatch.setattr("luml.repositories.agents.datetime", clock)
     first = await client.post(pair, headers=worker, json=MOCK_DECLARATION)
     assert first.is_success
     async with live_gateway(live_platform[0], monkeypatch):
-        grant = (await client.get("/agents/v1/gateway", headers=worker)).json()
+        grant = (await client.get("/pct/v1/gateway", headers=worker)).json()
         headers = {"Authorization": f"Bearer {grant['token']}"}
 
         async def assert_old_grant_refused() -> None:
@@ -1043,7 +1043,7 @@ async def test_profile_management_revokes_gateway_socket_and_grant(
             second = await client.post(pair, headers=new, json=MOCK_DECLARATION)
             assert second.is_success
             assert second.json()["paired_at"] == first.json()["paired_at"]
-            fresh = (await client.get("/agents/v1/gateway", headers=new)).json()
+            fresh = (await client.get("/pct/v1/gateway", headers=new)).json()
             fresh_headers = {"Authorization": f"Bearer {fresh['token']}"}
             async with connect(
                 fresh["url"], additional_headers=fresh_headers, proxy=None
@@ -1068,10 +1068,10 @@ async def test_replacement_receives_wakes_across_a_delayed_disconnect(
     async def pair_and_connect(key: str) -> ClientConnection:
         worker = {"Authorization": f"Bearer {key}"}
         paired = await client.post(
-            "/agents/v1/pair", headers=worker, json=MOCK_DECLARATION
+            "/pct/v1/pair", headers=worker, json=MOCK_DECLARATION
         )
         assert paired.is_success
-        grant = (await client.get("/agents/v1/gateway", headers=worker)).json()
+        grant = (await client.get("/pct/v1/gateway", headers=worker)).json()
         headers = {"Authorization": f"Bearer {grant['token']}"}
         return await connect(grant["url"], additional_headers=headers, proxy=None)
 
@@ -1498,7 +1498,7 @@ async def orbit_agent(
     agent_id = UUID(created["agent"]["id"])
     worker = {"Authorization": f"Bearer {created['pairing_key']}"}
     assert (
-        await client.post("/agents/v1/pair", headers=worker, json=MOCK_DECLARATION)
+        await client.post("/pct/v1/pair", headers=worker, json=MOCK_DECLARATION)
     ).status_code == 200
     await OrbitRepository(data.engine).set_agent_membership(
         data.organization.id, data.orbit.id, agent_id, assigned=True
@@ -1512,6 +1512,29 @@ async def _work_token(
     fetched = await client.post(f"/agents/v1/work/{work_id}/token", headers=worker)
     assert fetched.status_code == 200, fetched.text
     return {"Authorization": f"Bearer {fetched.json()['token']}"}
+
+
+async def test_client_routes_left_the_agents_prefix_but_work_tokens_stayed(
+    client: AsyncClient,
+    seeded_orbit: OrbitFixtureData,
+    orbit_agent: tuple[UUID, dict[str, str]],
+    package_work: AgentWorkRepository,
+) -> None:
+    agent_id, worker = orbit_agent
+    old_pair = await client.post(
+        "/agents/v1/pair", headers=worker, json=MOCK_DECLARATION
+    )
+    assert old_pair.status_code == 404
+    assert (await client.post("/agents/v1/poll", headers=worker)).status_code == 404
+    assert (await client.post("/pct/v1/poll", headers=worker)).status_code == 204
+    work = await package_work.open(
+        agent_id=agent_id,
+        orbit_id=seeded_orbit.orbit.id,
+        responsible_user_id=seeded_orbit.user.id,
+    )
+    await _work_token(client, worker, work)
+    moved = await client.post(f"/pct/v1/work/{work}/token", headers=worker)
+    assert moved.status_code == 404
 
 
 async def test_live_package_work_creates_artifact_and_keeps_author_after_deletion(
@@ -2025,7 +2048,7 @@ async def test_work_is_bound_to_the_agent_and_revoked_on_repair(
     other = (await client.post(agents, json=payload)).json()
     other_key = {"Authorization": f"Bearer {other['pairing_key']}"}
     assert (
-        await client.post("/agents/v1/pair", headers=other_key, json=MOCK_DECLARATION)
+        await client.post("/pct/v1/pair", headers=other_key, json=MOCK_DECLARATION)
     ).status_code == 200
     assert (
         await client.put(f"{orbit}/agents/{other['agent']['id']}")
@@ -2047,7 +2070,7 @@ async def test_work_is_bound_to_the_agent_and_revoked_on_repair(
     assert (await client.post(fetch, headers=worker)).status_code == 401
     new_key = {"Authorization": f"Bearer {replacement['pairing_key']}"}
     assert (
-        await client.post("/agents/v1/pair", headers=new_key, json=MOCK_DECLARATION)
+        await client.post("/pct/v1/pair", headers=new_key, json=MOCK_DECLARATION)
     ).status_code == 200
     assert (await client.post(fetch, headers=new_key)).status_code == 404
     assert (await client.get(orbit, headers=token)).status_code == 401
@@ -2127,7 +2150,7 @@ async def test_work_token_is_replaced_and_bound_to_its_orbit_key_and_agent(
     token = await _work_token(client, worker, work)
     assert (await client.get(path, headers=replaced)).status_code == 401
     assert (await client.get(path, headers=token)).status_code == 200
-    assert (await client.get("/agents/v1/setup", headers=token)).status_code == 403
+    assert (await client.get("/pct/v1/setup", headers=token)).status_code == 403
     assert (
         await client.post(f"/agents/v1/work/{work}/token", headers=token)
     ).status_code == 403

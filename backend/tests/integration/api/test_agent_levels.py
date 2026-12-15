@@ -95,7 +95,7 @@ async def _create(
     created = response.json()
     key = created["pairing_key"]
     paired = await client.post(
-        "/agents/v1/pair",
+        "/pct/v1/pair",
         headers={"Authorization": f"Bearer {key}"},
         json=test_agents.MOCK_DECLARATION,
     )
@@ -401,7 +401,7 @@ async def test_orbit_admin_manages_role_memory_and_pairing_of_their_orbit_agent(
     assert re_paired.status_code == 200
     assert re_paired.json()["agent"]["status"] == "not_paired"
     old_key = {"Authorization": f"Bearer {levels.keys['orbit']}"}
-    assert (await client.get("/agents/v1/setup", headers=old_key)).status_code == 401
+    assert (await client.get("/pct/v1/setup", headers=old_key)).status_code == 401
     regenerated = await client.post(f"{profile}/regenerate-key", headers=headers)
     assert regenerated.status_code == 200
 
@@ -502,7 +502,7 @@ async def test_agents_are_retired_when_their_owner_is_gone(
     assert (orbit_agent["status"], orbit_agent["level"]) == ("retired", "orbit")
     assert (orbit_agent["owner_id"], orbit_agent["owner_name"]) == (None, None)
     old_key = {"Authorization": f"Bearer {levels.keys['orbit']}"}
-    assert (await client.get("/agents/v1/setup", headers=old_key)).status_code == 401
+    assert (await client.get("/pct/v1/setup", headers=old_key)).status_code == 401
     orbit_b = (await client.get(levels.profile("orbit_b"))).json()
     assert orbit_b["status"] == "online"
 
@@ -524,7 +524,7 @@ async def test_agents_are_retired_when_their_owner_is_gone(
         None,
     )
     old_key = {"Authorization": f"Bearer {levels.keys['personal']}"}
-    assert (await client.get("/agents/v1/setup", headers=old_key)).status_code == 401
+    assert (await client.get("/pct/v1/setup", headers=old_key)).status_code == 401
     organization = (await client.get(levels.profile("organization"))).json()
     assert organization["status"] == "online"
 

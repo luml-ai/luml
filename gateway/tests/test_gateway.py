@@ -274,7 +274,7 @@ def test_identity_check_tells_revoked_from_no_answer(
     requested = stand_in_platform(monkeypatch, [platform])
     check = _identity_active("https://platform.example", AGENT, PAIRING, SECRET)
     assert asyncio.run(check) is expected
-    assert requested == [f"/agents/v1/gateway/identities/{AGENT}"]
+    assert requested == [f"/pct/v1/gateway/identities/{AGENT}"]
 
 
 def test_socket_survives_platform_outage_until_identity_is_revoked(

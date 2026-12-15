@@ -9,7 +9,8 @@ from uuid import UUID
 import httpx2
 import pytest
 
-from luml_prisma.client import Identity, WorkAccess, main, run
+from luml_prisma import client as client_module
+from luml_prisma.client import Identity, WorkAccess, fetch_work_access, main, run
 from luml_prisma.harness import MockHarness
 from luml_prisma.version import __version__
 
@@ -223,7 +224,7 @@ async def test_work_client_sends_only_the_work_token_to_its_orbit(
         with pytest.raises(ValueError, match="assigned orbit"):
             await client.get("collections", follow_redirects=True)
         with pytest.raises(ValueError, match="assigned orbit"):
-            await client.get("https://platform.example/agents/v1/setup")
+            await client.get("https://platform.example/pct/v1/setup")
     assert len(seen) == 1
     assert seen[0].url.path == f"/v1/organizations/{org}/orbits/{orbit}/collections"
     assert seen[0].headers["Authorization"] == "Bearer work_test"
@@ -239,7 +240,7 @@ async def test_harness_fetches_work_tokens_without_holding_the_key(
     def respond(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/pair":
             return httpx2.Response(200, json={"id": str(UUID(int=4))})
-        if request.url.path.startswith("/work/"):
+        if request.url.path.startswith("/agents/v1/work/"):
             fetched.append(request)
             return httpx2.Response(
                 200,
@@ -267,9 +268,51 @@ async def test_harness_fetches_work_tokens_without_holding_the_key(
         second = await harness.open_work(work_id)
     assert (first.token, second.token) == ("work_1", "work_2")
     assert (first.organization_id, first.orbit_id) == (org, orbit)
-    assert [request.url.path for request in fetched] == [f"/work/{work_id}/token"] * 2
+    assert [request.url.path for request in fetched] == [
+        f"/agents/v1/work/{work_id}/token"
+    ] * 2
     assert fetched[0].headers["Authorization"] == "Bearer pair_secret"
     assert identity.key not in repr(vars(first))
+
+
+async def test_work_token_uses_the_agents_prefix_and_poll_the_pct_prefix(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    work_id = UUID(int=3)
+    requested: list[str] = []
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        requested.append(str(request.url))
+        if request.url.path.endswith("/token"):
+            return httpx2.Response(
+                200,
+                json={
+                    "token": "work_1",
+                    "organization_id": str(UUID(int=1)),
+                    "orbit_id": str(UUID(int=2)),
+                },
+            )
+        return httpx2.Response(204)
+
+    async def poll_then_fetch_work(
+        client: httpx2.AsyncClient, *args: object, **kwargs: object
+    ) -> None:
+        await client.post("poll")
+        await fetch_work_access(client, identity.platform_url, work_id)
+
+    monkeypatch.setattr(
+        httpx2,
+        "AsyncClient",
+        partial(httpx2.AsyncClient, transport=httpx2.MockTransport(respond)),
+    )
+    monkeypatch.setattr(client_module, "run", poll_then_fetch_work)
+    identity = Identity("https://platform.example/", "pair_secret")
+    harness = MockHarness("mock", {}, tmp_path / "memory")
+    await client_module.start(identity, tmp_path / "identity.json", harness, 1)
+    assert requested == [
+        "https://platform.example/pct/v1/poll",
+        f"https://platform.example/agents/v1/work/{work_id}/token",
+    ]
 
 
 def _plainly_reachable(root: object) -> list[object]:

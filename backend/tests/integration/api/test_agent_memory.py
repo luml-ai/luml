@@ -80,7 +80,7 @@ async def test_memory_permissions_capability_and_lifecycle(
     for capabilities in (None, {}, {"memory": {"version": 2}}):
         if capabilities is not None:
             response = await client.post(
-                "/agents/v1/pair",
+                "/pct/v1/pair",
                 headers=worker,
                 json={**test_agents.MOCK_DECLARATION, "capabilities": capabilities},
             )
@@ -88,13 +88,9 @@ async def test_memory_permissions_capability_and_lifecycle(
         for method, path, body in operations:
             assert (await client.request(method, path, json=body)).status_code == 409
         assert (
-            await client.post(
-                f"/agents/v1/memory/{checkpoint}/transfer", headers=worker
-            )
+            await client.post(f"/pct/v1/memory/{checkpoint}/transfer", headers=worker)
         ).status_code == 409
-    await client.post(
-        "/agents/v1/pair", headers=worker, json=test_agents.MOCK_DECLARATION
-    )
+    await client.post("/pct/v1/pair", headers=worker, json=test_agents.MOCK_DECLARATION)
     assert (await client.put(memory, json={"schedule": "hourly"})).status_code == 422
     assert (
         await client.post(f"{memory}/{checkpoint}/restore", json={})
@@ -126,18 +122,16 @@ async def test_checkpoint_history_mismatch_and_cancelled_operations(
     profile, _, worker = memory_agent
     agent_id = UUID(profile.rsplit("/", 1)[1])
     memory = profile + "/memory"
-    await client.post(
-        "/agents/v1/pair", headers=worker, json=test_agents.MOCK_DECLARATION
-    )
+    await client.post("/pct/v1/pair", headers=worker, json=test_agents.MOCK_DECLARATION)
     assert (await client.get(memory)).json()["schedule"] == "daily"
     assert (await client.put(memory, json={"schedule": "weekly"})).is_success
     ids = []
     for size in (5, 6, 7):
         await make_backup_due(engine, agent_id)
         assert (await client.post(memory + "/backup")).status_code == 409
-        [message] = (await client.post("/agents/v1/poll", headers=worker)).json()
+        [message] = (await client.post("/pct/v1/poll", headers=worker)).json()
         ids.append(message["id"])
-        transfer = f"/agents/v1/memory/{ids[-1]}"
+        transfer = f"/pct/v1/memory/{ids[-1]}"
         grants = []
         for digest in ("a" * 64, "b" * 64):
             response = await client.post(
@@ -172,7 +166,7 @@ async def test_checkpoint_history_mismatch_and_cancelled_operations(
         ).status_code == 204
         assert (
             await client.post(
-                f"/agents/v1/messages/{ids[-1]}/confirm",
+                f"/pct/v1/messages/{ids[-1]}/confirm",
                 headers=worker,
                 json={"status": "done"},
             )
@@ -181,14 +175,14 @@ async def test_checkpoint_history_mismatch_and_cancelled_operations(
     assert (await client.post(path, json={})).is_success
     replacement = (await client.post(profile + "/re-pair")).json()
     assert (await client.get(memory)).json()["schedule"] is None
-    assert (await client.post("/agents/v1/poll", headers=worker)).status_code == 401
+    assert (await client.post("/pct/v1/poll", headers=worker)).status_code == 401
     worker = {"Authorization": f"Bearer {replacement['pairing_key']}"}
     await client.post(
-        "/agents/v1/pair",
+        "/pct/v1/pair",
         headers=worker,
         json={**test_agents.MOCK_DECLARATION, "harness": "other"},
     )
-    assert (await client.post("/agents/v1/poll", headers=worker)).status_code == 204
+    assert (await client.post("/pct/v1/poll", headers=worker)).status_code == 204
     checkpoints = (await client.get(memory)).json()["checkpoints"]
     assert [row["id"] for row in checkpoints] == ids[::-1]
     assert all(
@@ -206,30 +200,30 @@ async def test_checkpoint_history_mismatch_and_cancelled_operations(
         )
     confirmation = {"confirmed_harness": "other"}
     assert (await client.post(path, json=confirmation)).status_code == 409
-    await client.post("/agents/v1/poll", headers=worker)
+    await client.post("/pct/v1/poll", headers=worker)
     assert (await client.post(path, json=confirmation)).status_code == 202
-    [restore] = (await client.post("/agents/v1/poll", headers=worker)).json()
+    [restore] = (await client.post("/pct/v1/poll", headers=worker)).json()
     await client.post(
-        f"/agents/v1/messages/{restore['id']}/confirm",
+        f"/pct/v1/messages/{restore['id']}/confirm",
         headers=worker,
         json={"status": "failed", "reason": "Bucket unavailable"},
     )
     assert (await client.get(memory)).json()["error"] == "bucket_unavailable"
     assert (await client.post(path, json=confirmation)).status_code == 409
     await make_backup_due(engine, agent_id)
-    [attempt] = (await client.post("/agents/v1/poll", headers=worker)).json()
+    [attempt] = (await client.post("/pct/v1/poll", headers=worker)).json()
     await client.post(
-        f"/agents/v1/messages/{attempt['id']}/confirm",
+        f"/pct/v1/messages/{attempt['id']}/confirm",
         headers=worker,
         json={"status": "failed", "reason": "Bucket refused the checkpoint upload"},
     )
     assert (await client.get(memory)).json()["error"] == "backup_failed"
     assert (await client.post(memory + "/backup")).is_success
-    [backup] = (await client.post("/agents/v1/poll", headers=worker)).json()
+    [backup] = (await client.post("/pct/v1/poll", headers=worker)).json()
     assert (await client.put(memory, json={"schedule": None})).is_success
-    assert (await client.post("/agents/v1/poll", headers=worker)).status_code == 204
+    assert (await client.post("/pct/v1/poll", headers=worker)).status_code == 204
     assert (
-        await client.post(f"/agents/v1/memory/{backup['id']}/transfer", headers=worker)
+        await client.post(f"/pct/v1/memory/{backup['id']}/transfer", headers=worker)
     ).status_code == 404
     assert (await client.post(memory + "/backup")).status_code == 409
 
@@ -243,9 +237,7 @@ async def test_repair_during_checkpoint_copy_preserves_queue_access(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     profile, _, worker = memory_agent
-    await client.post(
-        "/agents/v1/pair", headers=worker, json=test_agents.MOCK_DECLARATION
-    )
+    await client.post("/pct/v1/pair", headers=worker, json=test_agents.MOCK_DECLARATION)
     agent_id = UUID(profile.rsplit("/", 1)[1])
     checkpoint_id = uuid4()
     if restore:
@@ -264,7 +256,7 @@ async def test_repair_during_checkpoint_copy_preserves_queue_access(
         ).is_success
     else:
         await make_backup_due(engine, agent_id)
-    [message] = (await client.post("/agents/v1/poll", headers=worker)).json()
+    [message] = (await client.post("/pct/v1/poll", headers=worker)).json()
     copying, finish = asyncio.Event(), Event()
     loop = asyncio.get_running_loop()
 
@@ -275,7 +267,7 @@ async def test_repair_during_checkpoint_copy_preserves_queue_access(
     monkeypatch.setattr(S3Client, "copy_object", copy_object)
     monkeypatch.setattr(S3Client, "delete_object", Mock())
     async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
-        path = f"/agents/v1/memory/{message['id']}"
+        path = f"/pct/v1/memory/{message['id']}"
         transfer = tasks.create_task(
             client.post(path + "/transfer", headers=worker)
             if restore
@@ -287,7 +279,7 @@ async def test_repair_during_checkpoint_copy_preserves_queue_access(
         )
         try:
             await copying.wait()
-            assert (await client.post("/agents/v1/poll", headers=worker)).is_success
+            assert (await client.post("/pct/v1/poll", headers=worker)).is_success
             assert (await client.post(profile + "/re-pair")).is_success
         finally:
             finish.set()
@@ -475,10 +467,10 @@ async def test_scheduled_backup_and_restore_transfer_only_between_client_and_buc
             await client.post(f"{profile}/memory/{checkpoint['id']}/restore", json={})
         ).is_success
         worker = {"Authorization": f"Bearer {key}"}
-        [pending] = (await client.post("/agents/v1/poll", headers=worker)).json()
+        [pending] = (await client.post("/pct/v1/poll", headers=worker)).json()
         grant = (
             await client.post(
-                f"/agents/v1/memory/{pending['id']}/transfer", headers=worker
+                f"/pct/v1/memory/{pending['id']}/transfer", headers=worker
             )
         ).json()["url"]
         new_key = (await client.post(profile + "/re-pair")).json()["pairing_key"]
@@ -528,9 +520,7 @@ async def test_granted_restore_cleanup_does_not_need_the_bucket(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     profile, _, worker = memory_agent
-    await client.post(
-        "/agents/v1/pair", headers=worker, json=test_agents.MOCK_DECLARATION
-    )
+    await client.post("/pct/v1/pair", headers=worker, json=test_agents.MOCK_DECLARATION)
     agent_id = UUID(profile.rsplit("/", 1)[1])
     checkpoint_id = uuid4()
     async with AsyncSession(engine) as session, session.begin():
@@ -546,9 +536,9 @@ async def test_granted_restore_cleanup_does_not_need_the_bucket(
     monkeypatch.setattr(S3Client, "copy_object", Mock())
     restore = f"{profile}/memory/{checkpoint_id}/restore"
     assert (await client.post(restore, json={})).is_success
-    [message] = (await client.post("/agents/v1/poll", headers=worker)).json()
+    [message] = (await client.post("/pct/v1/poll", headers=worker)).json()
     assert (
-        await client.post(f"/agents/v1/memory/{message['id']}/transfer", headers=worker)
+        await client.post(f"/pct/v1/memory/{message['id']}/transfer", headers=worker)
     ).is_success
     monkeypatch.setattr(
         S3Client, "delete_object", Mock(side_effect=OSError("Access denied"))
@@ -556,7 +546,7 @@ async def test_granted_restore_cleanup_does_not_need_the_bucket(
     if action == "confirm":
         assert (
             await client.post(
-                f"/agents/v1/messages/{message['id']}/confirm",
+                f"/pct/v1/messages/{message['id']}/confirm",
                 headers=worker,
                 json={"status": "done"},
             )
@@ -568,7 +558,7 @@ async def test_granted_restore_cleanup_does_not_need_the_bucket(
         assert (await client.delete(profile)).status_code == 204
     else:
         assert (await client.post(f"{profile}/{action}")).is_success
-    assert (await client.post("/agents/v1/poll", headers=worker)).status_code == 401
+    assert (await client.post("/pct/v1/poll", headers=worker)).status_code == 401
     async with AsyncSession(engine) as session:
         agent = await session.get(AgentOrm, agent_id)
         assert agent is None or agent.memory_message_id is None
@@ -582,14 +572,12 @@ async def test_bucket_outage_stays_visible_and_backup_is_retried_soon(
     profile, _, worker = memory_agent
     memory = profile + "/memory"
     agent_id = UUID(profile.rsplit("/", 1)[1])
-    await client.post(
-        "/agents/v1/pair", headers=worker, json=test_agents.MOCK_DECLARATION
-    )
+    await client.post("/pct/v1/pair", headers=worker, json=test_agents.MOCK_DECLARATION)
     assert (await client.put(memory, json={"schedule": "weekly"})).is_success
     await make_backup_due(engine, agent_id)
-    [failed] = (await client.post("/agents/v1/poll", headers=worker)).json()
+    [failed] = (await client.post("/pct/v1/poll", headers=worker)).json()
     await client.post(
-        f"/agents/v1/messages/{failed['id']}/confirm",
+        f"/pct/v1/messages/{failed['id']}/confirm",
         headers=worker,
         json={"status": "failed", "reason": "Bucket unavailable"},
     )
@@ -602,7 +590,7 @@ async def test_bucket_outage_stays_visible_and_backup_is_retried_soon(
     assert (await client.get(memory)).json()["error"] == "bucket_unavailable"
     assert (await client.post(memory + "/backup")).status_code == 409
     await make_backup_due(engine, agent_id)
-    [retry] = (await client.post("/agents/v1/poll", headers=worker)).json()
+    [retry] = (await client.post("/pct/v1/poll", headers=worker)).json()
     state = (await client.get(memory)).json()
     assert (state["pending"], state["error"]) == (True, "bucket_unavailable")
     async with AsyncSession(engine) as session, session.begin():
@@ -616,7 +604,7 @@ async def test_bucket_outage_stays_visible_and_backup_is_retried_soon(
             )
         )
     await client.post(
-        f"/agents/v1/messages/{retry['id']}/confirm",
+        f"/pct/v1/messages/{retry['id']}/confirm",
         headers=worker,
         json={"status": "done"},
     )
@@ -631,9 +619,7 @@ async def test_changing_the_backup_setting_clears_a_bucket_outage(
     profile, _, worker = memory_agent
     memory = profile + "/memory"
     agent_id = UUID(profile.rsplit("/", 1)[1])
-    await client.post(
-        "/agents/v1/pair", headers=worker, json=test_agents.MOCK_DECLARATION
-    )
+    await client.post("/pct/v1/pair", headers=worker, json=test_agents.MOCK_DECLARATION)
     checkpoint_id = uuid4()
     async with AsyncSession(engine) as session, session.begin():
         session.add(
