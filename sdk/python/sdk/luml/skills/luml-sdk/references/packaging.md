@@ -16,7 +16,7 @@ Either way, check the result in a fresh environment
 | CatBoost | `luml.integrations.catboost.save_catboost(estimator, inputs, ...)` | |
 | Custom function | `luml.integrations.function.save_function(predict, inputs=..., ...)` | Explicit `flavor="function"` with `tracker.log_model`. |
 | LangGraph | `luml.integrations.langgraph.save_langgraph(graph, ...)` | `env_vars=["OPENAI_API_KEY"]` declares secrets the deployment must supply. |
-| Pydantic AI | `luml.integrations.pydantic_ai.save_pydantic_ai(agent, ...)` | Import path or factory; injected dependencies require a factory returning `(agent, deps)`. Input `payload` contains `user_prompt` and optional `message_history`; outputs are `result` and reusable `message_history`. Defaults include imported provider packages. Declare secret names with `env_vars`. |
+| Pydantic AI | `luml.integrations.pydantic_ai.save_pydantic_ai(agent, ...)` | Import path or factory; injected dependencies require a factory returning `(agent, deps)`, which runs again for each request (share resources through a `functools.cache` helper). Input `payload` contains `user_prompt` and optional `message_history`; outputs are `result` and reusable `message_history`. Defaults include imported provider packages. Declare secret names with `env_vars` and read them inside the factory; a captured value is rejected. An agent from the script you run is imported at load: keep `luml` imports under `if __name__ == "__main__":`. |
 
 `tracker.log_model(model, inputs=...)` picks the function by the model's module
 and passes the arguments below through.

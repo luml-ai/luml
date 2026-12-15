@@ -1,12 +1,15 @@
+import ast
 import inspect
 import marshal
+import os
 import re
 import tempfile
+import typing
 from collections.abc import Callable
-from functools import partial
+from functools import _lru_cache_wrapper, partial
 from importlib.metadata import requires, version
 from pathlib import Path
-from types import CodeType
+from types import CodeType, FunctionType, ModuleType
 from typing import Any, BinaryIO, Literal
 
 import cloudpickle
@@ -18,6 +21,7 @@ from pydantic_ai.models import infer_model_profile
 
 from luml._constants import FNNX_PRODUCER_NAME
 from luml.artifacts.model import ModelReference
+from luml.integrations.function.packaging import _FunctionPickler
 from luml.integrations.pydantic_ai.packaging._templates.pyfunc import (
     AgentInput,
     PydanticAIFunc,
@@ -29,7 +33,46 @@ from luml.utils.packaging import add_dependencies
 from luml.utils.time import get_epoch
 
 
-class _FactoryPickler(cloudpickle.CloudPickler):
+def _annotation_globals(function: FunctionType) -> dict[str, Any]:
+    # postponed annotations are strings, which cloudpickle does not follow:
+    # keep the types they name so the restored tools can resolve them
+    texts = [
+        value for value in function.__annotations__.values() if isinstance(value, str)
+    ]
+    codes = [function.__code__]
+    while codes:
+        for constant in codes.pop().co_consts:
+            if isinstance(constant, CodeType):
+                codes.append(constant)
+            elif isinstance(constant, str | tuple):
+                texts.extend(
+                    item
+                    for item in (
+                        constant if isinstance(constant, tuple) else (constant,)
+                    )
+                    if isinstance(item, str)
+                )
+    names = set()
+    for text in texts:
+        try:
+            tree = ast.parse(text, mode="eval")
+        except (SyntaxError, ValueError):
+            continue
+        names.update(node.id for node in ast.walk(tree) if isinstance(node, ast.Name))
+    found = {}
+    for name in names:
+        value = function.__globals__.get(name)
+        # only types, never data the module happens to hold
+        if (
+            isinstance(value, type | ModuleType)
+            or typing.get_origin(value) is not None
+            or type(value).__module__ in ("typing", "typing_extensions")
+        ):
+            found[name] = value
+    return found
+
+
+class _FactoryPickler(_FunctionPickler):
     def __init__(self, file: BinaryIO, dependencies: object) -> None:
         super().__init__(file)
         self._dependencies = dependencies
@@ -49,7 +92,10 @@ class _FactoryPickler(cloudpickle.CloudPickler):
         if isinstance(obj, CodeType):
             # code metadata can share interned values with constructed dependencies
             return marshal.loads, (marshal.dumps(obj),)
-        return super().reducer_override(obj)
+        reduced: Any = super().reducer_override(obj)
+        if isinstance(obj, FunctionType) and isinstance(reduced, tuple):
+            reduced[2][1]["__globals__"].update(_annotation_globals(obj))
+        return reduced
 
 
 def save_pydantic_ai(  # noqa: C901
@@ -68,15 +114,18 @@ def save_pydantic_ai(  # noqa: C901
 
     Pass an import path (``module::agent``), an importable Agent instance, or
     a zero-argument factory. Factories are pickled by value. For injected
-    dependencies, the factory must build and return ``(agent, dependencies)``.
+    dependencies, the factory must build and return ``(agent, dependencies)``;
+    it runs again for every request so each gets its own dependencies (cache
+    a helper with ``functools.cache`` for resources requests should share).
     Local tool and output classes travel through ``extra_code_modules``.
 
     Input ``payload`` is ``{"user_prompt": str, "message_history": [...]}``;
     history is optional. Outputs are ``result`` and JSON ``message_history``,
     which can be passed to the next call. The result schema comes from the
     agent's output type; saving makes no model calls. Declare API key names
-    with ``env_vars``. Defaults pin the framework and its imported provider
-    packages; add other tool dependencies with ``extra_dependencies``.
+    with ``env_vars``; a factory that captured one of their values is
+    rejected. Defaults pin the framework and its imported provider packages;
+    add other tool dependencies with ``extra_dependencies``.
     """
     agent_path = agent if isinstance(agent, str) else None
     source = dyn_import(agent) if isinstance(agent, str) else agent
@@ -116,8 +165,12 @@ def save_pydantic_ai(  # noqa: C901
         JSON(name="message_history", content_type="JSON", dtype="ext::history")
     )
     factory_source = factory
-    while isinstance(factory_source, partial):
-        factory_source = factory_source.func
+    while isinstance(factory_source, partial | _lru_cache_wrapper):
+        factory_source = (
+            factory_source.func
+            if isinstance(factory_source, partial)
+            else factory_source.__wrapped__
+        )
     module = inspect.getmodule(factory_source) if factory_source is not None else None
     module_file = getattr(module, "__file__", None)
     if isinstance(restored.model, str) and dependencies in ("default", "all"):
@@ -172,6 +225,15 @@ def save_pydantic_ai(  # noqa: C901
             finally:
                 if register:
                     cloudpickle.unregister_pickle_by_value(module)
+            pickled = factory_path.read_bytes()
+            for name in env_vars or []:
+                value = os.environ.get(name, "")
+                # short values (flags, regions) would match by chance
+                if len(value) >= 8 and value.encode() in pickled:
+                    raise ValueError(
+                        f"The factory must read {name} at run time, "
+                        "not capture its value"
+                    )
             builder.add_file(str(factory_path), target_path="agent_factory.pkl")
         builder.save(path)
     return ModelReference(path)

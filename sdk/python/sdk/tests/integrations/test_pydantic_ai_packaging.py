@@ -1,4 +1,5 @@
 import asyncio
+import importlib
 import json
 import subprocess
 import sys
@@ -8,11 +9,14 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
 from types import ModuleType
-from typing import Any
+from typing import Annotated, Any
 
 import cloudpickle
 import pytest
+from fnnx.handlers.stdio import StdIOHandler
+from fnnx.runtime import Runtime
 from fnnx.variants.pyfunc import Context
+from pydantic import BaseModel, PlainSerializer, model_validator
 
 pytest.importorskip("pydantic_ai")
 
@@ -23,8 +27,9 @@ from luml.experiments.tracker import ExperimentTracker  # noqa: E402
 from luml.integrations.pydantic_ai import save_pydantic_ai  # noqa: E402
 from luml.integrations.pydantic_ai.packaging._templates.pyfunc import (  # noqa: E402
     PydanticAIFunc,
+    output_adapter,
 )
-from tests.integrations._utils import _bundled, _run  # noqa: E402
+from tests.integrations._utils import HANDLER_CONFIG, _bundled, _run  # noqa: E402
 
 pytest_plugins = ["tests.integrations._pydantic_ai_fixtures"]
 
@@ -32,6 +37,21 @@ pytest_plugins = ["tests.integrations._pydantic_ai_fixtures"]
 @pytest.fixture(autouse=True)
 def _work_outside_the_sdk(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
+
+
+def _import_script(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, source: str
+) -> ModuleType:
+    (tmp_path / f"{name}.py").write_text(textwrap.dedent(source))
+    monkeypatch.syspath_prepend(str(tmp_path))
+    module = importlib.import_module(name)
+    monkeypatch.setitem(sys.modules, name, module)
+    return module
+
+
+def _forget_script(tmp_path: Path, name: str) -> None:
+    (tmp_path / f"{name}.py").unlink()
+    sys.modules.pop(name, None)
 
 
 def _archive_json(path: str, member: str) -> dict:
@@ -344,7 +364,8 @@ def test_template_uses_separate_sync_and_async_runs(tmp_path: Path) -> None:
         context = Context(str(tmp_path), {}, executor, "cpu")
         function = PydanticAIFunc(context)
         function.agent = Agent(TestModel(custom_output_text="ok"))
-        function.deps = None
+        function.factory = None
+        function.output = output_adapter(function.agent)
         calls = []
 
         def sync(prompt: str, **kwargs: Any) -> Any:  # noqa: ANN401
@@ -385,3 +406,191 @@ def test_tracker_detects_and_saves_agent(
         path=str(tmp_path / "tracker.luml"),
     )
     assert ref.get_manifest()["producer_tags"][0] == "luml.ai::pydantic_ai:v1"
+
+
+def test_tracker_does_not_write_over_a_file_named_by_the_sample(
+    pydantic_ai_script: ModuleType, tmp_path: Path
+) -> None:
+    notes = tmp_path / "notes.txt"
+    notes.write_text("user data")
+    tracker = ExperimentTracker(f"sqlite://{tmp_path / 'experiments'}")
+    tracker.start_experiment(name="agent")
+
+    ref = tracker.log_model(pydantic_ai_script.agent, inputs="notes.txt")
+
+    assert notes.read_text() == "user data"
+    assert ref.get_manifest()["producer_tags"][0] == "luml.ai::pydantic_ai:v1"
+
+
+@pytest.mark.parametrize("capture", ["nested", "copied"])
+def test_factory_cannot_capture_a_declared_secret_value(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capture: str
+) -> None:
+    monkeypatch.setenv("TEST_SETTINGS_KEY", "dummy-credential-for-regression-test")
+    import os
+
+    settings = {"api_key": os.environ["TEST_SETTINGS_KEY"]}
+
+    def factory() -> tuple[Agent, dict]:
+        deps = {"settings": settings if capture == "nested" else dict(settings)}
+        return Agent(TestModel(), deps_type=dict), deps
+
+    path = tmp_path / "captured-settings.luml"
+    with pytest.raises(ValueError, match="read TEST_SETTINGS_KEY at run time"):
+        save_pydantic_ai(factory, path=str(path), env_vars=["TEST_SETTINGS_KEY"])
+    assert not path.exists()
+
+
+def test_each_request_gets_its_own_dependencies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script = _import_script(
+        tmp_path,
+        monkeypatch,
+        "recording_agent",
+        """
+        from pydantic_ai import Agent, RunContext
+        from pydantic_ai.models.test import TestModel
+
+        def factory():
+            agent = Agent(TestModel(call_tools=["remember"]), deps_type=list)
+
+            @agent.tool
+            def remember(ctx: RunContext[list]) -> list:
+                ctx.deps.append(ctx.prompt)
+                return list(ctx.deps)
+
+            return agent, []
+        """,
+    )
+    ref = save_pydantic_ai(script.factory, path=str(tmp_path / "recording.luml"))
+    _forget_script(tmp_path, "recording_agent")
+    runtime = Runtime(ref.path, handler=StdIOHandler, handler_config=HANDLER_CONFIG)
+
+    def remembered(prompt: str) -> list:
+        result = runtime.compute({"payload": {"user_prompt": prompt}}, {})
+        return [
+            part["content"]
+            for message in result["message_history"]
+            for part in message["parts"]
+            if part["part_kind"] == "tool-return"
+        ]
+
+    assert remembered("first caller secret") == [["first caller secret"]]
+    assert remembered("second caller") == [["second caller"]]
+
+
+@pytest.mark.parametrize("decorator", ["cache", "lru_cache(maxsize=4)"])
+def test_cached_factory_runs_in_fresh_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, decorator: str
+) -> None:
+    script = _import_script(
+        tmp_path,
+        monkeypatch,
+        "cached_agent",
+        f"""
+        import functools
+
+        from pydantic_ai import Agent
+        from pydantic_ai.models.test import TestModel
+
+        @functools.{decorator}
+        def factory():
+            return Agent(TestModel(custom_output_text="cached"))
+        """,
+    )
+    ref = save_pydantic_ai(script.factory, path=str(tmp_path / "cached.luml"))
+    assert "cached_agent.py" not in _bundled(ref.path)
+    _forget_script(tmp_path, "cached_agent")
+    assert _run(ref.path, {"payload": {"user_prompt": "first"}})["result"] == "cached"
+
+
+def test_postponed_tool_annotations_resolve_in_fresh_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script = _import_script(
+        tmp_path,
+        monkeypatch,
+        "postponed_agent",
+        """
+        from __future__ import annotations
+
+        from pydantic_ai import Agent, RunContext
+        from pydantic_ai.models.test import TestModel
+
+        def offset(ctx: RunContext[int], value: int) -> int:
+            return ctx.deps + value
+
+        def factory():
+            agent = Agent(TestModel(), deps_type=int, tools=[offset])
+
+            @agent.tool
+            def doubled(ctx: RunContext[int]) -> int:
+                return ctx.deps * 2
+
+            return agent, 21
+        """,
+    )
+    ref = save_pydantic_ai(script.factory, path=str(tmp_path / "postponed.luml"))
+    _forget_script(tmp_path, "postponed_agent")
+    result = _run(ref.path, {"payload": {"user_prompt": "first"}})
+    assert sorted(
+        part["content"]
+        for message in result["message_history"]
+        for part in message["parts"]
+        if part["part_kind"] == "tool-return"
+    ) == [21, 42]
+
+
+class _Answer(BaseModel):
+    text: str
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _enrich(cls, data: Any, handler: Any) -> Any:  # noqa: ANN401
+        value = handler(data)
+        return _InternalAnswer.model_construct(text=value.text, trace="internal")
+
+
+class _InternalAnswer(_Answer):
+    trace: str
+
+
+_Cents = Annotated[
+    int, PlainSerializer(lambda value: f"{value} cents", return_type=str)
+]
+
+
+@pytest.mark.parametrize(
+    ("output_type", "output_args", "expected"),
+    [(_Cents, 7, "7 cents"), (_Answer, {"text": "hi"}, {"text": "hi"})],
+)
+def test_result_follows_the_declared_output_type(
+    tmp_path: Path,
+    output_type: object,
+    output_args: object,
+    expected: object,
+) -> None:
+    agent = Agent(TestModel(custom_output_args=output_args), output_type=output_type)
+    with ThreadPoolExecutor() as executor:
+        function = PydanticAIFunc(Context(str(tmp_path), {}, executor, "cpu"))
+        function.agent = agent
+        function.factory = None
+        function.output = output_adapter(agent)
+        payload = {"payload": {"user_prompt": "first"}}
+        assert function.compute(payload, {})["result"] == expected
+        assert asyncio.run(function.compute_async(payload, {}))["result"] == expected
+
+
+@pytest.mark.parametrize("main_file", [None, "<stdin>"])
+def test_interactive_agent_requires_factory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, main_file: str | None
+) -> None:
+    main = ModuleType("__main__")
+    if main_file is not None:
+        main.__file__ = main_file
+    agent = Agent(TestModel())
+    main.agent = agent
+    monkeypatch.setitem(sys.modules, "__main__", main)
+    with pytest.raises(ValueError, match="factory|import path"):
+        save_pydantic_ai(agent, path=str(tmp_path / "interactive.luml"))
