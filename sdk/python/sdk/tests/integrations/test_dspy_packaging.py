@@ -14,7 +14,7 @@ from typing import Literal
 
 import pytest
 
-# the framework is an optional dependency of the SDK
+# dspy belongs to its own test job
 pytest.importorskip("dspy")
 import dspy  # noqa: E402
 from fnnx.runtime import Runtime  # noqa: E402

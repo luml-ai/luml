@@ -1424,7 +1424,6 @@ dev = [
     { name = "catboost" },
     { name = "cloudpickle" },
     { name = "datasets" },
-    { name = "dspy" },
     { name = "fnnx" },
     { name = "langchain-core" },
     { name = "langchain-openai" },
@@ -1452,6 +1451,9 @@ dev = [
     { name = "ty" },
     { name = "types-passlib" },
     { name = "xgboost" },
+]
+dspy = [
+    { name = "dspy" },
 ]
 function = [
     { name = "pandas" },
@@ -1484,7 +1486,6 @@ dev = [
     { name = "catboost", specifier = ">=1.2.10" },
     { name = "cloudpickle", specifier = ">=3.1.2" },
     { name = "datasets", specifier = ">=2.14.0,<6.0.0" },
-    { name = "dspy", specifier = ">=3.5.0,<4.0.0" },
     { name = "fnnx", specifier = ">=0.0.11" },
     { name = "langchain-core", specifier = ">=1.2.7" },
     { name = "langchain-openai", specifier = ">=1.1.7" },
@@ -1513,6 +1514,7 @@ dev = [
     { name = "types-passlib", specifier = "==1.7.7.20250408" },
     { name = "xgboost", specifier = ">=3.2.0" },
 ]
+dspy = [{ name = "dspy", specifier = ">=3.5.0,<4.0.0" }]
 function = [
     { name = "pandas", specifier = ">=2.0.0,<3.0.0" },
     { name = "scikit-learn", specifier = ">=1.8.0" },
