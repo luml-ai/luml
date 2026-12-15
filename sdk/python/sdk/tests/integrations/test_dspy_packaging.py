@@ -475,9 +475,12 @@ def test_tracker_sample_inputs_do_not_overwrite_files(
     tracker = ExperimentTracker(f"sqlite://{tmp_path / 'store'}")
     with tracker:
         tracker.start_experiment()
-        with pytest.raises(TypeError):
-            tracker.log_model(dspy_program.program, inputs=str(existing), flavor="dspy")
+        reference = tracker.log_model(
+            dspy_program.program, inputs=str(existing), flavor="dspy"
+        )
     assert existing.read_text() == "keep me"
+    assert Path(reference.path).exists()
+    assert Path(reference.path) != existing
 
 
 def test_typed_demos_are_exported(dspy_program: ModuleType, tmp_path: Path) -> None:
