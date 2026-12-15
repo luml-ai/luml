@@ -23,14 +23,24 @@ gives does not resolve, pass that path to `context` instead.
   `dataset`, `experiment` and `asset`. They classify the output; lumlflow infers
   the rendered kind from the value itself.
 - A `model` output is what "Upload to LUML" packages. Return the fitted model
-  object as is, from sklearn, xgboost, lightgbm, catboost, langgraph or dspy. The
+  object as is, from sklearn, xgboost, lightgbm, catboost or langgraph. The
   `ModelReference` that `ctx.tracker.log_model` returns works too. Packaging
   uses a sample of the model's inputs: sklearn needs one, xgboost and
-  lightgbm use one when there is one, catboost, langgraph and dspy take none. It is
+  lightgbm use one when there is one, catboost and langgraph take none. It is
   taken from the first rows of a dataframe the cell consumes, so consume the
   training frame as an input instead of loading it inside the cell. Anything
   else, such as a dict of weights, numpy arrays, a custom class or metrics, is
   an `asset`. A cell that declares `model` and returns something else fails.
+- A DSPy program is not returned as is: publishing cannot rebuild it from the
+  stored object. Keep the program in a workspace module, optimize it in the
+  cell and package it there while its LM is configured, then return the
+  reference. The cell must also declare an `experiment` output:
+  `qa_program.program = optimizer.compile(qa_program.program, trainset=...)`,
+  then inside `with dspy.context(lm=lm):` call
+  `ctx.tracker.log_model("qa_program::program", flavor="dspy",
+  env_vars=["OPENAI_API_KEY"])` and return it as the `model` output next to
+  `ctx.tracker.record`. A zero-argument factory defined in the cell works in
+  place of the import path.
 - Put imports inside `materialize`, not at the top of the cell file. The
   scaffolded `TYPE_CHECKING` header is the only module-level import a cell
   needs.

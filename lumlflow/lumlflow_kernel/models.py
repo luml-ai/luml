@@ -13,16 +13,20 @@ import tarfile
 from pathlib import Path, PurePath
 from typing import Any
 
-# Mirrors `luml.experiments.tracker._MODULE_PREFIX_TO_FLAVOR`; a test keeps
-# the two equal.
+# Mirrors `luml.experiments.tracker._MODULE_PREFIX_TO_FLAVOR` but for
+# `PREPACKAGED_FLAVORS`; a test keeps the two in step.
 MODULE_PREFIX_TO_FLAVOR: dict[str, str] = {
     "sklearn": "sklearn",
     "xgboost": "xgboost",
     "lightgbm": "lightgbm",
     "catboost": "catboost",
     "langgraph": "langgraph",
-    "dspy": "dspy",
 }
+
+# SDK flavors a run does not package from the returned object itself: an
+# agent is rebuilt from importable code or a factory, so its cell returns the
+# `ModelReference` that `ctx.tracker.log_model` gives for it.
+PREPACKAGED_FLAVORS: frozenset[str] = frozenset({"dspy"})
 
 BUNDLE_SUFFIX = ".luml"
 

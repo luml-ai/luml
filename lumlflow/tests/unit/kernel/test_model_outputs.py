@@ -48,7 +48,7 @@ def test_a_dict_declared_as_a_model_fails_the_run_and_says_what_to_return(
     assert record["error"]["message"] == (
         "`model` is declared as a `model`, but the cell returned a `dict` "
         "(module `builtins`), which LUML cannot package. a `model` output must "
-        "be the fitted model object itself from one of catboost, dspy, langgraph, "
+        "be the fitted model object itself from one of catboost, langgraph, "
         "lightgbm, sklearn, xgboost, returned as is (or the `ModelReference` "
         "that `ctx.tracker.log_model` returns), not a dict of weights, arrays "
         "or a wrapper around it. return the fitted model, or declare the output "
@@ -206,4 +206,9 @@ def test_publishing_a_stored_value_luml_cannot_package_says_to_rerun(
 def test_the_kernels_flavor_table_matches_the_sdks() -> None:
     tracker = pytest.importorskip("luml.experiments.tracker")
 
-    assert models.MODULE_PREFIX_TO_FLAVOR == tracker._MODULE_PREFIX_TO_FLAVOR
+    assert models.MODULE_PREFIX_TO_FLAVOR == {
+        prefix: flavor
+        for prefix, flavor in tracker._MODULE_PREFIX_TO_FLAVOR.items()
+        if flavor not in models.PREPACKAGED_FLAVORS
+    }
+    assert models.PREPACKAGED_FLAVORS <= set(tracker._MODULE_PREFIX_TO_FLAVOR.values())

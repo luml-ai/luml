@@ -62,9 +62,40 @@ Flow finds out how to save and show a value from the value itself. For example, 
 
 ### Model outputs
 
-A `model` output is what *Upload to LUML* packages. It must be the fitted model object itself, returned as is, from sklearn, xgboost, lightgbm, catboost, langgraph or dspy, or the `ModelReference` that `ctx.tracker.log_model` returns. Packaging uses a sample of the model's inputs. sklearn needs the sample. xgboost and lightgbm use it when it is there. catboost, langgraph and dspy do not use it. Flow takes the sample from the first rows of a dataframe the cell consumes, so consume the training frame as an input instead of loading it inside the cell. Anything else, such as a dict of weights, numpy arrays, a custom class or metrics, is an `asset`. A cell that declares `model` and returns something else fails, and the error says what it returned.
+A `model` output is what *Upload to LUML* packages. It must be the fitted model object itself, returned as is, from sklearn, xgboost, lightgbm, catboost or langgraph, or the `ModelReference` that `ctx.tracker.log_model` returns. Packaging uses a sample of the model's inputs. sklearn needs the sample. xgboost and lightgbm use it when it is there. catboost and langgraph do not use it. Flow takes the sample from the first rows of a dataframe the cell consumes, so consume the training frame as an input instead of loading it inside the cell. Anything else, such as a dict of weights, numpy arrays, a custom class or metrics, is an `asset`. A cell that declares `model` and returns something else fails, and the error says what it returned.
 
 Logging a model with `ctx.tracker.log_model` links it to the run's experiment. That is a different thing from returning the model as a `model` output.
+
+A DSPy program is the exception: return the `ModelReference` that `ctx.tracker.log_model` gives for it, not the program. *Upload to LUML* cannot rebuild a program from the stored object. Keep the program in a module of the project, for example `qa_program.py` with `program = dspy.ChainOfThought(QA)`, and package it in the cell while its LM is configured. The LM settings are saved with the program. The API key is not saved: `env_vars` names the variable the deployment must supply.
+
+```python
+# cells/optimize_qa.py
+
+
+class OptimizeQa:
+    """Optimize the QA program and package it for LUML."""
+
+    produces = {"model": "model", "run": "experiment"}
+
+    def materialize(self, ctx):
+        import dspy
+
+        import qa_program
+
+        trainset = [
+            dspy.Example(question="What is 1 + 2?", answer=3).with_inputs("question"),
+        ]
+        with dspy.context(lm=dspy.LM("openai/gpt-4o-mini")):
+            qa_program.program = dspy.LabeledFewShot(k=1).compile(
+                qa_program.program, trainset=trainset
+            )
+            model = ctx.tracker.log_model(
+                "qa_program::program", flavor="dspy", env_vars=["OPENAI_API_KEY"]
+            )
+        return {"model": model, "run": ctx.tracker.record}
+```
+
+A zero-argument function defined in the cell that returns the program works in place of `"qa_program::program"`.
 
 ### Experiment outputs
 
