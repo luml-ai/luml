@@ -37,7 +37,7 @@ jobs:
           cache-dependency-glob: sdk/python/sdk/uv.lock
 
       - name: Install dependencies with uv
-        run: uv sync --frozen --group dev
+        run: uv sync --frozen --group dev --group pydantic-ai
 
       - name: Check formatting
         run: uv run --frozen ruff format --check luml tests
@@ -46,7 +46,7 @@ jobs:
         run: uv run --frozen ruff check luml tests
 
       - name: Type checking
-        run: uv run --frozen --group pydantic-ai ty check
+        run: uv run --frozen ty check
 
       - name: Run unit tests
         run: uv run --frozen pytest tests --ignore=tests/integrations
