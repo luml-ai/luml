@@ -2,6 +2,7 @@
 import contextlib
 import functools
 import importlib
+import inspect
 import os
 import sys
 import uuid
@@ -766,8 +767,13 @@ class ExperimentTracker:
         module_path, func_name = _FLAVOR_REGISTRY[flavor]
         module = importlib.import_module(module_path)
         save_fn = getattr(module, func_name)
-        if inputs is not None:
-            return save_fn(model, inputs, **kwargs)
+        # by keyword, and only to savers that take a sample: positionally it
+        # would land in another saver's `path`
+        parameters = inspect.signature(save_fn).parameters.values()
+        if inputs is not None and any(
+            p.name == "inputs" or p.kind is p.VAR_KEYWORD for p in parameters
+        ):
+            return save_fn(model, inputs=inputs, **kwargs)
         return save_fn(model, **kwargs)
 
     def log_model(
