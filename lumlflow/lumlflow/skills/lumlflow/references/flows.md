@@ -31,8 +31,8 @@ gives does not resolve, pass that path to `context` instead.
   training frame as an input instead of loading it inside the cell. Anything
   else, such as a dict of weights, numpy arrays, a custom class or metrics, is
   an `asset`. A cell that declares `model` and returns something else fails.
-- A DSPy program is not returned as is: publishing cannot rebuild it from the
-  stored object. Keep the program in a workspace module, optimize it in the
+- Some flavors must be packaged in the cell, such as DSPy programs: returned
+  as is, they fail. Keep the program in a workspace module, optimize it in the
   cell and package it there while its LM is configured, then return the
   reference. The cell must also declare an `experiment` output:
   `qa_program.program = optimizer.compile(qa_program.program, trainset=...)`,

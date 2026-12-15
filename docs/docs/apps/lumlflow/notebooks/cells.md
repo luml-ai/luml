@@ -66,7 +66,7 @@ A `model` output is what *Upload to LUML* packages. It must be the fitted model 
 
 Logging a model with `ctx.tracker.log_model` links it to the run's experiment. That is a different thing from returning the model as a `model` output.
 
-A DSPy program is the exception: return the `ModelReference` that `ctx.tracker.log_model` gives for it, not the program. *Upload to LUML* cannot rebuild a program from the stored object. Keep the program in a module of the project, for example `qa_program.py` with `program = dspy.ChainOfThought(QA)`, and package it in the cell while its LM is configured. The LM settings are saved with the program. The API key is not saved: `env_vars` names the variable the deployment must supply.
+Some flavors must be packaged in the cell, such as DSPy programs. LUML rebuilds them from code, so a cell that returns one as is fails. Package the model with `ctx.tracker.log_model` and return the `ModelReference`. `ctx.tracker` needs an `experiment` output. Keep a DSPy program in a module of the project, for example `qa_program.py` with `program = dspy.ChainOfThought(QA)`, and package it in the cell while its LM is configured. The LM settings are saved with the program. The API key is not saved: `env_vars` names the variable the deployment must supply.
 
 ```python
 # cells/optimize_qa.py

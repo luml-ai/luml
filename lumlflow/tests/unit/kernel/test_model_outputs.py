@@ -212,3 +212,29 @@ def test_the_kernels_flavor_table_matches_the_sdks() -> None:
         if flavor not in models.PREPACKAGED_FLAVORS
     }
     assert models.PREPACKAGED_FLAVORS <= set(tracker._MODULE_PREFIX_TO_FLAVOR.values())
+
+
+def test_a_model_of_a_flavor_packaged_in_the_cell_says_how_to_package_it(
+    tmp_path: Path,
+) -> None:
+    kernel, _ = make_kernel(tmp_path)
+
+    record = run(
+        kernel,
+        """
+        def materialize(self, ctx):
+            program = type("Predict", (), {"__module__": "dspy.predict.predict"})()
+            return {"model": program}
+        """,
+        produces={"model": "model"},
+    )
+
+    assert record["state"] == "failed"
+    assert record["error"]["message"] == (
+        "`model` is declared as a `model`, but the cell returned a `Predict` "
+        "(module `dspy.predict.predict`), a `dspy` model, which is a flavor that "
+        "must be packaged in the cell. build it in a function, package it with "
+        '`ctx.tracker.log_model(make_model, flavor="dspy")` (the cell also '
+        "declares an `experiment` output) and return the `ModelReference` "
+        "that call returns"
+    )
