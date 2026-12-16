@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h, type Component } from 'vue'
+import { defineComponent, h, ref, watchEffect, type Component } from 'vue'
 import { outletRegistryKey } from '@/extensions'
 import type { Member, Organization } from '@/lib/api/api.interfaces'
 import { OrganizationRoleEnum } from '@/components/organizations/organization.interfaces'
@@ -146,9 +146,41 @@ describe('DeleteAccountModal', () => {
     await findButton(wrapper, 'Transfer').trigger('click')
     await flushPromises()
 
-    expect(mocks.requestOrganizationOwnership).toHaveBeenCalledWith('shared', 'member-alice')
+    expect(mocks.requestOrganizationOwnership).toHaveBeenCalledWith('shared', 'member-alice', {})
     expect(wrapper.findAll('li')[1].text()).toContain('You remain the owner until it is accepted')
     expect(mocks.getAvailableOrganizations).toHaveBeenCalled()
+  })
+
+  it('waits for an extension and sends its details with the transfer request', async () => {
+    mocks.requestOrganizationOwnership.mockResolvedValue({})
+    const answered = ref(false)
+    const Questions = defineComponent({
+      props: { organizationId: { type: String, required: true } },
+      emits: ['blocked', 'details'],
+      setup: (props, { emit }) => {
+        watchEffect(() => {
+          emit('blocked', !answered.value)
+          emit('details', { note: props.organizationId })
+        })
+        return () => h('p', 'Questions')
+      },
+    })
+    const wrapper = mountModal({ 'ownership-transfer-details': [Questions] })
+    await flushPromises()
+    await findButton(wrapper, 'Transfer ownership').trigger('click')
+    wrapper.findComponent({ name: 'Select' }).vm.$emit('update:modelValue', 'member-alice')
+    await flushPromises()
+
+    expect(findButton(wrapper, 'Transfer').attributes('disabled')).toBeDefined()
+
+    answered.value = true
+    await flushPromises()
+    await findButton(wrapper, 'Transfer').trigger('click')
+    await flushPromises()
+
+    expect(mocks.requestOrganizationOwnership).toHaveBeenCalledWith('shared', 'member-alice', {
+      note: 'shared',
+    })
   })
 
   it('deletes the account after confirmation', async () => {
