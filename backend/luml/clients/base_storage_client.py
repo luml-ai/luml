@@ -30,6 +30,9 @@ class BaseStorageClient(ABC):
         self.use_short_expiry()
         self._create_only = True
 
+    def _lifetime(self, expires: timedelta | None) -> timedelta:
+        return expires if expires is not None else self._url_expire
+
     @staticmethod
     def _calculate_optimal_chunk_size(file_size: int) -> int:
         if file_size <= 1073741824:  # 1gb
@@ -93,7 +96,9 @@ class BaseStorageClient(ABC):
         pass
 
     @abstractmethod
-    async def get_upload_url(self, object_name: str) -> str:
+    async def get_upload_url(
+        self, object_name: str, expires: timedelta | None = None
+    ) -> str:
         pass
 
     @abstractmethod

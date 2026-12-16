@@ -221,6 +221,17 @@ class BucketSecretNotFoundError(ApplicationError):
         super().__init__(message, status.HTTP_404_NOT_FOUND)
 
 
+class ChunkNameTakenError(ApplicationError):
+    name: str
+    confirmed: bool
+
+    def __init__(self, name: str, *, confirmed: bool) -> None:
+        self.name = name
+        self.confirmed = confirmed
+        state = "already confirmed" if confirmed else "requested but not uploaded"
+        super().__init__(f"Chunk '{name}' is {state}", status.HTTP_409_CONFLICT)
+
+
 class CollectionNotFoundError(ApplicationError):
     def __init__(self, message: str = "Collection not found") -> None:
         super().__init__(message, status.HTTP_404_NOT_FOUND)

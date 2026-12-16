@@ -11,11 +11,13 @@ from luml.infra.exceptions import (
     DatabaseConstraintError,
     InsufficientPermissionsError,
     NotFoundError,
+    OrbitError,
     OrbitLevelAgentMembershipError,
     OrbitNotFoundError,
 )
 from luml.models import (
     AgentOrm,
+    BeltOrm,
     CollectionOrm,
     OrbitAgentOrm,
     OrbitMembersOrm,
@@ -259,6 +261,23 @@ class OrbitRepository(RepositoryBase, CrudMixin):
         self, orbit_id: UUID, organization_id: UUID, orbit: OrbitUpdate
     ) -> Orbit | None:
         async with self._get_session() as session:
+            if orbit.bucket_secret_id is not None:
+                current = await session.scalar(
+                    select(OrbitOrm.bucket_secret_id)
+                    .where(
+                        OrbitOrm.id == orbit_id,
+                        OrbitOrm.organization_id == organization_id,
+                    )
+                    .with_for_update()
+                )
+                if current is None:
+                    return None
+                if current != orbit.bucket_secret_id and await session.scalar(
+                    select(BeltOrm.id).where(BeltOrm.orbit_id == orbit_id).limit(1)
+                ):
+                    raise OrbitError(
+                        "Cannot change bucket secret while orbit contains belts"
+                    )
             db_orbit = await self.update_model_where(
                 session,
                 OrbitOrm,
@@ -280,6 +299,10 @@ class OrbitRepository(RepositoryBase, CrudMixin):
             )
             if not db_orbit:
                 return False
+            if await session.scalar(
+                select(BeltOrm.id).where(BeltOrm.orbit_id == orbit_id).limit(1)
+            ):
+                raise OrbitError("Delete all belts before deleting the orbit")
             retired = await retire_agents(session, AgentOrm.orbit_id == orbit_id)
             await session.delete(db_orbit)
             await session.commit()

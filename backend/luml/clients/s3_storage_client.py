@@ -1,3 +1,4 @@
+from datetime import timedelta
 from uuid import UUID
 
 from botocore.auth import S3SigV4QueryAuth
@@ -78,7 +79,12 @@ class S3Client(BaseStorageClient):
     def _write_headers(self) -> dict[str, str]:
         return {"If-None-Match": "*"} if self._create_only else {}
 
-    def _presign_create(self, object_name: str, upload_id: str | None = None) -> str:
+    def _presign_create(
+        self,
+        object_name: str,
+        upload_id: str | None = None,
+        expires: timedelta | None = None,
+    ) -> str:
         # MinIO's presigner signs only Host. The bucket must also require If-None-Match.
         secret = self._secret
         if not secret.access_key or not secret.secret_key:
@@ -103,20 +109,22 @@ class S3Client(BaseStorageClient):
             Credentials(secret.access_key, secret.secret_key, secret.session_token),
             "s3",
             region,
-            expires=int(self._url_expire.total_seconds()),
+            expires=int(self._lifetime(expires).total_seconds()),
         )
         signer.add_auth(request)
         assert request.url is not None
         return request.url
 
-    async def get_upload_url(self, object_name: str) -> str:
+    async def get_upload_url(
+        self, object_name: str, expires: timedelta | None = None
+    ) -> str:
         try:
             if self._create_only:
-                return self._presign_create(object_name)
+                return self._presign_create(object_name, expires=expires)
             return self._client.presigned_put_object(
                 bucket_name=self._bucket_name,
                 object_name=object_name,
-                expires=self._url_expire,
+                expires=self._lifetime(expires),
             )
         except Exception as error:
             raise BucketConnectionError(

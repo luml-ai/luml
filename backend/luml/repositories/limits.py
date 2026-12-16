@@ -18,6 +18,8 @@ from luml.infra.exceptions import (
 from luml.models import (
     AgentOrm,
     ArtifactOrm,
+    BeltOrm,
+    ChartedChunkOrm,
     CollectionOrm,
     LiveSessionOrm,
     OrbitOrm,
@@ -44,6 +46,10 @@ class OrganizationResource(StrEnum):
     MANAGED_RELAY_SESSIONS = "managed_relay_sessions"
     OWN_RELAY_SESSIONS = "own_relay_sessions"
 
+
+BELTS_LIMIT = "belts"
+# Ten times the default artifacts limit: a belt is a building block, not a file.
+BELTS_LIMIT_DEFAULT = 500
 
 type UsageCounter = Callable[[AsyncSession, UUID], Awaitable[int]]
 
@@ -85,7 +91,10 @@ class RegisteredLimit:
 def registered_limits() -> Mapping[str, RegisteredLimit]:
     """Load RegisteredLimit objects from the luml.organization_limits entry points."""
     definitions = {
-        "agents": RegisteredLimit("agents limit per organization", 1, _count_agents)
+        "agents": RegisteredLimit("agents limit per organization", 1, _count_agents),
+        BELTS_LIMIT: RegisteredLimit(
+            "belts limit per organization", BELTS_LIMIT_DEFAULT, _count_belts
+        ),
     }
     for entry in entry_points(group="luml.organization_limits"):
         try:
@@ -117,9 +126,11 @@ async def registered_limit_usage(
 
 
 async def reserve_registered_organization_slot(
-    session: AsyncSession, organization_id: UUID, name: str
+    session: AsyncSession, organization_id: UUID, name: str, *, count: int = 1
 ) -> None:
-    """Check under the organization lock in the transaction that consumes the slot."""
+    """Reserve the whole batch under the organization lock until commit."""
+    if type(count) is not int or count < 1:
+        raise ValueError("Reserve a positive number of slots")
     definition = registered_limits()[name]
     overrides = await session.scalar(
         select(OrganizationOrm.registered_limit_overrides)
@@ -131,7 +142,7 @@ async def reserve_registered_organization_slot(
     usage = await definition.usage(name, session, organization_id, overrides)
     if usage.used is None:
         raise ApplicationError(f"Could not check the limit: {usage.label}", 503)
-    if usage.used >= usage.limit:
+    if usage.used + count > usage.limit:
         raise OrganizationLimitReachedError(
             f"Organization limit reached: {usage.label}"
         )
@@ -142,6 +153,17 @@ async def _count_agents(session: AsyncSession, organization_id: UUID) -> int:
         select(func.count(AgentOrm.id)).where(
             AgentOrm.organization_id == organization_id, AgentOrm.retired_at.is_(None)
         )
+    )
+    return result.scalar_one()
+
+
+async def _count_belts(session: AsyncSession, organization_id: UUID) -> int:
+    result = await session.execute(
+        select(func.count(BeltOrm.id.distinct()) + func.count(ChartedChunkOrm.name))
+        .select_from(BeltOrm)
+        .join(OrbitOrm, BeltOrm.orbit_id == OrbitOrm.id)
+        .outerjoin(ChartedChunkOrm, ChartedChunkOrm.belt_id == BeltOrm.id)
+        .where(OrbitOrm.organization_id == organization_id)
     )
     return result.scalar_one()
 
@@ -220,9 +242,9 @@ def organization_usage_query(
             .correlate(OrganizationOrm)
         )
         return select(
-            in_orbits.scalar_subquery()
-            + in_skills.scalar_subquery()
-            + in_own_skills.scalar_subquery()
+            in_orbits.correlate(OrganizationOrm).scalar_subquery()
+            + in_skills.correlate(OrganizationOrm).scalar_subquery()
+            + in_own_skills.correlate(OrganizationOrm).scalar_subquery()
         )
     if resource is OrganizationResource.ORBITS:
         return select(func.count(OrbitOrm.id)).where(

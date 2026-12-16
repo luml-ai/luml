@@ -23,6 +23,7 @@ from luml.infra.exceptions import (
 from luml.models import (
     AgentOrm,
     ArtifactOrm,
+    BeltOrm,
     OrbitMembersOrm,
     OrbitOrm,
     OrganizationInviteOrm,
@@ -104,6 +105,15 @@ async def _delete_organization_with_skills(
                 ~ArtifactOrm.deployments.any(),
             )
         )
+
+
+async def _organization_has_belts(session: AsyncSession, organization_id: UUID) -> bool:
+    belts = (
+        select(BeltOrm.id)
+        .join(OrbitOrm, OrbitOrm.id == BeltOrm.orbit_id)
+        .where(OrbitOrm.organization_id == organization_id)
+    )
+    return bool(await session.scalar(select(belts.exists())))
 
 
 class UserRepository(RepositoryBase, CrudMixin):
@@ -233,6 +243,11 @@ class UserRepository(RepositoryBase, CrudMixin):
                     is_owner
                     and not any(member.role == OrgRole.OWNER for member in remaining)
                 ):
+                    if await _organization_has_belts(session, organization.id):
+                        raise AccountDeleteError(
+                            f"Delete all belts in {organization.name} "
+                            "before deleting your account"
+                        )
                     deleted_organizations.append(organization.id)
                     released += await gateway_unreached_agents(session, organization.id)
                     await _delete_organization_with_skills(session, organization)
@@ -433,6 +448,10 @@ class UserRepository(RepositoryBase, CrudMixin):
             if members is not None and members > 1:
                 raise OrganizationDeleteError(
                     "Organization has members and cant be deleted"
+                )
+            if await _organization_has_belts(session, organization_id):
+                raise OrganizationDeleteError(
+                    "Delete all belts before deleting the organization"
                 )
 
             released = await gateway_unreached_agents(session, organization_id)
