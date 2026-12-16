@@ -385,6 +385,17 @@ class FlowStore:
             raise FlowError("the anchor's order must be earlier than the next step")
         return _order_text(_exact_midpoint(lower, upper))
 
+    def orders_at_end(self, uids: Sequence[str], *, branch_id: str) -> dict[str, str]:
+        """Keys that place cells new to the lane after all of its cells, in the
+        order of `uids`."""
+        lower = max(self.effective_order(branch_id).values(), default=Decimal(0))
+        upper = max(Decimal(self.next_step), lower + 1)
+        orders: dict[str, str] = {}
+        for uid in uids:
+            lower = _exact_midpoint(lower, upper)
+            orders[uid] = _order_text(lower)
+        return orders
+
     def _order_anchor(
         self, anchor_uid: str, branch_id: str, excluding_uid: str | None
     ) -> tuple[dict[str, Decimal], Decimal]:
