@@ -10,7 +10,7 @@ from fnnx.extras.pydantic_models.manifest import NDJSON
 from luml._constants import FNNX_PRODUCER_NAME
 from luml.artifacts.model import ModelReference
 from luml.integrations.sklearn.packaging._template import SKlearnPyFunc
-from luml.utils.deps import find_dependencies, has_dependency
+from luml.utils.deps import add_local_modules, find_dependencies, has_dependency
 from luml.utils.imports import get_version
 from luml.utils.packaging import (
     TABULAR_MONITORING_TAG,
@@ -144,18 +144,15 @@ def _add_io(
     return frame_inputs
 
 
-def _add_dependencies(  # noqa: C901
+def _add_dependencies(
     builder: PyfuncBuilder,
     dependencies: Literal["default"] | Literal["all"] | list[str],
     extra_dependencies: list[str] | None,
     extra_code_modules: list[str] | Literal["auto"] | None,
     frame_inputs: bool = False,
 ) -> None:
-    if dependencies == "all" or extra_code_modules == "auto":
-        auto_pip_dependencies, auto_local_dependencies = find_dependencies()
-
     if dependencies == "all":
-        dependencies = auto_pip_dependencies
+        dependencies, _ = find_dependencies()
     elif dependencies == "default":
         dependencies = _get_default_deps()
         if frame_inputs:
@@ -163,19 +160,12 @@ def _add_dependencies(  # noqa: C901
             dependencies = dependencies + ["pandas==" + get_version("pandas")]
         builder.add_fnnx_runtime_dependency()
 
-    local_dependencies = []
-    if extra_code_modules == "auto":
-        local_dependencies.extend(auto_local_dependencies)
-    elif isinstance(extra_code_modules, list):
-        local_dependencies.extend(extra_code_modules)
-
     for dep in dependencies:
         builder.add_runtime_dependency(dep)
     if extra_dependencies:
         for dep in extra_dependencies:
             builder.add_runtime_dependency(dep)
-    for module in local_dependencies:
-        builder.add_module(module)
+    add_local_modules(builder, extra_code_modules)
 
 
 def save_sklearn(  # noqa: C901

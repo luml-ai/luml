@@ -84,7 +84,10 @@ model_ref = tracker.log_model(
 - The packaging arguments (`dependencies`, `extra_dependencies`,
   `extra_code_modules`, `manifest_*`) and any extra keyword arguments are passed
   to the flavor's `save_*` function ([packaging.md](packaging.md)).
-- For a custom model, save it yourself and pass the `ModelReference`:
+- A Python function is never detected. Pass `flavor="function"`:
+  `tracker.log_model(predict, flavor="function", inputs=example)`
+  ([packaging.md](packaging.md)).
+- For any other custom model, save it yourself and pass the `ModelReference`:
   `tracker.log_model(save_my_model(...), name="ranker")`.
 - The returned `ModelReference` points at the copy inside the store. Do not
   modify that file: no `link_to_model`, no `add_model_card`. Add cards and

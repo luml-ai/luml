@@ -185,7 +185,7 @@ def save_catboost(
             dependencies,
             extra_dependencies,
             extra_code_modules,
-            framework="catboost",
+            default_packages=["catboost", "numpy", "scipy", "pandas"],
         )
 
         builder.save(path)
