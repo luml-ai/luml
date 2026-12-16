@@ -13,8 +13,8 @@ import tarfile
 from pathlib import Path, PurePath
 from typing import Any
 
-# Mirrors `luml.experiments.tracker._MODULE_PREFIX_TO_FLAVOR`; a test keeps
-# the two equal.
+# Mirrors `luml.experiments.tracker._MODULE_PREFIX_TO_FLAVOR` but for
+# `PREPACKAGED_FLAVORS`; a test keeps the two in step.
 MODULE_PREFIX_TO_FLAVOR: dict[str, str] = {
     "sklearn": "sklearn",
     "xgboost": "xgboost",
@@ -22,6 +22,11 @@ MODULE_PREFIX_TO_FLAVOR: dict[str, str] = {
     "catboost": "catboost",
     "langgraph": "langgraph",
 }
+
+# SDK flavors a run does not package from the returned object itself: an
+# agent is rebuilt from importable code or a factory, so its cell returns the
+# `ModelReference` that `ctx.tracker.log_model` gives for it.
+PREPACKAGED_FLAVORS: frozenset[str] = frozenset({"pydantic_ai"})
 
 BUNDLE_SUFFIX = ".luml"
 
@@ -61,6 +66,17 @@ def unpackageable(subject: str, value: Any) -> str:
     but the cell returned".
     """
     kind = type(value)
+    for flavor in sorted(PREPACKAGED_FLAVORS):
+        # each of these flavors is also the module prefix its objects live under
+        if (kind.__module__ or "").startswith(flavor):
+            return (
+                f"{subject} a `{kind.__qualname__}` (module `{kind.__module__}`), "
+                f"a `{flavor}` model, which is a flavor that must be packaged in "
+                "the cell. build it in a function, package it with "
+                f'`ctx.tracker.log_model(make_model, flavor="{flavor}")` (the cell '
+                "also declares an `experiment` output) and return the "
+                "`ModelReference` that call returns"
+            )
     libraries = ", ".join(sorted(MODULE_PREFIX_TO_FLAVOR))
     return (
         f"{subject} a `{kind.__qualname__}` (module `{kind.__module__}`), which "
