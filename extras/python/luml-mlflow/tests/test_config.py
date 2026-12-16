@@ -18,6 +18,7 @@ def test_db_file_path_resolves_to_its_directory(tmp_path: Path) -> None:
 
 def test_home_is_expanded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
 
     settings = Settings(LUML_BACKEND_STORE_URI="~/.luml/experiments")
 
