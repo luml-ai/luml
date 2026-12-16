@@ -81,7 +81,11 @@ class SupportAgent:
         from pydantic_ai import Agent
 
         def make_agent():
-            return Agent("openai:gpt-4o-mini", instructions="Answer briefly.")
+            return Agent(
+                "openai:gpt-4o-mini",
+                instructions="Answer briefly.",
+                defer_model_check=True,  # the key is read when the agent runs
+            )
 
         model = ctx.tracker.log_model(
             make_agent, flavor="pydantic_ai", env_vars=["OPENAI_API_KEY"]
