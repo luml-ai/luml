@@ -66,6 +66,66 @@ A `model` output is what *Upload to LUML* packages. It must be the fitted model 
 
 Logging a model with `ctx.tracker.log_model` links it to the run's experiment. That is a different thing from returning the model as a `model` output.
 
+Some flavors must be packaged in the cell, such as Pydantic AI agents and DSPy programs. LUML rebuilds them from code, so a cell that returns one as is fails. Build the model in a function, package it with `ctx.tracker.log_model` and return the `ModelReference`. `ctx.tracker` needs an `experiment` output:
+
+```python
+# cells/support_agent.py
+
+
+class SupportAgent:
+    """Package the support agent."""
+
+    produces = {"model": "model", "run": "experiment"}
+
+    def materialize(self, ctx):
+        from pydantic_ai import Agent
+
+        def make_agent():
+            return Agent(
+                "openai:gpt-4o-mini",
+                instructions="Answer briefly.",
+                defer_model_check=True,  # the key is read when the agent runs
+            )
+
+        model = ctx.tracker.log_model(
+            make_agent, flavor="pydantic_ai", env_vars=["OPENAI_API_KEY"]
+        )
+        return {"model": model, "run": ctx.tracker.record}
+```
+
+An agent defined in a module of the project can be passed as it is, or as `"module::agent"`.
+
+DSPy programs are packaged in the cell the same way. Keep a DSPy program in a module of the project, for example `qa_program.py` with `program = dspy.ChainOfThought(QA)`, and package it in the cell while its LM is configured. The LM settings are saved with the program. The API key is not saved: `env_vars` names the variable the deployment must supply.
+
+```python
+# cells/optimize_qa.py
+
+
+class OptimizeQa:
+    """Optimize the QA program and package it for LUML."""
+
+    produces = {"model": "model", "run": "experiment"}
+
+    def materialize(self, ctx):
+        import dspy
+
+        import qa_program
+
+        trainset = [
+            dspy.Example(question="What is 1 + 2?", answer=3).with_inputs("question"),
+        ]
+        with dspy.context(lm=dspy.LM("openai/gpt-4o-mini")):
+            qa_program.program = dspy.LabeledFewShot(k=1).compile(
+                qa_program.program, trainset=trainset
+            )
+            model = ctx.tracker.log_model(
+                "qa_program::program", flavor="dspy", env_vars=["OPENAI_API_KEY"]
+            )
+        return {"model": model, "run": ctx.tracker.record}
+```
+
+A zero-argument function defined in the cell that returns the program works in place of `"qa_program::program"`.
+
 ### Experiment outputs
 
 An `experiment` output must be `ctx.tracker.record`. `ctx.tracker` writes to the Experiments tracker. Use it to log params, metrics, models, evals, traces and files. The notebook keeps a link to the experiment, and the experiment itself lives only in the tracker. Use **Open in Experiments** in the cell menu to open it.

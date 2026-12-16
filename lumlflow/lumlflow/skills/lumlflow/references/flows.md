@@ -35,6 +35,23 @@ gives does not resolve, pass that path to `context` instead.
   return that `ModelReference`. Anything
   else, such as a dict of weights, numpy arrays, a custom class or metrics, is
   an `asset`. A cell that declares `model` and returns something else fails.
+- Some flavors must be packaged in the cell, such as Pydantic AI agents and
+  DSPy programs: returned as is, they fail. Build the model in a function inside
+  `materialize`, call `ctx.tracker.log_model(make_agent, flavor="pydantic_ai")`
+  (add `env_vars=["OPENAI_API_KEY"]` for provider keys, and build the agent
+  with `defer_model_check=True` so the key is needed only when it runs) and
+  return that `ModelReference` as the `model`, with `ctx.tracker.record` as an
+  `experiment` output. A project-module agent can be passed as is or as
+  `"module::agent"`.
+- A DSPy program is packaged in the cell the same way. Keep the program in a
+  workspace module, optimize it in the cell and package it there while its LM
+  is configured, then return the reference:
+  `qa_program.program = optimizer.compile(qa_program.program, trainset=...)`,
+  then inside `with dspy.context(lm=lm):` call
+  `ctx.tracker.log_model("qa_program::program", flavor="dspy",
+  env_vars=["OPENAI_API_KEY"])` and return it as the `model` output next to
+  `ctx.tracker.record`. A zero-argument factory defined in the cell works in
+  place of the import path.
 - Put imports inside `materialize`, not at the top of the cell file. The
   scaffolded `TYPE_CHECKING` header is the only module-level import a cell
   needs.

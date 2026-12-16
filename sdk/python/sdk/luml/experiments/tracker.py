@@ -2,6 +2,7 @@
 import contextlib
 import functools
 import importlib
+import inspect
 import os
 import sys
 import uuid
@@ -54,6 +55,8 @@ _FLAVOR_REGISTRY: dict[str, tuple[str, str]] = {
     "lightgbm": ("luml.integrations.lightgbm.packaging", "save_lightgbm"),
     "catboost": ("luml.integrations.catboost.packaging", "save_catboost"),
     "langgraph": ("luml.integrations.langgraph.packaging", "save_langgraph"),
+    "pydantic_ai": ("luml.integrations.pydantic_ai.packaging", "save_pydantic_ai"),
+    "dspy": ("luml.integrations.dspy.packaging", "save_dspy"),
 }
 
 _MODULE_PREFIX_TO_FLAVOR: dict[str, str] = {
@@ -63,6 +66,8 @@ _MODULE_PREFIX_TO_FLAVOR: dict[str, str] = {
     "lightgbm": "lightgbm",
     "catboost": "catboost",
     "langgraph": "langgraph",
+    "pydantic_ai": "pydantic_ai",
+    "dspy": "dspy",
 }
 
 
@@ -766,8 +771,13 @@ class ExperimentTracker:
         module_path, func_name = _FLAVOR_REGISTRY[flavor]
         module = importlib.import_module(module_path)
         save_fn = getattr(module, func_name)
-        if inputs is not None:
-            return save_fn(model, inputs, **kwargs)
+        # by keyword, and only to savers that take a sample: positionally it
+        # would land in another saver's `path`
+        parameters = inspect.signature(save_fn).parameters.values()
+        if inputs is not None and any(
+            p.name == "inputs" or p.kind is p.VAR_KEYWORD for p in parameters
+        ):
+            return save_fn(model, inputs=inputs, **kwargs)
         return save_fn(model, **kwargs)
 
     def log_model(
@@ -805,11 +815,13 @@ class ExperimentTracker:
             flavor (str | None): Serialization flavor (e.g. ``"sklearn"``,
                 ``"xgboost"``). Auto-detected from the model's module if not
                 provided. Supported flavors: sklearn, xgboost, lightgbm, catboost,
-                langgraph, function. A Python function is never auto-detected:
-                pass ``flavor="function"``.
+                torch, langgraph, pydantic_ai, dspy, function. A Python function is
+                never auto-detected: pass ``flavor="function"``.
             inputs (Any): Sample input data used for model signature inference.
-                Required by ``sklearn``, optional for ``xgboost`` and ``lightgbm``,
-                and not used by ``catboost`` or ``langgraph``.
+                Required by ``sklearn`` and ``torch``, optional for ``xgboost`` and
+                ``lightgbm``,
+                and not used by ``catboost``, ``langgraph``, ``pydantic_ai`` or
+                ``dspy``.
             experiment_id (str | None): Experiment ID. Uses current experiment if
                 not specified.
             dependencies (Literal["default", "all"] | list[str]): Dependency capture
