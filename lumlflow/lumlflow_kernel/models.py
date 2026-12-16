@@ -21,12 +21,12 @@ MODULE_PREFIX_TO_FLAVOR: dict[str, str] = {
     "lightgbm": "lightgbm",
     "catboost": "catboost",
     "langgraph": "langgraph",
+    "torch": "torch",
 }
 
 # SDK flavors a run does not package from the returned object itself: an
 # agent or program is rebuilt from importable code or a factory, so its cell
-# returns the
-# `ModelReference` that `ctx.tracker.log_model` gives for it.
+# returns the `ModelReference` that `ctx.tracker.log_model` gives for it.
 PREPACKAGED_FLAVORS: frozenset[str] = frozenset({"dspy", "pydantic_ai"})
 
 BUNDLE_SUFFIX = ".luml"

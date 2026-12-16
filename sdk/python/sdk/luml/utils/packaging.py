@@ -284,7 +284,10 @@ def add_dependencies(
                 )
             builder.add_runtime_dependency(dep)
         else:
-            builder.add_runtime_dependency(dep)
+            # local wheel tags are unavailable from the default package index
+            builder.add_runtime_dependency(
+                re.sub(r"(==\s*[^;\s,+]+)\+[^;\s,]+", r"\1", dep)
+            )
 
     add_local_modules(builder, extra_code_modules, exclude=exclude_modules)
 

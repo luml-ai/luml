@@ -303,3 +303,13 @@ class TestLocalityGuards:
         monkeypatch.setitem(sys.modules, "compiled_ext", module)
 
         assert find_local_modules() == ["helpers.py"]
+
+
+@pytest.mark.parametrize("version", ["2.15.0+cpu", "2.15.0+cu132", "2.15.0"])
+def test_detected_dependency_uses_public_version(version: str) -> None:
+    from luml.utils.deps import Dependency
+
+    dependency = Dependency("torch", version, 'sys_platform == "linux"')
+    assert (
+        dependency.to_requirement_string() == 'torch==2.15.0; sys_platform == "linux"'
+    )

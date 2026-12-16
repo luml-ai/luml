@@ -467,3 +467,37 @@ def test_symlinked_root_warns(mode: str, local_project: LocalProject) -> None:
         f"artifact: {local_project.root / 'linked'}"
     ]
     assert Path(caught[0].filename) == Path(__file__)
+
+
+@pytest.mark.parametrize(
+    ("package", "version", "public"),
+    [
+        ("torch", "2.15.0+cpu", "2.15.0"),
+        ("torchvision", "0.21.0+cu124", "0.21.0"),
+        ("torchaudio", "2.6.0+cu124", "2.6.0"),
+        ("numpy", "2.0.0", "2.0.0"),
+    ],
+)
+def test_dependency_pins_use_public_versions(
+    package: str, version: str, public: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    builder = Mock()
+    monkeypatch.setattr("luml.utils.packaging.get_version", lambda name: version)
+    add_dependencies(builder, "default", None, None, [package])
+    builder.add_runtime_dependency.assert_called_once_with(f"{package}=={public}")
+
+
+def test_explicit_and_extra_pins_use_public_versions() -> None:
+    builder = Mock()
+    add_dependencies(
+        builder,
+        ['torch==2.15.0+cpu; sys_platform == "linux"'],
+        ["torchvision==0.21.0+cu124", "torchaudio==2.6.0+cu124"],
+        None,
+        [],
+    )
+    assert [call.args[0] for call in builder.add_runtime_dependency.call_args_list] == [
+        'torch==2.15.0; sys_platform == "linux"',
+        "torchvision==0.21.0",
+        "torchaudio==2.6.0",
+    ]
