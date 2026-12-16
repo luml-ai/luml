@@ -15,7 +15,7 @@ def upgrade() -> None:
         sa.Column(
             "orbit_id",
             postgresql.UUID(as_uuid=True),
-            sa.ForeignKey("orbits.id", ondelete="CASCADE"),
+            sa.ForeignKey("orbits.id", ondelete="RESTRICT"),
             nullable=False,
         ),
         sa.Column(

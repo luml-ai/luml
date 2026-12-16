@@ -22,6 +22,7 @@ from luml.models import BeltOrm, ChartedChunkOrm
 from luml.repositories.bucket_secrets import BucketSecretRepository
 from luml.repositories.orbits import OrbitRepository
 from luml.repositories.platform_admin import PlatformAdminRepository
+from luml.repositories.users import UserRepository
 from luml.schemas.belts import Belt, BeltKind, CreatedBelt
 from luml.schemas.bucket_secrets import BucketSecretUpdate, S3BucketSecretCreate
 from luml.schemas.orbit import OrbitUpdate
@@ -744,6 +745,41 @@ async def test_s3_belts_require_local_signing_information(
     )
     with pytest.raises(BucketConnectionError, match="sign"):
         await handler.create_belt(data.orbit.id)
+
+
+@pytest.mark.parametrize("parent", ["orbit", "organization", "account"])
+async def test_parent_deletion_waits_for_confirmed_belt_deletion(
+    handler: BeltHandler, seeded_orbit: OrbitFixtureData, clock: Mock, parent: str
+) -> None:
+    data = seeded_orbit
+    orbit_id = data.orbit.id
+    org_id = data.organization.id
+    orbits = OrbitRepository(data.engine)
+    users = UserRepository(data.engine)
+
+    async def delete_parent() -> None:
+        if parent == "orbit":
+            assert await orbits.delete_orbit(orbit_id, org_id)
+        elif parent == "organization":
+            assert await users.delete_organization(org_id)
+        else:
+            await users.delete_user(data.user.id)
+
+    outer = (await handler.create_belt(orbit_id)).belt
+    inner = (await handler.create_belt(orbit_id, outer.id)).belt
+    with pytest.raises(ApplicationError, match="belt") as refused:
+        await delete_parent()
+    assert refused.value.status_code == 409
+
+    clock.now.return_value += timedelta(hours=1)
+    indexes = await handler.request_delete_urls(orbit_id, outer.id)
+    assert {item.belt_id for item in indexes} == {outer.id, inner.id}
+    with pytest.raises(ApplicationError, match="belt"):
+        await delete_parent()
+
+    await handler.confirm_delete(orbit_id, outer.id)
+    await delete_parent()
+    assert await orbits.get_orbit_by_id(orbit_id) is None
 
 
 async def test_orbit_keeps_its_bucket_until_the_last_belt_is_gone(

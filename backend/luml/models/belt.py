@@ -26,7 +26,7 @@ class BeltOrm(TimestampMixin, Base):
     )
     orbit_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("orbits.id", ondelete="CASCADE"),
+        ForeignKey("orbits.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
     )

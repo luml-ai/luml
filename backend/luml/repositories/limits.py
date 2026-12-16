@@ -239,9 +239,9 @@ def organization_usage_query(
             .where(AgentOrm.organization_id == organization_id)
         )
         return select(
-            in_orbits.scalar_subquery()
-            + in_skills.scalar_subquery()
-            + in_own_skills.scalar_subquery()
+            in_orbits.correlate(OrganizationOrm).scalar_subquery()
+            + in_skills.correlate(OrganizationOrm).scalar_subquery()
+            + in_own_skills.correlate(OrganizationOrm).scalar_subquery()
         )
     if resource is OrganizationResource.ORBITS:
         return select(func.count(OrbitOrm.id)).where(

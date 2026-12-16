@@ -299,6 +299,10 @@ class OrbitRepository(RepositoryBase, CrudMixin):
             )
             if not db_orbit:
                 return False
+            if await session.scalar(
+                select(BeltOrm.id).where(BeltOrm.orbit_id == orbit_id).limit(1)
+            ):
+                raise OrbitError("Delete all belts before deleting the orbit")
             retired = await retire_agents(session, AgentOrm.orbit_id == orbit_id)
             await session.delete(db_orbit)
             await session.commit()
