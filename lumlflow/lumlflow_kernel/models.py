@@ -21,6 +21,7 @@ MODULE_PREFIX_TO_FLAVOR: dict[str, str] = {
     "lightgbm": "lightgbm",
     "catboost": "catboost",
     "langgraph": "langgraph",
+    "torch": "torch",
 }
 
 BUNDLE_SUFFIX = ".luml"
