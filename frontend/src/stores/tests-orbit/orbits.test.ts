@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { useOrbitsStore } from '@/stores/orbits'
+import { useOrganizationStore } from '@/stores/organization'
 import { api } from '@/lib/api'
 import type {
   Orbit,
@@ -10,6 +11,7 @@ import type {
   AddMemberToOrbitPayload,
   OrbitMember,
   IGetUserResponse,
+  OrganizationDetails,
 } from '@/lib/api/api.interfaces'
 import { OrbitRoleEnum } from '@/components/orbits/orbits.interfaces'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
@@ -167,6 +169,27 @@ describe('OrbitsStore', () => {
       expect(store.orbitsList).toEqual(initialOrbits)
       expect(store.orbitsList).toHaveLength(1)
     })
+
+    it('counts the new orbit in the organization totals', async () => {
+      const organizationStore = useOrganizationStore()
+      const existing = createMockOrbit('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaa0001')
+      organizationStore.organizationDetails = {
+        orbits: [existing],
+        total_orbits: 1,
+      } as OrganizationDetails
+      const newOrbit = createMockOrbit('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaa0002')
+      mockApi.createOrbit.mockResolvedValueOnce(newOrbit)
+
+      await store.createOrbit(ORG_ID, {
+        name: 'New Orbit',
+        bucket_secret_id: '42',
+        members: [],
+        notify: false,
+      })
+
+      expect(organizationStore.organizationDetails?.orbits).toEqual([existing, newOrbit])
+      expect(organizationStore.organizationDetails?.total_orbits).toBe(2)
+    })
   })
 
   describe('4 - updateOrbit', () => {
@@ -246,6 +269,21 @@ describe('OrbitsStore', () => {
       expect(
         store.orbitsList.find((o) => o.id === 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaa0002'),
       ).toBeUndefined()
+    })
+
+    it('takes the deleted orbit out of the organization totals', async () => {
+      const organizationStore = useOrganizationStore()
+      const kept = createMockOrbit('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaa0001')
+      organizationStore.organizationDetails = {
+        orbits: [kept, createMockOrbit('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaa0002')],
+        total_orbits: 3,
+      } as OrganizationDetails
+      mockApi.deleteOrbit.mockResolvedValueOnce({ detail: 'success' })
+
+      await store.deleteOrbit(ORG_ID, 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaa0002')
+
+      expect(organizationStore.organizationDetails?.orbits).toEqual([kept])
+      expect(organizationStore.organizationDetails?.total_orbits).toBe(2)
     })
 
     it('resets current orbit when deleting the active one', async () => {

@@ -32,7 +32,8 @@
         />
         <Button
           class="add-button"
-          :disabled="loading || !searchModel.length"
+          :disabled="loading || !searchModel.length || !!organizationsStore.readOnlyReason"
+          v-tooltip.top="organizationsStore.readOnlyReason"
           :loading="loading"
           @click="addUsers"
           >Add members</Button

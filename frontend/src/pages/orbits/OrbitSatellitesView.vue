@@ -8,6 +8,8 @@
     <d-button
       v-if="canCreateSatellite"
       label="Add satellite"
+      :disabled="!!organizationStore.readOnlyReason"
+      v-tooltip.top="organizationStore.readOnlyReason"
       @click="satellitesStore.showCreator()"
     >
       <template #icon>
@@ -26,6 +28,8 @@
         v-if="canCreateSatellite && !satellitesStore.satellitesList.length"
         title="Add new Satellite"
         text="Connect external compute resources as satellites."
+        :disabled="!!organizationStore.readOnlyReason"
+        v-tooltip.top="organizationStore.readOnlyReason"
         @add="satellitesStore.showCreator()"
       />
       <template v-else>
@@ -59,6 +63,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useSatellitesStore } from '@/stores/satellites'
 import { useOrbitsStore } from '@/stores/orbits'
+import { useOrganizationStore } from '@/stores/organization'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import { useAuthStore } from '@/stores/auth'
 import { Skeleton, useToast } from 'primevue'
@@ -73,6 +78,7 @@ import { getErrorMessage } from '@/helpers/helpers'
 const route = useRoute()
 const authStore = useAuthStore()
 const orbitsStore = useOrbitsStore()
+const organizationStore = useOrganizationStore()
 const canCreateSatellite = computed(
   () =>
     authStore.isAuth &&

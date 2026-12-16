@@ -24,6 +24,7 @@ import type {
   OrganizationDetails,
   Member,
   OwnershipTransfer,
+  OwnershipTransferDetails,
   UpdateMemberPayload,
   BaseDetailResponse,
   CreateInvitePayload,
@@ -264,10 +265,14 @@ export class ApiClass {
     return responseData
   }
 
-  public async requestOrganizationOwnership(organizationId: string, memberId: string) {
+  public async requestOrganizationOwnership(
+    organizationId: string,
+    memberId: string,
+    details: OwnershipTransferDetails = {},
+  ) {
     const { data: responseData } = await this.api.post<OwnershipTransfer>(
       `/v1/organizations/${organizationId}/ownership-transfers`,
-      { member_id: memberId },
+      { ...details, member_id: memberId },
     )
     return responseData
   }

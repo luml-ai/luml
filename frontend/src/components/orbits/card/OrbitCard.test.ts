@@ -25,6 +25,7 @@ const mockData: Orbit = {
   },
 }
 
+vi.mock('@/stores/organization', () => ({ useOrganizationStore: () => ({ readOnlyReason: null }) }))
 vi.mock('@/components/ui/UiId.vue', () => ({
   default: {
     name: 'UiId',

@@ -1,12 +1,15 @@
 import asyncio
 import html
 import threading
+from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 from unittest.mock import Mock
+from uuid import uuid7
 
 import pytest
 from fastapi import BackgroundTasks
-from luml.handlers.emails import EmailHandler
+from luml.handlers.emails import EmailHandler, TransferRequestNotes
+from luml.schemas.organization import OwnershipTransfer
 
 EmailCase = tuple[str, tuple[str | None, ...], str, tuple[str, ...]]
 
@@ -217,3 +220,78 @@ async def test_missing_names_read_naturally(
     assert sentence in body["text/plain"]
     assert "Hello," in body["text/html"]
     assert "Hello ," not in body["text/plain"]
+
+
+def _transfer_request() -> OwnershipTransfer:
+    return OwnershipTransfer(
+        id=uuid7(),
+        organization_id=uuid7(),
+        organization_name="Acme",
+        sender_id=uuid7(),
+        sender_email="owner@example.com",
+        recipient_id=uuid7(),
+        recipient_email="member@example.com",
+        status="pending",
+        created_at=datetime.now(UTC),
+        expires_at=datetime.now(UTC) + timedelta(days=7),
+    )
+
+
+@pytest.fixture
+def transfer_notes(monkeypatch: pytest.MonkeyPatch) -> list[TransferRequestNotes]:
+    notes: list[TransferRequestNotes] = []
+    monkeypatch.setattr(EmailHandler, "transfer_request_notes", notes)
+    return notes
+
+
+async def _send_transfer_request(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    handler = EmailHandler()
+    client = Mock()
+    monkeypatch.setattr(handler, "_email_client", client)
+    await handler.send_ownership_transfer_email(_transfer_request(), result=False)
+    return contents(client.send.call_args.args[0].get())
+
+
+async def test_transfer_request_without_notes_is_unchanged(
+    monkeypatch: pytest.MonkeyPatch, transfer_notes: list[TransferRequestNotes]
+) -> None:
+    body = await _send_transfer_request(monkeypatch)
+
+    assert (
+        "the current owner becomes an admin.\n\nNothing changes until you accept."
+        in body["text/plain"]
+    )
+
+
+async def test_transfer_request_shows_notes(
+    monkeypatch: pytest.MonkeyPatch, transfer_notes: list[TransferRequestNotes]
+) -> None:
+    async def notes(request: OwnershipTransfer) -> list[str]:
+        return [f"Prepare a card for {request.organization_name}.", "Have <b>it</b>."]
+
+    transfer_notes.append(notes)
+
+    body = await _send_transfer_request(monkeypatch)
+
+    assert (
+        "becomes an admin.\n\nPrepare a card for Acme.\n\nHave <b>it</b>.\n\n"
+        "Nothing changes until you accept." in body["text/plain"]
+    )
+    assert "Prepare a card for Acme.</p>" in body["text/html"]
+    assert "Have &lt;b&gt;it&lt;/b&gt;." in body["text/html"]
+
+
+async def test_failing_note_source_is_skipped(
+    monkeypatch: pytest.MonkeyPatch, transfer_notes: list[TransferRequestNotes]
+) -> None:
+    async def broken(request: OwnershipTransfer) -> list[str]:
+        raise RuntimeError("down")
+
+    async def notes(request: OwnershipTransfer) -> list[str]:
+        return ["Prepare a card."]
+
+    transfer_notes.extend([broken, notes])
+
+    body = await _send_transfer_request(monkeypatch)
+
+    assert "Prepare a card." in body["text/plain"]
