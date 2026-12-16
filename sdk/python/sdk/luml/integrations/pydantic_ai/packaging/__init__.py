@@ -62,9 +62,10 @@ def _annotation_globals(function: FunctionType) -> dict[str, Any]:
     found = {}
     for name in names:
         value = function.__globals__.get(name)
-        # only types, never data the module happens to hold
+        # types and annotation helpers such as `Field`, never data values
         if (
             isinstance(value, type | ModuleType)
+            or inspect.isroutine(value)
             or typing.get_origin(value) is not None
             or type(value).__module__ in ("typing", "typing_extensions")
         ):
@@ -76,8 +77,12 @@ class _FactoryPickler(_FunctionPickler):
     def __init__(self, file: BinaryIO, dependencies: object) -> None:
         super().__init__(file)
         self._dependencies = dependencies
+        # strings the factory captured as data; code literals travel marshalled
+        self.captured: set[str] = set()
 
     def persistent_id(self, obj: object) -> None:
+        if isinstance(obj, str):
+            self.captured.add(obj)
         if self._dependencies is not None and obj is self._dependencies:
             raise ValueError(
                 "The factory must construct injected dependencies inside the artifact, "
@@ -114,9 +119,11 @@ def save_pydantic_ai(  # noqa: C901
 
     Pass an import path (``module::agent``), an importable Agent instance, or
     a zero-argument factory. Factories are pickled by value. For injected
-    dependencies, the factory must build and return ``(agent, dependencies)``;
-    it runs again for every request so each gets its own dependencies (cache
-    a helper with ``functools.cache`` for resources requests should share).
+    dependencies, the factory must build and return ``(agent, dependencies)``.
+    A factory runs again for every request (off the event loop for async
+    calls), so each request gets its own agent and dependencies; keep it
+    cheap and cache a helper with ``functools.cache`` for expensive resources
+    requests should share. A cached factory may return only an agent.
     Local tool and output classes travel through ``extra_code_modules``.
 
     Input ``payload`` is ``{"user_prompt": str, "message_history": [...]}``;
@@ -166,6 +173,15 @@ def save_pydantic_ai(  # noqa: C901
     )
     factory_source = factory
     while isinstance(factory_source, partial | _lru_cache_wrapper):
+        if (
+            isinstance(factory_source, _lru_cache_wrapper)
+            and injected_dependencies is not None
+        ):
+            raise ValueError(
+                "Do not cache a factory that returns (agent, dependencies): every "
+                "request needs its own dependencies. Cache a helper that builds "
+                "the shared resource instead"
+            )
         factory_source = (
             factory_source.func
             if isinstance(factory_source, partial)
@@ -221,15 +237,19 @@ def save_pydantic_ai(  # noqa: C901
                     cloudpickle.register_pickle_by_value(module)
                 factory_path = Path(directory) / "agent_factory.pkl"
                 with factory_path.open("wb") as file:
-                    _FactoryPickler(file, injected_dependencies).dump(factory)
+                    pickler = _FactoryPickler(file, injected_dependencies)
+                    pickler.dump(factory)
             finally:
                 if register:
                     cloudpickle.unregister_pickle_by_value(module)
             pickled = factory_path.read_bytes()
             for name in env_vars or []:
                 value = os.environ.get(name, "")
-                # short values (flags, regions) would match by chance
-                if len(value) >= 8 and value.encode() in pickled:
+                # a captured value of any length, or a long one anywhere (short
+                # ones would match code and pickle bytes by chance)
+                if (value and value in pickler.captured) or (
+                    len(value) >= 8 and value.encode() in pickled
+                ):
                     raise ValueError(
                         f"The factory must read {name} at run time, "
                         "not capture its value"

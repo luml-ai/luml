@@ -5,6 +5,7 @@ from collections.abc import Callable
 from functools import reduce
 from typing import Any
 
+from fnnx.utils import to_thread
 from fnnx.variants.pyfunc import PyFunc
 from pydantic import BaseModel, TypeAdapter
 from pydantic_ai import Agent
@@ -40,51 +41,53 @@ def output_adapter(agent: Agent[Any, Any]) -> TypeAdapter:
 class PydanticAIFunc(PyFunc):
     def warmup(self) -> None:
         agent_path = self.fnnx_context.get_value("agent_path")
-        factory: Callable[[], Any] | None = None
+        self.factory: Callable[[], Any] | None = None
         if agent_path:
             module_name, object_name = agent_path.split("::", 1)
             value = getattr(importlib.import_module(module_name), object_name)
+            self.agent, _ = unpack_agent(value, factory=False)
+            self.output = output_adapter(self.agent)
         else:
             import cloudpickle
 
             with open(
                 self.fnnx_context.get_filepath("agent_factory.pkl"), "rb"
             ) as file:
-                factory = cloudpickle.load(file)
-            value = factory()
-        self.agent, deps = unpack_agent(value, factory=factory is not None)
-        # dependencies are rebuilt for every request, so state a tool keeps in
-        # them never reaches another caller
-        self.factory = factory if deps is not None else None
-        self.output = output_adapter(self.agent)
+                self.factory = cloudpickle.load(file)
+            # fail at load rather than on the first request
+            self._build()
 
-    def _deps(self) -> Any:  # noqa: ANN401
+    def _build(self) -> tuple[Agent, Any, TypeAdapter]:
+        # each request gets its own agent, dependencies and adapter from one
+        # factory call, so nothing a tool keeps reaches another caller
         if self.factory is None:
-            return None
-        return unpack_agent(self.factory(), factory=True)[1]
+            return self.agent, None, self.output
+        agent, deps = unpack_agent(self.factory(), factory=True)
+        return agent, deps, output_adapter(agent)
 
-    def _response(self, result: Any) -> dict:  # noqa: ANN401
+    def _response(self, result: Any, output: TypeAdapter) -> dict:  # noqa: ANN401
         return {
-            "result": self.output.dump_python(
-                result.output, mode="json", by_alias=True
-            ),
+            "result": output.dump_python(result.output, mode="json", by_alias=True),
             "message_history": json.loads(result.all_messages_json()),
         }
 
     def compute(self, inputs: dict, dynamic_attributes: dict) -> dict:
         payload = AgentInput.model_validate(inputs["payload"])
-        result = self.agent.run_sync(
+        agent, deps, output = self._build()
+        result = agent.run_sync(
             payload.user_prompt,
             message_history=payload.message_history,
-            deps=self._deps(),
+            deps=deps,
         )
-        return self._response(result)
+        return self._response(result, output)
 
     async def compute_async(self, inputs: dict, dynamic_attributes: dict) -> dict:
         payload = AgentInput.model_validate(inputs["payload"])
-        result = await self.agent.run(
+        # the factory is synchronous: keep it off the server's event loop
+        agent, deps, output = await to_thread(self.fnnx_context.executor, self._build)
+        result = await agent.run(
             payload.user_prompt,
             message_history=payload.message_history,
-            deps=self._deps(),
+            deps=deps,
         )
-        return self._response(result)
+        return self._response(result, output)

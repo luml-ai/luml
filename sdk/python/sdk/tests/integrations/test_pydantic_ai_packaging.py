@@ -1,10 +1,12 @@
 import asyncio
-import importlib
+import functools
+import importlib.util
 import json
 import subprocess
 import sys
 import tarfile
 import textwrap
+import time
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
@@ -42,10 +44,16 @@ def _work_outside_the_sdk(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
 def _import_script(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, source: str
 ) -> ModuleType:
-    (tmp_path / f"{name}.py").write_text(textwrap.dedent(source))
+    path = tmp_path / f"{name}.py"
+    path.write_text(textwrap.dedent(source))
     monkeypatch.syspath_prepend(str(tmp_path))
-    module = importlib.import_module(name)
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    # registered before it runs, so teardown removes it instead of restoring it
     monkeypatch.setitem(sys.modules, name, module)
+    spec.loader.exec_module(module)
     return module
 
 
@@ -480,14 +488,21 @@ def test_each_request_gets_its_own_dependencies(
     assert remembered("second caller") == [["second caller"]]
 
 
-@pytest.mark.parametrize("decorator", ["cache", "lru_cache(maxsize=4)"])
+@pytest.mark.parametrize(
+    ("name", "decorator", "maxsize"),
+    [("cached_agent", "cache", None), ("bounded_agent", "lru_cache(maxsize=4)", 4)],
+)
 def test_cached_factory_runs_in_fresh_environment(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, decorator: str
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    decorator: str,
+    maxsize: int | None,
 ) -> None:
     script = _import_script(
         tmp_path,
         monkeypatch,
-        "cached_agent",
+        name,
         f"""
         import functools
 
@@ -499,9 +514,10 @@ def test_cached_factory_runs_in_fresh_environment(
             return Agent(TestModel(custom_output_text="cached"))
         """,
     )
+    assert script.factory.cache_parameters()["maxsize"] == maxsize
     ref = save_pydantic_ai(script.factory, path=str(tmp_path / "cached.luml"))
-    assert "cached_agent.py" not in _bundled(ref.path)
-    _forget_script(tmp_path, "cached_agent")
+    assert f"{name}.py" not in _bundled(ref.path)
+    _forget_script(tmp_path, name)
     assert _run(ref.path, {"payload": {"user_prompt": "first"}})["result"] == "cached"
 
 
@@ -515,6 +531,9 @@ def test_postponed_tool_annotations_resolve_in_fresh_environment(
         """
         from __future__ import annotations
 
+        from typing import Annotated
+
+        from pydantic import Field
         from pydantic_ai import Agent, RunContext
         from pydantic_ai.models.test import TestModel
 
@@ -528,6 +547,12 @@ def test_postponed_tool_annotations_resolve_in_fresh_environment(
             def doubled(ctx: RunContext[int]) -> int:
                 return ctx.deps * 2
 
+            @agent.tool
+            def scaled(
+                ctx: RunContext[int], factor: Annotated[int, Field(ge=1)]
+            ) -> int:
+                return ctx.deps * factor
+
             return agent, 21
         """,
     )
@@ -539,7 +564,7 @@ def test_postponed_tool_annotations_resolve_in_fresh_environment(
         for message in result["message_history"]
         for part in message["parts"]
         if part["part_kind"] == "tool-return"
-    ) == [21, 42]
+    ) == [21, 21, 42]
 
 
 class _Answer(BaseModel):
@@ -594,3 +619,119 @@ def test_interactive_agent_requires_factory(
     monkeypatch.setitem(sys.modules, "__main__", main)
     with pytest.raises(ValueError, match="factory|import path"):
         save_pydantic_ai(agent, path=str(tmp_path / "interactive.luml"))
+
+
+def test_each_request_uses_one_factory_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script = _import_script(
+        tmp_path,
+        monkeypatch,
+        "closure_agent",
+        """
+        import functools
+        import uuid
+
+        from pydantic_ai import Agent, RunContext
+        from pydantic_ai.models.test import TestModel
+
+        @functools.cache
+        def session() -> str:
+            return uuid.uuid4().hex
+
+        def factory():
+            seen = []
+            agent = Agent(TestModel(call_tools=["remember"]), deps_type=list)
+
+            @agent.tool
+            def remember(ctx: RunContext[list], note: str) -> list:
+                assert ctx.deps is seen
+                seen.append(note)
+                return [len(seen), session()]
+
+            return agent, seen
+        """,
+    )
+    ref = save_pydantic_ai(script.factory, path=str(tmp_path / "closure.luml"))
+    _forget_script(tmp_path, "closure_agent")
+    runtime = Runtime(ref.path, handler=StdIOHandler, handler_config=HANDLER_CONFIG)
+
+    def remembered(result: dict) -> list:
+        return [
+            part["content"]
+            for message in result["message_history"]
+            for part in message["parts"]
+            if part["part_kind"] == "tool-return" and part["tool_name"] == "remember"
+        ]
+
+    payload = {"payload": {"user_prompt": "first"}}
+    first = remembered(runtime.compute(payload, {}))
+    second = remembered(runtime.compute(payload, {}))
+    third = remembered(asyncio.run(runtime.compute_async(payload, {})))
+    assert [first[0][0], second[0][0], third[0][0]] == [1, 1, 1]
+    # the cached helper is the one thing requests share
+    assert first[0][1] == second[0][1] == third[0][1]
+
+
+def test_cached_factory_returning_dependencies_is_rejected(tmp_path: Path) -> None:
+    @functools.cache
+    def factory() -> tuple[Agent, list]:
+        return Agent(TestModel(), deps_type=list), []
+
+    path = tmp_path / "cached-pair.luml"
+    with pytest.raises(ValueError, match="Cache a helper"):
+        save_pydantic_ai(factory, path=str(path))
+    with pytest.raises(ValueError, match="Cache a helper"):
+        save_pydantic_ai(partial(factory), path=str(path))
+    assert not path.exists()
+
+
+def test_async_requests_build_the_agent_off_the_event_loop(tmp_path: Path) -> None:
+    async def fetch_text() -> str:
+        return "configured"
+
+    def uses_asyncio_run() -> tuple[Agent, dict]:
+        text = asyncio.run(fetch_text())
+        return Agent(TestModel(custom_output_text=text), deps_type=dict), {}
+
+    def slow() -> tuple[Agent, dict]:
+        time.sleep(0.5)
+        return Agent(TestModel(custom_output_text="slow"), deps_type=dict), {}
+
+    payload = {"payload": {"user_prompt": "first"}}
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        function = PydanticAIFunc(Context(str(tmp_path), {}, executor, "cpu"))
+        function.factory = uses_asyncio_run
+        assert asyncio.run(function.compute_async(payload, {}))["result"] == (
+            "configured"
+        )
+        assert function.compute(payload, {})["result"] == "configured"
+
+        function.factory = slow
+
+        async def concurrently() -> float:
+            started = time.perf_counter()
+            results = await asyncio.gather(
+                *(function.compute_async(payload, {}) for _ in range(3))
+            )
+            assert [result["result"] for result in results] == ["slow"] * 3
+            return time.perf_counter() - started
+
+        assert asyncio.run(concurrently()) < 1.2
+
+
+def test_factory_cannot_capture_a_short_declared_value(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TEST_TENANT", "acme42")
+    import os
+
+    tenant = os.environ["TEST_TENANT"]
+
+    def factory() -> Agent:
+        return Agent(TestModel(custom_output_text=tenant))
+
+    path = tmp_path / "short.luml"
+    with pytest.raises(ValueError, match="read TEST_TENANT at run time"):
+        save_pydantic_ai(factory, path=str(path), env_vars=["TEST_TENANT"])
+    assert not path.exists()
