@@ -3,7 +3,7 @@ import inspect
 import json
 import shutil
 import tempfile
-from collections.abc import Callable, Coroutine, Mapping
+from collections.abc import Callable, Coroutine, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from functools import _lru_cache_wrapper, lru_cache, partial
@@ -12,7 +12,6 @@ from typing import Any, Literal
 
 import cloudpickle
 import numpy as np
-from fnnx.extras.builder import PyfuncBuilder
 from fnnx.extras.pydantic_models.manifest import JSON, NDJSON, Var
 from fnnx.variants.pyfunc import Context, PyFunc
 from pydantic import BaseModel
@@ -21,7 +20,7 @@ from luml._constants import FNNX_PRODUCER_NAME
 from luml.artifacts.model import ModelReference
 from luml.integrations.function.packaging._templates.pyfunc import FunctionFunc
 from luml.utils.imports import get_version
-from luml.utils.packaging import add_dependencies
+from luml.utils.packaging import Dependency, PyfuncBuilder, add_dependencies
 from luml.utils.time import get_epoch
 
 try:
@@ -196,8 +195,8 @@ def save_function(  # noqa: C901
     artifacts: Mapping[str, str] | None = None,
     env_vars: list[str] | None = None,
     kind: Literal["tabular", "llm"] | None = None,
-    dependencies: Literal["default", "all"] | list[str] = "default",
-    extra_dependencies: list[str] | None = None,
+    dependencies: Literal["default", "all"] | Sequence[str | Dependency] = "default",
+    extra_dependencies: Sequence[str | Dependency] | None = None,
     extra_code_modules: list[str] | Literal["auto"] | None = "auto",
     manifest_model_name: str | None = None,
     manifest_model_version: str | None = None,

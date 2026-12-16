@@ -1,6 +1,9 @@
 import os
+import sys
 import tempfile
 from collections.abc import Callable, Sequence
+from functools import partial
+from pathlib import Path
 from typing import Any, Literal, cast
 from warnings import warn
 
@@ -9,8 +12,12 @@ from fnnx.extras.pydantic_models.manifest import (
     JSON,
     Var,
 )
+from langgraph.channels import BinaryOperatorAggregate
+from langgraph.graph import add_messages
+from langgraph.graph.state import CompiledStateGraph
 from langgraph.pregel import Pregel
 from pydantic import BaseModel, create_model
+from typing_extensions import is_typeddict
 
 from luml._constants import FNNX_PRODUCER_NAME
 from luml.artifacts.model import ModelReference
@@ -37,7 +44,7 @@ class _InterruptSchema(BaseModel):
     value: Any | None = None
 
 
-def _build_schemas(graph: Pregel) -> tuple[type[BaseModel], type[BaseModel]]:
+def _build_schemas(graph: Pregel) -> tuple[dict, type[BaseModel]]:
     input_fields = {
         "graph_input": (graph.get_input_schema() | None, None),
         "command": (_CommandSchema | None, None),
@@ -59,7 +66,48 @@ def _build_schemas(graph: Pregel) -> tuple[type[BaseModel], type[BaseModel]]:
         interrupts=(Sequence[_InterruptSchema] | None, None),
     )
 
-    return input_schema, output_schema
+    input_jsonschema = input_schema.model_json_schema()
+    if isinstance(graph, CompiledStateGraph):
+        graph_schema = input_jsonschema["properties"]["graph_input"]["anyOf"][0]
+        while "$ref" in graph_schema:
+            graph_schema = input_jsonschema["$defs"][
+                graph_schema["$ref"].removeprefix("#/$defs/")
+            ]
+        if graph.builder.input_schema is graph.builder.state_schema and is_typeddict(
+            graph.builder.state_schema
+        ):
+            # state updates may omit keys populated by the graph
+            graph_schema.pop("required", None)
+        configured_reducer = add_messages()  # ty: ignore[missing-argument]
+        for name, channel in graph.channels.items():
+            if not isinstance(channel, BinaryOperatorAggregate):
+                continue
+            reducer = (
+                channel.operator.func
+                if isinstance(channel.operator, partial)
+                else channel.operator
+            )
+            if reducer is not add_messages and reducer is not getattr(
+                configured_reducer, "func", None
+            ):
+                continue
+            # the message reducer validates and converts all native message forms
+            if name == "__root__" and "properties" not in graph_schema:
+                graph_schema.clear()
+            elif name in graph_schema.get("properties", {}):
+                graph_schema["properties"][name] = {}
+
+    return input_jsonschema, output_schema
+
+
+def _schema_model(schema: dict) -> type[BaseModel]:
+    # fnnx builders before 0.0.12 accept only a model class, not a schema dict
+    class InputModel(BaseModel):
+        @classmethod
+        def model_json_schema(cls, *args: Any, **kwargs: Any) -> dict:  # noqa: ANN401
+            return schema
+
+    return InputModel
 
 
 def _secret(name: str) -> Var:
@@ -71,6 +119,8 @@ def _add_dependencies(
     dependencies: Literal["default"] | Literal["all"] | list[str],
     extra_dependencies: list[str] | None,
     extra_code_modules: list[str] | Literal["auto"] | None,
+    *,
+    include_main: bool = False,
 ) -> None:
     if isinstance(dependencies, list):
         pip_dependencies = dependencies
@@ -89,13 +139,12 @@ def _add_dependencies(
 
     for dep in pip_dependencies:
         builder.add_runtime_dependency(dep)
-    # a graph object is imported again at load by `module::name`, even from the script
-    add_local_modules(builder, extra_code_modules, include_main=True)
+    add_local_modules(builder, extra_code_modules, include_main=include_main)
 
 
 def _add_io(builder: PyfuncBuilder, graph: Pregel) -> None:
     input_schema, output_schema = _build_schemas(graph)
-    builder.define_dtype("ext::input", input_schema)
+    builder.define_dtype("ext::input", _schema_model(input_schema))
     builder.define_dtype("ext::output", output_schema)
     builder.add_input(JSON(name="payload", content_type="JSON", dtype="ext::input"))
     builder.add_output(
@@ -133,12 +182,15 @@ def save_langgraph(  # noqa: C901
             or import path string.
         path: Output file path. Auto-generated if not provided.
         dependencies: Dependency management strategy:
-            - "default": Auto-detect dependencies
-            - "all": Include all detected dependencies
+            - "default" or "all": Include dependencies of loaded packages
             - list: Custom dependency list
         extra_dependencies: Additional pip packages to include.
         extra_code_modules: Local code modules to bundle.
-            - "auto": Auto-detect local dependencies (default)
+            - "auto": Auto-detect loaded local modules (default). The calling
+              script is included only when a graph instance is restored from it.
+              In that case, protect packaging code with an
+              ``if __name__ == "__main__":`` guard, because the script is imported
+              at runtime. Factories defined in the script are serialized by value.
             - list: Specific modules to include
             - None: Don't include local modules
         env_vars: List of environment variable names to mark as runtime secrets.
@@ -233,7 +285,16 @@ def save_langgraph(  # noqa: C901
         builder.add_file(callable_path, target_path="graph_creator_callable.pkl")
 
     _add_io(builder, graph)
-    _add_dependencies(builder, dependencies, extra_dependencies, extra_code_modules)
+    graph_module = graph_path.split("::", 1)[0] if not graph_creator_callable else None
+    main_file = getattr(sys.modules.get("__main__"), "__file__", None)
+    include_main = bool(main_file and graph_module == Path(main_file).stem)
+    _add_dependencies(
+        builder,
+        dependencies,
+        extra_dependencies,
+        extra_code_modules,
+        include_main=include_main,
+    )
 
     if env_vars is not None:
         for var_name in env_vars:

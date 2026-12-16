@@ -58,6 +58,9 @@ packages = ["luml"]
 
 
 [dependency-groups]
+torch = [
+    "torch>=2.5.1",
+]
 function = [
     "pandas>=2.0.0,<3.0.0",
     "scikit-learn>=1.8.0",
@@ -93,6 +96,12 @@ dev = [
     "scipy-stubs>=1.17.1.4",
     "luml-relay[luml]>=0.1.1,<0.2.0",
     "luml-api>=0.6.0,<0.7.0",
+]
+pydantic-ai = [
+    "pydantic-ai-slim[openai]>=1.107.12,<2.0.0",
+]
+dspy = [
+    "dspy>=3.5.0,<4.0.0",
 ]
 
 [tool.uv.sources]
@@ -156,3 +165,14 @@ include = ["luml"]
 
 [tool.ty.terminal]
 error-on-warning = true
+
+# optional framework imports are checked with the framework installed in its CI job
+[[tool.ty.overrides]]
+include = [
+    "luml/integrations/torch/**",
+    "luml/integrations/pydantic_ai/**",
+    "luml/integrations/dspy/**",
+]
+
+[tool.ty.overrides.rules]
+import-not-found = "ignore"

@@ -14,8 +14,11 @@ Either way, check the result in a fresh environment
 | XGBoost | `luml.integrations.xgboost.save_xgboost(estimator, inputs, ...)` | sklearn-API estimators go through `save_sklearn`. |
 | LightGBM | `luml.integrations.lightgbm.save_lightgbm(estimator, inputs, ...)` | Same. |
 | CatBoost | `luml.integrations.catboost.save_catboost(estimator, inputs, ...)` | |
+| PyTorch | `luml.integrations.torch.save_torch(model, inputs, ...)` | Module by default; `format="exported"` requires eval mode and a dynamic batch. CPU and CUDA inference. |
 | Custom function | `luml.integrations.function.save_function(predict, inputs=..., ...)` | Explicit `flavor="function"` with `tracker.log_model`. |
+| DSPy | `luml.integrations.dspy.save_dspy(program, path=..., ...)` | Typed signature required. Accepts an import path or factory. Configure the LM before saving; use `env_vars` for runtime secrets. A program defined in the calling script imports that script at runtime: put the packaging code under `if __name__ == "__main__":`. |
 | LangGraph | `luml.integrations.langgraph.save_langgraph(graph, ...)` | `env_vars=["OPENAI_API_KEY"]` declares secrets the deployment must supply. |
+| Pydantic AI | `luml.integrations.pydantic_ai.save_pydantic_ai(agent, ...)` | Import path or factory; injected dependencies require a factory returning `(agent, deps)`, which runs again for each request, so tools never share state across callers: keep it cheap, share expensive resources through a `functools.cache` helper, and do not cache the factory itself. History continuation is unaffected. Input `payload` contains `user_prompt` and optional `message_history`; outputs are `result` and reusable `message_history`. Defaults include imported provider packages. Declare secret names with `env_vars` and read them inside the factory; a captured value is rejected. An agent from the script you run is imported at load: keep `luml` imports under `if __name__ == "__main__":`. |
 
 `tracker.log_model(model, inputs=...)` picks the function by the model's module
 and passes the arguments below through.
@@ -49,8 +52,8 @@ and passes the arguments below through.
   name that in a list.
 - `extra_code_modules=None` or `[]`: bundle nothing. A local class that is not
   bundled is the most common reason an artifact fails elsewhere.
-- The default is `"auto"` for `save_function` and `save_langgraph`, and `None`
-  for the other functions. Through `tracker.log_model`, `None` keeps the
+- The default is `"auto"` for `save_function`, `save_torch`, `save_langgraph`, `save_pydantic_ai` and `save_dspy`,
+  and `None` for the other functions. Through `tracker.log_model`, `None` keeps the
   function's default; pass `[]` to bundle nothing.
 
 ## Custom models (save_function)
@@ -163,9 +166,142 @@ A `PyFunc` subclass can also be passed to `save_function`. It keeps its own
 `warmup` and `compute` methods, and its whole source file is copied. Keep that
 file small and free of import-time side effects.
 
+## GPU packaging
+
+The host chooses the device; the artifact never records the training device.
+One artifact must load on CPU and CUDA, whether it was saved on CPU or CUDA.
+Save weights with the framework's own saver and map them to the host device at
+load time. Never move or change the caller's model while saving. Run save-time
+checks on a copy loaded from the written file. Ship the CUDA load path in the
+first version of a template, even while the platform runs models on CPU only:
+templates travel inside each artifact, so updating the SDK cannot repair a
+previously saved template.
+
+### Dependencies and accelerator tags
+
+`save_function` accepts strings and `Dependency` objects in both `dependencies`
+and `extra_dependencies`. The shared builder supports the same objects:
+
+```python
+from luml.utils.packaging import (
+    Dependency,
+    PyfuncBuilder,
+    accelerator_tags,
+    cuda_build_name,
+    strip_local_version,
+)
+
+version = strip_local_version("2.15.0+cu132")  # "2.15.0"
+build = cuda_build_name("13.2")  # "cu132"
+dependencies = [
+    Dependency(
+        f"torch=={version}",
+        accelerators=["cpu"],
+        extra_pip_args="--index-url https://download.pytorch.org/whl/cpu",
+    ),
+    Dependency(
+        f"torch=={version}",
+        accelerators=["cuda"],
+        extra_pip_args=f"--index-url https://download.pytorch.org/whl/{build}",
+    ),
+]
+```
+
+This illustrates dependency declarations; choose a version and runtime for which
+the framework publishes wheels. Each entry is written as an fnnx `PipDependency`
+with `condition.accelerator` and `extra_pip_args`. Only `"cpu"` and `"cuda"` are
+accepted in `accelerators`. `None` or an empty list applies to both. The temporary
+`luml.utils.packaging.PyfuncBuilder` subclass supplies these fields until the fnnx
+builder supports them. Existing framework save functions keep their current
+dependency declarations; use `save_function` or this shared builder for explicit
+accelerator conditions.
+
+Pin public package versions: strip local tags such as `+cpu` and `+cu132` from
+all pinned packages. CUDA libraries come from the framework's pip wheels; the
+host supplies the driver. Do not list `nvidia-*` packages by hand or add CUDA
+as a conda build dependency. One artifact declares at most one CUDA build.
+
+Add the result of `accelerator_tags(cuda_runtime)` to manifest producer tags
+(`manifest_extra_producer_tags` for `save_function`). The helper always returns
+`luml.ai::accelerator_cpu:v1`. With `"12.2"` it also returns
+`luml.ai::accelerator_cuda12:v1` and `luml.ai::cuda_runtime_12_2:v1`; with `"13.2"`
+it returns the corresponding CUDA 13 and 13.2 tags. `None` declares CPU only.
+Artifacts with no accelerator tags are treated as CPU only by the platform for
+now. The major tag is a coarse filter, and the exact runtime tag is looked up
+in the platform's known-tag table. The accelerator passed to a model remains
+`"cuda"`; neither the runtime version nor a device index is part of it.
+
+For host matching, the same or a higher CUDA version is offered, with the lowest
+matching option preselected. A lower minor in the same major is offered with a
+warning; a lower major is hidden. An unknown exact runtime tag falls back to
+the major tag.
+
+### Device resolution in templates
+
+Resolve the device once in `warmup` from `self.fnnx_context`. Templates cannot
+import luml because the whole template file travels inside the artifact. Copy
+this short function into the template; this PyTorch example imports `torch` in
+that file:
+
+```python
+import torch
+
+
+def resolve_device(context):
+    accelerator = context.accelerator
+    device = getattr(accelerator, "accelerator", accelerator)
+    if not isinstance(device, str) or device.lower() not in ("cpu", "cuda"):
+        raise ValueError("accelerator must be cpu or cuda")
+    device = device.lower()
+    if device == "cuda" and not torch.cuda.is_available():
+        raise RuntimeError("CUDA was requested but is unavailable in this environment")
+    return device
+```
+
+Both context shapes must work: at save time `context.accelerator` is the string
+`"cpu"` or `"cuda"`; current fnnx runtimes give a `DeviceMap` object whose
+`.accelerator` attribute is that string. For example:
+
+```python
+from types import SimpleNamespace
+
+resolve_device(SimpleNamespace(accelerator="cpu"))
+resolve_device(SimpleNamespace(accelerator=SimpleNamespace(accelerator="cpu")))
+```
+
+Return exactly lower-case `"cpu"` or `"cuda"`. Reject `"gpu"`, `"auto"`, `"mps"`
+and `"cuda:0"` (and every other index): dependency conditions match accelerator
+names exactly. `"cuda"` means the first visible GPU. Device configuration does
+not supply an index to the template. Check availability before loading weights
+and report an unavailable CUDA environment clearly; never silently use CPU.
+Use each framework's equivalent availability check in other templates.
+
+Inputs and outputs cross the model boundary as numpy arrays on CPU. Run in
+inference mode. Serialize compute calls or batch them: one GPU, one worker.
+
+Run the CPU path end to end in CI. Mark GPU tests and skip them without a GPU;
+before merging a framework integration, run all four save/load combinations on
+a GPU host: CPU to CPU, CPU to CUDA, CUDA to CPU, CUDA to CUDA. Install the GPU
+build of the pinned version for CUDA runs. Check that `env.json` contains both
+accelerator entries when the integration declares separate builds.
+
+The fresh-environment check defaults to CPU. To select CUDA dependencies and
+run with CUDA, use:
+
+```bash
+python verify_artifact.py model.luml inputs.json --accelerator cuda
+```
+
+It filters accelerator, operating-system and platform conditions. Dependencies
+that share `extra_pip_args` are installed together in their own step with those
+options, so an index option such as `--index-url` serves only its dependencies;
+the rest come from the default index, and a later step never replaces a package
+installed from its own index. A `--hash` option stays on its dependency's line.
+A CUDA run needs an available GPU environment.
+
 ## Advanced custom models (PyfuncBuilder)
 
-Use a custom `PyFunc` for any model without a `save_*` function: PyTorch, a
+Use a custom `PyFunc` for any model without a `save_*` function: a
 statistical model, an ensemble, an LLM chain, a rules engine.
 
 How it works:
@@ -182,7 +318,7 @@ How it works:
   `add_runtime_dependency("package==version")`, including numpy, which array
   inputs need. `add_fnnx_runtime_dependency()` adds fnnx itself.
 - Conda packages the environment needs before pip runs (system libraries,
-  compilers, CUDA) go in `add_build_dependency("package")`.
+  compilers) go in `add_build_dependency("package")`.
 - Local helper modules go in `add_module("helpers.py")`: the path of a module
   file or a package folder.
 

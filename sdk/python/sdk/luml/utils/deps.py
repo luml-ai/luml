@@ -19,7 +19,7 @@ class Dependency(NamedTuple):
     marker: str | None = None
 
     def to_requirement_string(self) -> str:
-        req = f"{self.name}=={self.version}"
+        req = f"{self.name}=={self.version.split('+', 1)[0]}"
         if self.marker:
             req += f"; {self.marker}"
         return req
