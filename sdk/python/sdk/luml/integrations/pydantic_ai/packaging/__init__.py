@@ -62,10 +62,15 @@ def _annotation_globals(function: FunctionType) -> dict[str, Any]:
     found = {}
     for name in names:
         value = function.__globals__.get(name)
-        # types and annotation helpers such as `Field`, never data values
+        # types and annotation helpers such as `Field`, never data values:
+        # no closures and no methods bound to an object
         if (
             isinstance(value, type | ModuleType)
-            or inspect.isroutine(value)
+            or (inspect.isfunction(value) and value.__closure__ is None)
+            or (
+                inspect.isbuiltin(value)
+                and isinstance(getattr(value, "__self__", None), ModuleType | None)
+            )
             or typing.get_origin(value) is not None
             or type(value).__module__ in ("typing", "typing_extensions")
         ):

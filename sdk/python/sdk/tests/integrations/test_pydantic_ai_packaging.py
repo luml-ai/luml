@@ -735,3 +735,35 @@ def test_factory_cannot_capture_a_short_declared_value(
     with pytest.raises(ValueError, match="read TEST_TENANT at run time"):
         save_pydantic_ai(factory, path=str(path), env_vars=["TEST_TENANT"])
     assert not path.exists()
+
+
+def test_postponed_annotations_keep_helpers_but_never_data() -> None:
+    from luml.integrations.pydantic_ai.packaging import _annotation_globals
+
+    module = ModuleType("annotated_tools")
+    exec(  # noqa: S102
+        textwrap.dedent(
+            """
+            from __future__ import annotations
+
+            from typing import Annotated
+
+            from pydantic import Field
+
+            settings = {"api_key": "dummy-credential-for-regression-test"}
+            lookup = settings.get
+
+            def bind(value):
+                def read():
+                    return value
+                return read
+
+            reader = bind("dummy-credential-for-regression-test")
+
+            def tool(a: Annotated[int, Field(ge=1)], b: lookup, c: reader) -> int:
+                return a
+            """
+        ),
+        module.__dict__,
+    )
+    assert sorted(_annotation_globals(module.tool)) == ["Annotated", "Field"]
