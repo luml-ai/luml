@@ -31,10 +31,17 @@ gives does not resolve, pass that path to `context` instead.
   training frame as an input instead of loading it inside the cell. Anything
   else, such as a dict of weights, numpy arrays, a custom class or metrics, is
   an `asset`. A cell that declares `model` and returns something else fails.
-- Some flavors must be packaged in the cell, such as DSPy programs: returned
-  as is, they fail. Keep the program in a workspace module, optimize it in the
-  cell and package it there while its LM is configured, then return the
-  reference. The cell must also declare an `experiment` output:
+- Some flavors must be packaged in the cell, such as Pydantic AI agents and
+  DSPy programs: returned as is, they fail. Build the model in a function inside
+  `materialize`, call `ctx.tracker.log_model(make_agent, flavor="pydantic_ai")`
+  (add `env_vars=["OPENAI_API_KEY"]` for provider keys, and build the agent
+  with `defer_model_check=True` so the key is needed only when it runs) and
+  return that `ModelReference` as the `model`, with `ctx.tracker.record` as an
+  `experiment` output. A project-module agent can be passed as is or as
+  `"module::agent"`.
+- A DSPy program is packaged in the cell the same way. Keep the program in a
+  workspace module, optimize it in the cell and package it there while its LM
+  is configured, then return the reference:
   `qa_program.program = optimizer.compile(qa_program.program, trainset=...)`,
   then inside `with dspy.context(lm=lm):` call
   `ctx.tracker.log_model("qa_program::program", flavor="dspy",

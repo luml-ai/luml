@@ -1,15 +1,25 @@
 import io
 import json
 import os
+import re
 import stat
 import tarfile
 import tempfile
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from contextlib import suppress
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
-from fnnx.extras.builder import PyfuncBuilder
+from fnnx.extras.builder import (
+    PYTHON_VERSION,
+    PyfuncBuilder as FnnxPyfuncBuilder,
+)
+from fnnx.extras.pydantic_models.envs import (
+    PipCondition,
+    PipDependency,
+    Python3_CondaPip,
+)
 from fnnx.extras.pydantic_models.manifest import (
     JSON,
     NDJSON,
@@ -36,6 +46,85 @@ if TYPE_CHECKING:
 
 TABULAR_MONITORING_TAG = FNNX_PRODUCER_NAME + "::tabular_monitoring:v1"
 REFERENCE_PROFILE_FILENAME = "reference_profile.json"
+
+
+@dataclass(frozen=True)
+class Dependency:
+    """A pip requirement optionally limited to CPU or CUDA environments."""
+
+    package: str
+    accelerators: list[str] | None = None
+    extra_pip_args: str | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.package, str) or not self.package.strip():
+            raise ValueError("package must be a nonempty requirement string")
+        if self.accelerators is not None and (
+            not isinstance(self.accelerators, list)
+            or any(value not in ("cpu", "cuda") for value in self.accelerators)
+        ):
+            raise ValueError("accelerators must be a list containing only cpu or cuda")
+        if self.extra_pip_args is not None and not isinstance(self.extra_pip_args, str):
+            raise TypeError("extra_pip_args must be a string")
+
+
+class PyfuncBuilder(FnnxPyfuncBuilder):
+    # remove when fnnx's builder supports dependency conditions and pip arguments
+    def add_runtime_dependency(self, dep: str | Dependency) -> None:
+        if not isinstance(dep, str | Dependency):
+            raise TypeError("dependency must be a string or Dependency")
+        self._rt_dependencies.append(dep)
+
+    def _make_env(self) -> dict[str, Any]:
+        dependencies = []
+        for dep in self._rt_dependencies:
+            if isinstance(dep, Dependency):
+                dependencies.append(
+                    PipDependency(
+                        package=dep.package,
+                        condition=PipCondition(accelerator=dep.accelerators)
+                        if dep.accelerators is not None
+                        else None,
+                        extra_pip_args=dep.extra_pip_args,
+                    )
+                )
+            else:
+                dependencies.append(PipDependency(package=dep))
+        return {
+            "python3::conda_pip": Python3_CondaPip(
+                python_version=getattr(self, "_python_version", None) or PYTHON_VERSION,
+                build_dependencies=self._build_dependencies,
+                dependencies=dependencies,
+            ).model_dump()
+        }
+
+
+def strip_local_version(version: str) -> str:
+    """Return the public version used for portable package pins."""
+    return version.split("+", 1)[0]
+
+
+def cuda_build_name(runtime: str) -> str:
+    """Convert a CUDA major.minor runtime version to its wheel build name."""
+    if (
+        not isinstance(runtime, str)
+        or re.fullmatch(r"[1-9][0-9]*\.[0-9]+", runtime) is None
+    ):
+        raise ValueError("CUDA runtime must be a major.minor version, such as 13.2")
+    return "cu" + runtime.replace(".", "")
+
+
+def accelerator_tags(cuda_runtime: str | None) -> list[str]:
+    """Declare CPU support and, when present, one CUDA runtime build."""
+    tags = [FNNX_PRODUCER_NAME + "::accelerator_cpu:v1"]
+    if cuda_runtime is not None:
+        cuda_build_name(cuda_runtime)
+        major, minor = cuda_runtime.split(".")
+        tags += [
+            f"{FNNX_PRODUCER_NAME}::accelerator_cuda{major}:v1",
+            f"{FNNX_PRODUCER_NAME}::cuda_runtime_{major}_{minor}:v1",
+        ]
+    return tags
 
 
 def resolve_dtype(dtype: Any) -> str:  # noqa: ANN401
@@ -100,7 +189,7 @@ def normalize_inputs(  # noqa: C901
 
 
 def add_unified_inputs(
-    builder: PyfuncBuilder,
+    builder: FnnxPyfuncBuilder,
     inputs: Any,  # noqa: ANN401
     input_order: list[str],
     categorical_features: dict[str, list[str]],
@@ -133,7 +222,7 @@ def add_unified_inputs(
 
 
 def add_unified_output(
-    builder: PyfuncBuilder,
+    builder: FnnxPyfuncBuilder,
     estimator: Any,  # noqa: ANN401
     x: Any,  # noqa: ANN401
     output_name: str = "y",
@@ -155,7 +244,7 @@ def add_unified_output(
 
 
 def add_native_io(
-    builder: PyfuncBuilder,
+    builder: FnnxPyfuncBuilder,
     input_schema: Any,  # noqa: ANN401
     output_schema: Any,  # noqa: ANN401
     output_name: str,
@@ -168,9 +257,9 @@ def add_native_io(
 
 
 def add_dependencies(
-    builder: PyfuncBuilder,
-    dependencies: Literal["default"] | Literal["all"] | list[str],
-    extra_dependencies: list[str] | None,
+    builder: FnnxPyfuncBuilder,
+    dependencies: Literal["default"] | Literal["all"] | Sequence[str | Dependency],
+    extra_dependencies: Sequence[str | Dependency] | None,
     extra_code_modules: list[str] | Literal["auto"] | None,
     default_packages: list[str],
     exclude_modules: Iterable[str] = (),
@@ -187,11 +276,14 @@ def add_dependencies(
     else:  # explicit list
         pip_deps = dependencies
 
-    for dep in pip_deps:
-        builder.add_runtime_dependency(dep)
-
-    if extra_dependencies:
-        for dep in extra_dependencies:
+    for dep in [*pip_deps, *(extra_dependencies or [])]:
+        if isinstance(dep, Dependency):
+            if not isinstance(builder, PyfuncBuilder):
+                raise TypeError(
+                    "Dependency requires luml.utils.packaging.PyfuncBuilder"
+                )
+            builder.add_runtime_dependency(dep)
+        else:
             builder.add_runtime_dependency(dep)
 
     add_local_modules(builder, extra_code_modules, exclude=exclude_modules)
