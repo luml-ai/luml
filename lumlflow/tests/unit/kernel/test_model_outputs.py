@@ -214,27 +214,34 @@ def test_the_kernels_flavor_table_matches_the_sdks() -> None:
     assert models.PREPACKAGED_FLAVORS <= set(tracker._MODULE_PREFIX_TO_FLAVOR.values())
 
 
+@pytest.mark.parametrize(
+    ("name", "module", "flavor"),
+    [
+        ("Agent", "pydantic_ai.agent", "pydantic_ai"),
+        ("Predict", "dspy.predict.predict", "dspy"),
+    ],
+)
 def test_a_model_of_a_flavor_packaged_in_the_cell_says_how_to_package_it(
-    tmp_path: Path,
+    tmp_path: Path, name: str, module: str, flavor: str
 ) -> None:
     kernel, _ = make_kernel(tmp_path)
 
     record = run(
         kernel,
-        """
+        f"""
         def materialize(self, ctx):
-            agent = type("Agent", (), {"__module__": "pydantic_ai.agent"})()
-            return {"model": agent}
+            model = type("{name}", (), {{"__module__": "{module}"}})()
+            return {{"model": model}}
         """,
         produces={"model": "model"},
     )
 
     assert record["state"] == "failed"
     assert record["error"]["message"] == (
-        "`model` is declared as a `model`, but the cell returned a `Agent` "
-        "(module `pydantic_ai.agent`), a `pydantic_ai` model, which is a flavor "
-        "that must be packaged in the cell. build it in a function, package it "
-        'with `ctx.tracker.log_model(make_model, flavor="pydantic_ai")` (the cell '
-        "also declares an `experiment` output) and return the `ModelReference` "
+        f"`model` is declared as a `model`, but the cell returned a `{name}` "
+        f"(module `{module}`), a `{flavor}` model, which is a flavor that must be "
+        "packaged in the cell. build it in a function, package it with "
+        f'`ctx.tracker.log_model(make_model, flavor="{flavor}")` (the cell also '
+        "declares an `experiment` output) and return the `ModelReference` "
         "that call returns"
     )
