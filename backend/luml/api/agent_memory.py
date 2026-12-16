@@ -9,6 +9,7 @@ from luml.schemas.agent_memory import (
     AgentMemory,
     BackupSettings,
     CheckpointReceipt,
+    CheckpointUpload,
     MemoryTransfer,
     RestoreCheckpoint,
 )
@@ -67,7 +68,7 @@ async def transfer(
     request: Request,
     response: Response,
     message_id: UUID,
-    receipt: CheckpointReceipt | None = None,
+    receipt: CheckpointUpload | None = None,
 ) -> MemoryTransfer | Response:
     transfer = await memory.transfer(request.user.key_hash, message_id, receipt)
     if transfer is None:

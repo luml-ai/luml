@@ -19,8 +19,8 @@ import { computed, ref } from 'vue'
 import { api } from '@/lib/api'
 import { useRoute } from 'vue-router'
 import { downloadFileFromBlob, getErrorMessage } from '@/helpers/helpers'
-import axios from 'axios'
 import { ModelDownloader, PresignedUrlCache } from '@/lib/bucket-service'
+import { deleteFileFromBucket } from '@/lib/bucket-service/delete-file'
 
 export type ArtifactAttachmentsStatus = 'idle' | 'loading' | 'available' | 'empty' | 'error'
 
@@ -378,7 +378,7 @@ export const useArtifactsStore = defineStore('artifacts', () => {
     result: DeleteArtifactsResult,
   ): Promise<string[]> {
     const outcomes = await Promise.all(
-      urls.map(async (entry) => ({ entry, deleted: await deleteArtifactFromBucket(entry.url) })),
+      urls.map(async (entry) => ({ entry, deleted: await deleteFileFromBucket(entry.url) })),
     )
     const deleted: string[] = []
 
@@ -400,15 +400,6 @@ export const useArtifactsStore = defineStore('artifacts', () => {
     }
 
     return deleted
-  }
-
-  async function deleteArtifactFromBucket(url: string): Promise<boolean> {
-    try {
-      const response = await axios.delete(url)
-      return (response.status >= 200 && response.status < 300) || response.status === 404
-    } catch (error) {
-      return getResponseStatus(error) === 404
-    }
   }
 
   async function markStorageFailure(artifactId: string): Promise<void> {
@@ -447,12 +438,6 @@ export const useArtifactsStore = defineStore('artifacts', () => {
         .map(({ artifact_id }) => artifact_id),
       ArtifactStatusEnum.deletion_failed,
     )
-  }
-
-  function getResponseStatus(error: unknown): number | undefined {
-    if (typeof error !== 'object' || error === null || !('response' in error)) return undefined
-    const response = (error as { response?: { status?: unknown } }).response
-    return typeof response?.status === 'number' ? response.status : undefined
   }
 
   function updateArtifactStatuses(ids: string[], status: ArtifactStatusEnum): void {

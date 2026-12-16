@@ -1,4 +1,7 @@
+import asyncio
 import builtins
+from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
@@ -6,6 +9,7 @@ from luml_api._exceptions import FileError, FileUploadError, ResourceNotFoundErr
 from luml_api._types import (
     AgentSkill,
     AgentSkillIn,
+    ArtifactDeleteURL,
     CreatedSkill,
     CreatedSkillVersion,
     Skill,
@@ -17,6 +21,7 @@ from luml_api._types import (
     is_uuid,
 )
 from luml_api._utils import find_by_value
+from luml_api.handlers.base_file_handler import BaseFileHandler
 from luml_api.handlers.model_artifacts import ModelFileHandler
 from luml_api.handlers.s3_file_handler import S3FileHandler
 from luml_api.services.upload_service import AsyncUploadService, UploadService
@@ -44,6 +49,23 @@ def _artifact_payload(file_path: str) -> tuple[dict[str, Any], int, str]:
 def _check_uploaded(status_code: int) -> None:
     if not 200 <= status_code < 300:
         raise FileUploadError(f" Status {status_code}.")
+
+
+def _deletion_report(
+    urls: list[ArtifactDeleteURL], results: Iterable[bool]
+) -> dict[str, list[str]]:
+    report: dict[str, list[str]] = {"deleted": [], "failed": []}
+    for entry, deleted in zip(urls, results, strict=True):
+        report["deleted" if deleted else "failed"].append(entry.artifact_id)
+    return report
+
+
+def _check_deleted(report: dict[str, list[str]]) -> None:
+    if report["failed"]:
+        raise FileError(
+            "Could not delete skill files from the bucket for artifacts "
+            + ", ".join(report["failed"])
+        )
 
 
 def _version_change(
@@ -246,7 +268,21 @@ class SkillResource:
 
     def delete(self, skill_id: str, *, agent_id: str | None = None) -> None:
         """Delete a skill with all its versions and take it from every agent."""
-        return self._client.delete(self._path(skill_id, agent_id=agent_id))
+        self._delete_files(self._path(skill_id, agent_id=agent_id))
+
+    def _delete_files(
+        self, path: str, version_ids: builtins.list[str] | None = None
+    ) -> None:
+        params = {"version_ids": version_ids} if version_ids is not None else None
+        response = self._client.post(f"{path}/delete-urls", params=params)
+        urls = [ArtifactDeleteURL.model_validate(entry) for entry in response]
+        with ThreadPoolExecutor() as executor:
+            results = executor.map(
+                BaseFileHandler.delete_file, (entry.url for entry in urls)
+            )
+            report = _deletion_report(urls, results)
+        self._client.delete(path, params=params, json=report)
+        _check_deleted(report)
 
     def list_versions(
         self, skill_id: str, *, agent_id: str | None = None
@@ -349,9 +385,8 @@ class SkillResource:
         Raises:
             ConflictError: If an active agent is pinned to one of them.
         """
-        return self._client.delete(
-            self._path(skill_id, "versions", agent_id=agent_id),
-            params={"version_ids": version_ids},
+        self._delete_files(
+            self._path(skill_id, "versions", agent_id=agent_id), version_ids
         )
 
     def download_url(
@@ -567,7 +602,20 @@ class AsyncSkillResource:
 
     async def delete(self, skill_id: str, *, agent_id: str | None = None) -> None:
         """Async variant of `SkillResource.delete`."""
-        return await self._client.delete(self._path(skill_id, agent_id=agent_id))
+        await self._delete_files(self._path(skill_id, agent_id=agent_id))
+
+    async def _delete_files(
+        self, path: str, version_ids: builtins.list[str] | None = None
+    ) -> None:
+        params = {"version_ids": version_ids} if version_ids is not None else None
+        response = await self._client.post(f"{path}/delete-urls", params=params)
+        urls = [ArtifactDeleteURL.model_validate(entry) for entry in response]
+        results = await asyncio.gather(
+            *(BaseFileHandler.delete_file_async(entry.url) for entry in urls)
+        )
+        report = _deletion_report(urls, results)
+        await self._client.delete(path, params=params, json=report)
+        _check_deleted(report)
 
     async def list_versions(
         self, skill_id: str, *, agent_id: str | None = None
@@ -656,9 +704,8 @@ class AsyncSkillResource:
         agent_id: str | None = None,
     ) -> None:
         """Async variant of `SkillResource.delete_versions`."""
-        return await self._client.delete(
-            self._path(skill_id, "versions", agent_id=agent_id),
-            params={"version_ids": version_ids},
+        await self._delete_files(
+            self._path(skill_id, "versions", agent_id=agent_id), version_ids
         )
 
     async def download_url(

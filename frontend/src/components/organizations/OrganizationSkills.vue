@@ -181,10 +181,18 @@ async function openSettings(skill: Skill): Promise<void> {
   }
 }
 
+async function refreshUsage(): Promise<void> {
+  try {
+    await organizationStore.getOrganizationDetails(organizationId.value, { background: true })
+  } catch (error) {
+    toast.add(simpleErrorToast(getErrorMessage(error, 'Could not refresh organization usage')))
+  }
+}
+
 async function onAdded(): Promise<void> {
   adding.value = false
   toast.add(simpleSuccessToast('Skill added'))
-  await load()
+  await Promise.all([load(), refreshUsage()])
 }
 
 function onSaved(skill: Skill): void {
@@ -192,10 +200,11 @@ function onSaved(skill: Skill): void {
   skills.value = (skills.value ?? []).map((item) => (item.id === skill.id ? skill : item))
 }
 
-function onDeleted(): void {
+async function onDeleted(): Promise<void> {
   const id = settings.value?.skill.id
   settings.value = null
   skills.value = (skills.value ?? []).filter((item) => item.id !== id)
+  await refreshUsage()
 }
 
 onMounted(load)

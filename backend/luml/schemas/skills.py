@@ -67,6 +67,13 @@ class SkillVersionCreated(BaseModel):
     upload_details: S3UploadDetails | AzureUploadDetails
 
 
+class SkillFileDeletion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    deleted: set[UUID] = Field(default_factory=set)
+    failed: set[UUID] = Field(default_factory=set)
+
+
 class AgentSkill(BaseModel):
     skill_id: UUID
     name: str

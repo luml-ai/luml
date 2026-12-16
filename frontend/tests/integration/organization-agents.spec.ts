@@ -282,6 +282,7 @@ test('admin manages the agent from its profile and returns to Members after dele
   await setupOrganization(apiMocks, 'admin')
   let current = {
     ...agent,
+    permissions: ['edit', 'pair', 'retire', 'delete'],
     harness: 'mock',
     status: 'online',
     llm: null,
@@ -312,6 +313,7 @@ test('admin manages the agent from its profile and returns to Members after dele
     current = { ...current, status: 'retired' }
     return current
   })
+  await apiMocks.post(path + '/delete-urls', [])
   await apiMocks.delete(path, () => {
     deleted = true
     return { status: 204 }

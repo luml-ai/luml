@@ -37,7 +37,7 @@ from luml.repositories.agent_messages import (
 )
 from luml.repositories.base import RepositoryBase
 from luml.repositories.limits import reserve_registered_organization_slot
-from luml.repositories.skills import RemovedFiles, delete_own_skills
+from luml.repositories.skills import delete_own_skills
 from luml.schemas.agent import (
     Agent,
     AgentCreateIn,
@@ -48,6 +48,7 @@ from luml.schemas.agent import (
 from luml.schemas.agent_access import AgentViewer
 from luml.schemas.orbit import OrbitRole
 from luml.schemas.organization import OrgRole
+from luml.schemas.skills import SkillFileDeletion
 
 
 async def _retire(session: AsyncSession, agent: AgentOrm) -> None:
@@ -245,12 +246,16 @@ class AgentRepository(RepositoryBase):
             await agent_transports.release(previous)
         return result
 
-    async def retire(self, organization_id: UUID, agent_id: UUID) -> Agent:
+    async def retire(
+        self, organization_id: UUID, agent_id: UUID, *, allow_retired: bool = False
+    ) -> Agent:
         async with self._get_session() as session, session.begin():
             agent = await organization_agent(
                 session, organization_id, agent_id, lock=True
             )
             if agent.retired_at is not None:
+                if allow_retired:
+                    return Agent.model_validate(agent)
                 raise ApplicationError(
                     "Agent is already retired", status.HTTP_409_CONFLICT
                 )
@@ -259,17 +264,20 @@ class AgentRepository(RepositoryBase):
         await agent_transports.release(AgentTarget(agent_id, result.transport))
         return result
 
-    async def delete(self, organization_id: UUID, agent_id: UUID) -> RemovedFiles:
+    async def delete(
+        self, organization_id: UUID, agent_id: UUID, deletion: SkillFileDeletion
+    ) -> None:
         async with self._get_session() as session, session.begin():
             agent = await organization_agent(
                 session, organization_id, agent_id, lock=True
             )
+            await delete_own_skills(session, agent, deletion)
+            if deletion.failed:
+                return
             await cancel_memory_operation(session, agent)
-            removed = await delete_own_skills(session, agent)
             target = AgentTarget(agent_id, agent.transport)
             await session.delete(agent)
         await agent_transports.release(target)
-        return removed
 
     async def list_agents(self, organization_id: UUID) -> list[Agent]:
         async with self._get_session() as session:

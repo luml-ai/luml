@@ -67,7 +67,10 @@ async def create_artifact(harness: MockHarness, message: Message) -> None:
         created.raise_for_status()
         body = created.json()
         async with httpx2.AsyncClient(trust_env=False) as storage:
-            uploaded = await storage.put(body["upload_details"]["url"], content=model)
+            details = body["upload_details"]
+            uploaded = await storage.put(
+                details["url"], headers=details.get("headers"), content=model
+            )
             uploaded.raise_for_status()
         artifact_id = UUID(body["artifact"]["id"])
         finished = await client.patch(

@@ -2,19 +2,20 @@ from collections.abc import Callable
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Body, Depends, Query, Request, status
 
 from luml.handlers.skills import SkillHandler
 from luml.infra.dependencies import UserAuthentication
 from luml.infra.endpoint_responses import endpoint_responses
 from luml.repositories.skills import SkillScope
-from luml.schemas.artifacts import ArtifactIn
+from luml.schemas.artifacts import ArtifactDeleteURL, ArtifactIn
 from luml.schemas.skills import (
     AgentSkill,
     AgentSkillChangeIn,
     AgentSkillsGiveIn,
     Skill,
     SkillCreated,
+    SkillFileDeletion,
     SkillsBucket,
     SkillsBucketIn,
     SkillUpdateIn,
@@ -32,6 +33,8 @@ skills_router = APIRouter(
 organization_skills_router = APIRouter(prefix="/skills")
 own_skills_router = APIRouter(prefix="/agents/{agent_id}/own-skills")
 skill_handler = SkillHandler()
+VersionIds = Annotated[list[UUID], Query(min_length=1, max_length=100)]
+Deletion = Annotated[SkillFileDeletion, Body(default_factory=SkillFileDeletion)]
 
 
 def organization_scope(organization_id: UUID) -> SkillScope:
@@ -40,6 +43,42 @@ def organization_scope(organization_id: UUID) -> SkillScope:
 
 def own_scope(organization_id: UUID, agent_id: UUID) -> SkillScope:
     return SkillScope(organization_id, agent_id)
+
+
+def _add_delete_routes(router: APIRouter, scope_of: Callable[..., SkillScope]) -> None:
+    Scope = Annotated[SkillScope, Depends(scope_of)]  # noqa: N806
+
+    @router.post("/{skill_id}/delete-urls")
+    async def skill_delete_urls(
+        request: Request, scope: Scope, skill_id: UUID
+    ) -> list[ArtifactDeleteURL]:
+        return await skill_handler.delete_urls(request.user.id, scope, skill_id)
+
+    @router.delete("/{skill_id}", status_code=status.HTTP_204_NO_CONTENT)
+    async def delete_skill(
+        request: Request, scope: Scope, skill_id: UUID, deletion: Deletion
+    ) -> None:
+        await skill_handler.delete_skill(request.user.id, scope, skill_id, deletion)
+
+    @router.post("/{skill_id}/versions/delete-urls")
+    async def skill_version_delete_urls(
+        request: Request, scope: Scope, skill_id: UUID, version_ids: VersionIds
+    ) -> list[ArtifactDeleteURL]:
+        return await skill_handler.delete_urls(
+            request.user.id, scope, skill_id, version_ids
+        )
+
+    @router.delete("/{skill_id}/versions", status_code=status.HTTP_204_NO_CONTENT)
+    async def delete_skill_versions(
+        request: Request,
+        scope: Scope,
+        skill_id: UUID,
+        version_ids: VersionIds,
+        deletion: Deletion,
+    ) -> None:
+        await skill_handler.delete_skill(
+            request.user.id, scope, skill_id, deletion, version_ids
+        )
 
 
 def _add_skill_routes(router: APIRouter, scope_of: Callable[..., SkillScope]) -> None:
@@ -56,10 +95,6 @@ def _add_skill_routes(router: APIRouter, scope_of: Callable[..., SkillScope]) ->
     async def get_skill(request: Request, scope: Scope, skill_id: UUID) -> Skill:
         return await skill_handler.get_skill(request.user.id, scope, skill_id)
 
-    @router.delete("/{skill_id}", status_code=status.HTTP_204_NO_CONTENT)
-    async def delete_skill(request: Request, scope: Scope, skill_id: UUID) -> None:
-        await skill_handler.delete_skill(request.user.id, scope, skill_id)
-
     @router.get("/{skill_id}/versions")
     async def list_skill_versions(
         request: Request, scope: Scope, skill_id: UUID
@@ -72,17 +107,6 @@ def _add_skill_routes(router: APIRouter, scope_of: Callable[..., SkillScope]) ->
     ) -> SkillVersionCreated:
         return await skill_handler.add_version(
             request.user.id, scope, skill_id, artifact
-        )
-
-    @router.delete("/{skill_id}/versions", status_code=status.HTTP_204_NO_CONTENT)
-    async def delete_skill_versions(
-        request: Request,
-        scope: Scope,
-        skill_id: UUID,
-        version_ids: Annotated[list[UUID], Query(min_length=1, max_length=100)],
-    ) -> None:
-        await skill_handler.delete_versions(
-            request.user.id, scope, skill_id, version_ids
         )
 
     @router.get("/{skill_id}/versions/{version_id}")
@@ -139,6 +163,7 @@ async def update_skill(
     )
 
 
+_add_delete_routes(organization_skills_router, organization_scope)
 _add_skill_routes(organization_skills_router, organization_scope)
 
 
@@ -164,6 +189,7 @@ async def change_own_skill(
     )
 
 
+_add_delete_routes(own_skills_router, own_scope)
 _add_skill_routes(own_skills_router, own_scope)
 
 

@@ -23,6 +23,7 @@ from tests.integration.api.test_organization_skills import (
     _add_skill,
     _add_version,
     _choose_bucket,
+    _delete_files,
     _forget_messages,
     _notified,
     _stage_id,
@@ -117,10 +118,7 @@ async def test_followers_get_the_moved_stage_and_pinned_agents_stay(
         ("feature-review", 3, _url(versions[3]))
     ]
 
-    deleted = await client.delete(
-        version_path, params={"version_ids": [versions[4]["id"]]}
-    )
-    assert deleted.status_code == 204
+    await _delete_files(client, version_path, version_ids=[versions[4]["id"]])
     assert _skills(await _setup(client, org, "Codie")) == [("feature-review", 4, None)]
 
     await _forget_messages(org)
@@ -133,7 +131,7 @@ async def test_followers_get_the_moved_stage_and_pinned_agents_stay(
     ]
 
     await _forget_messages(org)
-    assert (await client.delete(f"{org.skills}/{skill_id}")).status_code == 204
+    await _delete_files(client, f"{org.skills}/{skill_id}")
     assert await _notified(org) == {"Codie", "Orbie"}
     assert (await _setup(client, org, "Codie"))["skills"] == []
 

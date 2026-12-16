@@ -1,7 +1,6 @@
 import asyncio
 import hashlib
 import hmac
-import logging
 import os
 import socket
 import sys
@@ -18,7 +17,7 @@ from zipfile import ZipFile
 import pytest
 import uvicorn
 from fastapi import FastAPI, Request, Response
-from httpx2 import ASGITransport, AsyncClient, AsyncHTTPTransport, ReadTimeout
+from httpx2 import URL, ASGITransport, AsyncClient, AsyncHTTPTransport, ReadTimeout
 from luml.api import agents as agent_api
 from luml.handlers.agents import AgentHandler
 from luml.handlers.api_keys import APIKeyHandler
@@ -1558,6 +1557,7 @@ async def test_live_package_work_creates_artifact_and_keeps_author_after_deletio
     @bucket.put("/result.luml", status_code=204)
     async def upload_object(request: Request) -> None:
         assert "Authorization" not in request.headers
+        assert request.headers["If-None-Match"] == "*"
         stored.write_bytes(await request.body())
 
     platform, polled = live_platform
@@ -1569,6 +1569,7 @@ async def test_live_package_work_creates_artifact_and_keeps_author_after_deletio
     ):
         upload = S3UploadDetails(
             url=f"{storage}/result.luml",
+            headers={"If-None-Match": "*"},
             bucket_location="result.luml",
             bucket_secret_id=data.bucket_secret.id,
         )
@@ -1789,127 +1790,15 @@ async def test_agent_private_flow_ownership_and_relay_grant_revocation(
     assert (await client.post(f"{session_url}/end")).json()["status"] == "ended"
 
 
-@pytest.mark.parametrize("artifact_type", ["model", "experiment"])
-async def test_agent_artifact_urls_require_open_work_and_preserve_published_bytes(
-    artifact_type: str,
-    client: AsyncClient,
-    seeded_satellite: SatelliteFixtureData,
-    seeded_collection: CollectionFixtureData,
-    orbit_agent: tuple[UUID, dict[str, str]],
-    package_work: AgentWorkRepository,
-    caplog: pytest.LogCaptureFixture,
-    app: AppService,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    data = seeded_satellite
-    agent_id, worker = orbit_agent
-    await OrbitRepository(data.engine).create_orbit_member(
-        OrbitMemberCreate(
-            user_id=data.user.id, orbit_id=data.orbit.id, role=OrbitRole.MEMBER
-        )
-    )
-    work = await package_work.open(
-        agent_id=agent_id, orbit_id=data.orbit.id, responsible_user_id=data.user.id
-    )
-    headers = await _work_token(client, worker, work)
-    orbit = f"/v1/organizations/{data.organization.id}/orbits/{data.orbit.id}"
-    artifacts = f"{orbit}/collections/{data.model.collection_id}/artifacts"
-    bucket = FastAPI()
-    uploads: list[bytes] = []
-
-    @bucket.get("/private")
-    async def download() -> Response:
-        return Response(b"member data")
-
-    @bucket.put("/new", status_code=201)
-    async def upload(request: Request) -> None:
-        uploads.append(await request.body())
-
-    async with (
-        live_server(uvicorn.Config(app, lifespan="off", log_config=None)) as platform,
-        live_server(uvicorn.Config(bucket, lifespan="off", log_config=None)) as storage,
-    ):
-        monkeypatch.setattr(config, "API_URL", platform)
-        mock_storage = AsyncMock()
-        mock_storage.create_upload.return_value = S3UploadDetails(
-            url=f"{storage}/new",
-            bucket_location="new",
-            bucket_secret_id=data.bucket_secret.id,
-        )
-        mock_storage.get_download_url.return_value = f"{storage}/private"
-        monkeypatch.setattr(
-            ArtifactHandler, "_get_storage_client", AsyncMock(return_value=mock_storage)
-        )
-        saved = await client.post(
-            artifacts,
-            headers=headers,
-            json={
-                "file_name": "agent.luml",
-                "file_hash": hashlib.sha256(b"agent").hexdigest(),
-                "size": 5,
-                "extra_values": {},
-                "file_index": {},
-                "manifest": {
-                    "artifact_type": artifact_type,
-                    "variant": "mock",
-                    "producer_name": "probe",
-                    "producer_version": "1",
-                    "producer_tags": [],
-                    "payload": {},
-                },
-            },
-        )
-        assert saved.is_success, saved.text
-        artifact = saved.json()["artifact"]
-        destination = artifact["collection_id"]
-        expected_name = seeded_collection.collection.name
-        if artifact_type == "experiment":
-            assert destination != str(seeded_collection.collection.id)
-            expected_name += " (other types)"
-        else:
-            assert destination == str(seeded_collection.collection.id)
-        assert artifact["collection_name"] == expected_name
-        assert f"collection-{destination}/" in artifact["bucket_location"]
-        target = saved.json()["upload_details"]["url"]
-        source = (
-            await client.get(
-                f"{artifacts}/{data.model.id}/download-url", headers=headers
-            )
-        ).json()["url"]
-        caplog.set_level(logging.INFO, logger="uvicorn.access")
-        async with AsyncClient(trust_env=False) as transfers:
-            assert (await transfers.get(source)).content == b"member data"
-            assert (await transfers.put(target, content=b"agent")).is_success
-            updated = await client.patch(
-                f"{orbit}/collections/{destination}/artifacts/{artifact['id']}",
-                headers=headers,
-                json={"status": "uploaded"},
-            )
-            assert updated.is_success, updated.text
-            assert updated.json()["collection_name"] == expected_name
-            assert (await transfers.put(target, content=b"other")).is_client_error
-            await package_work.close(work)
-            assert (await transfers.get(source)).status_code == 403
-            assert (await transfers.put(target, content=b"other")).status_code == 403
-    accesses = [
-        record.getMessage()
-        for record in caplog.records
-        if record.name == "uvicorn.access"
-    ]
-    assert any("/artifact-transfers/" in record for record in accesses)
-    assert all(source.rsplit("/", 1)[1] not in record for record in accesses)
-    assert uploads == [b"agent"]
-
-
-@pytest.mark.parametrize("provider", [BucketType.S3, BucketType.AZURE])
-async def test_work_can_finish_multipart_artifact_upload(
+@pytest.fixture
+async def artifact_work(
     provider: BucketType,
     client: AsyncClient,
     seeded_collection: CollectionFixtureData,
     orbit_agent: tuple[UUID, dict[str, str]],
     package_work: AgentWorkRepository,
     monkeypatch: pytest.MonkeyPatch,
-) -> None:
+) -> tuple[UUID, dict[str, str], str]:
     data = seeded_collection
     agent_id, worker = orbit_agent
     await OrbitRepository(data.engine).create_orbit_member(
@@ -1921,14 +1810,258 @@ async def test_work_can_finish_multipart_artifact_upload(
         agent_id=agent_id, orbit_id=data.orbit.id, responsible_user_id=data.user.id
     )
     headers = await _work_token(client, worker, work)
-    monkeypatch.setattr(config, "API_URL", "http://test")
-    bucket = FastAPI()
-    uploaded = []
-    completed = []
-    size = 501 * 1024**2
+    endpoint = "bucket.invalid"
+    if provider == BucketType.AZURE:
+        endpoint = encrypt(
+            "AccountName=checkpointtest;AccountKey=dGVzdA==;"
+            "BlobEndpoint=https://bucket.invalid"
+        )
+        clock = Mock(wraps=datetime)
+        clock.now.return_value = datetime(2026, 1, 1, tzinfo=UTC)
+        monkeypatch.setattr("luml.clients.azure_storage_client.datetime", clock)
+    async with AsyncSession(data.engine) as session, session.begin():
+        await session.execute(
+            update(BucketSecretOrm)
+            .where(BucketSecretOrm.id == data.bucket_secret.id)
+            .values(
+                type=provider,
+                endpoint=endpoint,
+                access_key=encrypt("test-access"),
+                secret_key=encrypt("test-secret"),
+            )
+        )
+    orbit = f"/v1/organizations/{data.organization.id}/orbits/{data.orbit.id}"
+    return work, headers, f"{orbit}/collections/{data.collection.id}/artifacts"
 
-    @bucket.api_route("/{path:path}", methods=["POST", "PUT"])
-    async def store(path: str, request: Request) -> Response:
+
+def _artifact_payload(size: int, artifact_type: str = "model") -> dict[str, JsonValue]:
+    return {
+        "file_name": "agent.luml",
+        "file_hash": hashlib.sha256(b"agent").hexdigest(),
+        "size": size,
+        "extra_values": {},
+        "file_index": {},
+        "manifest": {
+            "artifact_type": artifact_type,
+            "variant": "mock",
+            "producer_name": "probe",
+            "producer_version": "1",
+            "producer_tags": [],
+            "payload": {},
+        },
+    }
+
+
+def _assert_artifact_url(url: str, provider: BucketType, *, agent: bool = True) -> None:
+    target = URL(url)
+    assert target.host == "bucket.invalid"
+    if provider == BucketType.S3:
+        assert target.params["X-Amz-Signature"]
+        assert target.params["X-Amz-Expires"] == ("900" if agent else "43200")
+    else:
+        assert target.params["sig"]
+        expiry = "00:15:00" if agent else "12:00:00"
+        assert target.params["se"] == f"2026-01-01T{expiry}Z"
+
+
+@pytest.mark.parametrize("provider", [BucketType.S3, BucketType.AZURE])
+async def test_agent_artifact_urls_outlive_work_but_new_requests_fail(
+    provider: BucketType,
+    client: AsyncClient,
+    seeded_satellite: SatelliteFixtureData,
+    artifact_work: tuple[UUID, dict[str, str], str],
+    package_work: AgentWorkRepository,
+) -> None:
+    work, headers, artifacts = artifact_work
+    payload = _artifact_payload(5)
+    saved = await client.post(artifacts, headers=headers, json=payload)
+    assert saved.is_success, saved.text
+    target = saved.json()["upload_details"]
+    model = seeded_satellite.model
+    download = f"{artifacts}/{model.id}/download-url"
+    source = (await client.get(download, headers=headers)).json()["url"]
+    _assert_artifact_url(target["url"], provider)
+    _assert_artifact_url(source, provider)
+    _assert_artifact_url(
+        (await client.get(download)).json()["url"], provider, agent=False
+    )
+
+    await package_work.close(work)
+    assert (await client.get(download, headers=headers)).status_code == 401
+    assert (
+        await client.post(artifacts, headers=headers, json=payload)
+    ).status_code == 401
+
+    bucket = FastAPI()
+    uploads: list[bytes] = []
+
+    @bucket.get(f"/test-bucket/{model.bucket_location}")
+    async def download_object() -> Response:
+        return Response(b"member data")
+
+    @bucket.put(f"/test-bucket/{target['bucket_location']}", status_code=201)
+    async def upload_object(request: Request) -> None:
+        uploads.append(await request.body())
+
+    async with AsyncClient(transport=ASGITransport(app=bucket)) as transfers:
+        uploaded = await transfers.put(
+            target["url"], headers=target.get("headers"), content=b"agent"
+        )
+        assert uploaded.is_success
+        assert (await transfers.get(source)).content == b"member data"
+    assert uploads == [b"agent"]
+
+
+@pytest.mark.parametrize("provider", [BucketType.S3, BucketType.AZURE])
+async def test_agent_upload_cannot_replace_a_published_artifact(
+    provider: BucketType,
+    client: AsyncClient,
+    artifact_work: tuple[UUID, dict[str, str], str],
+) -> None:
+    _, headers, artifacts = artifact_work
+    saved = await client.post(artifacts, headers=headers, json=_artifact_payload(5))
+    assert saved.is_success, saved.text
+    target = saved.json()["upload_details"]
+    bucket = FastAPI()
+    stored: list[bytes] = []
+
+    @bucket.put(f"/test-bucket/{target['bucket_location']}")
+    async def put_blob(request: Request) -> Response:
+        query = request.query_params
+        if provider == BucketType.S3:
+            if "if-none-match" in query["X-Amz-SignedHeaders"].split(";"):
+                if request.headers.get("If-None-Match") != "*":
+                    return Response(status_code=403)
+                if stored:
+                    return Response(status_code=412)
+        elif "w" not in query["sp"] and (stored or "c" not in query["sp"]):
+            return Response(status_code=403)
+        stored.append(await request.body())
+        return Response(status_code=201)
+
+    async with AsyncClient(transport=ASGITransport(app=bucket)) as transfers:
+        first = await transfers.put(
+            target["url"], headers=target.get("headers"), content=b"agent"
+        )
+        assert first.is_success
+        published = await client.patch(
+            f"{artifacts}/{saved.json()['artifact']['id']}",
+            headers=headers,
+            json={"status": "uploaded"},
+        )
+        assert published.is_success, published.text
+        replay = await transfers.put(
+            target["url"], headers=target.get("headers"), content=b"other"
+        )
+        assert replay.status_code in {403, 412}
+        assert (await transfers.put(target["url"], content=b"other")).is_error
+    assert stored == [b"agent"]
+
+
+@pytest.mark.parametrize("provider", [BucketType.S3])
+@pytest.mark.parametrize("artifact_type", ["model", "experiment"])
+async def test_agent_artifact_is_filed_in_a_collection_for_its_type(
+    artifact_type: str,
+    client: AsyncClient,
+    seeded_collection: CollectionFixtureData,
+    artifact_work: tuple[UUID, dict[str, str], str],
+) -> None:
+    _, headers, artifacts = artifact_work
+    saved = await client.post(
+        artifacts, headers=headers, json=_artifact_payload(5, artifact_type)
+    )
+    assert saved.is_success, saved.text
+    artifact = saved.json()["artifact"]
+    destination = artifact["collection_id"]
+    expected_name = seeded_collection.collection.name
+    if artifact_type == "experiment":
+        assert destination != str(seeded_collection.collection.id)
+        expected_name += " (other types)"
+    else:
+        assert destination == str(seeded_collection.collection.id)
+    assert artifact["collection_name"] == expected_name
+    assert f"collection-{destination}/" in artifact["bucket_location"]
+    orbit = artifacts.split("/collections/")[0]
+    updated = await client.patch(
+        f"{orbit}/collections/{destination}/artifacts/{artifact['id']}",
+        headers=headers,
+        json={"status": "uploaded"},
+    )
+    assert updated.is_success, updated.text
+    assert updated.json()["collection_name"] == expected_name
+
+
+@pytest.mark.parametrize("provider", [BucketType.S3, BucketType.AZURE])
+async def test_multipart_grants_are_only_for_the_creating_work_and_large_uploads(
+    provider: BucketType,
+    client: AsyncClient,
+    seeded_collection: CollectionFixtureData,
+    orbit_agent: tuple[UUID, dict[str, str]],
+    artifact_work: tuple[UUID, dict[str, str], str],
+    package_work: AgentWorkRepository,
+) -> None:
+    _, headers, artifacts = artifact_work
+    data = seeded_collection
+    agent_id, worker = orbit_agent
+    other_work = await package_work.open(
+        agent_id=agent_id, orbit_id=data.orbit.id, responsible_user_id=data.user.id
+    )
+    other_headers = await _work_token(client, worker, other_work)
+    multipart = "/v1/bucket-secrets/upload/multipart"
+    large = 501 * 1024**2
+    for creator, requester, size in (
+        (None, headers, large),
+        (headers, other_headers, large),
+        (headers, None, large),
+        (headers, headers, 500 * 1024**2),
+    ):
+        created = await client.post(
+            artifacts, headers=creator, json=_artifact_payload(size)
+        )
+        assert created.is_success, created.text
+        target = created.json()["upload_details"]
+        body = {
+            "bucket_id": target["bucket_secret_id"],
+            "bucket_location": target["bucket_location"],
+            "size": size,
+            "upload_id": "pending" if provider == BucketType.S3 else None,
+        }
+        response = await client.post(multipart, headers=requester, json=body)
+        assert response.status_code == 403
+        if creator is None:
+            owner = await client.post(multipart, json=body)
+            assert owner.is_success, owner.text
+            _assert_artifact_url(owner.json()["complete_url"], provider, agent=False)
+
+
+@pytest.mark.parametrize("provider", [BucketType.S3, BucketType.AZURE])
+async def test_work_can_finish_multipart_artifact_upload(
+    provider: BucketType,
+    client: AsyncClient,
+    orbit_agent: tuple[UUID, dict[str, str]],
+    artifact_work: tuple[UUID, dict[str, str], str],
+    package_work: AgentWorkRepository,
+) -> None:
+    work, headers, path = artifact_work
+    _, worker = orbit_agent
+    size = 501 * 1024**2
+    created = await client.post(path, headers=headers, json=_artifact_payload(size))
+    assert created.is_success, created.text
+    target = created.json()["upload_details"]
+    assert target["multipart"]
+    body = {
+        "bucket_id": target["bucket_secret_id"],
+        "bucket_location": target["bucket_location"],
+        "size": size,
+    }
+    bucket = FastAPI()
+    uploaded: list[bytes] = []
+    completed: list[bytes] = []
+
+    @bucket.api_route(
+        f"/test-bucket/{target['bucket_location']}", methods=["POST", "PUT"]
+    )
+    async def store(request: Request) -> Response:
         assert "Authorization" not in request.headers
         query = request.query_params
         if "uploads" in query:
@@ -1941,70 +2074,53 @@ async def test_work_can_finish_multipart_artifact_upload(
         completed.append(await request.body())
         return Response(status_code=200)
 
-    async with live_server(
-        uvicorn.Config(bucket, lifespan="off", log_config=None)
-    ) as base:
-        endpoint = base.removeprefix("http://")
-        if provider == BucketType.AZURE:
-            endpoint = encrypt(
-                f"AccountName=checkpointtest;AccountKey=dGVzdA==;BlobEndpoint={base}"
-            )
-        async with AsyncSession(data.engine) as session, session.begin():
-            await session.execute(
-                update(BucketSecretOrm)
-                .where(BucketSecretOrm.id == data.bucket_secret.id)
-                .values(
-                    type=provider,
-                    endpoint=endpoint,
-                    secure=False,
-                    region="us-east-1",
-                    access_key=encrypt("test-access"),
-                    secret_key=encrypt("test-secret"),
-                )
-            )
-        orbit_path = f"/v1/organizations/{data.organization.id}/orbits/{data.orbit.id}"
-        path = f"{orbit_path}/collections/{data.collection.id}/artifacts"
-        created = await client.post(
-            path,
-            headers=headers,
-            json={
-                "file_name": "large.luml",
-                "file_hash": "sample",
-                "size": size,
-                "extra_values": {},
-                "file_index": {},
-                "manifest": {
-                    "artifact_type": "model",
-                    "variant": "mock",
-                    "producer_name": "probe",
-                    "producer_version": "1",
-                    "producer_tags": [],
-                    "payload": {},
-                },
-            },
-        )
-        assert created.is_success, created.text
-        target = created.json()["upload_details"]
-        assert target["multipart"]
-        body = {
-            "bucket_id": target["bucket_secret_id"],
-            "bucket_location": target["bucket_location"],
-            "size": size,
-        }
+    async with AsyncClient(transport=ASGITransport(app=bucket)) as transfers:
         if provider == BucketType.S3:
-            initiation = await client.post(target["url"])
+            _assert_artifact_url(target["url"], provider)
+            initiation = await transfers.post(target["url"])
             assert initiation.is_success
             assert "pending" in initiation.text
             body["upload_id"] = "pending"
         multipart = "/v1/bucket-secrets/upload/multipart"
+        invalid_id = None if provider == BucketType.S3 else "unexpected"
+        invalid = await client.post(
+            multipart, headers=headers, json={**body, "upload_id": invalid_id}
+        )
+        assert invalid.status_code == 422
         assert (
             await client.post(multipart, headers=worker, json=body)
+        ).status_code == 403
+        assert (
+            await client.post(
+                multipart, headers=headers, json={**body, "size": size + 1}
+            )
         ).status_code == 403
         response = await client.post(multipart, headers=headers, json=body)
         assert response.is_success, response.text
         details = response.json()
+        retry = await client.post(multipart, headers=headers, json=body)
+        assert retry.is_success, retry.text
+        completion = URL(details["complete_url"])
+        if provider == BucketType.S3:
+            assert "if-none-match" in completion.params["X-Amz-SignedHeaders"].split(
+                ";"
+            )
+            assert details["complete_headers"]["If-None-Match"] == "*"
+            changed = await client.post(
+                multipart, headers=headers, json={**body, "upload_id": "different"}
+            )
+            assert changed.status_code == 403
+        else:
+            for url in [completion, *(URL(part["url"]) for part in details["parts"])]:
+                assert url.params["sp"] == "c"
+                assert url.params["sv"] >= "2026-04-06"
+        await package_work.close(work)
+        assert (
+            await client.post(multipart, headers=headers, json=body)
+        ).status_code == 401
         for part in details["parts"]:
-            result = await client.put(
+            _assert_artifact_url(part["url"], provider)
+            result = await transfers.put(
                 part["url"], content=str(part["part_number"]).encode()
             )
             assert result.headers["etag"] == "part-etag"
@@ -2013,19 +2129,16 @@ async def test_work_can_finish_multipart_artifact_upload(
             str(number + 1).encode() for number in range(len(details["parts"]))
         ]
         complete = "PUT" if provider == BucketType.AZURE else "POST"
+        _assert_artifact_url(details["complete_url"], provider)
         assert (
-            await client.request(
-                complete, details["complete_url"], content=b"<manifest/>"
+            await transfers.request(
+                complete,
+                details["complete_url"],
+                headers=details.get("complete_headers"),
+                content=b"<manifest/>",
             )
         ).is_success
         assert completed == [b"<manifest/>"]
-        await package_work.close(work)
-        assert (
-            await client.put(details["parts"][0]["url"], content=b"retry")
-        ).status_code == 403
-        assert (
-            await client.request(complete, details["complete_url"])
-        ).status_code == 403
 
 
 async def test_work_is_bound_to_the_agent_and_revoked_on_repair(

@@ -3,7 +3,7 @@ from typing import Any
 from uuid import UUID
 
 from pydantic import EmailStr
-from sqlalchemy import case, delete, func, select, update
+from sqlalchemy import case, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,12 +22,15 @@ from luml.infra.exceptions import (
 )
 from luml.models import (
     AgentOrm,
+    ArtifactOrm,
     OrbitMembersOrm,
     OrbitOrm,
     OrganizationInviteOrm,
     OrganizationMemberOrm,
     OrganizationOrm,
     TokenBlackListOrm,
+    TrackArtifactOrm,
+    TrackOrm,
     UserOrm,
 )
 from luml.repositories.agents import gateway_unreached_agents, retire_agents
@@ -70,6 +73,37 @@ from luml.utils.organizations import (
     generate_organization_name,
     get_members_roles_count,
 )
+
+
+async def _delete_organization_with_skills(
+    session: AsyncSession, organization: OrganizationOrm
+) -> None:
+    agents = select(AgentOrm.id).where(AgentOrm.organization_id == organization.id)
+    artifact_ids = (
+        await session.scalars(
+            select(TrackArtifactOrm.artifact_id)
+            .join(TrackOrm, TrackOrm.id == TrackArtifactOrm.track_id)
+            .where(
+                or_(
+                    TrackOrm.organization_id == organization.id,
+                    TrackOrm.agent_id.in_(agents),
+                )
+            )
+        )
+    ).all()
+    await session.delete(organization)
+    await session.flush()
+    if artifact_ids:
+        await session.execute(
+            delete(ArtifactOrm).where(
+                ArtifactOrm.id.in_(artifact_ids),
+                ArtifactOrm.collection_id.is_(None),
+                ~select(TrackArtifactOrm.id)
+                .where(TrackArtifactOrm.artifact_id == ArtifactOrm.id)
+                .exists(),
+                ~ArtifactOrm.deployments.any(),
+            )
+        )
 
 
 class UserRepository(RepositoryBase, CrudMixin):
@@ -201,9 +235,8 @@ class UserRepository(RepositoryBase, CrudMixin):
                 ):
                     deleted_organizations.append(organization.id)
                     released += await gateway_unreached_agents(session, organization.id)
-                    await session.delete(organization)
+                    await _delete_organization_with_skills(session, organization)
 
-            await session.flush()
             retired = await retire_agents(session, AgentOrm.user_id == user_id)
             await session.execute(delete(UserOrm).where(UserOrm.id == user_id))
         for organization_id in deleted_organizations:
@@ -403,7 +436,7 @@ class UserRepository(RepositoryBase, CrudMixin):
                 )
 
             released = await gateway_unreached_agents(session, organization_id)
-            await session.delete(organization)
+            await _delete_organization_with_skills(session, organization)
             await session.commit()
         await disconnect_organization(organization_id)
         for target in released:

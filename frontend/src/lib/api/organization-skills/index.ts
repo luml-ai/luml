@@ -1,5 +1,6 @@
 import type { AxiosInstance } from 'axios'
 import qs from 'qs'
+import { deleteSkillFiles } from './delete-files'
 import type {
   AgentSkill,
   AgentSkillIn,
@@ -51,7 +52,7 @@ export class OrganizationSkillsApi {
   }
 
   async delete(scope: SkillScope, skillId: string): Promise<void> {
-    await this.api.delete(this.scoped(scope, `/${skillId}`))
+    await deleteSkillFiles(this.api, this.scoped(scope, `/${skillId}`))
   }
 
   async listVersions(scope: SkillScope, skillId: string): Promise<SkillVersion[]> {
@@ -91,8 +92,8 @@ export class OrganizationSkillsApi {
     return data
   }
 
-  async deleteVersions(scope: SkillScope, skillId: string, versionIds: string[]) {
-    await this.api.delete(this.scoped(scope, `/${skillId}/versions`), {
+  async deleteVersions(scope: SkillScope, skillId: string, versionIds: string[]): Promise<void> {
+    await deleteSkillFiles(this.api, this.scoped(scope, `/${skillId}/versions`), {
       params: { version_ids: versionIds },
       paramsSerializer: (params) => qs.stringify(params, { arrayFormat: 'repeat' }),
     })

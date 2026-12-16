@@ -1,5 +1,3 @@
-import asyncio
-import logging
 from uuid import UUID, uuid4
 
 from luml.clients.base_storage_client import BaseStorageClient
@@ -15,16 +13,12 @@ from luml.infra.exceptions import (
 )
 from luml.repositories.agents import AgentRepository
 from luml.repositories.bucket_secrets import BucketSecretRepository
-from luml.repositories.skills import (
-    RemovedFiles,
-    SkillDelivery,
-    SkillRepository,
-    SkillScope,
-)
+from luml.repositories.skills import SkillDelivery, SkillRepository, SkillScope
 from luml.repositories.users import UserRepository
 from luml.schemas.agent import SetupSkill
 from luml.schemas.artifacts import (
     ArtifactCreate,
+    ArtifactDeleteURL,
     ArtifactIn,
     ArtifactStatus,
     ArtifactType,
@@ -38,14 +32,13 @@ from luml.schemas.skills import (
     AgentSkillsGiveIn,
     Skill,
     SkillCreated,
+    SkillFileDeletion,
     SkillUpdateIn,
     SkillVersion,
     SkillVersionCreated,
     SkillVersionUpdateIn,
 )
 from luml.schemas.storage import AzureUploadDetails, S3UploadDetails
-
-logger = logging.getLogger(__name__)
 
 
 class SkillHandler:
@@ -147,16 +140,29 @@ class SkillHandler:
         storage = await self._storage(await self._bucket(scope))
         return await storage.create_upload(create.bucket_location, create.size)
 
-    async def remove_files(self, removed: RemovedFiles) -> None:
-        if removed.bucket_secret_id is None or not removed.locations:
-            return
-        try:
-            storage = await self._storage(removed.bucket_secret_id)
-            for location in removed.locations:
-                await asyncio.to_thread(storage.delete_object, location)
-        except Exception:
-            # The rows are gone; a file left behind costs storage, not correctness.
-            logger.warning("Could not remove skill files", exc_info=True)
+    async def file_delete_urls(
+        self,
+        scope: SkillScope,
+        skill_id: UUID | None = None,
+        version_ids: list[UUID] | None = None,
+    ) -> list[ArtifactDeleteURL]:
+        bucket = await self.__repository.bucket(scope)
+        storage = await self._storage(bucket) if bucket is not None else None
+        async with self.__repository.request_deletion(
+            scope, skill_id, version_ids
+        ) as artifacts:
+            if not artifacts:
+                return []
+            if storage is None:
+                raise BucketSecretNotFoundError()
+            return [
+                ArtifactDeleteURL(
+                    artifact_id=artifact.id,
+                    name=artifact.display_name,
+                    url=await storage.get_delete_url(artifact.bucket_location),
+                )
+                for artifact in artifacts
+            ]
 
     async def deliveries(self, agent_id: UUID) -> list[SetupSkill]:
         storages: dict[UUID, BaseStorageClient | None] = {}
@@ -217,12 +223,26 @@ class SkillHandler:
         await self._check(organization_id, user_id, Action.UPDATE)
         return await self.__repository.update_skill(organization_id, skill_id, data)
 
+    async def delete_urls(
+        self,
+        user_id: UUID,
+        scope: SkillScope,
+        skill_id: UUID,
+        version_ids: list[UUID] | None = None,
+    ) -> list[ArtifactDeleteURL]:
+        await self._authorize(user_id, scope, Action.DELETE)
+        return await self.file_delete_urls(scope, skill_id, version_ids)
+
     async def delete_skill(
-        self, user_id: UUID, scope: SkillScope, skill_id: UUID
+        self,
+        user_id: UUID,
+        scope: SkillScope,
+        skill_id: UUID,
+        deletion: SkillFileDeletion,
+        version_ids: list[UUID] | None = None,
     ) -> None:
         await self._authorize(user_id, scope, Action.DELETE)
-        removed = await self.__repository.delete_skill(scope, skill_id)
-        await self.remove_files(removed)
+        await self.__repository.delete_skill(scope, skill_id, deletion, version_ids)
 
     async def list_versions(
         self, user_id: UUID, scope: SkillScope, skill_id: UUID
@@ -260,17 +280,6 @@ class SkillHandler:
     ) -> SkillVersion:
         await self._authorize(user_id, scope, Action.UPDATE)
         return await self.__repository.update_version(scope, skill_id, version_id, data)
-
-    async def delete_versions(
-        self,
-        user_id: UUID,
-        scope: SkillScope,
-        skill_id: UUID,
-        version_ids: list[UUID],
-    ) -> None:
-        await self._authorize(user_id, scope, Action.DELETE)
-        removed = await self.__repository.delete_versions(scope, skill_id, version_ids)
-        await self.remove_files(removed)
 
     async def download_url(
         self, user_id: UUID, scope: SkillScope, skill_id: UUID, version_id: UUID

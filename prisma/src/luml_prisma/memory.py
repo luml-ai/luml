@@ -11,6 +11,7 @@ from pathlib import Path, PureWindowsPath
 from tempfile import TemporaryDirectory
 from typing import TypedDict
 from uuid import UUID
+from xml.etree import ElementTree
 from zipfile import ZIP_STORED, ZipFile, ZipInfo
 
 import httpx2
@@ -196,6 +197,36 @@ def bucket_url(address: object) -> str:
     raise ValueError("Invalid bucket URL")
 
 
+async def upload_request(
+    bucket: httpx2.AsyncClient,
+    method: str,
+    url: str,
+    *,
+    headers: dict[str, str] | None = None,
+    content: bytes | AsyncIterator[bytes] | None = None,
+) -> httpx2.Response:
+    try:
+        response = await bucket.request(method, url, headers=headers, content=content)
+    except httpx2.RequestError:
+        raise ValueError("Bucket unavailable") from None
+    if response.is_server_error or response.status_code == 404:
+        raise ValueError("Bucket unavailable")
+    if not response.is_success:
+        raise ValueError("Bucket refused the checkpoint upload")
+    return response
+
+
+def s3_result(response: httpx2.Response, expected: str) -> ElementTree.Element:
+    # S3 can report a failed completion inside a successful HTTP response.
+    try:
+        root = ElementTree.fromstring(response.content.lstrip())
+    except ElementTree.ParseError:
+        raise ValueError("Invalid multipart upload response") from None
+    if root.tag.rsplit("}", 1)[-1] != expected:
+        raise ValueError("Bucket refused the checkpoint upload")
+    return root
+
+
 async def upload(
     bucket: httpx2.AsyncClient,
     url: str,
@@ -204,7 +235,7 @@ async def upload(
     *,
     offset: int = 0,
     size: int | None = None,
-) -> None:
+) -> httpx2.Response:
     length = archive.stat().st_size if size is None else size
 
     async def chunks() -> AsyncIterator[bytes]:
@@ -222,45 +253,64 @@ async def upload(
         "Content-Length": str(length),
         "Content-Type": "application/octet-stream",
     }
-    if azure:
+    if azure and size is None:
         headers["x-ms-blob-type"] = "BlockBlob"
-    try:
-        response = await bucket.put(url, headers=headers, content=chunks())
-    except httpx2.RequestError:
-        raise ValueError("Bucket unavailable") from None
-    if response.is_server_error or response.status_code == 404:
-        raise ValueError("Bucket unavailable")
-    if not response.is_success:
-        raise ValueError("Bucket refused the checkpoint upload")
+    return await upload_request(bucket, "PUT", url, headers=headers, content=chunks())
 
 
 async def upload_checkpoint(
     bucket: httpx2.AsyncClient, details: dict[str, object], archive: Path
 ) -> None:
     azure = details.get("azure") is True
-    parts = details.get("parts")
-    if parts is None:
+    if not details.get("multipart"):
         await upload(bucket, bucket_url(details.get("url")), azure, archive)
         return
-    size = archive.stat().st_size
-    part_size = details.get("part_size")
-    if (
-        type(part_size) is not int
-        or part_size <= 0
-        or not isinstance(parts, list)
-        or len(parts) != (size + part_size - 1) // part_size
-    ):
+    parts = details.get("parts")
+    complete_url = bucket_url(details.get("complete_url"))
+    if not isinstance(parts, list) or not parts:
         raise ValueError("Invalid checkpoint upload parts")
-    for number, address in enumerate(parts):
-        offset = number * part_size
-        await upload(
-            bucket,
-            bucket_url(address),
-            azure,
-            archive,
-            offset=offset,
-            size=min(size - offset, part_size),
+    size = archive.stat().st_size
+    offset = 0
+    root = ElementTree.Element("BlockList" if azure else "CompleteMultipartUpload")
+    for number, part in enumerate(parts, 1):
+        if not isinstance(part, dict):
+            raise ValueError("Invalid checkpoint upload part")
+        length = part.get("part_size")
+        if (
+            type(length) is not int
+            or not 0 < length <= size - offset
+            or part.get("part_number") != number
+            or part.get("start_byte") != offset
+            or part.get("end_byte") != offset + length - 1
+        ):
+            raise ValueError("Invalid checkpoint upload range")
+        url = bucket_url(part.get("url"))
+        response = await upload(bucket, url, azure, archive, offset=offset, size=length)
+        offset += length
+        part_id = (
+            httpx2.URL(url).params.get("blockid")
+            if azure
+            else response.headers.get("ETag")
         )
+        if not part_id:
+            raise ValueError("Missing checkpoint block ID or part ETag")
+        if azure:
+            ElementTree.SubElement(root, "Latest").text = part_id
+        else:
+            node = ElementTree.SubElement(root, "Part")
+            ElementTree.SubElement(node, "PartNumber").text = str(number)
+            ElementTree.SubElement(node, "ETag").text = part_id
+    if offset != size:
+        raise ValueError("Incomplete checkpoint upload")
+    response = await upload_request(
+        bucket,
+        "PUT" if azure else "POST",
+        complete_url,
+        headers={"Content-Type": "application/xml"},
+        content=ElementTree.tostring(root, encoding="utf-8"),
+    )
+    if not azure:
+        s3_result(response, "CompleteMultipartUploadResult")
 
 
 async def download(
@@ -284,17 +334,25 @@ async def download(
         raise ValueError("Checkpoint integrity check failed")
 
 
-async def transfer_details(
-    client: httpx2.AsyncClient, endpoint: str, receipt: Receipt | None = None
-) -> dict[str, object] | None:
-    response = await client.post(f"{endpoint}/transfer", json=receipt)
-    if response.status_code == 204:
-        return None
+def check_memory_response(response: httpx2.Response, rejected: str) -> None:
     if response.status_code == 503:
         raise ValueError("Bucket unavailable")
     if response.is_client_error:
-        raise ValueError("Memory operation unavailable")
+        raise ValueError(rejected)
     response.raise_for_status()
+
+
+async def transfer_details(
+    client: httpx2.AsyncClient,
+    endpoint: str,
+    receipt: Receipt | None = None,
+    upload_id: str | None = None,
+) -> dict[str, object] | None:
+    data = {**receipt, "upload_id": upload_id} if receipt and upload_id else receipt
+    response = await client.post(f"{endpoint}/transfer", json=data)
+    if response.status_code == 204:
+        return None
+    check_memory_response(response, "Memory operation unavailable")
     details = response.json()
     if not isinstance(details, dict):
         raise ValueError("Invalid memory transfer")
@@ -344,10 +402,19 @@ async def transfer_memory(
                         install_checkpoint, memory, archive, message_id
                     )
             else:
+                if details.get("multipart") and not details.get("azure"):
+                    response = await upload_request(
+                        bucket, "POST", bucket_url(details.get("url"))
+                    )
+                    root = s3_result(response, "InitiateMultipartUploadResult")
+                    upload_id = root.findtext("{*}UploadId")
+                    if not upload_id:
+                        raise ValueError("Missing checkpoint upload ID")
+                    details = await transfer_details(
+                        client, endpoint, receipt, upload_id
+                    )
+                    if details is None:
+                        return
                 await upload_checkpoint(bucket, details, archive)
                 response = await client.put(f"{endpoint}/checkpoint", json=receipt)
-                if response.status_code == 503:
-                    raise ValueError("Bucket unavailable")
-                if response.is_client_error:
-                    raise ValueError("Checkpoint is no longer pending")
-                response.raise_for_status()
+                check_memory_response(response, "Checkpoint is no longer pending")

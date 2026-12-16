@@ -4,6 +4,7 @@ from typing import Any
 from unittest.mock import AsyncMock, Mock, call, patch
 
 import pytest
+from respx import MockRouter
 
 from luml_api._exceptions import FileError, FileUploadError, ResourceNotFoundError
 from luml_api._types import (
@@ -23,11 +24,14 @@ STAGING_ID = "0199d100-0000-7000-8000-000000000003"
 AGENT_ID = "0199d100-0000-7000-8000-000000000004"
 AGENT_SKILLS = f"/v1/organizations/{ORG}/agents/{AGENT_ID}/skills"
 BUCKET_ID = "0199d100-0000-7000-8000-000000000005"
+ARTIFACT_ID = "0199d100-0000-7000-8000-000000000006"
+DELETE_URL = "https://bucket.example/skill?delete"
+DELETED = {"deleted": [ARTIFACT_ID], "failed": []}
 
 
 def _artifact() -> dict[str, Any]:
     return {
-        "id": "0199d100-0000-7000-8000-000000000006",
+        "id": ARTIFACT_ID,
         "collection_id": None,
         "file_name": "feature-review.luml",
         "name": "feature-review",
@@ -112,6 +116,12 @@ UPLOAD_DETAILS = {
     "bucket_location": "skills/feature-review.luml",
     "bucket_secret_id": BUCKET_ID,
 }
+
+
+@pytest.fixture
+def delete_urls(httpx2_mock: MockRouter) -> list[dict[str, str]]:
+    httpx2_mock.delete(DELETE_URL).respond(204)
+    return [{"artifact_id": ARTIFACT_ID, "name": "feature-review", "url": DELETE_URL}]
 
 
 @pytest.fixture
@@ -201,20 +211,28 @@ def test_upload_creates_uploads_and_marks_uploaded(
 
 
 def test_upload_failure_deletes_the_skill(
-    mock_sync_client: Mock, file_details: Mock, upload_service: Mock
+    mock_sync_client: Mock,
+    file_details: Mock,
+    upload_service: Mock,
+    delete_urls: list[dict[str, str]],
 ) -> None:
-    mock_sync_client.post.return_value = {
-        "skill": _skill(),
-        "version": _version(),
-        "upload_details": UPLOAD_DETAILS,
-    }
+    mock_sync_client.post.side_effect = [
+        {
+            "skill": _skill(),
+            "version": _version(),
+            "upload_details": UPLOAD_DETAILS,
+        },
+        delete_urls,
+    ]
     upload_service.return_value = Mock(status_code=403)
 
     with pytest.raises(FileUploadError, match="403"):
         SkillResource(mock_sync_client).upload("feature-review.luml")
 
     mock_sync_client.patch.assert_not_called()
-    mock_sync_client.delete.assert_called_once_with(f"{SKILLS}/{SKILL_ID}")
+    mock_sync_client.delete.assert_called_once_with(
+        f"{SKILLS}/{SKILL_ID}", params=None, json=DELETED
+    )
 
 
 def test_upload_refuses_a_file_that_is_not_luml(
@@ -229,20 +247,30 @@ def test_upload_refuses_a_file_that_is_not_luml(
 
 
 def test_upload_version_failure_deletes_the_version(
-    mock_sync_client: Mock, file_details: Mock, upload_service: Mock
+    mock_sync_client: Mock,
+    file_details: Mock,
+    upload_service: Mock,
+    delete_urls: list[dict[str, str]],
 ) -> None:
-    mock_sync_client.post.return_value = {
-        "version": _version(),
-        "upload_details": UPLOAD_DETAILS,
-    }
+    mock_sync_client.post.side_effect = [
+        {
+            "version": _version(),
+            "upload_details": UPLOAD_DETAILS,
+        },
+        delete_urls,
+    ]
     upload_service.side_effect = FileUploadError("boom")
 
     with pytest.raises(FileUploadError, match="boom"):
         SkillResource(mock_sync_client).upload_version(SKILL_ID, "f.luml")
 
-    assert mock_sync_client.post.call_args.args == (f"{SKILLS}/{SKILL_ID}/versions",)
+    assert mock_sync_client.post.call_args_list[0].args == (
+        f"{SKILLS}/{SKILL_ID}/versions",
+    )
     mock_sync_client.delete.assert_called_once_with(
-        f"{SKILLS}/{SKILL_ID}/versions", params={"version_ids": [VERSION_ID]}
+        f"{SKILLS}/{SKILL_ID}/versions",
+        params={"version_ids": [VERSION_ID]},
+        json=DELETED,
     )
 
 
@@ -323,19 +351,58 @@ def test_set_version_stage_unknown_name(mock_sync_client: Mock) -> None:
     mock_sync_client.patch.assert_not_called()
 
 
-def test_versions_and_delete(mock_sync_client: Mock) -> None:
+def test_versions_and_delete(
+    mock_sync_client: Mock, delete_urls: list[dict[str, str]]
+) -> None:
     resource = SkillResource(mock_sync_client)
     mock_sync_client.get.return_value = [_version()]
+    mock_sync_client.post.side_effect = [delete_urls, []]
 
     versions = resource.list_versions(SKILL_ID)
     resource.delete_versions(SKILL_ID, [VERSION_ID])
     resource.delete(SKILL_ID)
 
     assert versions[0].artifact.collection_id is None
-    assert mock_sync_client.delete.call_args_list == [
-        call(f"{SKILLS}/{SKILL_ID}/versions", params={"version_ids": [VERSION_ID]}),
-        call(f"{SKILLS}/{SKILL_ID}"),
+    path = f"{SKILLS}/{SKILL_ID}"
+    params = {"version_ids": [VERSION_ID]}
+    assert mock_sync_client.post.call_args_list == [
+        call(f"{path}/versions/delete-urls", params=params),
+        call(f"{path}/delete-urls", params=None),
     ]
+    assert mock_sync_client.delete.call_args_list == [
+        call(f"{path}/versions", params=params, json=DELETED),
+        call(path, params=None, json={"deleted": [], "failed": []}),
+    ]
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+async def test_delete_reports_storage_failures_and_accepts_missing_files(
+    mock_sync_client: Mock,
+    mock_async_client: AsyncMock,
+    httpx2_mock: MockRouter,
+    asynchronous: bool,
+) -> None:
+    client = mock_async_client if asynchronous else mock_sync_client
+    missing = f"{DELETE_URL}=missing"
+    httpx2_mock.delete(missing).respond(404)
+    httpx2_mock.delete(DELETE_URL).respond(403)
+    client.post.return_value = [
+        {"artifact_id": "missing", "name": "skill", "url": missing},
+        {"artifact_id": ARTIFACT_ID, "name": "skill", "url": DELETE_URL},
+    ]
+    if asynchronous:
+        with pytest.raises(FileError, match=ARTIFACT_ID):
+            await AsyncSkillResource(mock_async_client).delete(
+                SKILL_ID, agent_id=AGENT_ID
+            )
+    else:
+        with pytest.raises(FileError, match=ARTIFACT_ID):
+            SkillResource(mock_sync_client).delete(SKILL_ID, agent_id=AGENT_ID)
+    path = f"{OWN_SKILLS}/{SKILL_ID}"
+    client.post.assert_called_once_with(f"{path}/delete-urls", params=None)
+    client.delete.assert_called_once_with(
+        path, params=None, json={"deleted": ["missing"], "failed": [ARTIFACT_ID]}
+    )
 
 
 def test_download_uses_the_artifact_file_name(mock_sync_client: Mock) -> None:
@@ -400,19 +467,27 @@ def test_change_agent_skill_needs_exactly_one_choice(
 
 @pytest.mark.asyncio
 async def test_async_upload_failure_deletes_the_skill(
-    mock_async_client: AsyncMock, file_details: Mock, async_upload_service: AsyncMock
+    mock_async_client: AsyncMock,
+    file_details: Mock,
+    async_upload_service: AsyncMock,
+    delete_urls: list[dict[str, str]],
 ) -> None:
-    mock_async_client.post.return_value = {
-        "skill": _skill(),
-        "version": _version(),
-        "upload_details": UPLOAD_DETAILS,
-    }
+    mock_async_client.post.side_effect = [
+        {
+            "skill": _skill(),
+            "version": _version(),
+            "upload_details": UPLOAD_DETAILS,
+        },
+        delete_urls,
+    ]
     async_upload_service.side_effect = FileUploadError("boom")
 
     with pytest.raises(FileUploadError):
         await AsyncSkillResource(mock_async_client).upload("feature-review.luml")
 
-    mock_async_client.delete.assert_awaited_once_with(f"{SKILLS}/{SKILL_ID}")
+    mock_async_client.delete.assert_awaited_once_with(
+        f"{SKILLS}/{SKILL_ID}", params=None, json=DELETED
+    )
 
 
 @pytest.mark.asyncio
@@ -437,7 +512,9 @@ async def test_async_upload_and_version(
 
 
 @pytest.mark.asyncio
-async def test_async_reads_and_agent_skills(mock_async_client: AsyncMock) -> None:
+async def test_async_reads_and_agent_skills(
+    mock_async_client: AsyncMock, delete_urls: list[dict[str, str]]
+) -> None:
     resource = AsyncSkillResource(mock_async_client)
     mock_async_client.put.return_value = {"bucket_secret_id": BUCKET_ID}
     mock_async_client.get.side_effect = [
@@ -448,7 +525,7 @@ async def test_async_reads_and_agent_skills(mock_async_client: AsyncMock) -> Non
         {"url": "https://bucket/x"},
         [_agent_skill()],
     ]
-    mock_async_client.post.return_value = [_agent_skill()]
+    mock_async_client.post.side_effect = [[_agent_skill()], delete_urls, []]
     mock_async_client.patch.side_effect = [_version(), _skill(), _agent_skill()]
 
     await resource.choose_bucket(BUCKET_ID)
@@ -471,6 +548,11 @@ async def test_async_reads_and_agent_skills(mock_async_client: AsyncMock) -> Non
     assert mock_async_client.patch.call_args_list[2] == call(
         f"{AGENT_SKILLS}/{SKILL_ID}", json={"version_id": VERSION_ID}
     )
+    mock_async_client.delete.assert_any_await(
+        f"{SKILLS}/{SKILL_ID}/versions",
+        params={"version_ids": [VERSION_ID]},
+        json=DELETED,
+    )
     assert mock_async_client.delete.await_count == 3
 
 
@@ -489,12 +571,17 @@ OWN_SKILLS = f"/v1/organizations/{ORG}/agents/{AGENT_ID}/own-skills"
 
 
 def test_own_skills_use_the_agents_paths(
-    mock_sync_client: Mock, file_details: Mock, upload_service: Mock
+    mock_sync_client: Mock,
+    file_details: Mock,
+    upload_service: Mock,
+    delete_urls: list[dict[str, str]],
 ) -> None:
     resource = SkillResource(mock_sync_client)
     mock_sync_client.post.side_effect = [
         {"skill": _skill(), "version": _version(), "upload_details": UPLOAD_DETAILS},
         {"version": _version(), "upload_details": UPLOAD_DETAILS},
+        delete_urls,
+        [],
     ]
     mock_sync_client.patch.side_effect = [
         _version(),
@@ -525,6 +612,8 @@ def test_own_skills_use_the_agents_paths(
     assert [c.args[0] for c in mock_sync_client.post.call_args_list] == [
         OWN_SKILLS,
         f"{OWN_SKILLS}/{SKILL_ID}/versions",
+        f"{OWN_SKILLS}/{SKILL_ID}/versions/delete-urls",
+        f"{OWN_SKILLS}/{SKILL_ID}/delete-urls",
     ]
     assert [c.args[0] for c in mock_sync_client.get.call_args_list] == [
         f"{OWN_SKILLS}/{SKILL_ID}",

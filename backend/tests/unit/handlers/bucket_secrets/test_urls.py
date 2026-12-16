@@ -1,13 +1,16 @@
 import datetime
 from unittest.mock import AsyncMock, Mock, call, patch
+from uuid import uuid7
 
 import pytest
 from luml.handlers.bucket_secrets import BucketSecretHandler
+from luml.infra.agent_work import AgentWorkAccess
 from luml.infra.exceptions import (
     ApplicationError,
     InsufficientPermissionsError,
     NotFoundError,
 )
+from luml.repositories.artifacts import PendingUpload
 from luml.schemas.bucket_secrets import (
     BucketSecretUpdate,
     BucketSecretUrls,
@@ -22,7 +25,7 @@ from luml.schemas.storage import (
     S3MultiPartUploadDetails,
 )
 
-from tests.support.ids import ORBIT_ID, ORGANIZATION_ID, USER_ID
+from tests.support.ids import ARTIFACT_ID, ORBIT_ID, ORGANIZATION_ID, USER_ID
 from tests.support.mocks import CollaboratorMocks
 from tests.unit.handlers.bucket_secrets.conftest import (
     FOREIGN_SECRET_ID,
@@ -219,7 +222,7 @@ class TestBucketSecretUrls:
         self, mocks: CollaboratorMocks[BucketSecretHandler]
     ) -> None:
         bucket_location = "orbit/collection/model.tar.gz"
-        file_size = 10485760
+        file_size = 629145600
         upload_id = "upload_id"
 
         original_secret = S3BucketSecret(
@@ -249,15 +252,15 @@ class TestBucketSecretUrls:
                     part_number=1,
                     url="https://test-bucket.s3.amazonaws.com/orbit/collection/model.tar.gz?partNumber=1",
                     start_byte=0,
-                    end_byte=5242879,
-                    part_size=5242880,
+                    end_byte=file_size // 2 - 1,
+                    part_size=file_size // 2,
                 ),
                 PartDetails(
                     part_number=2,
                     url="https://test-bucket.s3.amazonaws.com/orbit/collection/model.tar.gz?partNumber=2",
-                    start_byte=5242880,
-                    end_byte=10485759,
-                    part_size=5242880,
+                    start_byte=file_size // 2,
+                    end_byte=file_size - 1,
+                    part_size=file_size // 2,
                 ),
             ],
             complete_url="https://test-bucket.s3.amazonaws.com/orbit/collection/model.tar.gz?complete",
@@ -267,10 +270,8 @@ class TestBucketSecretUrls:
         storage_instance.create_multipart_upload = AsyncMock(return_value=expected)
         service_class = Mock(return_value=storage_instance)
         mocks.secret_repository.get_bucket_secret.return_value = original_secret
-        mocks.artifact_repository.get_pending_upload.return_value = (
-            ORBIT_ID,
-            SECRET_ID,
-            10485760,
+        mocks.artifact_repository.get_pending_upload.return_value = PendingUpload(
+            ORBIT_ID, ARTIFACT_ID, file_size, USER_ID
         )
 
         with patch(
@@ -290,6 +291,7 @@ class TestBucketSecretUrls:
         ]
         create_storage_client.assert_called_once_with(original_secret.type)
         service_class.assert_called_once_with(original_secret)
+        storage_instance.use_agent_artifact_access.assert_not_called()
         storage_instance.create_multipart_upload.assert_awaited_once_with(
             bucket_location, file_size, upload_id
         )
@@ -345,16 +347,50 @@ class TestBucketSecretUrls:
         )
         create_storage_client.assert_not_called()
 
+    @pytest.mark.parametrize("denied", [Resource.BUCKET_SECRET, Resource.ARTIFACT])
+    async def test_agent_multipart_requires_bucket_read_and_artifact_create(
+        self, mocks: CollaboratorMocks[BucketSecretHandler], denied: Resource
+    ) -> None:
+        data = BucketMultipartUpload(
+            bucket_id=SECRET_ID,
+            bucket_location="orbit/collection/model.luml",
+            size=629145600,
+            upload_id="upload_id",
+        )
+        mocks.secret_repository.get_bucket_secret.side_effect = (
+            _scoped_get_bucket_secret
+        )
+        work_id = uuid7()
+        mocks.artifact_repository.get_pending_upload.return_value = PendingUpload(
+            ORBIT_ID, ARTIFACT_ID, data.size, work_id
+        )
+        mocks.permissions_handler.has_organization_permission.return_value = (
+            denied != Resource.BUCKET_SECRET
+        )
+        work = Mock(spec=AgentWorkAccess, responsible_org_role="member")
+        work.permits.return_value = denied != Resource.ARTIFACT
+        with (
+            patch(
+                "luml.handlers.bucket_secrets.AgentWorkRepository.access",
+                return_value=work,
+            ) as access,
+            patch("luml.handlers.bucket_secrets.create_storage_client") as storage,
+            pytest.raises(InsufficientPermissionsError),
+        ):
+            await mocks.handler.get_bucket_multipart_urls(
+                USER_ID, data, agent_work=(work_id, "key")
+            )
+        access.assert_awaited_once_with(work_id, USER_ID, ORBIT_ID, key_hash="key")
+        storage.assert_not_called()
+
     async def test_multipart_urls_require_create_access_to_artifact_orbit(
         self, mocks: CollaboratorMocks[BucketSecretHandler]
     ) -> None:
         mocks.secret_repository.get_bucket_secret.side_effect = (
             _scoped_get_bucket_secret
         )
-        mocks.artifact_repository.get_pending_upload.return_value = (
-            ORBIT_ID,
-            SECRET_ID,
-            10485760,
+        mocks.artifact_repository.get_pending_upload.return_value = PendingUpload(
+            ORBIT_ID, ARTIFACT_ID, 629145600, USER_ID
         )
         mocks.permissions_handler.check_permissions.side_effect = [
             None,
