@@ -1,5 +1,7 @@
+import json
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 from textwrap import indent
 from typing import TypedDict
@@ -47,6 +49,38 @@ def test_manifest_tags(tmp_path: Path) -> None:
         tag.startswith(("luml.ai::tabular_monitoring:", "luml.ai::llm_monitoring:"))
         for tag in tags
     )
+
+
+@pytest.mark.parametrize("requirements", [[], ["fnnx>=0.0.11"]])
+def test_save_warns_when_langgraph_is_not_declared(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    requirements: list[str],
+) -> None:
+    monkeypatch.setattr(
+        "luml.integrations.langgraph.packaging.find_dependencies",
+        lambda: (requirements, []),
+    )
+
+    with pytest.warns(UserWarning, match="does not contain `langgraph`"):
+        save_langgraph(
+            _build_graph,
+            path=str(tmp_path / "graph.luml"),
+            extra_code_modules=None,
+        )
+
+
+def test_save_warns_when_dependency_discovery_is_empty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("luml.utils.deps.distributions", lambda: [])
+
+    with pytest.warns(UserWarning, match="No runtime dependencies"):
+        save_langgraph(
+            _build_graph,
+            path=str(tmp_path / "graph.luml"),
+            extra_code_modules=None,
+        )
 
 
 _NODES = "def increment(state):\n    return {'value': state['value'] + 1}\n"
@@ -330,3 +364,43 @@ def test_builder_without_schema_dict_support(
         ("human", "ping"),
         ("ai", "pong"),
     ]
+
+
+def test_graph_records_dependencies_for_a_fresh_environment(
+    local_project: LocalProject,
+) -> None:
+    path = str(local_project.root.parent / "graph.luml")
+    local_project.write(
+        {
+            "nodes.py": _NODES,
+            "build_graph.py": (
+                _GRAPH.format(nodes="nodes") + "def build():\n    return graph\n"
+            ),
+            "save_graph.py": (
+                "from build_graph import build\n"
+                "from luml.integrations.langgraph import save_langgraph\n"
+                "import luml.utils.deps\n"
+                "if __name__ == '__main__':\n"
+                "    luml.utils.deps._site_packages = set\n"
+                f"    save_langgraph(build, path={path!r}, "
+                "extra_code_modules=['build_graph.py', 'nodes.py'])\n"
+            ),
+        }
+    )
+    subprocess.run(
+        [sys.executable, "save_graph.py"],
+        cwd=local_project.root,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    local_project.remove()
+    with tarfile.open(path) as archive:
+        environment = archive.extractfile("env.json")
+        assert environment is not None
+        requirements = json.load(environment)["python3::conda_pip"]["dependencies"]
+    assert any(dep["package"].startswith("langgraph==") for dep in requirements)
+
+    result = _run(path, {"payload": {"graph_input": {"value": 1}}})
+
+    assert result["graph_output"]["result"] == {"value": 2}
