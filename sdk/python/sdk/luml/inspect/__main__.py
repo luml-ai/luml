@@ -1,0 +1,150 @@
+import argparse
+import csv
+import json
+import sqlite3
+import sys
+import tarfile
+import zipfile
+from collections.abc import Sequence
+
+from luml import inspect
+from luml.experiments.backends._exceptions import LumlExperimentsError
+from luml.inspect._results import DEFAULT_LIMIT
+from luml.inspect._source import DEFAULT_DB
+
+_COMMANDS = {
+    "list": "List experiments in the local store, newest first.",
+    "show": "Summarize an experiment or identify an artifact.",
+    "manifest": "Read the artifact manifest.",
+    "members": "List artifact members and their sizes in bytes.",
+    "params": "List experiment parameters.",
+    "metrics": "Summarize final, minimum, maximum and mean metric values.",
+    "history": "Read a metric in step buckets.",
+    "compare": "Compare parameters and metrics across experiments.",
+    "traces": "List trace summaries.",
+    "trace": "Show one trace with its spans.",
+    "evals": "Read evaluation samples, scores and annotations.",
+    "attachments": "List experiment attachments.",
+    "attachment": "Read one attachment.",
+    "metadata": "Read model metadata.",
+    "card": "Read the model card HTML.",
+    "preview": "Read the first rows of a dataset chunk.",
+    "files": "List files in a skill.",
+    "file": "Read one skill file.",
+}
+_ARTIFACT_ONLY = {"manifest", "members", "metadata", "card", "preview", "files", "file"}
+
+
+def _text(value: object, indent: str = "") -> str:
+    if isinstance(value, dict):
+        fields = []
+        lines = []
+        for key, item in value.items():
+            label = json.dumps(key, ensure_ascii=False)[1:-1]
+            if key == "items" and "omitted" in value and isinstance(item, list):
+                lines.extend(_text(row, indent) for row in item)
+            elif key == "omitted" and "items" in value:
+                lines.append(f"{item} omitted")
+            elif isinstance(item, dict) and "omitted" in item and "items" in item:
+                lines.append(f"{label}\n{indent}  {_text(item, indent + '  ')}")
+            else:
+                text = _text(item, indent)
+                if isinstance(item, dict):
+                    text = "{" + text + "}"
+                fields.append(f"{label}={text}")
+        if fields:
+            lines.insert(0, "  ".join(fields))
+        return ("\n" + indent).join(lines)
+    if isinstance(value, list):
+        return "[" + ", ".join(_text(item) for item in value) + "]"
+    if isinstance(value, str) and len(value) > 160:
+        start = json.dumps(value[:160], ensure_ascii=False)
+        return f"{start}… (+{len(value) - 160} chars)"
+    return json.dumps(value, ensure_ascii=False)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="luml-inspect",
+        description="Read local experiments by ID and artifacts by file path.",
+    )
+    parser.add_argument("--json", action="store_true", help="Write JSON.")
+    subcommands = parser.add_subparsers(dest="command", required=True)
+    commands = {
+        name: subcommands.add_parser(name, help=description, description=description)
+        for name, description in _COMMANDS.items()
+    }
+    for name, cmd in commands.items():
+        cmd.add_argument(
+            "--json", action="store_true", default=argparse.SUPPRESS, help="Write JSON."
+        )
+        if name not in _ARTIFACT_ONLY:
+            cmd.add_argument(
+                "--db",
+                help=f"Experiment store (default {DEFAULT_DB}).",
+                default=DEFAULT_DB,
+            )
+        if name not in ("card", "file", "attachment"):
+            cmd.add_argument(
+                "--limit",
+                type=int,
+                default=DEFAULT_LIMIT,
+                help=f"Maximum items per list (default {DEFAULT_LIMIT}).",
+            )
+        if name not in ("list", "compare"):
+            cmd.add_argument(
+                "source",
+                help="Artifact path."
+                if name in _ARTIFACT_ONLY
+                else "Experiment ID or artifact path.",
+            )
+    commands["compare"].add_argument(
+        "sources", nargs="+", help="Experiment IDs or artifact paths."
+    )
+    commands["attachment"].add_argument("name")
+    commands["file"].add_argument("name")
+    commands["history"].add_argument("key")
+    commands["history"].add_argument(
+        "--level", type=int, help="Bucket width is 4**level steps (default automatic)."
+    )
+    commands["trace"].add_argument("trace_id")
+    commands["evals"].add_argument("--dataset", help="Only this dataset ID.")
+    commands["preview"].add_argument(
+        "chunk", nargs="?", help="Chunk member path (default first)."
+    )
+
+    args = vars(parser.parse_args(argv))
+    name = args.pop("command")
+    as_json = args.pop("json")
+    read = getattr(inspect, "list_experiments" if name == "list" else name)
+    try:
+        result = read(**args)
+        if as_json:
+            output = json.dumps(result, ensure_ascii=False, allow_nan=False)
+        elif name in ("card", "file", "attachment"):
+            output = result["content"]
+            if result["encoding"] == "base64":
+                output = f"base64 {output}"
+        else:
+            output = _text(result)
+    except (
+        ValueError,
+        OSError,
+        RuntimeError,
+        OverflowError,
+        EOFError,
+        ImportError,
+        sqlite3.Error,
+        LumlExperimentsError,
+        tarfile.TarError,
+        zipfile.BadZipFile,
+        csv.Error,
+    ) as error:
+        sys.stderr.write(f"luml-inspect: {error}\n")
+        return 1
+    sys.stdout.write(output + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

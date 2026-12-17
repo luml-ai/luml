@@ -46,7 +46,7 @@ The workflow creation form collects the configuration for the entire run.
 
 ![](/img/aget_workflow_creating.webp)
 
-**Upload artifacts to collection.** Available only when the user is signed into a LUML account. Selecting an Orbit and a Collection enables artifact uploads: each Run node that produces a `.prisma/artifact.luml` file in its worktree has that file uploaded to the chosen collection, with the experiment metadata attached. The active organization is taken from the current LUML session. When upload is disabled, artifacts remain only on the local machine and can be inspected through the [`luml-inspect`](#agent-contract) CLI.
+**Upload artifacts to collection.** Available only when the user is signed into a LUML account. Selecting an Orbit and a Collection enables artifact uploads: each Run node that produces a `.prisma/artifact.luml` file in its worktree has that file uploaded to the chosen collection, with the experiment metadata attached. The active organization is taken from the current LUML session. When upload is disabled, artifacts remain only on the local machine and can be inspected through the [`luml-inspect`](#inspect-local-results) CLI.
 
 The form also exposes a set of **advanced options**.
 
@@ -58,9 +58,41 @@ Each phase has its own timeout. **Implement timeout** defaults to `3600` seconds
 
 ## Agent Contract
 
-The agent is given a working directory inside a Git worktree and a `.prisma/` directory it is expected to use as a scratchpad and reporting channel. The full contract — including the schema for `.prisma/result.json`, conventions for `.prisma/fork.json`, the location of the experiment database, and the `luml-inspect` CLI for exploring it — is shipped with the package as `luml_prisma/data/guide.md`. The same file is provided to the agent at run time, so the model and the runtime share a single source of truth.
+The agent works in a Git worktree and uses `.prisma/` for scratch files and reports. The run command writes its result to `.prisma/result.json`. Training code can log parameters, metrics, traces, evaluations and attachments with the [`luml-sdk`](https://pypi.org/project/luml-sdk/) `ExperimentTracker`.
 
-The training code is expected to integrate with the [`luml-sdk`](https://pypi.org/project/luml-sdk/) `ExperimentTracker`, which writes per-step parameters and metrics to a shared SQLite database under `~/.luml/experiments/`. The bundled `luml-inspect` CLI reads that database and supports listing, inspecting, and comparing experiments across runs.
+## Inspect local results
+
+The Python SDK provides the read-only `luml-inspect` command. Run `luml-inspect list` to find experiment IDs in `~/.luml/experiments`. Add `--db ./experiments` to read a different store. Pass an ID or a local artifact path to the experiment commands. A model with an embedded experiment supports the same queries as an experiment file.
+
+```shell
+luml-inspect list --limit 5
+luml-inspect show .prisma/artifact.luml
+luml-inspect metrics .prisma/artifact.luml --json
+luml-inspect history .prisma/artifact.luml loss --limit 10
+luml-inspect compare "$RUN_ID" .prisma/artifact.luml
+```
+
+Use `--limit` to change the default of 20 entries per list. Each list reports how many entries it omitted. Use `--json` for scripts. The same data is available from Python.
+
+```python
+from luml import inspect
+
+summary = inspect.metrics(".prisma/artifact.luml")
+for metric in summary["items"]:
+    print(metric["key"], metric["final"], metric["min"], metric["max"], metric["mean"])
+```
+
+| What to inspect | Commands |
+| --- | --- |
+| Artifact kind, tags, size, description and contents | `show`, `manifest`, `members` |
+| Experiment parameters and metrics | `params`, `metrics`, `history SOURCE KEY`, `compare SOURCE SOURCE` |
+| Trace summaries, spans and scored samples | `traces`, `trace SOURCE TRACE_ID`, `evals SOURCE --dataset DATASET_ID` |
+| Experiment files | `attachments`, `attachment SOURCE NAME` |
+| Model metadata and HTML card | `metadata`, `card` |
+| First rows of a dataset chunk | `preview SOURCE [CHUNK_PATH]` |
+| Skill files | `files`, `file SOURCE PATH` |
+
+Use a chunk path from `members` or leave it out to preview the first chunk. Install `luml-sdk[datasets]` for Parquet and Arrow previews. File paths in a skill are relative to its root. File and attachment content is UTF-8 text or base64 for binary data.
 
 ## Merging
 

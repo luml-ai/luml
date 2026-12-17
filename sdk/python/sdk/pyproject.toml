@@ -47,6 +47,7 @@ flow = [
 
 [project.scripts]
 generate-docs = "generate_docs:main"
+luml-inspect = "luml.inspect.__main__:main"
 luml-migrations = "luml.experiments.backends.migrations.__main__:main"
 s3-proxy = "luml.s3_proxy:main"
 
@@ -146,6 +147,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
+"luml/inspect/__*.py" = ["A005"]
 "examples/**/*.py" = ["T201"]
 
 [tool.ruff.format]
