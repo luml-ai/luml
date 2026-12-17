@@ -1,7 +1,9 @@
-"""Read local experiments by ID and artifact files by path or SDK reference.
+"""Read experiments by ID, artifacts by path or reference, and remote artifacts.
 
 A bare ID selects a run under `db` (default ~/.luml/experiments). Use a Path or
-prefix an extensionless filename with ./ to force file access. Lists return
+prefix an extensionless filename with ./ to force file access. For the platform
+use luml://ORGANIZATION_ID/ORBIT_ID/COLLECTION_ID/ARTIFACT_ID with LUML_API_KEY
+or LUML_WORK_TOKEN, or pass an open luml_api.RemoteArtifact. Lists return
 `items` and an `omitted` count. Content is UTF-8 or base64 with its encoding.
 """
 
@@ -27,6 +29,7 @@ from luml.inspect._experiments import (
     trace,
     traces,
 )
+from luml.inspect._platform import lineage, list_artifacts
 from luml.inspect._results import Page
 
 __all__ = [
@@ -39,6 +42,8 @@ __all__ = [
     "file",
     "files",
     "history",
+    "lineage",
+    "list_artifacts",
     "list_experiments",
     "manifest",
     "members",

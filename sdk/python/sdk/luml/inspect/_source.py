@@ -2,17 +2,20 @@ import os
 import re
 import sqlite3
 from collections.abc import Generator
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from importlib import import_module
 from pathlib import Path
+from types import ModuleType
 
 from luml.experiments.backends._exceptions import ExperimentReaderTooOldError
+from luml.experiments.backends.metric_store import _LEGACY_KEY_STEP_INDEX
 from luml.experiments.backends.migration_runner import (
     KNOWN_EXPERIMENT_REVISION,
     ExperimentSchema,
+    ReadConnection,
     read_experiment_schema,
 )
-from luml.inspect._artifacts import Artifact, Source
+from luml.inspect._artifacts import Source, open_artifact
 
 DEFAULT_DB = "~/.luml/experiments"
 
@@ -60,8 +63,7 @@ def store_connection(path: Path) -> Generator[sqlite3.Connection]:
         )
 
 
-def begin_read(conn: sqlite3.Connection) -> None:
-    conn.row_factory = sqlite3.Row
+def begin_read(conn: ReadConnection) -> None:
     conn.execute("PRAGMA query_only=ON")
     conn.execute("PRAGMA trusted_schema=OFF")
     conn.execute("PRAGMA temp_store=MEMORY")
@@ -71,30 +73,37 @@ def begin_read(conn: sqlite3.Connection) -> None:
 @contextmanager
 def database(
     source: Source, db: str | Path
-) -> Generator[tuple[sqlite3.Connection, ExperimentSchema]]:
+) -> Generator[tuple[ReadConnection, ExperimentSchema]]:
     directory = experiment_dir(source, db)
-    connection = (
-        store_connection(directory / "exp.db")
-        if directory
-        else closing(sqlite3.connect(":memory:"))
-    )
-    with connection as conn:
-        if directory is None:
-            artifact = Artifact(source)
+    with ExitStack() as stack:
+        if directory is not None:
+            conn = stack.enter_context(store_connection(directory / "exp.db"))
+        else:
+            artifact = stack.enter_context(open_artifact(source))
             member = artifact.snapshot()
-            data = (
-                artifact.unzip(member, "exp.db")
-                if member.endswith(".zip")
-                else artifact.read(member)
-            )
-            if not data.startswith(b"SQLite format 3\x00"):
-                raise ValueError("Invalid experiment database")
-            # Early self-contained exports retained the WAL flag. SQLite cannot
-            # open a WAL for a deserialized database.
-            if data[18:20] == b"\x02\x02":
-                data = data[:18] + b"\x01\x01" + data[20:]
-            conn.deserialize(data)
-            del data
+            if artifact.remote is not None and not member.endswith(".zip"):
+                try:
+                    from luml.inspect._vfs import remote_connection
+                except ImportError:
+                    raise ImportError(
+                        "Install luml-sdk[inspect] to query remote snapshots"
+                    ) from None
+                conn = stack.enter_context(remote_connection(artifact.remote, member))
+            else:
+                data = (
+                    artifact.unzip(member, "exp.db")
+                    if member.endswith(".zip")
+                    else artifact.read(member)
+                )
+                if not data.startswith(b"SQLite format 3\x00"):
+                    raise ValueError("Invalid experiment database")
+                # Early exports retained the WAL flag. SQLite cannot open a WAL
+                # for a deserialized database.
+                if data[18:20] == b"\x02\x02":
+                    data = data[:18] + b"\x01\x01" + data[20:]
+                conn = stack.enter_context(closing(sqlite3.connect(":memory:")))
+                conn.deserialize(data)
+                del data
         begin_read(conn)
         schema = read_experiment_schema(conn)
         if schema.min_reader_revision > KNOWN_EXPERIMENT_REVISION:
@@ -106,27 +115,82 @@ def database(
         yield conn, schema
 
 
+def _legacy_migration(conn: ReadConnection) -> ModuleType:
+    migration = import_module(
+        "luml.experiments.backends.exp_migrations.003_metric_points_and_buckets"
+    )
+    if isinstance(conn, sqlite3.Connection):
+        migration._register_step_decoder(conn)
+    else:
+        conn.create_scalar_function(
+            migration._DECODE_STEP, migration._decode_numpy_step, 1, deterministic=True
+        )
+    return migration
+
+
+def _legacy_keys_query(conn: ReadConnection) -> str:
+    readable = f"NOT ({_legacy_migration(conn)._UNSUPPORTED_ROW})"
+    index = conn.execute(_LEGACY_KEY_STEP_INDEX).fetchone()
+    if index is None:
+        return f"SELECT DISTINCT key FROM dynamic_metrics WHERE {readable}"
+
+    # Seek past each series in the covering (key, step) index. A key with
+    # only decodable binary steps is also readable by the export.
+    quoted = index[0].replace('"', '""')
+    table = f'dynamic_metrics INDEXED BY "{quoted}"'
+    return f"""
+        WITH RECURSIVE keys(name) AS (
+            SELECT min(key) FROM {table} WHERE key >= '' AND {readable}
+            UNION ALL
+            SELECT (SELECT min(key) FROM {table}
+                    WHERE key > keys.name AND {readable})
+            FROM keys WHERE name IS NOT NULL
+        )
+        SELECT name AS key FROM keys WHERE name IS NOT NULL
+    """
+
+
+def metric_keys(
+    conn: ReadConnection, schema: ExperimentSchema, limit: int = -1
+) -> tuple[list[str], int]:
+    if schema.has_metric_points and schema.bucket_max_level is not None:
+        query = """
+            SELECT k.key FROM metric_buckets b JOIN metric_keys k ON k.id=b.metric_id
+            WHERE b.level=? GROUP BY b.metric_id
+        """
+        args = (schema.bucket_max_level,)
+    else:
+        query = _legacy_keys_query(conn)
+        args = ()
+    rows = conn.execute(
+        f"SELECT key, count(*) OVER () FROM ({query}) ORDER BY key LIMIT ?",
+        (*args, limit),
+    )
+    keys: list[str] = []
+    total = 0
+    for key, count in rows:
+        keys.append(key)
+        total = count
+    return keys, total
+
+
 @contextmanager
 def metric_reader(
-    conn: sqlite3.Connection, schema: ExperimentSchema, key: str | None = None
-) -> Generator[tuple[sqlite3.Connection, ExperimentSchema]]:
+    conn: ReadConnection, schema: ExperimentSchema, first_key: str, last_key: str
+) -> Generator[tuple[ReadConnection, ExperimentSchema]]:
     if schema.has_metric_points and schema.bucket_max_level is not None:
         yield conn, schema
         return
 
     # Apply export's collision rules and bucket rounding to just the readable
     # legacy points. Neither the source nor its schema is ever written to.
-    migration = import_module(
-        "luml.experiments.backends.exp_migrations.003_metric_points_and_buckets"
-    )
-    migration._register_step_decoder(conn)
+    migration = _legacy_migration(conn)
     columns = {row[1] for row in conn.execute("PRAGMA table_info(dynamic_metrics)")}
     timestamp = "logged_at" if "logged_at" in columns else "NULL"
     rows = conn.execute(
         f"SELECT key, value, step, {timestamp} FROM dynamic_metrics "
-        f"WHERE NOT ({migration._UNSUPPORTED_ROW})"
-        + (" AND key=?" if key is not None else ""),
-        (key,) if key is not None else (),
+        f"WHERE key BETWEEN ? AND ? AND NOT ({migration._UNSUPPORTED_ROW})",
+        (first_key, last_key),
     )
     with closing(sqlite3.connect(":memory:")) as points:
         points.execute("PRAGMA temp_store=MEMORY")
@@ -138,7 +202,7 @@ def metric_reader(
         yield points, read_experiment_schema(points)
 
 
-def has_table(conn: sqlite3.Connection, name: str) -> bool:
+def has_table(conn: ReadConnection, name: str) -> bool:
     return (
         conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)

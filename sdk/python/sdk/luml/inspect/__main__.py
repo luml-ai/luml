@@ -9,11 +9,14 @@ from collections.abc import Sequence
 
 from luml import inspect
 from luml.experiments.backends._exceptions import LumlExperimentsError
+from luml.inspect._platform import ARTIFACT_URI, COLLECTION_URI
 from luml.inspect._results import DEFAULT_LIMIT
 from luml.inspect._source import DEFAULT_DB
 
 _COMMANDS = {
     "list": "List experiments in the local store, newest first.",
+    "artifacts": "List artifacts in a remote collection.",
+    "lineage": "Show the lineage of a remote artifact.",
     "show": "Summarize an experiment or identify an artifact.",
     "manifest": "Read the artifact manifest.",
     "members": "List artifact members and their sizes in bytes.",
@@ -33,6 +36,7 @@ _COMMANDS = {
     "file": "Read one skill file.",
 }
 _ARTIFACT_ONLY = {"manifest", "members", "metadata", "card", "preview", "files", "file"}
+_REMOTE = {"artifacts": COLLECTION_URI, "lineage": ARTIFACT_URI}
 
 
 def _text(value: object, indent: str = "") -> str:
@@ -66,7 +70,11 @@ def _text(value: object, indent: str = "") -> str:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="luml-inspect",
-        description="Read local experiments by ID and artifacts by file path.",
+        description=(
+            "Read experiments by ID or artifacts by path or remote URI. "
+            f"Remote sources use {ARTIFACT_URI} with luml-sdk[inspect] and "
+            "LUML_API_KEY or LUML_WORK_TOKEN. LUML_BASE_URL selects the platform."
+        ),
     )
     parser.add_argument("--json", action="store_true", help="Write JSON.")
     subcommands = parser.add_subparsers(dest="command", required=True)
@@ -78,7 +86,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         cmd.add_argument(
             "--json", action="store_true", default=argparse.SUPPRESS, help="Write JSON."
         )
-        if name not in _ARTIFACT_ONLY:
+        if name not in _ARTIFACT_ONLY and name not in _REMOTE:
             cmd.add_argument(
                 "--db",
                 help=f"Experiment store (default {DEFAULT_DB}).",
@@ -92,14 +100,16 @@ def main(argv: Sequence[str] | None = None) -> int:
                 help=f"Maximum items per list (default {DEFAULT_LIMIT}).",
             )
         if name not in ("list", "compare"):
-            cmd.add_argument(
-                "source",
-                help="Artifact path."
+            sources = (
+                "Artifact path"
                 if name in _ARTIFACT_ONLY
-                else "Experiment ID or artifact path.",
+                else "Experiment ID, artifact path"
+            )
+            cmd.add_argument(
+                "source", help=_REMOTE.get(name, f"{sources} or {ARTIFACT_URI}.")
             )
     commands["compare"].add_argument(
-        "sources", nargs="+", help="Experiment IDs or artifact paths."
+        "sources", nargs="+", help=f"Experiment IDs, artifact paths or {ARTIFACT_URI}."
     )
     commands["attachment"].add_argument("name")
     commands["file"].add_argument("name")
@@ -116,7 +126,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = vars(parser.parse_args(argv))
     name = args.pop("command")
     as_json = args.pop("json")
-    read = getattr(inspect, "list_experiments" if name == "list" else name)
+    functions = {"list": "list_experiments", "artifacts": "list_artifacts"}
+    read = getattr(inspect, functions.get(name, name))
     try:
         result = read(**args)
         if as_json:

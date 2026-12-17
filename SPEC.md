@@ -81,6 +81,6 @@ Inspect only reads. It never writes to the store, to a file or to the platform.
   The command and its Python functions work on the local store and on local files of all
   four kinds. The documentation pages that still describe the removed command describe this
   one.
-- [ ] Inspect remote artifacts without downloading them
+- [x] Inspect remote artifacts without downloading them
   The same answers for an artifact on the platform, by range, with an API key or a work
   token.

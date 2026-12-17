@@ -3,6 +3,7 @@ import sqlite3
 from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path, PureWindowsPath
+from typing import TYPE_CHECKING
 
 from luml.artifacts._base import DiskReference
 from luml.experiments.backends import SQLiteBackend
@@ -17,8 +18,8 @@ from luml.experiments.backends.metric_store import (
     fetch_metric_buckets,
     fetch_metric_catalog,
 )
-from luml.experiments.backends.migration_runner import ExperimentSchema
-from luml.inspect._artifacts import Artifact, Source
+from luml.experiments.backends.migration_runner import ExperimentSchema, ReadConnection
+from luml.inspect._artifacts import Source, open_artifact
 from luml.inspect._results import (
     DEFAULT_LIMIT,
     Page,
@@ -34,13 +35,24 @@ from luml.inspect._source import (
     database,
     experiment_dir,
     has_table,
+    metric_keys,
     metric_reader,
     store_connection,
 )
 
+if TYPE_CHECKING:
+    import apsw
+
+
+def _rows(cursor: "sqlite3.Cursor | apsw.Cursor") -> list[Row]:
+    return [
+        dict(zip((column[0] for column in cursor.description), row, strict=True))
+        for row in cursor
+    ]
+
 
 def _select(
-    conn: sqlite3.Connection,
+    conn: ReadConnection,
     table: str,
     order: str,
     limit: int,
@@ -50,11 +62,11 @@ def _select(
 ) -> Page:
     check_limit(limit)
     sql = f"FROM {table} {where}"
-    total = conn.execute(f"SELECT count(*) {sql}", args).fetchone()[0]
+    total = next(conn.execute(f"SELECT count(*) {sql}", args))[0]
     rows = conn.execute(
         f"SELECT {columns} {sql} ORDER BY {order} LIMIT ?", (*args, limit)
     )
-    return {"items": [dict(row) for row in rows], "omitted": max(0, total - limit)}
+    return {"items": _rows(rows), "omitted": max(0, total - limit)}
 
 
 def _records(db: str | Path, limit: int, run: str | None = None) -> Page:
@@ -85,16 +97,20 @@ def show(
 ) -> Row:
     check_limit(limit)
     if experiment_dir(source, db) is None:
-        artifact = Artifact(source)
-        manifest = artifact.manifest
+        with open_artifact(source) as artifact:
+            manifest = artifact.manifest
+            remote = artifact.remote.artifact if artifact.remote else None
         payload = manifest.get("payload")
         tags = manifest.get("tags", manifest.get("producer_tags", []))
         if isinstance(payload, dict):
             tags = payload.get("tags", tags)
+        if remote is not None and remote.tags is not None:
+            tags = remote.tags
         return {
             "kind": artifact.kind,
-            "name": manifest.get("name"),
-            "description": manifest.get("description"),
+            "name": remote.name if remote else manifest.get("name"),
+            "description": (remote.description if remote else None)
+            or manifest.get("description"),
             "size": artifact.size,
             "tags": bounded(tags, limit),
         }
@@ -106,11 +122,11 @@ def show(
             "kind": "experiment",
             **records[0],
             "params": page(_params(conn), limit),
-            "metrics": page(_metrics(conn, schema), limit),
+            "metrics": _metrics(conn, schema, limit),
         }
 
 
-def _params(conn: sqlite3.Connection) -> list[Row]:
+def _params(conn: ReadConnection) -> list[Row]:
     return [
         {"key": key, "value": SQLiteBackend._convert_static_param_value(value, kind)}
         for key, value, kind in conn.execute(
@@ -126,8 +142,13 @@ def params(
         return page(_params(conn), limit)
 
 
-def _metrics(conn: sqlite3.Connection, schema: ExperimentSchema) -> list[Row]:
-    with metric_reader(conn, schema) as (reader, metric_schema):
+def _summaries(
+    conn: ReadConnection, schema: ExperimentSchema, ordered_keys: list[str]
+) -> list[Row]:
+    if not ordered_keys:
+        return []
+    first, last = ordered_keys[0], ordered_keys[-1]
+    with metric_reader(conn, schema, first, last) as (reader, metric_schema):
         # Only the last value needs a point lookup. Weight each bucket by its
         # summable count, including partially filled and sparse buckets.
         rows = reader.execute(
@@ -138,18 +159,25 @@ def _metrics(conn: sqlite3.Connection, schema: ExperimentSchema) -> list[Row]:
                    (SELECT value FROM metric_points WHERE metric_id=b.metric_id
                     ORDER BY step DESC LIMIT 1) final
             FROM metric_buckets b JOIN metric_keys k ON k.id=b.metric_id
-            WHERE b.level=? GROUP BY b.metric_id ORDER BY k.key
+            WHERE b.level=? AND k.key BETWEEN ? AND ?
+            GROUP BY b.metric_id ORDER BY k.key
         """,
-            (metric_schema.bucket_max_level,),
+            (metric_schema.bucket_max_level, first, last),
         )
-        return [dict(row) for row in rows]
+        return _rows(rows)
+
+
+def _metrics(conn: ReadConnection, schema: ExperimentSchema, limit: int) -> Page:
+    keys, total = metric_keys(conn, schema, limit)
+    return page(_summaries(conn, schema, keys), limit, total)
 
 
 def metrics(
     source: Source, *, db: str | Path = DEFAULT_DB, limit: int = DEFAULT_LIMIT
 ) -> Page:
+    check_limit(limit)
     with database(source, db) as (conn, schema):
-        return page(_metrics(conn, schema), limit)
+        return _metrics(conn, schema, limit)
 
 
 def history(
@@ -164,7 +192,7 @@ def history(
     check_limit(limit)
     with (
         database(source, db) as (conn, schema),
-        metric_reader(conn, schema, key) as (reader, metric_schema),
+        metric_reader(conn, schema, key, key) as (reader, metric_schema),
     ):
         if level is None:
             catalog = fetch_metric_catalog(reader, metric_schema)
@@ -212,10 +240,18 @@ def compare(
         raise ValueError("Compare requires at least two experiments")
     runs: dict[str, Row] = {}
     for source in sources:
-        name = source.path if isinstance(source, DiskReference) else str(source)
+        if isinstance(source, DiskReference):
+            name = source.path
+        elif isinstance(source, str | Path):
+            name = str(source)
+        else:
+            name = source.artifact.id
         with database(source, db) as (conn, schema):
-            summaries: dict[str, Row] = {}
-            for metric in _metrics(conn, schema):
+            # The first N keys in the union are in the first N of any run
+            # containing them. Keep the remaining names for the omitted count.
+            keys, _ = metric_keys(conn, schema)
+            summaries: dict[str, Row | None] = dict.fromkeys(keys)
+            for metric in _summaries(conn, schema, keys[:limit]):
                 key = metric.pop("key")
                 summaries[key] = metric
             runs[name] = {
@@ -261,7 +297,7 @@ def traces(
 
 
 def _annotations(
-    conn: sqlite3.Connection, table: str, where: str, args: tuple[str, str], limit: int
+    conn: ReadConnection, table: str, where: str, args: tuple[str, str], limit: int
 ) -> Page:
     if not has_table(conn, table):
         return {"items": [], "omitted": 0}
@@ -372,16 +408,16 @@ def attachment(
         if root.is_symlink() or not target.is_relative_to(root) or not target.is_file():
             raise ValueError(f"Attachment {name!r} not found within experiment")
         return content(target.read_bytes())
-    artifact = Artifact(source)
-    data = artifact.attachment(Path(name).as_posix())
-    if data is None:
-        with database(source, db) as (conn, _):
-            row = conn.execute(
-                "SELECT file_path FROM attachments WHERE name=?", (name,)
-            ).fetchone()
-        if row and isinstance(row[0], str):
-            _check_attachment_path(row[0])
-            data = artifact.attachment(PureWindowsPath(row[0]).as_posix())
-    if data is None:
-        raise ValueError(f"Attachment {name!r} not found")
-    return content(data)
+    with open_artifact(source) as artifact:
+        data = artifact.attachment(Path(name).as_posix())
+        if data is None:
+            with database(artifact.remote or source, db) as (conn, _):
+                row = conn.execute(
+                    "SELECT file_path FROM attachments WHERE name=?", (name,)
+                ).fetchone()
+            if row and isinstance(row[0], str):
+                _check_attachment_path(row[0])
+                data = artifact.attachment(PureWindowsPath(row[0]).as_posix())
+        if data is None:
+            raise ValueError(f"Attachment {name!r} not found")
+        return content(data)

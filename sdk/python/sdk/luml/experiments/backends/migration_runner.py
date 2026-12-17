@@ -3,10 +3,15 @@ import importlib.util
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from luml.experiments.backends._exceptions import LumlExperimentsError
 from luml.experiments.backends.migrations import MIGRATIONS_DIR
+
+if TYPE_CHECKING:
+    import apsw
+
+type ReadConnection = sqlite3.Connection | apsw.Connection
 
 MIGRATION_BUSY_MS = 120_000
 
@@ -268,7 +273,7 @@ class ExperimentSchema:
 
 
 def read_experiment_schema(
-    conn: sqlite3.Connection, database: str = "main"
+    conn: ReadConnection, database: str = "main"
 ) -> ExperimentSchema:
     """The revision is the newest recorded migration, else `PRAGMA user_version`.
 
@@ -283,11 +288,11 @@ def read_experiment_schema(
     }
     revision = None
     if "exp_schema_migrations" in tables:
-        revision = conn.execute(
-            f"SELECT MAX(version) FROM {database}.exp_schema_migrations"
-        ).fetchone()[0]
+        revision = next(
+            conn.execute(f"SELECT MAX(version) FROM {database}.exp_schema_migrations")
+        )[0]
     if revision is None:
-        revision = conn.execute(f"PRAGMA {database}.user_version").fetchone()[0]
+        revision = next(conn.execute(f"PRAGMA {database}.user_version"))[0]
     info: dict[str, int] = {}
     if "exp_schema_info" in tables:
         for key, value in conn.execute(
