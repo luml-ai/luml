@@ -13,9 +13,8 @@
     <div class="items">
       <div class="item">
         <UiCircleProgress
-          :progress="
-            (occupiedMemberSlots / organizationStore.organizationDetails.members_limit) * 100
-          "
+          :progress="rings.members.progress"
+          :main-color="rings.members.color"
           class="progress"
         ></UiCircleProgress>
         <div class="item-content">
@@ -33,11 +32,8 @@
       </div>
       <div class="item">
         <UiCircleProgress
-          :progress="
-            ((organizationStore.organizationDetails.total_orbits || 0) /
-              organizationStore.organizationDetails.orbits_limit) *
-            100
-          "
+          :progress="rings.orbits.progress"
+          :main-color="rings.orbits.color"
           class="progress"
         ></UiCircleProgress>
         <div class="item-content">
@@ -51,11 +47,8 @@
       </div>
       <div class="item">
         <UiCircleProgress
-          :progress="
-            ((organizationStore.organizationDetails.total_satellites || 0) /
-              organizationStore.organizationDetails.satellites_limit) *
-            100
-          "
+          :progress="rings.satellites.progress"
+          :main-color="rings.satellites.color"
           class="progress"
         />
         <div class="item-content">
@@ -70,11 +63,8 @@
 
       <div class="item">
         <UiCircleProgress
-          :progress="
-            ((organizationStore.organizationDetails.total_artifacts || 0) /
-              organizationStore.organizationDetails.artifacts_limit) *
-            100
-          "
+          :progress="rings.artifacts.progress"
+          :main-color="rings.artifacts.color"
           class="progress"
         />
         <div class="item-content">
@@ -95,12 +85,22 @@ import { useOrganizationStore } from '@/stores/organization'
 import { computed } from 'vue'
 import ExtensionOutlet from '@/extensions/ExtensionOutlet.vue'
 import { formatLimit } from '@/helpers/limits'
+import { usageRing } from '@/helpers/usage'
 import UiCircleProgress from '../ui/UiCircleProgress.vue'
 
 const organizationStore = useOrganizationStore()
 const occupiedMemberSlots = computed(() => {
   const details = organizationStore.organizationDetails
   return details ? details.members.length + details.invites.length : 0
+})
+const rings = computed(() => {
+  const details = organizationStore.organizationDetails
+  return {
+    members: usageRing(occupiedMemberSlots.value, details?.members_limit ?? 0),
+    orbits: usageRing(details?.total_orbits || 0, details?.orbits_limit ?? 0),
+    satellites: usageRing(details?.total_satellites || 0, details?.satellites_limit ?? 0),
+    artifacts: usageRing(details?.total_artifacts || 0, details?.artifacts_limit ?? 0),
+  }
 })
 </script>
 

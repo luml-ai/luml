@@ -7,6 +7,7 @@ import { installExtensions, type AppExtension } from '@/extensions'
 import type { OrganizationDetails } from '@/lib/api/api.interfaces'
 import { useOrganizationStore } from '@/stores/organization'
 import OrganizationLimits from './OrganizationLimits.vue'
+import UiCircleProgress from '../ui/UiCircleProgress.vue'
 
 const Action = defineComponent({
   props: { organizationId: { type: String, required: true } },
@@ -58,6 +59,28 @@ describe('OrganizationLimits', () => {
       '4/Unlimited',
       '0/2',
       '0/50',
+    ])
+  })
+
+  it('colours each ring by how much of its limit is used', () => {
+    const wrapper = mountLimits([], {
+      ...details,
+      members: [{ id: 'owner' }, { id: 'member' }],
+      invites: [{ id: 'invite' }],
+      total_orbits: 4,
+      orbits_limit: 5,
+      total_satellites: 3,
+      total_artifacts: 10,
+    } as unknown as OrganizationDetails)
+    const rings = wrapper.findAllComponents(UiCircleProgress).map((ring) => ({
+      progress: ring.props('progress'),
+      color: ring.props('mainColor'),
+    }))
+    expect(rings).toEqual([
+      { progress: 100, color: 'var(--p-orange-500)' },
+      { progress: 80, color: 'var(--p-yellow-500)' },
+      { progress: 100, color: 'var(--p-orange-500)' },
+      { progress: 20, color: 'var(--p-progressbar-value-background)' },
     ])
   })
 
