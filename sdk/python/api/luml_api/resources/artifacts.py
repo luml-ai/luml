@@ -3,10 +3,13 @@ import builtins
 import logging
 import warnings
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator, Coroutine, Iterator
+from collections.abc import AsyncIterator, Coroutine, Generator, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Never
+
+import httpx2
 
 from luml_api._exceptions import (
     ArtifactBatchDeleteError,
@@ -14,6 +17,7 @@ from luml_api._exceptions import (
     FileError,
     NotFoundError,
 )
+from luml_api._remote import RemoteArtifact
 from luml_api._types import (
     Artifact,
     ArtifactDeleteFailure,
@@ -207,6 +211,18 @@ class ArtifactResource(ArtifactResourceBase, ListedResource):
 
     def __init__(self, client: "LumlClient") -> None:
         self._client = client
+
+    @contextmanager
+    def open_remote(
+        self, artifact_id: str, *, collection_id: str | None = None
+    ) -> Generator[RemoteArtifact]:
+        """Open an indexed artifact by ID or name. Only reads fetch bucket data."""
+        artifact = self.get(artifact_id, collection_id=collection_id)
+        if artifact is None:
+            raise ValueError(f"Artifact {artifact_id!r} not found")
+        # Keep platform credentials and cookies out of signed bucket requests.
+        with httpx2.Client(timeout=self._client.timeout) as bucket:
+            yield RemoteArtifact(self, artifact, bucket)
 
     @validate_collection
     def get(
