@@ -15,6 +15,10 @@ come from one shared package, which the LUML app also uses for uploaded experime
 A notebook cell that logs an experiment shows a preview in its output. The preview is a
 copy of at most 64 KB made when the cell finishes.
 
+The SDK saves a PyTorch model as a `.luml` file. Flow's file viewer previews a `.luml`
+model as its manifest and its list of files. In the LUML app a model's page has an
+Experiment snapshot tab, which is disabled when the model carries no experiment.
+
 An agent reads an experiment by writing code against the tracker. Flow's MCP server has no
 tool for it.
 
@@ -24,6 +28,7 @@ tool for it.
   change during training. They need a second tool for it.
 - A person who trains a neural network can't see whether its weights and gradients stay
   healthy, and can't find the step where training broke.
+- Nothing shows the weights of a saved model.
 - An eval sample whose input or output is an image or a recording shows as text.
 - A noisy loss is hard to read: there is no smoothing, no logarithmic scale, no time axis,
   and two metrics can't be put on one chart.
@@ -50,6 +55,8 @@ Logging, in the SDK:
 - System metrics of a run, such as GPU and memory use. The SDK collects them by itself
   while the experiment is going, unless the person turns that off.
 - Images, audio and video as the input, output or reference of an eval sample.
+- A summary of the weights of each layer, added to a PyTorch model when it is saved as
+  `.luml`.
 
 Panels on the Metrics tab:
 
@@ -82,6 +89,10 @@ Other places:
   cells.
 - A cell's output shows media and distribution panels. It reads them from the tracker, so
   it has every step and updates during the run.
+- A saved model gets a Weights section: one row per layer with its shape, number of
+  parameters, mean, standard deviation and a small histogram. A click on a layer opens its
+  histogram. The section is in the `.luml` model preview of Flow's file viewer and on the
+  Experiment snapshot tab of a model in the LUML app.
 - The LUML app uses the shared package, so uploaded experiments get the same panels. The
   group's layout travels with an uploaded experiment. The LUML app shows it and does not
   let the person change it.
@@ -91,8 +102,8 @@ Other places:
 
 Everything works in free Flow: local, offline, without an account.
 
-Not in this version: dragging panels, free resizing, a free canvas, export of media panels,
-saving PyTorch models as `.luml`, and showing the weights of a saved model.
+Not in this version: dragging panels, free resizing, a free canvas, and export of media
+panels.
 
 # Design
 
@@ -110,9 +121,11 @@ static stand-ins. Each `*.stories.ts` file lists the states that were drawn.
 | `SPEC-assets/EvalsDatasetsList/` | Evals table with media cells |
 | `SPEC-assets/TracesDialog/` | Eval sample dialog with media fields |
 | `SPEC-assets/CellOutputTabContent/` | Media and distribution blocks in a cell's output |
+| `SPEC-assets/ModelWeights/` | Table of layers with the open layer's histogram |
+| `SPEC-assets/LumlPackagePreview/` | `.luml` model preview with the Weights section |
 
 Not drawn, so the implementer decides the look: narrow screens, the maximized panel, the
-tag of a run that stopped responding.
+tag of a run that stopped responding, the Weights section in the LUML app.
 
 ## Logging
 
@@ -206,6 +219,22 @@ experiment's name, without a link.
   today.
 - The panel shows data while the cell is still running.
 
+## Weights of a saved model
+
+- `save_torch` computes the summary while it packages the model and stores it inside the
+  `.luml` file, for both of its formats. Flow and the LUML app read only the summary. They
+  do not load the model and do not need PyTorch. Reading the weights from the packaged
+  model itself was rejected: it means running the code inside the file.
+- A layer is one named tensor of parameters, such as `decoder.proj.weight`. The summary
+  keeps for each layer its shape, number of parameters, mean, standard deviation, value
+  range and counts per bin. It holds no weight values.
+- A model without the summary has no Weights section. That is every model of another
+  framework and every PyTorch model saved by an earlier SDK.
+- In Flow the section sits above the manifest. In the LUML app it sits at the top of the
+  Experiment snapshot tab and looks as it does in Flow. The tab is enabled for a model
+  that has the summary, also when it carries no experiment.
+- The `file-inspect` tool of Flow's MCP server returns the summary too.
+
 ## Agents
 
 Flow's MCP server gets read-only tools for an experiment: its metrics and their values,
@@ -239,6 +268,10 @@ location of its file. The Flow skill for agents describes the tools.
   each cell of that column.
 - The experiment a cell logged to is deleted: the cell's media and distribution blocks
   read "Not available: the experiment this was logged to was deleted."
+- A PyTorch model saved before this version is opened in the file viewer: the preview has
+  no Weights section and looks as it does today. The same holds for an XGBoost model.
+- A PyTorch model with the summary and no experiment is uploaded: its Experiment snapshot
+  tab in the LUML app is enabled and shows only the Weights section.
 - An experiment is uploaded with two panels pinned in its group: the LUML app shows them in
   the "Pinned" section, and their menus have no "Unpin".
 
@@ -275,4 +308,7 @@ location of its file. The Flow skill for agents describes the tools.
 - [ ] Carry the group layout into exported experiments
   The LUML app and an experiment opened from a `.luml` file show the layout without the
   controls that change it.
+- [ ] Add a weights summary to saved PyTorch models and show it
+  From `save_torch` to the Weights section in Flow's file viewer and in the LUML app. Look:
+  `SPEC-assets/ModelWeights/`, `SPEC-assets/LumlPackagePreview/`.
 - [ ] Add MCP tools for reading experiment data
