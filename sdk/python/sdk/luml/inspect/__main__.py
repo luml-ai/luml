@@ -6,6 +6,7 @@ import sys
 import tarfile
 import zipfile
 from collections.abc import Sequence
+from typing import Any
 
 from luml import inspect
 from luml.experiments.backends._exceptions import LumlExperimentsError
@@ -39,32 +40,63 @@ _ARTIFACT_ONLY = {"manifest", "members", "metadata", "card", "preview", "files",
 _REMOTE = {"artifacts": COLLECTION_URI, "lineage": ARTIFACT_URI}
 
 
-def _text(value: object, indent: str = "") -> str:
-    if isinstance(value, dict):
-        fields = []
-        lines = []
-        for key, item in value.items():
-            label = json.dumps(key, ensure_ascii=False)[1:-1]
-            if key == "items" and "omitted" in value and isinstance(item, list):
-                lines.extend(_text(row, indent) for row in item)
-            elif key == "omitted" and "items" in value:
+def _dict_text(value: dict[str, object], indent: str, nested: bool) -> str:
+    # Lists inside a row print only when they have entries, to keep output short.
+    fields = []
+    lines = []
+    for key, item in value.items():
+        label = json.dumps(key, ensure_ascii=False)[1:-1]
+        if key == "items" and "omitted" in value and isinstance(item, list):
+            lines.extend(_text(row, indent, nested=True) for row in item)
+        elif key == "omitted" and "items" in value:
+            if item or not nested:
                 lines.append(f"{item} omitted")
-            elif isinstance(item, dict) and "omitted" in item and "items" in item:
-                lines.append(f"{label}\n{indent}  {_text(item, indent + '  ')}")
-            else:
-                text = _text(item, indent)
-                if isinstance(item, dict):
-                    text = "{" + text + "}"
-                fields.append(f"{label}={text}")
-        if fields:
-            lines.insert(0, "  ".join(fields))
-        return ("\n" + indent).join(lines)
+        elif isinstance(item, dict) and "omitted" in item and "items" in item:
+            if item["items"] or item["omitted"] or not nested:
+                block = _text(item, indent + "  ", nested)
+                lines.append(f"{label}\n{indent}  {block}")
+        else:
+            text = _text(item, indent, nested)
+            if isinstance(item, dict):
+                text = "{" + text + "}"
+            fields.append(f"{label}={text}")
+    if fields:
+        lines.insert(0, "  ".join(fields))
+    return ("\n" + indent).join(lines)
+
+
+def _text(value: object, indent: str = "", nested: bool = False) -> str:
+    if isinstance(value, dict):
+        return _dict_text(value, indent, nested)
     if isinstance(value, list):
         return "[" + ", ".join(_text(item) for item in value) + "]"
     if isinstance(value, str) and len(value) > 160:
         start = json.dumps(value[:160], ensure_ascii=False)
         return f"{start}… (+{len(value) - 160} chars)"
     return json.dumps(value, ensure_ascii=False)
+
+
+def _render(name: str, args: dict[str, Any], result: dict[str, Any]) -> str:
+    if name in ("card", "file", "attachment"):
+        if result["encoding"] == "base64":
+            return f"base64 {result['content']}"
+        return result["content"]
+    if name == "trace":
+        for span in result["items"]:
+            span.pop("trace_id", None)
+            for annotation in span["annotations"]["items"]:
+                annotation.pop("trace_id", None)
+    if name == "compare":
+        labels = {
+            source: str(number)
+            for number, source in enumerate(dict.fromkeys(args["sources"]), 1)
+        }
+        for rows in result.values():
+            for row in rows["items"]:
+                row["values"] = {labels[k]: v for k, v in row["values"].items()}
+        legend = "".join(f"{label} = {source}\n" for source, label in labels.items())
+        return legend + _text(result)
+    return _text(result)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -132,12 +164,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         result = read(**args)
         if as_json:
             output = json.dumps(result, ensure_ascii=False, allow_nan=False)
-        elif name in ("card", "file", "attachment"):
-            output = result["content"]
-            if result["encoding"] == "base64":
-                output = f"base64 {output}"
         else:
-            output = _text(result)
+            output = _render(name, args, result)
     except (
         ValueError,
         OSError,

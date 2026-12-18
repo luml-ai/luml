@@ -122,15 +122,16 @@ def test_invalid_member_index(
 
 
 @pytest.mark.parametrize(
-    ("status", "span", "body"),
+    ("status", "span", "body", "message"),
     [
-        (200, "", b""),
-        (416, "", b""),
-        (206, "", b"abcd"),
-        (206, "bytes 0-3/10000000000", b"abcd"),
-        (206, "bytes 9000000000-9000000003/9000000004", b"abcd"),
-        (206, "bytes 9000000000-9000000003/10000000000", b"abc"),
-        (206, "bytes 9000000000-9000000003/10000000000", b"abcde"),
+        (200, "", b"", r"refused range request \(HTTP 200\)"),
+        (403, "", b"", r"request failed \(HTTP 403\)"),
+        (416, "", b"", r"request failed \(HTTP 416\)"),
+        (206, "", b"abcd", "range"),
+        (206, "bytes 0-3/10000000000", b"abcd", "range"),
+        (206, "bytes 9000000000-9000000003/9000000004", b"abcd", "range"),
+        (206, "bytes 9000000000-9000000003/10000000000", b"abc", "range"),
+        (206, "bytes 9000000000-9000000003/10000000000", b"abcde", "range"),
     ],
 )
 def test_refused_or_corrupt_range_is_never_retried_or_exposed(
@@ -140,6 +141,7 @@ def test_refused_or_corrupt_range_is_never_retried_or_exposed(
     status: int,
     span: str,
     body: bytes,
+    message: str,
 ) -> None:
     calls: list[str] = []
 
@@ -158,7 +160,7 @@ def test_refused_or_corrupt_range_is_never_retried_or_exposed(
     monkeypatch.setattr(httpx2.HTTPTransport, "handle_request", serve)
     with (
         resource.open_remote(sample_artifact.id) as remote,
-        pytest.raises(FileDownloadError, match="range") as error,
+        pytest.raises(FileDownloadError, match=message) as error,
     ):
         remote.read_member("file")
     assert "private" not in str(error.value)

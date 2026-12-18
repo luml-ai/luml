@@ -78,6 +78,42 @@ def test_list_store_and_compare_with_export(
     assert "40" in text
 
 
+def test_text_prints_nested_lists_only_with_entries(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["traces", MODEL]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines.count("evals") == 2
+    assert lines[-1] == "0 omitted"
+    assert not any("omitted" in line for line in lines[:-1])
+    trace_id = inspect.traces(MODEL)["items"][0]["trace_id"]
+    assert main(["trace", MODEL, trace_id, "--limit", "3"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines.count("annotations") == 2
+    assert lines[-1] == "1 omitted"
+    assert not any("omitted" in line for line in lines[:-1])
+
+
+def test_trace_text_names_the_trace_once(capsys: pytest.CaptureFixture[str]) -> None:
+    trace_id = inspect.traces(MODEL)["items"][0]["trace_id"]
+    assert main(["trace", MODEL, trace_id]) == 0
+    text = capsys.readouterr().out
+    assert text.startswith(f'trace_id="{trace_id}"\n')
+    assert text.count(trace_id) == 1
+    assert "span_id=" in text
+
+
+def test_compare_text_names_each_source_once(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["compare", MODEL, EXPERIMENT]) == 0
+    text = capsys.readouterr().out
+    assert text.startswith(f"1 = {MODEL}\n2 = {EXPERIMENT}\nparams\n")
+    assert text.count(MODEL) == 1
+    assert text.count(EXPERIMENT) == 1
+    assert '  key="epochs"  values={1=40  2=40}' in text.splitlines()
+
+
 @pytest.mark.parametrize(
     "args",
     [

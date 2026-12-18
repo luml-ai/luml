@@ -70,8 +70,13 @@ class RemoteArtifact:
         try:
             with self._bucket.stream("GET", url, headers=headers) as response:
                 if response.status_code != 206:
+                    reason = (
+                        "refused range request"
+                        if response.status_code == 200
+                        else "request failed"
+                    )
                     raise FileDownloadError(
-                        f" Bucket refused range request (HTTP {response.status_code})."
+                        f" Bucket {reason} (HTTP {response.status_code})."
                     )
                 if (
                     response.headers.get("content-range")
