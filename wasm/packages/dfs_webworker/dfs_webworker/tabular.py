@@ -1,7 +1,8 @@
+from typing import Any
+
+import pandas as pd
 from falcon import AutoML
-from falcon.tabular.tabular_manager import TabularTaskManager
-from falcon.task_configurations import get_task_configuration
-import numpy as np
+
 from dfs_webworker.constants import (
     PRODUCER,
     REFERENCE_PROFILE_TAG,
@@ -14,91 +15,74 @@ from dfs_webworker.profiling import (
 )
 from dfs_webworker.store import Store
 from dfs_webworker.utils import success
-import pandas as pd
-
-loaded_models = {}
 
 
-tabular_tasks = {
-    TABULAR_CLASSIFICATION: [f"{PRODUCER}::{TABULAR_CLASSIFICATION}:v1"],
-    TABULAR_REGRESSION: [f"{PRODUCER}::{TABULAR_REGRESSION}:v1"],
-}
+def tabular_train(task: str, data: dict[str, list[Any]], target: str) -> dict[str, Any]:
+    supported_tasks = (TABULAR_CLASSIFICATION, TABULAR_REGRESSION)
+    if task not in supported_tasks:
+        raise ValueError(f"Invalid task {task}. Supported tasks are {supported_tasks}")
 
-
-def tabular_train(task: str, data: dict, target: str) -> dict:
-    if task not in tabular_tasks.keys():
-        raise ValueError(
-            f"Invalid task {task}. Supported tasks are {tabular_tasks.keys()}"
-        )
-
-    m: TabularTaskManager = AutoML(
+    model = AutoML(
         task=task,
         train_data=pd.DataFrame(data),
         target=target,
         save_model=False,
-        config="PlainLearner",
-    )  # type: ignore
-
-    importances = m.get_permutation_importance()  # type: ignore
-
-    profile = build_tabular_reference_profile(
-        data, m.feature_names_to_save, task, m.predict
+        preset="fast",
     )
-    fnnx_model = m.save_model(extra_tags=tabular_tasks[task] + [REFERENCE_PROFILE_TAG])
-    fnnx_model = embed_reference_profile(fnnx_model, profile)
+    pipeline, _, training = model._require_fitted()
+    feature_names = list(training.schema.column_names)
+    importances = model.feature_importance()
+    metrics = model._performance_metrics
+    holdout = model._eval_indices
+    test_metrics = metrics["eval" if holdout is not None else "eval_cv"]
 
-    metrics = m._cached_metrics["performance"]
-
-    train_metrics = metrics["train"]
-    test_metrics = metrics.get("eval", metrics.get("eval_cv"))
-
-    for k, v in train_metrics.items():
-        if hasattr(v, "item"):
-            train_metrics[k] = v.item()
-
-    for k, v in test_metrics.items():
-        if hasattr(v, "item"):
-            test_metrics[k] = v.item()
-
-    out = {}
-
-    if m._eval_set is not None:
-        Xe = m._eval_set[0][:100]
-        ye = m._eval_set[1][:100]
-        predicted_data_type = "test"
-    else:
-        Xe = m._data[0][:100]
-        ye = m._data[1][:100]
-        predicted_data_type = "train"
-
-    predictions = m.predict(Xe)
-    predictions = np.array(predictions)
-
-    in_features = m.feature_names_to_save
-    predicted_data = {fname: Xe[:, i].tolist() for i, fname in enumerate(in_features)}
-
-    predicted_data[target] = ye.tolist()
-    predicted_data["<=PREDICTED=>"] = predictions.tolist()
-
-    model_id = Store.save(m)
-    out = {
-        "model_id": model_id,
-        "importances": importances,
-        "train_metrics": train_metrics,
-        "test_metrics": test_metrics,
-        "predicted_data_type": predicted_data_type,
-        "predicted_data": predicted_data,
-        "model": fnnx_model,
+    # Predictor.save omits the extra tags and feature importances used by the registry.
+    serializer = pipeline.save(
+        schema=training.schema,
+        producer_extra_tags=[
+            f"falcon.beastbyte.ai::{task}:v1",
+            f"{PRODUCER}::{task}:v1",
+            REFERENCE_PROFILE_TAG,
+        ],
+    )
+    serializer.metadata_container["producer_tags"].append(
+        f"falcon.beastbyte.ai::{task}_metrics:v1"
+    )
+    serializer.metadata_payload["metrics"] = {
+        "performance": {
+            "train": metrics["train"],
+            "eval_holdout" if holdout is not None else "eval_cv": test_metrics,
+        },
+        "permutation_feature_importance_train": {"importances": importances},
     }
-    return success(**out)
+    profile = build_tabular_reference_profile(data, feature_names, task, model.predict)
+    artifact = embed_reference_profile(serializer.serialize(), profile)
+
+    rows = holdout[:100] if holdout is not None else slice(100)
+    features = training.X[rows]
+    predicted_data = {
+        name: features[:, i].tolist() for i, name in enumerate(feature_names)
+    }
+    predicted_data[target] = training.y[rows].tolist()
+    predicted_data["<=PREDICTED=>"] = model.predict(features).tolist()
+
+    return success(
+        model_id=Store.save(model),
+        importances=importances,
+        train_metrics=metrics["train"],
+        test_metrics=test_metrics,
+        predicted_data_type="test" if holdout is not None else "train",
+        predicted_data=predicted_data,
+        model=artifact,
+    )
 
 
-def tabular_predict(model_id: str, data: dict) -> dict:
-    m = Store.get(model_id)
-    predictions = m.predict(pd.DataFrame(data))
+def tabular_predict(model_id: str, data: dict[str, list[Any]]) -> dict[str, Any]:
+    model = Store.get(model_id)
+    predictions = model.predict(pd.DataFrame(data))
     return success(predictions=predictions.tolist())
 
 
-def tabular_deallocate(model_id: str) -> dict:
+def tabular_deallocate(model_id: str) -> dict[str, Any]:
     Store.delete(model_id)
     return success()

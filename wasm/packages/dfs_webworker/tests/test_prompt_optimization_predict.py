@@ -1,22 +1,31 @@
 import asyncio
 import json
-from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import create_autospec
 
 import httpx2
 import pytest
 from dfs_webworker import invoke
 from dfs_webworker.prompt_optimization import StoredGraph
+from dfs_webworker.prompt_optimization.jsdata import Provider, ProviderSettings
+from dfs_webworker.prompt_optimization.utils import init_llm
 from dfs_webworker.store import Store
 from dfs_webworker.types import FakeJsProxy
 from promptopt.dataclasses import Field
 from promptopt.graph import Graph, InputNode, OutputNode, Processor
-from promptopt.llm import InvalidLLMResponseError
+from promptopt.llm import LLM, InvalidLLMResponseError
+
+
+def test_unknown_provider_is_rejected() -> None:
+    with pytest.raises(ValueError, match="Unknown provider"):
+        init_llm(Provider("unknown", "model", ProviderSettings()))
 
 
 @pytest.fixture
 def predict():
-    model = StoredGraph(graph=SimpleNamespace(run=AsyncMock()), llm=object())
+    model = StoredGraph(
+        graph=create_autospec(Graph, instance=True),
+        llm=create_autospec(LLM, instance=True),
+    )
     model_id = Store.save(model)
 
     async def call(rows):
@@ -144,7 +153,8 @@ def test_malformed_response_exhausts_retries_without_losing_valid_rows():
         text = json.loads(messages[-1]["content"])["text"]
         return "malformed" if text == "bad" else json.dumps({"result": text})
 
-    llm = SimpleNamespace(generate=AsyncMock(side_effect=generate))
+    llm = create_autospec(LLM, instance=True)
+    llm.generate.side_effect = generate
     model_id = Store.save(StoredGraph(graph=graph, llm=llm))
     try:
         result = asyncio.run(
@@ -225,7 +235,8 @@ def test_malformed_processor_does_not_hide_sibling_provider_error(sibling_result
                     raise
             return json.dumps({field: text})
 
-        llm = SimpleNamespace(generate=AsyncMock(side_effect=generate))
+        llm = create_autospec(LLM, instance=True)
+        llm.generate.side_effect = generate
         model_id = Store.save(StoredGraph(graph=graph, llm=llm))
         try:
             result = await invoke(

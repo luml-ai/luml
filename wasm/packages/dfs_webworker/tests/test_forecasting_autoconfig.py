@@ -19,7 +19,8 @@ def test_seasonal_monthly_detects_period_and_metrics():
 
     for key in ("MAE", "RMSE", "MAPE", "R2", "SC_SCORE"):
         assert key in pipe.test_metrics
-    assert 0.0 <= pipe.test_metrics["SC_SCORE"] <= 1.0
+    score = pipe.test_metrics["SC_SCORE"]
+    assert score is not None and 0.0 <= score <= 1.0
 
     cfg = pipe.model_config()
     assert cfg["seasonal_period"] == 12

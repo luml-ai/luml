@@ -1,11 +1,4 @@
-"""Reference-profile generation + tar embedding for the tabular web-worker path.
-
-These exercise the exact code ``tabular_train`` runs (build the profile, then embed it);
-only falcon's ``save_model`` output is faked, since falcon runs solely in the Pyodide
-worker. The fake artifact reproduces falcon's tar layout and producer-tag rule
-(``[falcon.beastbyte.ai::{task}:v1] + extra_tags``) so the assertions mirror the real
-Express Tasks scenarios.
-"""
+"""Reference-profile generation and embedding in tabular worker artifacts."""
 
 import io
 import json
@@ -55,12 +48,7 @@ def _classification_predict(features: pd.DataFrame) -> np.ndarray:
 
 
 def _falcon_like_artifact(task: str, extra_tags: list[str]) -> bytes:
-    """Uncompressed tar shaped like falcon's ``save_model`` output.
-
-    Producer tags follow falcon's rule exactly: the built-in task tag first, then the
-    verbatim ``extra_tags``. Includes a directory and a binary member so the repack is
-    tested against non-JSON, non-file entries too.
-    """
+    """Include a directory and a binary member to exercise the tar repack."""
     manifest = {
         "variant": "pipeline",
         "producer_name": "falcon.beastbyte.ai",
@@ -196,7 +184,7 @@ def test_embed_preserves_existing_members_and_is_json_only() -> None:
     raw = after[REFERENCE_PROFILE_FILENAME]
     assert raw is not None
     reparsed = json.loads(raw)  # no custom decoder
-    assert set(reparsed) == {"feature_summaries", "output_summaries", "pca_profile"}
+    assert reparsed == profile
     _assert_json_scalars(reparsed)
 
 

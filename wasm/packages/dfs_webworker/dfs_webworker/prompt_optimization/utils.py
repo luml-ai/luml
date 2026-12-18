@@ -47,6 +47,7 @@ def init_llm(provider: Provider) -> LLM:
             base_url=base_url,
             model=provider.model_id,
         )
+    raise ValueError(f"Unknown provider: {provider.provider_id}")
 
 
 def jsdata_to_graph(js_data: JsData) -> Graph:

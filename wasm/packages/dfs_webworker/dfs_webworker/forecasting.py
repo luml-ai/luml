@@ -156,7 +156,7 @@ def _aggregate_metrics(folds: list[dict[str, float | None]]) -> dict[str, float 
         return {key: None for key in _METRIC_KEYS}
     out: dict[str, float | None] = {}
     for key in _METRIC_KEYS:
-        values = [f[key] for f in folds if f.get(key) is not None]
+        values = [value for fold in folds if (value := fold.get(key)) is not None]
         out[key] = float(np.mean(values)) if values else None
     return out
 

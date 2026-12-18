@@ -1,15 +1,16 @@
-from promptopt.graph import Graph
-from promptopt import __version__ as promptopt_version
-from pyfnx_utils.builder import PyfuncBuilder, PyFuncSpec, File
-from pyfnx_utils.models.meta import MetaEntry
-from pyfnx_utils.models import JSON, Var
-from dfs_webworker.prompt_optimization.optimization import will_use_jedi_optimizer
-from dfs_webworker.prompt_optimization.jsdata import EvaluationModes
+import json
 import os
 import uuid
-from dataclasses import asdict, dataclass
-import json
 from importlib import metadata as importlib_metadata
+from typing import Any
+
+from fnnx.extras.builder import File, PyfuncBuilder, PyFuncSpec
+from fnnx.extras.pydantic_models.manifest import JSON, Var
+from fnnx.extras.pydantic_models.meta import MetaEntry
+from promptopt import __version__ as promptopt_version
+from promptopt.graph import Graph
+
+from dfs_webworker.prompt_optimization.jsdata import EvaluationModes
 
 cdir = os.path.dirname(__file__)
 
@@ -20,13 +21,12 @@ spec = PyFuncSpec(
 PRODUCER = "dataforce.studio/prompt-fusion"
 
 
-@dataclass
 class PromptOptMetaEntry(MetaEntry):
     provider: str
     model: str
 
 
-def _add_openai_dynattrs(builder: PyfuncBuilder):
+def _add_openai_dynattrs(builder: PyfuncBuilder) -> None:
     builder.add_dynamic_attribute(
         Var(
             name="api_key",
@@ -39,7 +39,7 @@ def _add_openai_dynattrs(builder: PyfuncBuilder):
     )
 
 
-def _add_ollama_dynattrs(builder: PyfuncBuilder):
+def _add_ollama_dynattrs(builder: PyfuncBuilder) -> None:
     builder.add_dynamic_attribute(
         Var(
             name="base_url",
@@ -52,7 +52,9 @@ def _add_ollama_dynattrs(builder: PyfuncBuilder):
     )
 
 
-def _create_meta_callback(f: File, fe_graph_def: dict, provider: str, model: str):
+def _create_meta_callback(
+    f: File, fe_graph_def: dict[str, Any], provider: str, model: str
+) -> None:
     entry = PromptOptMetaEntry(
         id="prompt_optimization_fe_graph_def",
         producer=PRODUCER,
@@ -63,14 +65,14 @@ def _create_meta_callback(f: File, fe_graph_def: dict, provider: str, model: str
         payload=fe_graph_def,
     )
 
-    f.create_file("meta.json", json.dumps([asdict(entry)]))
+    f.create_file("meta.json", json.dumps([entry.model_dump(exclude_none=True)]))
 
 
 def serialize(
     graph: Graph,
     provider: str,
     model: str,
-    fe_graph_def: dict,
+    fe_graph_def: dict[str, Any],
     dataset_size: int = 0,
     evaluation_mode: EvaluationModes = EvaluationModes.none_,
 ) -> bytes:
@@ -86,14 +88,10 @@ def serialize(
     if graph.output_node is None:
         raise ValueError("Graph has no output node")
 
-    in_schema = graph.input_node._schema
-    out_schema = graph.output_node._schema
-
-    builder.define_dtype("ext::in", in_schema)  # type: ignore
-    builder.define_dtype("ext::out", out_schema)  # type: ignore
-
-    builder.add_input(JSON(name="in", dtype="ext::in"))
-    builder.add_output(JSON(name="out", dtype="ext::out"))
+    builder.define_dtype("ext::in", graph.input_node._schema.model_json_schema())
+    builder.define_dtype("ext::out", graph.output_node._schema.model_json_schema())
+    builder.add_input(JSON(name="in", content_type="JSON", dtype="ext::in"))
+    builder.add_output(JSON(name="out", content_type="JSON", dtype="ext::out"))
 
     builder.set_extra_values(
         {"graph": graph.to_dict(), "model_id": model, "provider": provider}
@@ -110,11 +108,7 @@ def serialize(
         tags=["dataforce.studio::prompt_optimization:v1"],
     )
 
-    builder.add_fnnx_runtime_dependency()
-    builder.add_runtime_dependency(f"fnnx[core]=={importlib_metadata.version('fnnx')}")
-    builder.add_runtime_dependency(
-        f"pyfnx_utils=={importlib_metadata.version('pyfnx_utils')}"
-    )
+    builder.add_fnnx_runtime_dependency(core=True)
     builder.add_runtime_dependency(f"httpx2=={importlib_metadata.version('httpx2')}")
 
     tmpname = f"dfs-tmp-{uuid.uuid4()}.pyfnx"

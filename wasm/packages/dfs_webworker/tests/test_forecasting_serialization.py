@@ -44,7 +44,9 @@ def _member(blob: bytes, tmp_path, name: str):
     path = tmp_path / "read.pyfnx"
     path.write_bytes(blob)
     with tarfile.open(path) as tar:
-        return json.loads(tar.extractfile(tar.getmember(name)).read().decode())
+        member = tar.extractfile(name)
+        assert member is not None
+        return json.load(member)
 
 
 def _members(blob: bytes, tmp_path) -> list[str]:
@@ -206,7 +208,7 @@ def _dfs_webworker_unimportable():
         or name == "dfs_webworker"
         or name.startswith("dfs_webworker.")
     }
-    sys.modules["dfs_webworker"] = None  # type: ignore[assignment]
+    sys.modules["dfs_webworker"] = None  # ty: ignore[invalid-assignment]
     try:
         yield
     finally:
@@ -262,6 +264,7 @@ def test_env_pins_statsmodels_stack_without_sklearn(univariate, tmp_path):
         assert required in packages
     assert "scikit-learn" not in packages and "sklearn" not in packages
     assert "joblib" not in packages
+    assert "pyfnx-utils" not in packages and "pyfnx_utils" not in packages
 
 
 # --------------------------------------------------------------------------- #

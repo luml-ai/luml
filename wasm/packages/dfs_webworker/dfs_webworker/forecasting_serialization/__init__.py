@@ -13,8 +13,12 @@ from __future__ import annotations
 import json
 import os
 import tempfile
-from dataclasses import asdict
 from importlib import metadata as importlib_metadata
+from typing import Any
+
+from fnnx.extras.builder import File, PyfuncBuilder, PyFuncSpec
+from fnnx.extras.pydantic_models.manifest import JSON
+from fnnx.extras.pydantic_models.meta import MetaEntry
 
 import dfs_webworker.forecasting as forecasting_module
 from dfs_webworker.constants import (
@@ -25,9 +29,6 @@ from dfs_webworker.constants import (
     REGISTRY_METRICS_TAG,
 )
 from dfs_webworker.forecasting import ForecastingPipeline
-from pyfnx_utils.builder import File, PyfuncBuilder, PyFuncSpec
-from pyfnx_utils.models import JSON
-from pyfnx_utils.models.meta import MetaEntry
 
 _CDIR = os.path.dirname(__file__)
 _PYFUNC_SPEC = PyFuncSpec(
@@ -43,16 +44,6 @@ _OUTPUT_SCHEMA = {
     "required": ["forecast"],
     "additionalProperties": False,
 }
-
-
-class _JsonSchema:
-    """Duck-typed schema: ``define_dtype`` only needs ``model_json_schema``."""
-
-    def __init__(self, schema: dict) -> None:
-        self._schema = schema
-
-    def model_json_schema(self) -> dict:
-        return self._schema
 
 
 def _input_schema(has_known_future: bool) -> dict:
@@ -78,16 +69,14 @@ def _chart_without_future(chart: dict) -> dict:
     return {"split_date": chart.get("split_date"), "series": series}
 
 
-def _meta_entry(entry_id: str, tag: str, payload: dict) -> dict:
-    return asdict(
-        MetaEntry(
-            id=entry_id,
-            producer=FORECASTING_PRODUCER,
-            producer_version=_VERSION,
-            producer_tags=[tag],
-            payload=payload,
-        )
-    )
+def _meta_entry(entry_id: str, tag: str, payload: dict[str, Any]) -> dict[str, Any]:
+    return MetaEntry(
+        id=entry_id,
+        producer=FORECASTING_PRODUCER,
+        producer_version=_VERSION,
+        producer_tags=[tag],
+        payload=payload,
+    ).model_dump(exclude_none=True)
 
 
 def _write_meta(f: File, metrics: dict, model_config: dict, chart: dict) -> None:
@@ -116,12 +105,10 @@ def serialize(
         create_meta_callback=lambda f: _write_meta(f, metrics, model_config, chart),
     )
 
-    builder.define_dtype(
-        "ext::in", _JsonSchema(_input_schema(bool(pipeline.known_future_cols)))
-    )
-    builder.define_dtype("ext::out", _JsonSchema(_OUTPUT_SCHEMA))
-    builder.add_input(JSON(name="in", dtype="ext::in"))
-    builder.add_output(JSON(name="out", dtype="ext::out"))
+    builder.define_dtype("ext::in", _input_schema(bool(pipeline.known_future_cols)))
+    builder.define_dtype("ext::out", _OUTPUT_SCHEMA)
+    builder.add_input(JSON(name="in", content_type="JSON", dtype="ext::in"))
+    builder.add_output(JSON(name="out", content_type="JSON", dtype="ext::out"))
 
     builder.set_extra_values({"pipeline": pipeline.to_dict()})
     builder.set_producer_info(

@@ -16,10 +16,10 @@ from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
-from sklearn.decomposition import PCA  # type: ignore[import-untyped]
-from sklearn.preprocessing import StandardScaler  # type: ignore[import-untyped]
+from sklearn.decomposition import PCA
+from sklearn.preprocessing import StandardScaler
 
-TaskType = Literal["regression", "classification"]
+TaskType = Literal["regression", "classification", "forecasting"]
 
 DEFAULT_BINS = 10
 
@@ -91,7 +91,7 @@ def compute_output_summaries(
     frame = _predictions_frame(predictions, output_names)
     summaries: dict[str, dict[str, Any]] = {}
 
-    if task_type == "regression":
+    if task_type in ("regression", "forecasting"):
         summaries["numerical_outputs"] = {
             str(column): _numerical_summary(frame[column], position, bins)
             for position, column in enumerate(frame.columns, start=1)
@@ -128,10 +128,11 @@ def compute_pca_profile(
     are dropped before fitting. Returns an empty dict when there are no numerical
     features (or too few rows to fit), which the worker reads defensively.
 
-    Components are truncated at the smallest count reaching ``explained_variance`` of the
-    training variance: directions carrying almost nothing add noise to the distance and,
-    being nearly flat, make the covariance hard to invert. A model with two numerical
-    features therefore keeps both — the plane the dashboard draws needs two.
+    Components are truncated at the smallest count reaching ``explained_variance``
+    of the training variance: directions carrying almost nothing add noise to the
+    distance and, being nearly flat, make the covariance hard to invert. A model with
+    two numerical features therefore keeps both — the plane the dashboard draws needs
+    two.
     """
     frame = _as_frame(features, feature_names)
     numerical_names = _numerical_feature_names(
@@ -168,7 +169,9 @@ def compute_pca_profile(
             "components": _to_matrix(components),
             "mean_": _to_vector(pca.mean_),
             "feature_names": numerical_names,
-            "explained_variance_ratio": _to_vector(pca.explained_variance_ratio_[:keep]),
+            "explained_variance_ratio": _to_vector(
+                pca.explained_variance_ratio_[:keep]
+            ),
         },
         "reference_projection": _thin(scores[:, :2], PROJECTION_SAMPLE),
         "reference_distribution": {
@@ -193,10 +196,10 @@ def _thin(points: np.ndarray, limit: int) -> list[list[float]]:
 
 
 def _components_for_variance(ratios: np.ndarray, target: float) -> int:
-    """Smallest component count whose cumulative explained variance reaches ``target``."""
+    """Return the component count needed to reach the target variance."""
     cumulative = np.cumsum(ratios)
-    reached = np.searchsorted(cumulative, min(target, float(cumulative[-1])))
-    return int(min(len(ratios), reached + 1))
+    reached = int(np.searchsorted(cumulative, min(target, float(cumulative[-1]))))
+    return min(len(ratios), reached + 1)
 
 
 def build_reference_profile(
@@ -208,6 +211,8 @@ def build_reference_profile(
     categorical_features: Mapping[str, list[str]] | None = None,
     output_names: list[str] | None = None,
     predict_proba: Callable[[Any], Any] | None = None,
+    class_names: list[str] | None = None,
+    horizons: list[str] | None = None,
     bins: int = DEFAULT_BINS,
 ) -> dict[str, Any]:
     """Assemble the full reference profile: feature + output summaries and PCA profile.
@@ -230,8 +235,11 @@ def build_reference_profile(
     )
 
     scores: dict[str, Any] | None = None
+    probability_summary: dict[str, Any] | None = None
     if task_type == "classification" and predict_proba is not None:
-        scores = {"y_score": _confidence_scores(predict_proba(features))}
+        proba = np.asarray(predict_proba(features), dtype=float)
+        scores = {"y_score": _confidence_scores(proba)}
+        probability_summary = _probability_summary(proba, class_names, bins)
 
     output_summaries = compute_output_summaries(
         predict(features),
@@ -247,7 +255,7 @@ def build_reference_profile(
         categorical_features=categorical_features,
     )
 
-    return {
+    profile = {
         "profile_status": PROFILE_STATUS_READY,
         "task_type": task_type,
         "feature_summaries": feature_summaries,
@@ -255,6 +263,11 @@ def build_reference_profile(
         "output_summary": _primary_output_summary(output_summaries, task_type),
         "pca_profile": pca_profile,
     }
+    if probability_summary is not None:
+        profile["probability_summary"] = probability_summary
+    if task_type == "forecasting" and horizons:
+        profile["forecast_summary"] = {"name": "y", "horizons": list(horizons)}
+    return profile
 
 
 def _primary_output_summary(
@@ -262,14 +275,15 @@ def _primary_output_summary(
 ) -> dict[str, Any]:
     """The monitored prediction, flattened out of the per-group ``output_summaries``.
 
-    Output drift scores one prediction against one reference distribution, so the profile
-    names it explicitly instead of leaving the runtime to guess a group and a key. A
-    regression profile points at the first numerical output (score columns are appended
-    after the predictions, so the prediction stays first); a classification profile points
-    at the first categorical output — its predicted-class proportions.
+    Output drift scores one prediction against one reference distribution, so the
+    profile names it explicitly instead of leaving the runtime to guess a group and a
+    key. A regression profile points at the first numerical output (score columns are
+    appended after the predictions, so the prediction stays first); a classification
+    profile points at the first categorical output — its predicted-class proportions.
     """
-    group = "numerical_outputs" if task_type == "regression" else "categorical_outputs"
-    kind = "numerical" if task_type == "regression" else "categorical"
+    numeric = task_type in ("regression", "forecasting")
+    group = "numerical_outputs" if numeric else "categorical_outputs"
+    kind = "numerical" if numeric else "categorical"
     summaries = output_summaries.get(group) or {}
     if not summaries:
         return {}
@@ -434,6 +448,45 @@ def _to_vector(array: np.ndarray) -> list[float]:
 def _to_matrix(array: np.ndarray) -> list[list[float]]:
     matrix = np.atleast_2d(np.asarray(array, dtype=float))
     return [[float(value) for value in row] for row in matrix]
+
+
+BINARY_DECISION_THRESHOLD = 0.5
+THRESHOLD_BAND = 0.05
+
+
+def _probability_summary(
+    proba: np.ndarray, class_names: list[str] | None, bins: int
+) -> dict[str, Any]:
+    """Per-class probability baselines, and the decision-boundary rate for binary tasks.
+
+    For every class: a numerical summary of that class's probability across the training
+    rows. A binary task additionally records how often training predictions sat near the
+    decision threshold, so the live "coin-flip zone" rate has a calibrated reference.
+    """
+    if proba.ndim == 1:
+        proba = np.column_stack([1.0 - proba, proba])
+    n_classes = proba.shape[1]
+    names = (
+        [str(name) for name in class_names]
+        if class_names is not None and len(class_names) == n_classes
+        else [f"class_{i}" for i in range(n_classes)]
+    )
+    summary: dict[str, Any] = {
+        "name": "y_proba",
+        "classes": names,
+        "per_class": {
+            name: _numerical_summary(pd.Series(proba[:, i]), i + 1, bins)
+            for i, name in enumerate(names)
+        },
+    }
+    if n_classes == 2:
+        positive = proba[:, 1]
+        near = np.abs(positive - BINARY_DECISION_THRESHOLD) < THRESHOLD_BAND
+        summary["positive_class"] = names[1]
+        summary["decision_threshold"] = BINARY_DECISION_THRESHOLD
+        summary["threshold_band"] = THRESHOLD_BAND
+        summary["reference_near_threshold_rate"] = float(near.mean())
+    return summary
 
 
 def _confidence_scores(proba: Any) -> np.ndarray:  # noqa: ANN401

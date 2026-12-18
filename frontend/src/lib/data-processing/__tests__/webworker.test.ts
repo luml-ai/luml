@@ -85,28 +85,39 @@ describe('Pyodide worker initialization failures', () => {
     },
   )
 
-  it('reports failed package downloads to the frontend without leaving requests pending', async () => {
-    const postMessage = vi.fn()
-    const self = { postMessage, onmessage: null as unknown as (event: object) => Promise<void> }
-    runInNewContext(source, {
-      self,
-      importScripts: vi.fn(),
-      loadPyodide: async () => ({
-        loadPackage: async () => {
-          throw new Error('Package download failed')
-        },
-      }),
-      Error,
-      AbortController,
-      AbortSignal,
-    })
-    await self.onmessage({ data: { id: 1, message: 'LOAD_PYODIDE' } })
-    expect(postMessage).toHaveBeenCalledWith({
-      id: 1,
-      message: 'LOAD_PYODIDE',
-      error: 'Package download failed',
-    })
-  })
+  it.each(['loadPackage', 'micropip'])(
+    'reports %s download failures to the frontend',
+    async (failure) => {
+      const postMessage = vi.fn()
+      const self = { postMessage, onmessage: null as unknown as (event: object) => Promise<void> }
+      runInNewContext(source, {
+        self,
+        importScripts: vi.fn(),
+        loadPyodide: async () => ({
+          loadPackage: async (
+            _names: string[],
+            options: { errorCallback: (message: string) => void },
+          ) => {
+            if (failure === 'loadPackage') options.errorCallback('Package download failed')
+          },
+          pyimport: () => ({
+            install: async () => {
+              throw new Error('PyPI download failed')
+            },
+          }),
+        }),
+        Error,
+        AbortController,
+        AbortSignal,
+      })
+      await self.onmessage({ data: { id: 1, message: 'LOAD_PYODIDE' } })
+      expect(postMessage).toHaveBeenCalledWith({
+        id: 1,
+        message: 'LOAD_PYODIDE',
+        error: failure === 'loadPackage' ? 'Package download failed' : 'PyPI download failed',
+      })
+    },
+  )
 })
 
 describe('Pyodide worker request failures', () => {

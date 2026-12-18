@@ -1,0 +1,47 @@
+name: Pyodide
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'frontend/public/webworker.js'
+      - 'frontend/public/*.whl'
+      - 'wasm/packages/**'
+      - 'wasm/tests/**'
+      - 'wasm/*.py'
+      - 'wasm/build.sh'
+      - '.github/workflows/*wasm*tests-and-linters.yml'
+  pull_request:
+    branches: [main, staging, production]
+    paths:
+      - 'frontend/public/webworker.js'
+      - 'frontend/public/*.whl'
+      - 'wasm/packages/**'
+      - 'wasm/tests/**'
+      - 'wasm/*.py'
+      - 'wasm/build.sh'
+      - '.github/workflows/*wasm*tests-and-linters.yml'
+  workflow_call:
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Build the worker wheels
+        run: uv run --no-project --with build bash wasm/build.sh
+      - name: Install Pyodide
+        run: npm install --prefix wasm --no-save --no-package-lock --ignore-scripts pyodide@0.29.5
+      - name: Train and predict with the Express worker
+        run: node wasm/tests/pyodide.mjs

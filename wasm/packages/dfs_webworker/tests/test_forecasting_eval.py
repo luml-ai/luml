@@ -14,7 +14,8 @@ def test_mape_ignores_zero_actuals():
     yhat = np.array([1.0, 11.0, 2.0, 18.0])
     # only the two non-zero actuals contribute: (|11-10|/10 + |18-20|/20)/2 * 100
     expected = (0.1 + 0.1) / 2 * 100
-    assert abs(_mape(y, yhat) - expected) < 1e-9
+    mape = _mape(y, yhat)
+    assert mape is not None and abs(mape - expected) < 1e-9
 
 
 def test_mape_all_zero_is_none():
@@ -32,7 +33,7 @@ def test_metrics_mape_none_for_all_zero_series():
 
 
 def test_aggregate_skips_none_mape_folds():
-    folds = [
+    folds: list[dict[str, float | None]] = [
         {"MAE": 1.0, "RMSE": 1.0, "MAPE": None, "R2": 0.5},
         {"MAE": 3.0, "RMSE": 3.0, "MAPE": 20.0, "R2": 0.7},
     ]
@@ -62,7 +63,8 @@ def test_mape_with_zeros_integration_does_not_crash():
         {"date": d, "y": y}, "date", "y", frequency="month"
     )
     assert "MAPE" in pipe.test_metrics  # None or a float, but present
-    assert 0.0 <= pipe.test_metrics["SC_SCORE"] <= 1.0
+    score = pipe.test_metrics["SC_SCORE"]
+    assert score is not None and 0.0 <= score <= 1.0
 
 
 def test_cv_split_is_chronological():
@@ -111,8 +113,10 @@ def test_cv_uses_actual_holdout_values_for_known_future():
         frequency="month",
     )
 
-    assert known_future.test_metrics["R2"] > 0.5
-    assert known_future.test_metrics["R2"] > auto_forecast.test_metrics["R2"] + 0.3
+    known_r2 = known_future.test_metrics["R2"]
+    auto_r2 = auto_forecast.test_metrics["R2"]
+    assert known_r2 is not None and known_r2 > 0.5
+    assert auto_r2 is not None and known_r2 > auto_r2 + 0.3
     # metrics only for the modelled (auto-forecast) series, never the known-future one
     assert "promo" not in known_future.series_test_metrics
     assert "promo" in auto_forecast.series_test_metrics
@@ -126,6 +130,7 @@ def test_sc_score_equals_clamped_test_r2():
         {"date": d, "sales": sales}, "date", "sales", frequency="month"
     )
     r2 = pipe.test_metrics["R2"]
+    assert r2 is not None
     assert pipe.test_metrics["SC_SCORE"] == min(1.0, max(0.0, r2))
 
 

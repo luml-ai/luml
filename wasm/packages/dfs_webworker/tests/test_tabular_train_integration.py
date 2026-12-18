@@ -1,33 +1,25 @@
-"""End-to-end check of the real ``tabular_train`` wiring.
-
-Falcon (and its onnx toolchain) only ship in the Pyodide worker, so this is skipped
-wherever falcon is absent. Where it runs, it proves the actual packaging path embeds a
-full ``reference_profile.json`` and stamps the presence tag alongside the studio tag.
-"""
-
 import io
 import json
 import tarfile
 from typing import Any
 
 import numpy as np
+import onnx
 import pytest
 
-pytest.importorskip("falcon")
-
-from dfs_webworker.constants import (  # noqa: E402
+from dfs_webworker.constants import (
     PRODUCER,
     REFERENCE_PROFILE_FILENAME,
     REFERENCE_PROFILE_TAG,
     TABULAR_CLASSIFICATION,
     TABULAR_REGRESSION,
 )
-from dfs_webworker.tabular import tabular_train  # noqa: E402
+from dfs_webworker.store import Store
+from dfs_webworker.tabular import tabular_deallocate, tabular_predict, tabular_train
 
 
-def _dataset(classification: bool) -> tuple[dict[str, list[Any]], str]:
+def _dataset(classification: bool, n: int) -> tuple[dict[str, list[Any]], str]:
     rng = np.random.default_rng(0)
-    n = 80
     age = rng.integers(18, 65, size=n)
     bmi = rng.normal(30.0, 6.0, size=n)
     sex = rng.choice(["female", "male"], size=n)
@@ -52,24 +44,72 @@ def _artifact_members(model: bytes) -> dict[str, bytes]:
 
 
 @pytest.mark.parametrize(
-    ("task", "classification"),
-    [(TABULAR_REGRESSION, False), (TABULAR_CLASSIFICATION, True)],
+    ("task", "size", "evaluation", "preview"),
+    [
+        (TABULAR_REGRESSION, 80, "eval_cv", "train"),
+        (TABULAR_CLASSIFICATION, 80, "eval_cv", "train"),
+        (TABULAR_REGRESSION, 2500, "eval_holdout", "test"),
+    ],
 )
-def test_tabular_train_embeds_profile_and_tag(task: str, classification: bool) -> None:
-    data, target = _dataset(classification)
+def test_tabular_training_and_export(
+    task: str, size: int, evaluation: str, preview: str
+) -> None:
+    classification = task == TABULAR_CLASSIFICATION
+    data, target = _dataset(classification, size)
     result = tabular_train(task, data, target)
+
+    model_id = result["model_id"]
+    try:
+        assert Store.get(model_id).preset == "fast"
+        assert result["predicted_data_type"] == preview
+        rows = result["predicted_data"]
+        assert len(rows[target]) == min(size, 100)
+        features = {key: rows[key] for key in ("age", "bmi", "sex")}
+        assert (
+            tabular_predict(model_id, features)["predictions"] == rows["<=PREDICTED=>"]
+        )
+    finally:
+        tabular_deallocate(model_id)
+    with pytest.raises(KeyError):
+        tabular_predict(model_id, data)
 
     members = _artifact_members(result["model"])
     manifest = json.loads(members["manifest.json"])
     tags = manifest["producer_tags"]
     assert REFERENCE_PROFILE_TAG in tags
+    assert f"falcon.beastbyte.ai::{task}:v1" in tags
     assert f"{PRODUCER}::{task}:v1" in tags
+    onnx.checker.check_model(members["ops_artifacts/onnx_main/model.onnx"])
+
+    metadata = json.loads(members["meta.json"])[0]
+    assert f"falcon.beastbyte.ai::{task}_metrics:v1" in metadata["producer_tags"]
+    metrics = metadata["payload"]["metrics"]
+    assert metrics["performance"]["train"] == result["train_metrics"]
+    assert metrics["performance"][evaluation] == result["test_metrics"]
+    assert "SC_SCORE" in result["test_metrics"]
+    assert (
+        metrics["permutation_feature_importance_train"]["importances"]
+        == result["importances"]
+    )
+    assert {item["feature_name"] for item in result["importances"]} == set(features)
 
     profile = json.loads(members[REFERENCE_PROFILE_FILENAME])  # plain JSON
-    assert set(profile) == {"feature_summaries", "output_summaries", "pca_profile"}
+    assert profile["profile_status"] == "ready"
+    assert profile["task_type"] == (
+        "classification" if classification else "regression"
+    )
+    assert profile["output_summary"]["type"] == (
+        "categorical" if classification else "numerical"
+    )
+    assert set(profile["feature_summaries"]["numerical_features"]) == {"age", "bmi"}
     outputs = profile["output_summaries"]
     if classification:
         assert "categorical_outputs" in outputs
     else:
         assert "numerical_outputs" in outputs
     assert profile["pca_profile"]["pca"]["feature_names"] == ["age", "bmi"]
+
+
+def test_invalid_tabular_task_is_rejected() -> None:
+    with pytest.raises(ValueError, match="Invalid task"):
+        tabular_train("forecasting", {}, "target")
