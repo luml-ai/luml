@@ -57,7 +57,10 @@ function startWorker() {
   return { self, postMessage, invoke, tasks, nativeFetch }
 }
 
-const route = { message: 'invokeRoute', payload: { route: '/pyfunc/compute', data: {} } }
+const route = {
+  message: 'invokeRoute',
+  payload: { route: '/prompt_optimization/predict', data: {} },
+}
 
 describe('Pyodide worker initialization failures', () => {
   it.each(['script', 'runtime'])(
@@ -223,7 +226,7 @@ describe('route cancellation', () => {
       await self.onmessage({ data: { id: 1, message: 'interrupt' } })
       await self.onmessage({ data: { id: 2, message: 'interrupt' } })
       await self.onmessage({
-        data: { id: 3, message, payload: { route: '/pyfunc/compute', data: {} } },
+        data: { id: 3, message, payload: route.payload },
       })
       expect(invoke).toHaveBeenCalledOnce()
       expect(postMessage).toHaveBeenLastCalledWith({

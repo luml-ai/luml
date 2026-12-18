@@ -155,10 +155,6 @@ const appTasks: IAppTaskData[] = [
       'Define and automatically optimize generic LLM-based NLP pipelines using a no-code builder. Optimization can be performed either based on the task structure and description or on the provided labeled input-output pairs. ',
     isAvailable: true,
     analyticsTaskName: 'prompt_optimization',
-    dropdownOptions: [
-      { label: 'Train new model' },
-      { label: 'Upload for inference', route: 'runtime' },
-    ],
   },
   {
     id: 4,

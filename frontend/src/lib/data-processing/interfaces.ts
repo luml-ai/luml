@@ -19,9 +19,6 @@ export enum WEBWORKER_ROUTES_ENUM {
   PROMPT_OPTIMIZATION_TRAIN = '/prompt_optimization/train',
   PROMPT_OPTIMIZATION_PREDICT = '/prompt_optimization/predict',
   STORE_DEALLOCATE = '/store/deallocate',
-  PYFUNC_INIT = '/pyfunc/init',
-  PYFUNC_COMPUTE = '/pyfunc/compute',
-  PYFUNC_DEINIT = '/pyfunc/deinit',
 }
 
 export enum Tasks {

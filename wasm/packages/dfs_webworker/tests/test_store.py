@@ -1,9 +1,10 @@
-import os
-import tempfile
+import asyncio
 
 import pytest
 
+from dfs_webworker import invoke
 from dfs_webworker.store import Store
+from dfs_webworker.types import FakeJsProxy
 
 
 def test_delete_ignores_missing_keys():
@@ -20,17 +21,8 @@ def test_pop_removes_saved_value():
     assert model_id not in Store._store
 
 
-def test_pyfunc_deinit_succeeds_for_unknown_model():
-    pyfunc = pytest.importorskip("dfs_webworker.pyfunc")
-    assert pyfunc.pyfunc_deinit("missing") == {"status": "success"}
-
-
-def test_pyfunc_deinit_removes_model_file_and_store_entry():
-    pyfunc = pytest.importorskip("dfs_webworker.pyfunc")
-    with tempfile.NamedTemporaryFile(delete=False, suffix=".pyfnx") as temp_file:
-        temp_path = temp_file.name
-    model_id = Store.save(pyfunc.FnnxPyFunc(model_path=temp_path))
-    assert pyfunc.pyfunc_deinit(model_id) == {"status": "success"}
-    assert model_id not in Store._store
-    assert not os.path.exists(temp_path)
-    assert pyfunc.pyfunc_deinit(model_id) == {"status": "success"}
+@pytest.mark.parametrize("route", ["/pyfunc/init", "/pyfunc/compute", "/pyfunc/deinit"])
+def test_worker_rejects_saved_python_model_routes(route: str) -> None:
+    result = asyncio.run(invoke(route, FakeJsProxy({})))
+    assert result["status"] == "error"
+    assert result["error_message"] == f"Route {route} not found"

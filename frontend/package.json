@@ -54,7 +54,6 @@
     "js-yaml": "^5.4.1",
     "jszip": "^3.10.1",
     "marked": "^17.0.0",
-    "mock-json-schema": "^1.1.2",
     "parquet-wasm": "^0.7.1",
     "pinia": "^2.2.6",
     "plotly.js-basic-dist-min": "^3.5.0",
