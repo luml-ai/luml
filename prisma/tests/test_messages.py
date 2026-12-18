@@ -446,3 +446,30 @@ def test_only_the_platform_refusal_of_the_key_is_final(
     final = response.status_code == 401 and response.text.startswith("{")
     with pytest.raises(PlatformRefusedError if final else httpx2.HTTPStatusError):
         check_response(response)
+
+
+async def test_poll_hook_sees_snapshot_before_delivery(tmp_path: Path) -> None:
+    rows = [delivery(1, None)]
+    observed: list[list[UUID]] = []
+
+    async def respond(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/poll":
+            return httpx2.Response(200, json=rows)
+        assert observed == [[UUID(int=1)]]
+        return httpx2.Response(204)
+
+    async def observe(harness: MockHarness, messages: list[Message]) -> None:
+        assert harness.memory == tmp_path
+        observed.append([message.id for message in messages])
+
+    async with httpx2.AsyncClient(
+        base_url="https://platform.example", transport=httpx2.MockTransport(respond)
+    ) as client:
+        queue = MessageQueue(client, MockHarness("test", {}, tmp_path), 1)
+        queue.poll_handlers.append(observe)
+        async with asyncio.TaskGroup() as tasks:
+            await queue.poll(tasks)
+        rows.clear()
+        async with asyncio.TaskGroup() as tasks:
+            await queue.poll(tasks)
+    assert observed == [[UUID(int=1)], []]

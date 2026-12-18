@@ -51,6 +51,7 @@ class Message:
 
 
 type MessageHandler = Callable[[MockHarness, Message], Awaitable[None]]
+type PollHandler = Callable[[MockHarness, list[Message]], Awaitable[None]]
 
 
 class PlatformRefusedError(ValueError):
@@ -118,6 +119,9 @@ class MessageQueue:
             }:
                 raise ValueError(f"Duplicate Prisma message handler: {entry.name}")
             self.handlers[entry.name] = entry.load()
+        self.poll_handlers: list[PollHandler] = [
+            entry.load()() for entry in entry_points(group="luml_prisma.poll_handlers")
+        ]
         self.processing: set[UUID] = set()
         self.by_key: dict[str | UUID, OrderedDict[UUID, Message]] = {}
 
@@ -189,6 +193,8 @@ class MessageQueue:
         # A concurrent confirmation can finish while this snapshot is in transit.
         already_processing = self.processing.copy()
         messages = await self.fetch_messages()
+        for on_poll in self.poll_handlers:
+            await on_poll(self.harness, messages)
         waiting = {message.id for message in messages}
         for pending in self.by_key.values():
             for withdrawn in pending.keys() - waiting:
