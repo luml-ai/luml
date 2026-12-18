@@ -174,11 +174,11 @@ class FnnxServiceClass {
     ]
   }
 
-  isTabularTag(tag: FNNX_PRODUCER_TAGS_MANIFEST_ENUM) {
-    return [
-      FNNX_PRODUCER_TAGS_MANIFEST_ENUM.tabular_classification_v1,
-      FNNX_PRODUCER_TAGS_MANIFEST_ENUM.tabular_regression_v1,
-    ].includes(tag)
+  isTabularTag(tag: string): boolean {
+    return (
+      tag === FNNX_PRODUCER_TAGS_MANIFEST_ENUM.tabular_classification_v1 ||
+      tag === FNNX_PRODUCER_TAGS_MANIFEST_ENUM.tabular_regression_v1
+    )
   }
 
   isPromptOptimizationTag(tag: FNNX_PRODUCER_TAGS_MANIFEST_ENUM) {

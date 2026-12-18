@@ -20,6 +20,8 @@ from luml_satellite.workload import (
     ProfileStatus,
     Recorder,
     RecordingPolicy,
+    complete_express_profile,
+    monitoring_tags,
 )
 
 from .application import (
@@ -460,9 +462,10 @@ def gate_reference_profile(
     manifest: Mapping[str, Any] | None,
     profile: Mapping[str, Any] | None,
 ) -> tuple[dict[str, Any] | None, ProfileStatus]:
+    tags = monitoring_tags(manifest)
     versions = {
         int(suffix)
-        for tag in _producer_tags(manifest)
+        for tag in tags
         if tag.startswith(_TABULAR_MONITORING_TAG_PREFIX)
         and (suffix := tag.removeprefix(_TABULAR_MONITORING_TAG_PREFIX)).isdecimal()
     }
@@ -475,14 +478,8 @@ def gate_reference_profile(
     usable = usable_reference_profile(profile)
     if usable is None:
         return None, ProfileStatus.PLACEHOLDER
+    complete_express_profile(tags, usable)
     return usable, ProfileStatus.READY
-
-
-def _producer_tags(manifest: Mapping[str, Any] | None) -> set[str]:
-    tags = (manifest or {}).get("producer_tags")
-    if not isinstance(tags, list):
-        return set()
-    return {tag for tag in tags if isinstance(tag, str)}
 
 
 def _mapping_copy(value: Mapping[str, Any] | None) -> dict[str, Any] | None:

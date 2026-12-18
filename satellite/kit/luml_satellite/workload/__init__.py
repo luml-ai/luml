@@ -39,6 +39,8 @@ from luml_satellite.workload.recording import (
     RecordingPolicy,
     RecordingSession,
     RecordingStatus,
+    complete_express_profile,
+    monitoring_tags,
 )
 from luml_satellite.workload.transitions import (
     ALLOWED_STATUS_TRANSITIONS,
@@ -92,6 +94,8 @@ __all__ = [
     "WorkloadListing",
     "WorkloadObservation",
     "WorkloadState",
+    "complete_express_profile",
+    "monitoring_tags",
     "presigned_expiry",
     "status_transition_allowed",
     "wait_for_workload",

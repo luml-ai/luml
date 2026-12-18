@@ -197,6 +197,16 @@ class MonitoredDeployment:
     deployment_id: str
     profile: dict[str, Any] | None = None
     profile_status: ProfileStatus | None = None
+    numeric_string_inputs: frozenset[str] = frozenset()
+
+    @classmethod
+    def from_local(cls, deployment: LocalDeployment) -> MonitoredDeployment:
+        return cls(
+            deployment_id=deployment.deployment_id,
+            profile=deployment.reference_profile,
+            profile_status=deployment.profile_status,
+            numeric_string_inputs=deployment.numeric_string_inputs,
+        )
 
     @property
     def effective_profile_status(self) -> ProfileStatus:
@@ -209,11 +219,7 @@ def monitored_deployments(
     local_deployments: Iterable[LocalDeployment],
 ) -> list[MonitoredDeployment]:
     return [
-        MonitoredDeployment(
-            deployment_id=deployment.deployment_id,
-            profile=deployment.reference_profile,
-            profile_status=deployment.profile_status,
-        )
+        MonitoredDeployment.from_local(deployment)
         for deployment in local_deployments
         if deployment.monitoring_enabled
     ]

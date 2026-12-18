@@ -292,8 +292,34 @@ describe('DeploymentsFormSatelliteSettings', () => {
     )
   })
 
+  it.each(['tabular_classification', 'tabular_regression'])(
+    'shows drift sections for an existing Express %s profile and recommends retraining without one',
+    async (task) => {
+      const taskTag = `dataforce.studio::${task}:v1`
+      const wrapper = mountForm({
+        satelliteId: MONITORED.id,
+        selectedModel: modelWithTags(['reference_profile:v1', taskTag]),
+      })
+
+      expect(monitoringSections(wrapper)).toContain('Data quality')
+      expect(monitoringSections(wrapper)).toContain('Feature drift')
+      expect(monitoringSections(wrapper)).toContain('Output drift')
+      expect(wrapper.text()).not.toMatch(/Repack|Retrain/)
+
+      await wrapper.setProps({ selectedModel: modelWithTags([taskTag]) })
+
+      expect(monitoringSections(wrapper)).not.toContain('drift')
+      expect(wrapper.text()).toContain('Retrain this model')
+      expect(wrapper.text()).not.toContain('Repack')
+    },
+  )
+
   it.each([
     ['an LLM model', [LLM_KIND_TAG]],
+    [
+      'a forecasting model with a legacy profile',
+      ['dataforce.studio::forecasting:v1', 'reference_profile:v1'],
+    ],
     ['an untagged model', []],
   ])('lists only universal sections without a repack recommendation for %s', (_, tags) => {
     const wrapper = mountForm({

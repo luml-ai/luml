@@ -3,6 +3,7 @@ import inspect
 import logging
 import math
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -30,6 +31,30 @@ type DeploymentProvider = Callable[
     [], list[MonitoredDeployment] | Awaitable[list[MonitoredDeployment]]
 ]
 Clock = Callable[[], datetime]
+
+
+def _parse_numeric_string(value: object) -> object:
+    if not isinstance(value, str):
+        return value
+    try:
+        number = float(value)
+    except ValueError:
+        return value
+    return number if math.isfinite(number) else value
+
+
+def _scoring_event(event: InferenceEvent, numeric_strings: frozenset[str]) -> InferenceEvent:
+    if not event.inputs:
+        return event
+    inputs = event.inputs.copy()
+    for name in numeric_strings.intersection(inputs):
+        raw = inputs[name]
+        inputs[name] = (
+            [_parse_numeric_string(value) for value in raw]
+            if isinstance(raw, list)
+            else _parse_numeric_string(raw)
+        )
+    return replace(event, inputs=inputs)
 
 
 class MonitoringWorker:
@@ -185,6 +210,8 @@ class MonitoringWorker:
             has_events=bool(events),
             profile_status=deployment.effective_profile_status,
         )
+        if context.has_profile and deployment.numeric_string_inputs:
+            events = [_scoring_event(event, deployment.numeric_string_inputs) for event in events]
         active_by_metric = {alert.metric: alert for alert in active_alerts}
         self._health.metric_recovered(deployment.deployment_id, "storage")
         self._health.window_processed(deployment.deployment_id, window.end, self._clock())

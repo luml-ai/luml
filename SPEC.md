@@ -85,7 +85,7 @@ Model cards
 - [x] feat: upgrade the browser runtime to pyodide 0.29.5
   Express tasks work as before on Pyodide 0.29.5 with onnx from PyPI and falcon-ml 1.0, training with falcon's Fast preset in place of the removed PlainLearner, and the Pyodide smoke test runs in CI.
 - [x] feat: remove the browser runtime for prompt optimization models
-- [ ] fix: enable monitoring for existing express tabular deployments
+- [x] fix: enable monitoring for existing express tabular deployments
 - [ ] feat: theme-aware native model cards
   SDK cards follow the app theme, show before per-task cards, and have SVG chart helpers; the SDK embeds profiles in memory and passes the Pyodide check in CI.
 - [ ] feat: move tabular and forecasting express tasks into luml-express

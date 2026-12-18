@@ -28,6 +28,15 @@ class TestModelKind:
 
         assert detect_model_kind(manifest) == "unknown"
 
+    @pytest.mark.parametrize("task", ["tabular_classification", "tabular_regression"])
+    def test_legacy_express_tabular_profile(self, task: str) -> None:
+        tags = [f"dataforce.studio::{task}:v1", "reference_profile:v1"]
+        assert detect_model_kind({"producer_tags": tags}) == "tabular"
+
+    def test_other_express_profiles_do_not_imply_tabular_kind(self) -> None:
+        tags = ["dataforce.studio::forecasting:v1", "reference_profile:v1"]
+        assert detect_model_kind({"producer_tags": tags}) == "unknown"
+
     def test_unknown_kind_tag_version_does_not_imply_model_kind(self) -> None:
         assert detect_model_kind({"producer_tags": ["luml.ai::kind_tabular:v9"]}) == "unknown"
 

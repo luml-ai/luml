@@ -443,6 +443,76 @@ async def test_platform_source_caches_active_deployments_and_uses_companion_toke
     )
 
 
+async def test_split_monitoring_scores_early_express_regression_profile() -> None:
+    fake = FakePlatform()
+    fake.add_deployment(deployment_record(status="active", monitoring_mode="full"))
+    manifest = {
+        "producer_tags": ["dataforce.studio::tabular_regression:v1", "reference_profile:v1"],
+        "inputs": [{"name": "children", "dtype": "Array[string]"}],
+    }
+    profile = {
+        "feature_summaries": {
+            "numerical_features": {
+                "children": {"bin_edges": [0, 1, 2], "probabilities": [0.5, 0.5]}
+            }
+        },
+        "output_summaries": {
+            "numerical_outputs": {"y_pred": {"bin_edges": [0, 10, 20], "probabilities": [0.5, 0.5]}}
+        },
+        "pca_profile": {
+            "scaler": {"mean_": [1], "scale_": [1]},
+            "pca": {"feature_names": ["children"], "mean_": [0], "components": [[1]]},
+            "reference_distribution": {"mean": [0], "covariance": [[1]]},
+        },
+    }
+    responses = {
+        "/manifest": manifest,
+        "/reference_profile": profile,
+        "/recording": {"state": "recording"},
+    }
+
+    def sidecar(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, json=responses[request.url.path])
+
+    store = WorkerMemoryStore()
+    event = WorkerInferenceEvent(
+        event_id="e",
+        deployment_id=DEPLOYMENT_ID,
+        status="success",
+        inputs={"children": ["0", "2"]},
+        output={"y_pred": [14, 16]},
+    )
+    store.add_events(DEPLOYMENT_ID, [event])
+    async with (
+        PlatformClient("http://platform", fake.token, transport=fake.transport) as platform,
+        httpx2.AsyncClient(transport=httpx2.MockTransport(sidecar)) as client,
+    ):
+        source = PlatformDeploymentSource(
+            platform, "http://sidecar", TokenDeriver(fake.token), client=client
+        )
+        worker = MonitoringWorker(
+            store=store,
+            registry=default_registry(),
+            provider=source.deployments,
+            window_seconds=60,
+            interval_seconds=10,
+        )
+        await worker.tick(now=datetime(2026, 1, 1, tzinfo=UTC))
+        local = await source.local_deployment(UUID(DEPLOYMENT_ID))
+
+    assert local is not None and local.reference_profile is not None
+    assert local.reference_profile["task_type"] == "regression"
+    metrics = {result.metric: result.values for result in store.results}
+    assert metrics["output_drift"]["trend"]["mean"] == 15
+    assert metrics["data_quality"]["features"]["children"]["type_mismatch_rate"] == 0
+    assert metrics["feature_drift"]["features"]["children"]["psi"] == pytest.approx(0)
+    assert metrics["multivariate"]["count"] == 2
+    assert {a.metric for a in await store.active_alerts(DEPLOYMENT_ID)} == {
+        "output_drift:prediction"
+    }
+    assert event.inputs == {"children": ["0", "2"]}
+
+
 @pytest.mark.parametrize("state", ["recording", "fault", "unavailable", "disabled"])
 async def test_split_dashboard_reports_recording_independently_of_worker(state: str) -> None:
     fake = FakePlatform(token="satellite-token")

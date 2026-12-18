@@ -14,6 +14,7 @@ from uuid import UUID
 from luml_satellite.monitoring.compute.models import LocalDeployment
 from luml_satellite.monitoring.dashboard.schemas import ProfileStatus
 from luml_satellite.monitoring.storage.query_store import ReferenceFeatureProfile, ReferenceProfile
+from luml_satellite.workload import monitoring_tags
 
 _KIND_TABULAR_TAG = "luml.ai::kind_tabular:v1"
 _KIND_LLM_TAG = "luml.ai::kind_llm:v1"
@@ -23,10 +24,7 @@ _CATEGORICAL_SUMMARY_KEYS = ("count", "missing", "n_unique")
 
 
 def detect_model_kind(manifest: Mapping[str, Any] | None) -> str:
-    tags = (manifest or {}).get("producer_tags")
-    producer_tags = (
-        {tag for tag in tags if isinstance(tag, str)} if isinstance(tags, list) else set()
-    )
+    producer_tags = monitoring_tags(manifest)
     if _KIND_TABULAR_TAG in producer_tags:
         return "tabular"
     if _KIND_LLM_TAG in producer_tags:
