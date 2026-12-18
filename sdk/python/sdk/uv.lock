@@ -718,11 +718,11 @@ wheels = [
 
 [[package]]
 name = "fnnx"
-version = "0.0.13"
+version = "0.2.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/25/79/cbe579a3ae3fa80ca6bc198fea47250d7808f79c7653e9d321bdae4e708f/fnnx-0.0.13.tar.gz", hash = "sha256:eff5bddabe029c15784755b86b2c7b226413a072b56769c9347346a8f6753286", size = 492377, upload-time = "2026-08-19T11:36:46.743Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/36/ef/f13ba8e0ddd85a7a3b66805e45eb6c8e458cd61da9dcf5c48c93415e614a/fnnx-0.2.0.tar.gz", hash = "sha256:f07f7aab52551eefc66bb6953a0987fd8b282f5a199d12a0913589befcdef4d0", size = 860340, upload-time = "2026-12-17T19:05:13.712Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ff/a1/b1b3a7e3b03235237c4a8289678ccfa65f0aee8afec611b4f984333783e8/fnnx-0.0.13-py3-none-any.whl", hash = "sha256:e2f781161bb8cf174cab434998495c2bef22e047dcf6636e7cafc3bd57ce4bf5", size = 319516, upload-time = "2026-08-19T11:36:45.31Z" },
+    { url = "https://files.pythonhosted.org/packages/6b/39/0c4dc671a159c016f401f25fc3c451e3a58c158b4c35c522a79c8eccbe4c/fnnx-0.2.0-py3-none-any.whl", hash = "sha256:e9f640f65ab113e1963eba00db16ef3857ccf9ca806431f1fc8dc5418ec435be", size = 496735, upload-time = "2026-12-17T19:05:12.374Z" },
 ]
 
 [[package]]
@@ -1430,16 +1430,14 @@ dependencies = [
     { name = "fnnx" },
     { name = "httpx2" },
     { name = "pydantic" },
-    { name = "pyfnx-utils" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "cloudpickle", specifier = ">=3.1.2,<4.0.0" },
-    { name = "fnnx", specifier = ">=0.0.8,<0.1.0" },
+    { name = "fnnx", specifier = ">=0.2.0,<0.3.0" },
     { name = "httpx2", specifier = ">=2.16.0,<3.0.0" },
     { name = "pydantic", specifier = ">=2.11.7,<3.0.0" },
-    { name = "pyfnx-utils", specifier = ">=0.0.1,<1.0.0" },
 ]
 
 [package.metadata.requires-dev]
@@ -1498,7 +1496,6 @@ dependencies = [
     { name = "fnnx" },
     { name = "numpy" },
     { name = "pydantic" },
-    { name = "pyfnx-utils" },
     { name = "sqlparse" },
 ]
 
@@ -1577,7 +1574,7 @@ torch = [
 requires-dist = [
     { name = "cloudpickle", specifier = ">=3.1.2,<4.0.0" },
     { name = "datasets", marker = "extra == 'datasets-hf'", specifier = ">=2.14.0,<6.0.0" },
-    { name = "fnnx", specifier = ">=0.0.8,<0.1.0" },
+    { name = "fnnx", specifier = ">=0.2.0,<0.3.0" },
     { name = "luml-api", marker = "extra == 'flow'", editable = "../api" },
     { name = "luml-relay", extras = ["luml"], marker = "extra == 'flow'", editable = "../../../relay" },
     { name = "numpy", specifier = ">=2.0.0,<3.0.0" },
@@ -1589,7 +1586,6 @@ requires-dist = [
     { name = "polars", marker = "extra == 'datasets-polars'", specifier = ">=1.0.0,<2.0.0" },
     { name = "pyarrow", marker = "extra == 'datasets'", specifier = ">=17.0.0,<27.0.0" },
     { name = "pydantic", specifier = ">=2.11.7,<3.0.0" },
-    { name = "pyfnx-utils", specifier = ">=0.0.1,<1.0.0" },
     { name = "sqlparse", specifier = ">=0.4.4,<1.0.0" },
 ]
 provides-extras = ["tracing", "datasets", "datasets-hf", "datasets-polars", "llm", "flow"]
@@ -2792,15 +2788,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/e1/8a/2c7f7ad656d22371a596d232fc140327b958d7f1d491b889632ea0cb7e87/pydoc_markdown-4.8.2.tar.gz", hash = "sha256:fb6c927e31386de17472d42f9bd3d3be2905977d026f6216881c65145aa67f0b", size = 44506, upload-time = "2023-06-26T12:37:01.152Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/83/5a/ce0b056d9a95fd0c06a6cfa5972477d79353392d19230c748a7ba5a9df04/pydoc_markdown-4.8.2-py3-none-any.whl", hash = "sha256:203f74119e6bb2f9deba43d452422de7c8ec31955b61e0620fa4dd8c2611715f", size = 67830, upload-time = "2023-06-26T12:36:59.502Z" },
-]
-
-[[package]]
-name = "pyfnx-utils"
-version = "0.0.2"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/5e/64/6dbc5da5f3f91a016b5a9a1323826283a409c9d38ce77cd56ac5ab778b00/pyfnx_utils-0.0.2.tar.gz", hash = "sha256:7251e9fb3f1e0e892ff7a1b941a945191e42214e228460f369c6c190ec1e1515", size = 7170, upload-time = "2025-12-24T15:55:40.635Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/df/08/720e5d78e7ef6d6acbab3ae39c0d1b87c67b8c60ce0ac30dab0f145648f0/pyfnx_utils-0.0.2-py3-none-any.whl", hash = "sha256:c4b53d85dd285049e5d8de505b8cbcdc50303f1ce860a75ee6842e04a54fe9e7", size = 9218, upload-time = "2025-12-24T15:55:39.192Z" },
 ]
 
 [[package]]

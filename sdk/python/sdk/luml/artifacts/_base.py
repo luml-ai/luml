@@ -12,7 +12,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
-from fnnx.extras.jsonpatcher import apply_patches
+from fnnx.jsonpatcher import apply_patches
 from pydantic import BaseModel
 
 MANIFEST_PATCH_PATTERN = re.compile(r"^manifest-[^/]+\.patch\.json$")

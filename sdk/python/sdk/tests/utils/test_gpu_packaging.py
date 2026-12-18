@@ -75,12 +75,8 @@ def test_plain_dependencies_keep_the_existing_environment() -> None:
     assert old._make_env() == new._make_env()
 
 
-def test_builder_without_python_version_uses_the_interpreter_version(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_builder_without_python_version_uses_the_interpreter_version() -> None:
     builder = PyfuncBuilder(FunctionFunc)
-    # fnnx 0.0.8 does not set this attribute
-    monkeypatch.delattr(builder, "_python_version", raising=False)
     builder.add_runtime_dependency("numpy==2.0.0")
     environment = builder._make_env()["python3::conda_pip"]
     assert environment["python_version"] == PYTHON_VERSION

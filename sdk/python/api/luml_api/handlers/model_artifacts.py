@@ -5,7 +5,7 @@ import re
 import tarfile
 from typing import Any
 
-from fnnx.extras.jsonpatcher import apply_patches
+from fnnx.jsonpatcher import apply_patches
 
 from luml_api._types import ArtifactFileDetails
 
