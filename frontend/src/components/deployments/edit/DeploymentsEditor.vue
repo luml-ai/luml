@@ -53,11 +53,11 @@
           Monitoring sections: {{ monitoringHint.sectionLabels.join(', ') }}.
         </p>
         <p
-          v-if="satelliteSupportsMonitoring && monitoringHint.profileHint"
+          v-if="satelliteSupportsMonitoring && monitoringHint.recommendRepack"
           class="monitoring-hint"
           data-testid="monitoring-repack-hint"
         >
-          {{ monitoringHint.profileHint }}
+          Repack this model with reference data to enable data quality and drift monitoring.
         </p>
         <p
           v-if="initialValues.monitoringEnabled && !satelliteSupportsMonitoring"

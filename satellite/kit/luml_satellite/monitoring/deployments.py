@@ -15,13 +15,7 @@ from luml_satellite.monitoring.compute.models import (
 from luml_satellite.monitoring.dashboard.profile import profile_status
 from luml_satellite.tokens import TokenDeriver
 from luml_satellite.wire import Deployment, PlatformClient
-from luml_satellite.workload import (
-    DeploymentMetadata,
-    ProfileStatus,
-    RecordingStatus,
-    complete_express_profile,
-    monitoring_tags,
-)
+from luml_satellite.workload import DeploymentMetadata, RecordingStatus
 
 logger = logging.getLogger("luml_satellite.monitoring")
 
@@ -139,8 +133,11 @@ class PlatformDeploymentSource:
                 state="unavailable", reason="Sidecar recording status is unavailable"
             )
         status = profile_status(profile)
-        if status is ProfileStatus.READY and profile is not None:
-            complete_express_profile(monitoring_tags(manifest), profile)
+        monitored = MonitoredDeployment(
+            deployment_id=deployment.id,
+            profile=profile,
+            profile_status=status,
+        )
         local = LocalDeployment(
             deployment_id=deployment.id,
             manifest=manifest,
@@ -150,7 +147,7 @@ class PlatformDeploymentSource:
             recording_status=recording_status,
             metadata=DeploymentMetadata.from_platform(deployment.model_dump()),
         )
-        return MonitoredDeployment.from_local(local), local
+        return monitored, local
 
     async def _sidecar_json(self, deployment_id: str, path: str) -> dict[str, Any] | None:
         base = self._sidecar_url_template.format(

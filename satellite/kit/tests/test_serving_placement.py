@@ -1,5 +1,4 @@
 from collections.abc import Mapping
-from datetime import UTC, datetime
 from typing import Any
 
 import httpx2
@@ -8,7 +7,6 @@ import respx
 
 from luml_satellite import (
     AuthorizationVerdict,
-    Convergence,
     Deployment,
     ModelDescription,
     PlatformClient,
@@ -16,25 +14,13 @@ from luml_satellite import (
     SatelliteRuntime,
     TokenDeriver,
 )
-from luml_satellite.monitoring import (
-    InMemoryMonitoringStore,
-    MonitoringWorker,
-    default_registry,
-    monitored_deployments,
-)
-from luml_satellite.monitoring.compute.models import InferenceEvent
 from luml_satellite.serving import (
     InProcessServingPlacement,
     gate_reference_profile,
     usable_reference_profile,
 )
 from luml_satellite.testing import FakeDriver, FakePlatform
-from luml_satellite.workload import (
-    ArtifactResolver,
-    ProfileStatus,
-    WorkloadObservation,
-    WorkloadState,
-)
+from luml_satellite.workload import ArtifactResolver, ProfileStatus
 from tests.helpers import DEPLOYMENT_ID, deployment_record
 
 AUTHORIZATION = {"Authorization": "Bearer key"}
@@ -227,109 +213,10 @@ async def test_in_process_compute_uses_the_shared_model_server_fixture(
     assert mock_model_server.routes[-1].called
 
 
-@pytest.mark.parametrize("early_profile", [False, True])
-async def test_existing_express_classifier_resumes_drift_monitoring_without_relaunch(
-    early_profile: bool,
-) -> None:
-    platform = FakePlatform()
-    record = deployment_record(status="active", monitoring_mode="full")
-    platform.add_deployment(record)
-    driver = FakeDriver()
-    driver.add_workload(
-        DEPLOYMENT_ID,
-        observation=WorkloadObservation(
-            WorkloadState.READY,
-            upstream_url="http://model",
-            launcher_protocol=driver.launcher_protocol,
-        ),
-    )
-    tags = ["dataforce.studio::tabular_classification:v1", "reference_profile:v1"]
-    prediction = {"probabilities": {"cat": 0.5, "dog": 0.5}}
-    profile: dict[str, Any] = {
-        "feature_summaries": {
-            "numerical_features": {
-                "age": {"min": 0, "max": 80, "bin_edges": [0, 40, 80], "probabilities": [0.5, 0.5]}
-            }
-        },
-    }
-    if early_profile:
-        profile["output_summaries"] = {"categorical_outputs": {"y_pred": prediction}}
-    else:
-        profile.update(
-            profile_status="ready",
-            task_type="classification",
-            output_summary={"name": "y_pred", "type": "categorical", "summary": prediction},
-        )
-    responses = {"/manifest": {"producer_tags": tags}, "/reference_profile": profile}
-
-    def upstream(request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=responses.get(request.url.path, {}))
-
-    async with (
-        PlatformClient("http://platform", platform.token, transport=platform.transport) as client,
-        httpx2.AsyncClient(transport=httpx2.MockTransport(upstream)) as model,
-    ):
-        placement = InProcessServingPlacement(AllowAll(), NoSecrets(), upstream_client=model)
-        convergence = Convergence(
-            client,
-            driver,
-            ArtifactResolver(client, TokenDeriver(platform.token)),
-            serving=placement,
-        )
-        await convergence.reconcile_deployments([record])
-        assert driver.start_calls == []
-        assert placement.deployments[0].manifest == {"producer_tags": tags}
-
-        store = InMemoryMonitoringStore()
-        event = InferenceEvent(
-            event_id="e",
-            deployment_id=DEPLOYMENT_ID,
-            status="success",
-            inputs={"age": [85]},
-            output={"y_pred": ["dog"], "probabilities": [[0.1, 0.9]]},
-        )
-        store.add_events(DEPLOYMENT_ID, [event])
-        worker = MonitoringWorker(
-            store=store,
-            registry=default_registry(),
-            provider=lambda: monitored_deployments(placement.deployments),
-            window_seconds=300,
-            interval_seconds=60,
-        )
-        await worker.tick(now=datetime(2026, 1, 1, tzinfo=UTC))
-
-    metrics = {result.metric: result.values for result in store.results}
-    assert metrics["data_quality"]["features"]["age"]["range_violation_rate"] == 1
-    assert metrics["feature_drift"]["features"]["age"]["psi"] > 0
-    assert metrics["output_drift"]["psi"] > 0
-    assert "output_drift:prediction" in {a.metric for a in await store.active_alerts(DEPLOYMENT_ID)}
-    assert "probabilities" not in metrics["output_drift"]
-    assert "confidence" not in metrics["output_drift"]
-
-
 @pytest.mark.parametrize(
     ("manifest", "profile", "expected_profile", "expected_status"),
     [
         ({"producer_tags": []}, READY_PROFILE, None, ProfileStatus.ABSENT),
-        ({"producer_tags": ["reference_profile:v1"]}, READY_PROFILE, None, ProfileStatus.ABSENT),
-        (
-            {"producer_tags": ["dataforce.studio::tabular_regression:v1"]},
-            READY_PROFILE,
-            None,
-            ProfileStatus.ABSENT,
-        ),
-        (
-            {"producer_tags": ["reference_profile:v1", "dataforce.studio::tabular_regression:v1"]},
-            READY_PROFILE,
-            READY_PROFILE,
-            ProfileStatus.READY,
-        ),
-        (
-            {"producer_tags": ["reference_profile:v1", "dataforce.studio::tabular_regression:v1"]},
-            {"profile_status": "placeholder"},
-            None,
-            ProfileStatus.PLACEHOLDER,
-        ),
         (
             {"producer_tags": ["luml.ai::tabular_monitoring:v9"]},
             READY_PROFILE,

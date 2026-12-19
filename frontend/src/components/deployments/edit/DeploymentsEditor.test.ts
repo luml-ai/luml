@@ -84,10 +84,9 @@ vi.mock('@/stores/deployments', () => ({
   useDeploymentsStore: () => deploymentsStore,
 }))
 
-vi.mock('@/lib/fnnx/FnnxService', async (importOriginal) => {
-  const { FnnxService } = await importOriginal<typeof import('@/lib/fnnx/FnnxService')>()
-  return { FnnxService: { ...dynamicAttributes, isTabularTag: FnnxService.isTabularTag } }
-})
+vi.mock('@/lib/fnnx/FnnxService', () => ({
+  FnnxService: dynamicAttributes,
+}))
 
 vi.mock('primevue', async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>
@@ -194,18 +193,6 @@ describe('DeploymentsEditor monitoring settings', () => {
     expect(hint).toContain('Runtime, Traces, Alerts')
     expect(hint).toContain('Data quality')
     expect(hint).toContain('Output drift')
-  })
-
-  it('recommends retraining an Express model saved without a profile', async () => {
-    artifactsStore.getArtifact.mockResolvedValue(
-      modelWithTags(['dataforce.studio::tabular_regression:v1']),
-    )
-    const wrapper = mountEditor()
-    await flushPromises()
-
-    expect(wrapper.text()).toContain('Retrain this model')
-    expect(wrapper.text()).toContain('drift monitoring')
-    expect(wrapper.get('[data-testid="monitoring-sections-hint"]').text()).not.toContain('drift')
   })
 
   it('does not trust a raw monitoring declaration that is absent from present_capabilities', async () => {

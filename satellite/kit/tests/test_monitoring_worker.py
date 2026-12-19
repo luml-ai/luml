@@ -114,60 +114,6 @@ class TestMonitoringWorker:
 
         assert [d.deployment_id for d in selected] == ["on"]
 
-    @pytest.mark.parametrize(
-        ("tags", "expected_mismatches"),
-        [
-            (["reference_profile:v1", "dataforce.studio::tabular_classification:v1"], 4),
-            (["luml.ai::tabular_monitoring:v1"], 5),
-        ],
-    )
-    async def test_only_finite_strings_in_express_numeric_categories_are_scored_as_numbers(
-        self, tags: list[str], expected_mismatches: int
-    ) -> None:
-        deployment = LocalDeployment(
-            deployment_id="dep",
-            monitoring_enabled=True,
-            profile_status=ProfileStatus.READY,
-            manifest={
-                "producer_tags": tags,
-                "inputs": [
-                    {"name": "children", "dtype": "Array[string]"},
-                    {"name": "age", "dtype": "Array[float32]"},
-                    {"name": "code", "dtype": "Array[string]"},
-                ],
-            },
-            reference_profile={
-                "feature_summaries": {
-                    "numerical_features": {"children": {}, "age": {}, "unknown": {}},
-                    "categorical_features": {"code": {"categories": ["1"]}},
-                }
-            },
-        )
-        inputs = {
-            "children": ["2", "bad", "NaN", "inf", "1e999", None],
-            "age": "42",
-            "unknown": "1",
-            "code": "1",
-        }
-        event = InferenceEvent(event_id="e", deployment_id="dep", status="success", inputs=inputs)
-        store = InMemoryMonitoringStore()
-        store.add_events("dep", [event])
-        worker = MonitoringWorker(
-            store=store,
-            registry=default_registry(),
-            provider=lambda: monitored_deployments([deployment]),
-            window_seconds=300,
-            interval_seconds=60,
-        )
-        await worker.tick(now=NOW)
-
-        quality = next(r.values["features"] for r in store.results if r.metric == "data_quality")
-        assert quality["children"]["type_mismatch_rate"] == expected_mismatches / 6
-        assert quality["children"]["missing_rate"] == 1 / 6
-        assert quality["age"]["type_mismatch_rate"] == 1
-        assert quality["unknown"]["type_mismatch_rate"] == 1
-        assert quality["code"]["status"] == "normal"
-
     async def test_selection_runs_runtime_health_and_skips_profile_metrics(self) -> None:
         store = InMemoryMonitoringStore()
         store.add_events("dep", [_ok_event()])
