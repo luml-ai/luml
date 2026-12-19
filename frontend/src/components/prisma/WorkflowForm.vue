@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch, onMounted, computed } from 'vue'
-import { InputText, InputNumber, Textarea, Select, Checkbox } from 'primevue'
+import { LuiInput, LuiNumberInput, LuiTextarea, LuiSelect, LuiCheckbox } from '@luml/lui'
 import { ChevronDown, ChevronUp } from '@lucide/vue'
 import type { AgentRepository, Agent } from '@/lib/api/prisma/prisma.interfaces'
 import type { Orbit } from '@/lib/api/api.interfaces'
@@ -9,7 +9,7 @@ import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
 import { useOrganizationStore } from '@/stores/organization'
 
-defineProps<{
+const props = defineProps<{
   repositories: AgentRepository[]
   loading: boolean
 }>()
@@ -41,8 +41,8 @@ const emit = defineEmits<{
 }>()
 
 const name = ref('')
-const selectedRepository = ref<AgentRepository | null>(null)
-const selectedAgent = ref<Agent | null>(null)
+const selectedRepository = ref<string | null>(null)
+const selectedAgent = ref<string | null>(null)
 const objective = ref('')
 const baseBranch = ref('main')
 const branchOptions = ref<string[]>([])
@@ -81,10 +81,10 @@ const showAdvanced = ref(false)
 const authStore = useAuthStore()
 const orgStore = useOrganizationStore()
 const orbits = ref<Orbit[]>([])
-const selectedOrbit = ref<Orbit | null>(null)
+const selectedOrbit = ref<string | null>(null)
 const orbitsLoading = ref(false)
 const collections = ref<OrbitCollection[]>([])
-const selectedCollection = ref<OrbitCollection | null>(null)
+const selectedCollection = ref<string | null>(null)
 const collectionsLoading = ref(false)
 const uploadEnabled = ref(false)
 
@@ -108,7 +108,7 @@ async function loadOrbits() {
 
 async function loadCollections() {
   const orgId = orgStore.currentOrganization?.id
-  const orbitId = selectedOrbit.value?.id
+  const orbitId = selectedOrbit.value
   if (!orgId || !orbitId) return
 
   collectionsLoading.value = true
@@ -128,7 +128,7 @@ async function loadCollections() {
 onMounted(async () => {
   agents.value = await api.dataAgent.listAvailableAgents()
   if (agents.value.length > 0) {
-    selectedAgent.value = agents.value[0]
+    selectedAgent.value = agents.value[0].id
   }
 })
 
@@ -149,7 +149,8 @@ watch(selectedOrbit, (orbit) => {
   }
 })
 
-watch(selectedRepository, async (repo) => {
+watch(selectedRepository, async (id) => {
+  const repo = props.repositories.find((repo) => repo.id === id)
   branchAbort?.abort()
   branchOptions.value = []
   showAgentBranches.value = false
@@ -175,11 +176,11 @@ function submit() {
   if (!selectedRepository.value) return
   const col = selectedCollection.value
   emit('submit', {
-    repository_id: selectedRepository.value.id,
+    repository_id: selectedRepository.value,
     name: name.value,
     objective: objective.value,
     base_branch: baseBranch.value,
-    agent_id: selectedAgent.value?.id,
+    agent_id: selectedAgent.value ?? undefined,
     run_command: runCommand.value || undefined,
     max_depth: maxDepth.value,
     max_children_per_fork: maxChildrenPerFork.value,
@@ -191,9 +192,9 @@ function submit() {
     run_timeout: runTimeout.value,
     debug_timeout: debugTimeout.value,
     fork_timeout: forkTimeout.value,
-    luml_collection_id: col?.id,
+    luml_collection_id: col ?? undefined,
     luml_organization_id: col ? orgStore.currentOrganization?.id : undefined,
-    luml_orbit_id: col ? selectedOrbit.value?.id : undefined,
+    luml_orbit_id: col ? (selectedOrbit.value ?? undefined) : undefined,
   })
   name.value = ''
   objective.value = ''
@@ -210,19 +211,18 @@ defineExpose({ submit })
   <div class="form">
     <div class="field">
       <label class="label">Repository</label>
-      <Select
+      <LuiSelect
         v-model="selectedRepository"
-        :options="repositories"
-        optionLabel="name"
+        :options="repositories.map(({ id, name }) => ({ value: id, label: name }))"
         placeholder="Select a repository"
         class="w-full"
       />
     </div>
     <div class="field">
       <label class="label">Base Branch</label>
-      <Select
+      <LuiSelect
         v-model="baseBranch"
-        :options="filteredBranches()"
+        :options="filteredBranches().map((branch) => ({ value: branch, label: branch }))"
         :disabled="!selectedRepository"
         :loading="branchesLoading"
         editable
@@ -230,17 +230,17 @@ defineExpose({ submit })
         class="w-full"
       />
       <div v-if="hasAgentBranches()" class="agent-branch-toggle">
-        <Checkbox v-model="showAgentBranches" :binary="true" inputId="showAgentBranchesWorkflow" />
+        <LuiCheckbox v-model="showAgentBranches" id="showAgentBranchesWorkflow" />
         <label for="showAgentBranchesWorkflow">Show agent branches</label>
       </div>
     </div>
     <div class="field">
       <label class="label">Workflow Name</label>
-      <InputText v-model="name" placeholder="my-feature-workflow" class="w-full" />
+      <LuiInput v-model="name" placeholder="my-feature-workflow" class="w-full" />
     </div>
     <div class="field">
       <label class="label">Objective</label>
-      <Textarea
+      <LuiTextarea
         v-model="objective"
         rows="3"
         placeholder="Describe what this workflow should accomplish..."
@@ -249,28 +249,26 @@ defineExpose({ submit })
     </div>
     <div class="field">
       <label class="label">Agent</label>
-      <Select
+      <LuiSelect
         v-model="selectedAgent"
-        :options="agents"
-        optionLabel="name"
+        :options="agents.map(({ id, name }) => ({ value: id, label: name }))"
         placeholder="Select an agent"
         class="w-full"
       />
     </div>
     <div class="field field--checkbox">
-      <Checkbox v-model="autoMode" :binary="true" inputId="autoMode" />
+      <LuiCheckbox v-model="autoMode" id="autoMode" />
       <label for="autoMode">Auto mode (bypass permission)</label>
     </div>
     <div v-if="autoMode" class="field field--small">
       <label class="label">Auto-terminate timeout (seconds)</label>
-      <InputNumber v-model="autoTerminateTimeout" :min="5" :max="300" />
+      <LuiNumberInput fluid v-model="autoTerminateTimeout" :min="5" :max="300" />
     </div>
     <div class="option-group">
       <div class="field field--checkbox">
-        <Checkbox
+        <LuiCheckbox
           v-model="uploadEnabled"
-          :binary="true"
-          inputId="uploadEnabled"
+          id="uploadEnabled"
           :disabled="!showCollectionSelector"
         />
         <label for="uploadEnabled" :class="{ 'label--disabled': !showCollectionSelector }"
@@ -283,25 +281,23 @@ defineExpose({ submit })
       <template v-if="uploadEnabled && showCollectionSelector">
         <div class="field">
           <label class="label">Orbit</label>
-          <Select
+          <LuiSelect
             v-model="selectedOrbit"
-            :options="orbits"
-            optionLabel="name"
+            :options="orbits.map(({ id, name }) => ({ value: id, label: name }))"
             :loading="orbitsLoading"
             placeholder="Select an orbit"
-            showClear
+            clearable
             class="w-full"
           />
         </div>
         <div v-if="selectedOrbit" class="field">
           <label class="label">Collection</label>
-          <Select
+          <LuiSelect
             v-model="selectedCollection"
-            :options="collections"
-            optionLabel="name"
+            :options="collections.map(({ id, name }) => ({ value: id, label: name }))"
             :loading="collectionsLoading"
             placeholder="Select a collection"
-            showClear
+            clearable
             class="w-full"
           />
         </div>
@@ -314,46 +310,46 @@ defineExpose({ submit })
     <template v-if="showAdvanced">
       <div class="field">
         <label class="label">Run Command</label>
-        <InputText v-model="runCommand" placeholder="uv run main.py" class="w-full" />
+        <LuiInput v-model="runCommand" placeholder="uv run main.py" class="w-full" />
       </div>
       <div class="config-row">
         <div class="field field--small">
           <label class="label">Max Depth</label>
-          <InputNumber v-model="maxDepth" :min="1" :max="10" />
+          <LuiNumberInput fluid v-model="maxDepth" :min="1" :max="10" />
         </div>
         <div class="field field--small">
           <label class="label">Max Fork Children</label>
-          <InputNumber v-model="maxChildrenPerFork" :min="1" :max="10" />
+          <LuiNumberInput fluid v-model="maxChildrenPerFork" :min="1" :max="10" />
         </div>
       </div>
       <div class="config-row">
         <div class="field field--small">
           <label class="label">Max Debug Retries</label>
-          <InputNumber v-model="maxDebugRetries" :min="0" :max="10" />
+          <LuiNumberInput fluid v-model="maxDebugRetries" :min="0" :max="10" />
         </div>
         <div class="field field--small">
           <label class="label">Concurrency</label>
-          <InputNumber v-model="maxConcurrency" :min="1" :max="10" />
+          <LuiNumberInput fluid v-model="maxConcurrency" :min="1" :max="10" />
         </div>
       </div>
       <div class="config-row">
         <div class="field field--small">
           <label class="label">Implement timeout (s)</label>
-          <InputNumber v-model="implementTimeout" :min="0" :max="7200" />
+          <LuiNumberInput fluid v-model="implementTimeout" :min="0" :max="7200" />
         </div>
         <div class="field field--small">
           <label class="label">Run timeout (s, 0=none)</label>
-          <InputNumber v-model="runTimeout" :min="0" :max="86400" />
+          <LuiNumberInput fluid v-model="runTimeout" :min="0" :max="86400" />
         </div>
       </div>
       <div class="config-row">
         <div class="field field--small">
           <label class="label">Debug timeout (s)</label>
-          <InputNumber v-model="debugTimeout" :min="0" :max="7200" />
+          <LuiNumberInput fluid v-model="debugTimeout" :min="0" :max="7200" />
         </div>
         <div class="field field--small">
           <label class="label">Fork timeout (s)</label>
-          <InputNumber v-model="forkTimeout" :min="0" :max="7200" />
+          <LuiNumberInput fluid v-model="forkTimeout" :min="0" :max="7200" />
         </div>
       </div>
     </template>
@@ -430,11 +426,6 @@ defineExpose({ submit })
 .field--small {
   flex: 1;
   min-width: 0;
-}
-
-.field--small :deep(.p-inputnumber),
-.field--small :deep(.p-inputtext) {
-  width: 100%;
 }
 
 .field--checkbox {

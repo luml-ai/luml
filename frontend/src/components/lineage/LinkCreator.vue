@@ -1,10 +1,15 @@
 <template>
-  <Dialog
+  <LuiDialog
     :visible="lineageStore.creatorVisible"
     header="LINK ARTIFACT"
     modal
     :draggable="false"
-    :pt="LINK_CREATOR_DIALOG_PT"
+    style="
+      width: 500px;
+      height: 737px;
+      --p-dialog-header-padding: 28px;
+      --p-dialog-title-font-size: 20px;
+    "
     @update:visible="lineageStore.setCreatorVisible"
   >
     <ArtifactSelector
@@ -15,25 +20,22 @@
       :locked-artifacts="lineageStore.usedArtifactsIds"
     />
     <template #footer>
-      <Button
+      <LuiButton
         label="Link"
         fluid
         rounded
-        type="submit"
-        form="link-artifact-form"
         :loading="loading"
         :disabled="!selectedArtifact"
         @click="onSubmit"
       />
     </template>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
 import type { ArtifactListed } from '@/lib/api/artifacts/interfaces'
 import { useLineageStore } from '@/stores/lineage'
-import { Button, Dialog } from 'primevue'
-import { LINK_CREATOR_DIALOG_PT } from './lineage.data'
+import { LuiButton, LuiDialog } from '@luml/lui'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import ArtifactSelector from './ArtifactSelector.vue'

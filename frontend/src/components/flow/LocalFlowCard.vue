@@ -11,20 +11,22 @@
         target="_blank"
         rel="noopener noreferrer"
         class="open-link"
+        aria-label="Open in a new tab"
         v-tooltip.top="'Open in a new tab'"
         data-testid="open-flow"
       >
         <ExternalLink :size="14" />
       </a>
-      <Button
+      <LuiButton
         variant="text"
         severity="secondary"
+        aria-label="Remove"
         v-tooltip.top="'Remove'"
         data-testid="remove-flow"
         @click="$emit('remove')"
       >
         <template #icon><Trash2 :size="14" /></template>
-      </Button>
+      </LuiButton>
     </template>
     <span data-testid="flow-address">{{ localFlowKey(flow) }}</span>
   </FlowCard>
@@ -33,7 +35,7 @@
 <script setup lang="ts">
 import type { LocalFlow } from '@/utils/services/LocalStorageService.interfaces'
 import { computed } from 'vue'
-import { Button } from 'primevue'
+import { LuiButton } from '@luml/lui'
 import { ExternalLink, Trash2 } from '@lucide/vue'
 import { localFlowKey, localFlowUrl } from '@/stores/local-flows'
 import FlowCard from './FlowCard.vue'

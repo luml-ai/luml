@@ -1,6 +1,6 @@
 {
   "extends": "./tsconfig.stack.json",
-  "include": ["tests/integration/**/*.ts"],
+  "include": ["tests/integration/**/*.ts", "tests/visual/**/*.ts"],
   "compilerOptions": {
     "noUncheckedIndexedAccess": false,
     "paths": {

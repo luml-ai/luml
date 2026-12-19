@@ -6,7 +6,7 @@ const { apiService, revoke } = vi.hoisted(() => ({
   revoke: vi.fn(),
 }))
 vi.mock('@/api/api.service', () => ({ apiService }))
-vi.mock('primevue', () => ({ useToast: () => ({ add: vi.fn() }) }))
+vi.mock('@luml/lui', () => ({ useToast: () => ({ add: vi.fn() }) }))
 vi.mock('@/components/model-card/model-card.utils', () => ({
   extractHtmlFromModelCardZip: vi.fn().mockResolvedValue('<html/>'),
   createHtmlBlobUrl: vi.fn().mockReturnValue('blob:card'),

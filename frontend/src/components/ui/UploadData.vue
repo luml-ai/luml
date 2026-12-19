@@ -55,7 +55,7 @@
           <span>Sample Dataset</span>
         </div>
         <div class="sample-text">Use our sample dataset to explore how the model training.</div>
-        <d-button label="Use sample" @click="selectSample" />
+        <LuiButton label="Use sample" @click="selectSample" />
       </div>
       <div class="info">
         <h3 class="info-title">Useful Resources:</h3>
@@ -73,9 +73,9 @@
 </template>
 
 <script setup lang="ts">
+import { LuiButton, useToast } from '@luml/lui'
 import { computed } from 'vue'
-import { useToast } from 'primevue'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 import { ExternalLink, X, Check } from '@lucide/vue'
 import CSVIcon from '@/assets/img/icons/csv.svg'
 import FileInput from '@/components/ui/FileInput.vue'

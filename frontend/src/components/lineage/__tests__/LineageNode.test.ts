@@ -16,9 +16,9 @@ const HandleStub = defineComponent({
 })
 
 const MenuStub = defineComponent({
-  name: 'Menu',
+  name: 'LuiMenu',
   props: { model: { type: Array, required: true } },
-  template: '<div />',
+  template: '<div><slot name="trigger" /></div>',
 })
 
 function mountNode(
@@ -40,11 +40,11 @@ function mountNode(
     global: {
       stubs: {
         Handle: HandleStub,
-        Button: {
+        LuiButton: {
           props: ['ariaLabel'],
           template: '<button :aria-label="ariaLabel"><slot name="icon" /></button>',
         },
-        Menu: MenuStub,
+        LuiMenu: MenuStub,
       },
     },
   })

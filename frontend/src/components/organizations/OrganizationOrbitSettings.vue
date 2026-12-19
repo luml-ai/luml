@@ -1,41 +1,38 @@
 <template>
-  <Button severity="secondary" @click="visible = true">
+  <LuiButton severity="secondary" @click="visible = true">
     <template #icon>
       <UserCog :size="14" />
     </template>
-  </Button>
-  <Dialog
+  </LuiButton>
+  <LuiDialog
     :visible="visible"
-    :draggable="false"
     :closable="!loading"
-    modal
-    :pt="dialogPt"
-    header="Manage Orbit Members"
+    :close-on-escape="!loading"
+    style="width: 800px; padding: 24px; --p-dialog-header-padding: 12px"
     @update:visible="!loading && (visible = $event)"
   >
+    <template #header><span class="dialog-title">Manage Orbit Members</span></template>
     <div class="dialog-content">
       <p class="text">
         Click Add members to add selected users immediately. Role changes require Save changes.
       </p>
       <div class="form">
-        <AutoComplete
-          v-model="searchModel"
+        <LuiSelect
+          v-model="selectedUserIds"
           placeholder="Search users in organization"
-          inputId="multiple-ac-1"
+          searchable
           multiple
           fluid
-          :suggestions="searchedMembers"
+          :options="memberOptions"
           :disabled="loading"
           class="autocomplete"
-          optionLabel="user.email"
-          @complete="onComplete"
         />
-        <Button
+        <LuiButton
           class="add-button"
-          :disabled="loading || !searchModel.length"
+          :disabled="loading || !selectedUserIds.length"
           :loading="loading"
           @click="addUsers"
-          >Add members</Button
+          >Add members</LuiButton
         >
       </div>
       <div class="body">
@@ -54,7 +51,7 @@
             <div class="table-body">
               <div v-for="member in orbitMembers" :key="member.id" class="table-row">
                 <div class="cell cell-user">
-                  <Avatar
+                  <LuiAvatar
                     :label="member.user.photo ? undefined : member.user.full_name[0]"
                     shape="circle"
                     :image="member.user.photo"
@@ -65,19 +62,17 @@
                   </div>
                 </div>
                 <div class="cell">
-                  <Select
+                  <LuiSelect
                     v-model="member.role"
                     :disabled="loading"
                     :options="OPTIONS"
-                    option-label="label"
-                    option-value="value"
                     name="role"
-                    id="role"
+                    :aria-label="`Role for ${member.user.full_name}`"
                     fluid
-                  ></Select>
+                  />
                 </div>
                 <div class="buttons">
-                  <Button
+                  <LuiButton
                     severity="secondary"
                     variant="outlined"
                     :disabled="loading"
@@ -86,7 +81,7 @@
                     <template #icon>
                       <Trash2 :size="12" />
                     </template>
-                  </Button>
+                  </LuiButton>
                 </div>
               </div>
             </div>
@@ -96,39 +91,26 @@
     </div>
     <template #footer>
       <div class="footer-buttons">
-        <Button :disabled="loading || !changedMembers.length" @click="saveChanges">
+        <LuiButton :disabled="loading || !changedMembers.length" @click="saveChanges">
           Save changes
-        </Button>
+        </LuiButton>
       </div>
     </template>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
-import type { AutoCompleteCompleteEvent, DialogPassThroughOptions } from 'primevue'
-import type { Member, OrbitMember } from '@/lib/api/api.interfaces'
+import type { OrbitMember } from '@/lib/api/api.interfaces'
 import { computed, ref, watch } from 'vue'
 import { useOrbitsStore } from '@/stores/orbits'
 import { useOrganizationStore } from '@/stores/organization'
 import { UserCog, Trash2 } from '@lucide/vue'
-import { Dialog, AutoComplete, Button, useToast, Avatar, Select, useConfirm } from 'primevue'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { LuiDialog, LuiButton, useToast, LuiAvatar, LuiSelect, useConfirm } from '@luml/lui'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import { OrbitRoleEnum } from '../orbits/orbits.interfaces'
-import { deleteUserConfirmOptions } from '@/lib/primevue/data/confirm'
+import { deleteUserConfirmOptions } from '@/constants/confirm'
 import { useUserStore } from '@/stores/user'
 import { getErrorMessage } from '@/helpers/helpers'
-
-const dialogPt: DialogPassThroughOptions = {
-  root: {
-    style: 'max-width: 800px; width: 100%;',
-  },
-  header: {
-    style: 'padding: 36px 36px 12px; text-transform: uppercase; font-size: 20px; font-weight: 600;',
-  },
-  content: {
-    style: 'padding: 0 36px 36px;',
-  },
-}
 
 const OPTIONS = [
   {
@@ -157,8 +139,7 @@ const visible = ref(false)
 const loading = ref(false)
 const initialOrbitMembers = ref<OrbitMember[]>([])
 const orbitMembers = ref<OrbitMember[]>([])
-const searchModel = ref<Member[]>([])
-const searchedMembers = ref<Member[]>([])
+const selectedUserIds = ref<string[]>([])
 
 const changedMembers = computed(() =>
   orbitMembers.value.filter(
@@ -168,30 +149,28 @@ const changedMembers = computed(() =>
   ),
 )
 
-function onComplete(event: AutoCompleteCompleteEvent) {
-  if (!organizationsStore.organizationDetails?.members?.length) return
-  searchedMembers.value = organizationsStore.organizationDetails.members.filter((member) => {
-    if (orbitMembers.value.find((memberInOrbit) => memberInOrbit.user.id === member.user.id))
-      return false
-    if (member.user.id === userStore.getUserId) return false
+const memberOptions = computed(() => {
+  const members = organizationsStore.organizationDetails?.members ?? []
+  const existing = new Set(orbitMembers.value.map((member) => member.user.id))
+  return members
+    .filter(({ user }) => user.id !== userStore.getUserId && !existing.has(user.id))
+    .map(({ user }) => ({
+      value: user.id,
+      label: user.email,
+      searchText: `${user.email} ${user.full_name}`,
+    }))
+})
 
-    return (
-      member.user.email.toLowerCase().includes(event.query.toLowerCase()) ||
-      member.user.full_name.toLowerCase().includes(event.query.toLowerCase())
-    )
-  })
-}
-
-async function addUsers() {
-  if (loading.value || !searchModel.value.length) return
+async function addUsers(): Promise<void> {
+  if (loading.value || !selectedUserIds.value.length) return
   const organizationId = organizationsStore.organizationDetails?.id
   if (!organizationId) return
 
-  const payloads = searchModel.value.map((member) => {
+  const payloads = selectedUserIds.value.map((userId) => {
     return {
       role: OrbitRoleEnum.member,
       orbit_id: props.orbitId,
-      user_id: member.user.id,
+      user_id: userId,
     }
   })
 
@@ -206,14 +185,13 @@ async function addUsers() {
         initialOrbitMembers.value.push({ ...result.value })
       }
     }
-    searchModel.value = searchModel.value.filter(
+    selectedUserIds.value = selectedUserIds.value.filter(
       (_, index) => results[index]?.status === 'rejected',
     )
-    searchedMembers.value = []
     if (results.some((result) => result.status === 'fulfilled')) {
       toast.add(simpleSuccessToast('Members added to orbit'))
     }
-    if (searchModel.value.length) {
+    if (selectedUserIds.value.length) {
       toast.add(simpleErrorToast('Failed to add selected members to orbit. Please try again.'))
     }
   } catch (e: unknown) {
@@ -287,13 +265,17 @@ watch(visible, (val) => {
   } else {
     orbitMembers.value = []
     initialOrbitMembers.value = []
-    searchModel.value = []
-    searchedMembers.value = []
+    selectedUserIds.value = []
   }
 })
 </script>
 
 <style scoped>
+.dialog-title {
+  font-size: 20px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
 .text {
   color: var(--p-text-muted-color);
   margin-bottom: 28px;
@@ -309,6 +291,7 @@ watch(visible, (val) => {
   white-space: nowrap;
 }
 .footer-buttons {
+  padding-top: 24px;
   width: 100%;
   display: flex;
   justify-content: flex-end;

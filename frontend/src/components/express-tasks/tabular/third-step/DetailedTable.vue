@@ -13,111 +13,65 @@
         />
       </h3>
       <div class="detailed-actions">
-        <!--<div class="highlight-toggle-wrapper">
-          <ToggleSwitch v-model="highlightIncorrect" />
-          <span>highlight incorrect</span>
-        </div>-->
-        <d-button
+        <LuiButton
           variant="text"
           severity="secondary"
+          aria-label="Expand detailed view"
           @click="maximizeTable = true"
           :style="{ width: '20px', height: '20px' }"
         >
           <template #icon>
             <Maximize2 :size="20" />
           </template>
-        </d-button>
+        </LuiButton>
       </div>
     </header>
-    <DataTable
+    <PreviewRows
       v-if="values.length"
-      :value="values"
-      showGridlines
-      stripedRows
-      scrollable
-      scrollHeight="19rem"
-      :virtualScrollerOptions="{ itemSize: 31 }"
-      class="table table-with-external-border"
-      size="small"
-      :style="{ fontSize: '14px' }"
-    >
-      <Column
-        v-for="column in currentColumns"
-        :key="column"
-        :id="column"
-        :field="column"
-        :header="column === '<=PREDICTED=>' ? 'Prediction' : cutStringOnMiddle(column)"
-      >
-      </Column>
-    </DataTable>
-    <Dialog
+      class="table"
+      aria-label="Detailed view"
+      compact
+      :columns="columns"
+      :heading="heading"
+      :rows="values"
+    />
+    <LuiDialog
       v-model:visible="maximizeTable"
-      blockScroll
       header="Detailed view"
-      class="p-dialog-maximized"
+      style="width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh"
     >
-      <template #header>
-        <header
-          class="card-header"
-          :style="{ width: '100%', marginBottom: '0', marginRight: '20px' }"
-        >
-          <h3 class="card-title">Detailed view</h3>
-          <div class="detailed-actions">
-            <!--<div class="highlight-toggle-wrapper">
-              <ToggleSwitch v-model="highlightIncorrect" />
-              <span>highlight incorrect</span>
-            </div>-->
-          </div>
-        </header>
-      </template>
-      <template #closeicon>
-        <Minimize2 />
-      </template>
-      <DataTable
+      <template #close-icon><Minimize2 /></template>
+      <PreviewRows
         v-if="values.length"
-        :value="values"
-        showGridlines
-        stripedRows
-        scrollable
-        scrollHeight="calc(100vh - 120px)"
-        :virtualScrollerOptions="{ itemSize: 31 }"
-        class="table table-with-external-border"
-        size="small"
-        :style="{ fontSize: '14px' }"
-      >
-        <Column
-          v-for="column in currentColumns"
-          :key="column"
-          :id="column"
-          :field="column"
-          :header="column === '<=PREDICTED=>' ? 'Prediction' : cutStringOnMiddle(column)"
-        >
-        </Column>
-      </DataTable>
-    </Dialog>
+        aria-label="Detailed view"
+        compact
+        :columns="columns"
+        :heading="heading"
+        :rows="values"
+        class="table expanded"
+      />
+    </LuiDialog>
   </div>
 </template>
 
 <script setup lang="ts">
+import { LuiButton, LuiDialog } from '@luml/lui'
 import { computed, ref } from 'vue'
-
-import { DataTable, Column, Dialog } from 'primevue'
-
 import { Maximize2, Minimize2, TriangleAlert } from '@lucide/vue'
-
+import PreviewRows from '@/components/table-view/PreviewRows.vue'
 import { cutStringOnMiddle } from '@/helpers/helpers'
 
-type Props = {
-  values: object[]
+const props = defineProps<{
+  values: Record<string, unknown>[]
   isTrainMode: boolean
-}
+}>()
 
-const props = defineProps<Props>()
-
-// const highlightIncorrect = ref(false)
 const maximizeTable = ref(false)
+const columns = computed(() => Object.keys(props.values[0] ?? {}))
 
-const currentColumns = computed(() => Object.keys(props.values[0]))
+function heading(column: string): string {
+  return column === '<=PREDICTED=>' ? 'Prediction' : cutStringOnMiddle(column)
+}
 </script>
 
 <style scoped>
@@ -138,16 +92,15 @@ const currentColumns = computed(() => Object.keys(props.values[0]))
   gap: 24px;
 }
 
-/* .highlight-toggle-wrapper {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  color: var(--p-primary-color);
-  font-weight: 500;
-} */
-
 .table {
-  font-size: 14px;
+  --column-width: 9rem;
+  border: 1px solid var(--p-datatable-body-cell-border-color);
+  border-radius: 8px;
+  height: 19rem;
+}
+
+.expanded {
+  height: calc(100dvh - 120px);
 }
 
 .warning-icon {

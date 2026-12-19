@@ -6,11 +6,10 @@ import type { CellSummary, RanLane } from '@/api/slices/workspace/workspace.inte
 
 const added = vi.fn()
 
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: added }),
 }))
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: added }) }))
 
 import NotebookToolbar from '@/components/notebooks/NotebookToolbar.vue'
 import { useFlowStore } from '@/store/flow'

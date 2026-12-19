@@ -47,7 +47,6 @@ function mountSidebar() {
           template: '<a class="menu-link" :data-to="JSON.stringify(to)"><slot /></a>',
         },
         UiThemeToggle: true,
-        DButton: true,
       },
     },
   })

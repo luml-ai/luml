@@ -3,6 +3,7 @@ import type {
   ExperimentSnapshotDynamicMetric,
   ExperimentSnapshotProvider,
   ExperimentSnapshotStaticParams,
+  GetBatchExperimentEvalsParams,
   GetEvalsByDatasetParams,
   GetTracesParams,
   ModelScores,
@@ -663,7 +664,8 @@ export class ExperimentSnapshotDatabaseProvider implements ExperimentSnapshotPro
   }
 
   async getNextEvalsByDatasetId(params: GetEvalsByDatasetParams): Promise<EvalsInfo[]> {
-    if (this.modelsSnapshots.length > 1) return this.getNextBatchEvalsByDatasetId(params)
+    if (this.modelsSnapshots.length > 1 || (this.isComparison && params.sort_by !== 'created_at'))
+      return this.getNextBatchEvalsByDatasetId(params)
     const keys = this.modelsSnapshots.map((snapshot) =>
       this.getEvalsPageKey(snapshot.modelId, params.dataset_id),
     )
@@ -690,7 +692,8 @@ export class ExperimentSnapshotDatabaseProvider implements ExperimentSnapshotPro
   }
 
   async getFreshEvalsByDatasetId(params: GetEvalsByDatasetParams): Promise<EvalsInfo[]> {
-    if (this.modelsSnapshots.length > 1) return this.getFreshBatchEvalsByDatasetId(params)
+    if (this.modelsSnapshots.length > 1 || (this.isComparison && params.sort_by !== 'created_at'))
+      return this.getFreshBatchEvalsByDatasetId(params)
     const promises = this.modelsSnapshots.map(async (snapshot) => {
       const key = this.getEvalsPageKey(snapshot.modelId, params.dataset_id)
       const page = this.evalsDatasetsRequestParams[key] || 1
@@ -714,7 +717,8 @@ export class ExperimentSnapshotDatabaseProvider implements ExperimentSnapshotPro
     const currentCursor = cursors[cursors.length - 1]
     if (currentCursor === null) return []
     const { items, cursor: newCursor } = await this.getBatchExperimentEvals({
-      experiment_ids: this.modelsSnapshots.map((snapshot) => snapshot.modelId),
+      score: params.sort_by === 'created_at' ? undefined : params.sort_by,
+      order: params.order,
       limit: params.limit,
       cursor: currentCursor,
       dataset_id: params.dataset_id,
@@ -733,7 +737,8 @@ export class ExperimentSnapshotDatabaseProvider implements ExperimentSnapshotPro
     cursorsList.pop()
     const promises = cursorsList.map(async (cursor) => {
       const { items } = await this.getBatchExperimentEvals({
-        experiment_ids: this.modelsSnapshots.map((snapshot) => snapshot.modelId),
+        score: params.sort_by === 'created_at' ? undefined : params.sort_by,
+        order: params.order,
         limit: params.limit,
         cursor,
         dataset_id: params.dataset_id,
@@ -752,26 +757,13 @@ export class ExperimentSnapshotDatabaseProvider implements ExperimentSnapshotPro
     return evals.flat()
   }
 
-  async getBatchExperimentEvals(params: {
-    experiment_ids?: string[]
-    limit?: number
-    cursor?: string | null
-    dataset_id?: string
-    search?: string
-    filters?: string[]
-  }): Promise<{ items: EvalsInfo[]; cursor: string | null }> {
-    const limit = params.limit ?? 20
+  async getBatchExperimentEvals(
+    params: Partial<GetBatchExperimentEvalsParams>,
+  ): Promise<{ items: EvalsInfo[]; cursor: string | null }> {
     const snapshots = params.experiment_ids
       ? this.modelsSnapshots.filter((snapshot) => params.experiment_ids!.includes(snapshot.modelId))
       : this.modelsSnapshots
-
-    const { hasMore, pageIds } = await this.getBatchPageIds(snapshots, {
-      limit,
-      cursor: params.cursor,
-      dataset_id: params.dataset_id,
-      search: params.search,
-      filters: params.filters,
-    })
+    const { hasMore, pageIds } = await this.getBatchPageIds(snapshots, params)
 
     if (!pageIds.length) return { items: [], cursor: null }
 
@@ -825,8 +817,9 @@ export class ExperimentSnapshotDatabaseProvider implements ExperimentSnapshotPro
     })
 
     const items = snapshotsItems.flat()
+    const positions = new Map(pageIds.map((id, index) => [id, index]))
     items.sort((a, b) => {
-      if (a.id !== b.id) return a.id < b.id ? -1 : 1
+      if (a.id !== b.id) return positions.get(a.id)! - positions.get(b.id)!
       if (a.modelId !== b.modelId) return a.modelId < b.modelId ? -1 : 1
       return 0
     })
@@ -1568,18 +1561,15 @@ export class ExperimentSnapshotDatabaseProvider implements ExperimentSnapshotPro
   private async getBatchPageIds(
     snapshots: ModelSnapshot[],
     {
-      limit,
+      limit = 20,
       cursor,
       dataset_id,
       search,
       filters,
-    }: {
-      limit: number
-      cursor?: string | null
-      dataset_id?: string
-      search?: string
-      filters?: string[]
-    },
+      score,
+      order,
+      experiment_ids,
+    }: Partial<GetBatchExperimentEvalsParams>,
   ): Promise<{ hasMore: boolean; pageIds: string[] }> {
     const candidateIds = new Set<string>()
 
@@ -1588,22 +1578,48 @@ export class ExperimentSnapshotDatabaseProvider implements ExperimentSnapshotPro
       if (!traits.hasExperimentTables) return
       const { whereParts, params } = this.buildEvalsWhere(traits, dataset_id, search, filters)
 
-      if (cursor) {
-        whereParts.push(`id > ?`)
+      if (score === undefined && cursor) {
+        whereParts.push('id > ?')
         params.push(cursor)
       }
-
       const whereCondition = whereParts.length ? `WHERE ${whereParts.join(' AND ')}` : ''
-      const query = `SELECT id FROM evals ${whereCondition} ORDER BY id LIMIT ?`
-      const rows = this._getRowsByQueryAndParams(snapshot.database, query, [...params, limit + 1])
-      for (const row of rows) {
-        candidateIds.add(this.parseValue(row[0], 'string'))
+      let query = `SELECT id FROM evals ${whereCondition}`
+      if (score === undefined) {
+        query += ' ORDER BY id LIMIT ?'
+        params.push(limit + 1)
+      }
+      for (const [id] of this._getRowsByQueryAndParams(snapshot.database, query, params)) {
+        candidateIds.add(this.parseValue(id, 'string'))
       }
     })
 
-    const sortedIds = [...candidateIds].sort()
-    const hasMore = sortedIds.length > limit
-    return { hasMore, pageIds: sortedIds.slice(0, limit) }
+    const sortedIds: string[] = []
+    if (score !== undefined && candidateIds.size) {
+      // A filter can match a different model. Rank the union by the first model alone.
+      const first = experiment_ids?.[0] ?? this.modelOrder[0] ?? snapshots[0]?.modelId
+      await this.readMembers(
+        snapshots.filter((item) => item.modelId === first),
+        ({ database }) => {
+          if (!this.traitsOf(database).hasExperimentTables) return
+          const query = `SELECT e.id FROM evals e, json_each(e.scores) s
+          WHERE s.key = ? AND s.value IS NOT NULL ${dataset_id ? 'AND e.dataset_id = ?' : ''}
+          ORDER BY s.value ${order === 'desc' ? 'DESC' : 'ASC'}, e.id`
+          const rows = this._getRowsByQueryAndParams(
+            database,
+            query,
+            dataset_id ? [score, dataset_id] : [score],
+          )
+          for (const [id] of rows) {
+            const key = this.parseValue(id, 'string')
+            if (candidateIds.delete(key)) sortedIds.push(key)
+          }
+        },
+      )
+    }
+    const ids = sortedIds.concat([...candidateIds].sort())
+    const start = score !== undefined && cursor != null ? ids.indexOf(cursor) + 1 : 0
+    if (score !== undefined && cursor != null && !start) throw new Error('Invalid eval page cursor')
+    return { hasMore: ids.length > start + limit, pageIds: ids.slice(start, start + limit) }
   }
 
   private prepareEvalData({

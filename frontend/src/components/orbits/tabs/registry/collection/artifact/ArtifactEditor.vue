@@ -5,41 +5,32 @@
     title="Artifact settings"
     :footer-actions="footerActions"
   >
-    <Form
-      id="artifact-edit-form"
-      :initialValues
-      :resolver="artifactEditResolver"
-      class="form"
-      @submit="saveChanges"
-    >
-      <div class="form-item">
+    <form id="artifact-edit-form" class="form" novalidate @submit="saveChanges">
+      <LuiField v-slot="{ field }" name="name" class="form-item">
         <label for="name" class="label">Name</label>
-        <InputText v-model="initialValues.name" name="name" id="name" />
-      </div>
-      <div class="form-item">
+        <LuiInput v-bind="field" id="name" />
+      </LuiField>
+      <LuiField v-slot="{ field }" name="description" class="form-item">
         <label for="description" class="label">Description</label>
-        <Textarea
-          v-model="initialValues.description"
-          name="description"
+        <LuiTextarea
+          v-bind="field"
           id="description"
           placeholder="Describe your artifact"
           style="height: 72px; resize: none"
-        ></Textarea>
-      </div>
-      <div class="form-item">
+        />
+      </LuiField>
+      <LuiField v-slot="{ field }" name="tags" class="form-item">
         <label for="tags" class="label">Tags</label>
-        <AutoComplete
-          v-model="initialValues.tags"
+        <LuiTagsInput
+          v-bind="field"
           id="tags"
-          name="tags"
           placeholder="Type to add tags"
-          fluid
-          multiple
-          :suggestions="autocompleteItems"
-          @complete="searchTags"
-        ></AutoComplete>
-      </div>
-    </Form>
+          suggest-on-input
+          searchable
+          :items="tags"
+        />
+      </LuiField>
+    </form>
   </UiDialogRight>
   <ForceDeleteConfirmDialog
     v-model:visible="failedDeletionDialogVisible"
@@ -60,18 +51,11 @@ import {
   type UpdateArtifactPayload,
 } from '@/lib/api/artifacts/interfaces'
 import { computed, ref, watch } from 'vue'
-import {
-  InputText,
-  Textarea,
-  AutoComplete,
-  useToast,
-  useConfirm,
-  type AutoCompleteCompleteEvent,
-} from 'primevue'
+import { LuiInput, LuiField, LuiTextarea, LuiTagsInput, useToast, useConfirm } from '@luml/lui'
 import { Bolt } from '@lucide/vue'
-import { Form } from '@primevue/forms'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
-import { deleteArtifactConfirmOptions } from '@/lib/primevue/data/confirm'
+import { useForm } from 'vee-validate'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
+import { deleteArtifactConfirmOptions } from '@/constants/confirm'
 import { artifactEditResolver } from '@/utils/forms/resolvers'
 import { useOrbitsStore } from '@/stores/orbits'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
@@ -104,16 +88,19 @@ const toast = useToast()
 const confirm = useConfirm()
 const orbitsStore = useOrbitsStore()
 const artifactsStore = useArtifactsStore()
-const { getTagsByQuery, loadTags } = useArtifactsTags()
+const { tags, loadTags } = useArtifactsTags()
 
-const initialValues = ref({
+const initialValues = () => ({
   name: props.data.name,
   description: props.data.description,
   tags: [...(props.data.tags || [])],
 })
+const { handleSubmit, values, resetForm } = useForm({
+  validationSchema: artifactEditResolver,
+  initialValues: initialValues(),
+})
 const loading = ref(false)
 const failedDeletionDialogVisible = ref(false)
-const autocompleteItems = ref<string[]>([])
 
 const failedDeletionTitle = computed(() => 'Delete this artifact?')
 
@@ -146,18 +133,14 @@ const footerActions = computed<FooterActions>(() => {
   }
 })
 
-function searchTags(event: AutoCompleteCompleteEvent) {
-  autocompleteItems.value = getTagsByQuery(event.query)
-}
-
-async function saveChanges() {
+const saveChanges = handleSubmit(async () => {
   try {
     loading.value = true
     const payload: UpdateArtifactPayload = {
       id: props.data.id,
-      name: initialValues.value.name,
-      description: initialValues.value.description,
-      tags: initialValues.value.tags,
+      name: values.name,
+      description: values.description,
+      tags: values.tags,
     }
     const result = await artifactsStore.updateArtifact(payload)
     emit('updateArtifact', result)
@@ -168,7 +151,7 @@ async function saveChanges() {
   } finally {
     loading.value = false
   }
-}
+})
 
 function onDeleteClick(): void {
   if (props.data.status === ArtifactStatusEnum.deletion_failed) {
@@ -225,7 +208,6 @@ watch(
   () => artifactsStore.requestInfo,
   async (info) => {
     try {
-      autocompleteItems.value = []
       if (!info) return
       await loadTags(info.organizationId, info.orbitId, info.collectionId)
     } catch (e) {
@@ -235,17 +217,12 @@ watch(
   },
   { immediate: true, deep: true },
 )
+watch(visible, (open) => {
+  if (open) resetForm({ values: initialValues() })
+})
 </script>
 
 <style scoped>
-.dialog-title {
-  font-weight: 500;
-  font-size: 16px;
-  text-transform: uppercase;
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
 .form {
   display: flex;
   flex-direction: column;

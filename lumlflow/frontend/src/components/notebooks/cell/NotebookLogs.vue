@@ -7,7 +7,7 @@
 <script setup lang="ts">
 import type { NotebookLogsProps } from '@/components/notebooks/cell/cell.interface'
 import { computed, ref } from 'vue'
-import { useToast } from 'primevue/usetoast'
+import { useToast } from '@luml/lui'
 import { errorToast } from '@/toasts'
 import { useFlowStore } from '@/store/flow'
 import { useCellPanelPayload } from '@/composables/useCellPanelPayload'

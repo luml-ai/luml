@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Tag } from 'primevue'
+import { LuiTag } from '@luml/lui'
 import { Plus } from '@lucide/vue'
 import draggable from 'vuedraggable'
 import type { AgentRepository } from '@/lib/api/prisma/prisma.interfaces'
@@ -62,13 +62,13 @@ function itemKey(item: BoardItem): string {
   <div class="board-column">
     <div class="column-header">
       <span class="column-title">{{ title }}</span>
-      <Tag
+      <LuiTag
         :value="String(items.length - failCount)"
         :severity="severity"
         rounded
         class="count-badge"
       />
-      <Tag
+      <LuiTag
         v-if="failCount > 0"
         :value="String(failCount)"
         severity="danger"

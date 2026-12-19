@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures/test'
+import type { Request } from '@playwright/test'
 
 const USER_FIXTURE = {
   id: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
@@ -30,8 +31,8 @@ test.describe('Auth — Sign in', () => {
       await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
       await expect(page.getByText('Welcome to LUML')).toBeVisible()
 
-      await expect(page.getByLabel('Email')).toBeVisible()
-      await expect(page.locator('#password input')).toBeVisible()
+      await expect(page.getByLabel('Email', { exact: true })).toBeVisible()
+      await expect(page.getByLabel('Password', { exact: true })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
 
       await expect(page.getByRole('link', { name: 'Sign up' })).toBeVisible()
@@ -49,8 +50,8 @@ test.describe('Auth — Sign in', () => {
       await apiMocks.get('**/v1/auth/users/me', USER_FIXTURE)
 
       await page.goto('/sign-in')
-      await page.getByLabel('Email').fill('test@example.com')
-      await page.locator('#password input').fill('password123')
+      await page.getByLabel('Email', { exact: true }).fill('test@example.com')
+      await page.getByLabel('Password', { exact: true }).fill('password123')
 
       const signinRequest = page.waitForRequest(
         (req) => req.url().includes('/v1/auth/signin') && req.method() === 'POST',
@@ -66,8 +67,8 @@ test.describe('Auth — Sign in', () => {
       await apiMocks.get('**/v1/auth/users/me', USER_FIXTURE)
 
       await page.goto('/sign-in?redirect=/regression')
-      await page.getByLabel('Email').fill('test@example.com')
-      await page.locator('#password input').fill('password123')
+      await page.getByLabel('Email', { exact: true }).fill('test@example.com')
+      await page.getByLabel('Password', { exact: true }).fill('password123')
       await page.getByRole('button', { name: 'Sign in', exact: true }).click()
 
       await expect(page).toHaveURL(/\/regression$/)
@@ -78,8 +79,8 @@ test.describe('Auth — Sign in', () => {
       await apiMocks.get('**/v1/auth/users/me', USER_FIXTURE)
 
       await page.goto('/sign-in')
-      await page.getByLabel('Email').fill('test@example.com')
-      await page.locator('#password input').fill('password123')
+      await page.getByLabel('Email', { exact: true }).fill('test@example.com')
+      await page.getByLabel('Password', { exact: true }).fill('password123')
 
       const requestPromise = page.waitForRequest(
         (req) => req.url().includes('/v1/auth/signin') && req.method() === 'POST',
@@ -105,8 +106,8 @@ test.describe('Auth — Sign in', () => {
       })
 
       await page.goto('/sign-in')
-      await page.getByLabel('Email').fill('test@example.com')
-      await page.locator('#password input').fill('wrongpassword')
+      await page.getByLabel('Email', { exact: true }).fill('test@example.com')
+      await page.getByLabel('Password', { exact: true }).fill('wrongpassword')
       await page.getByRole('button', { name: 'Sign in', exact: true }).click()
 
       await expect(page.getByText('Invalid credentials')).toBeVisible()
@@ -127,8 +128,8 @@ test.describe('Auth — Sign in', () => {
       })
 
       await page.goto('/sign-in')
-      await page.getByLabel('Email').fill('unknown@example.com')
-      await page.locator('#password input').fill('password123')
+      await page.getByLabel('Email', { exact: true }).fill('unknown@example.com')
+      await page.getByLabel('Password', { exact: true }).fill('password123')
       await page.getByRole('button', { name: 'Sign in', exact: true }).click()
 
       await expect(page.getByText('Email is not registered')).toBeVisible()
@@ -144,8 +145,8 @@ test.describe('Auth — Sign in', () => {
       })
 
       await page.goto('/sign-in')
-      await page.getByLabel('Email').fill('test@example.com')
-      await page.locator('#password input').fill('password123')
+      await page.getByLabel('Email', { exact: true }).fill('test@example.com')
+      await page.getByLabel('Password', { exact: true }).fill('password123')
       await page.getByRole('button', { name: 'Sign in', exact: true }).click()
 
       await expect(page.getByText('Request failed with status code 500')).toBeVisible()
@@ -158,11 +159,11 @@ test.describe('Auth — Sign in', () => {
       })
 
       await page.goto('/sign-in')
-      await page.getByLabel('Email').fill('test@example.com')
-      await page.locator('#password input').fill('wrongpassword')
+      await page.getByLabel('Email', { exact: true }).fill('test@example.com')
+      await page.getByLabel('Password', { exact: true }).fill('wrongpassword')
       await page.getByRole('button', { name: 'Sign in', exact: true }).click()
       await expect(page.getByText('Invalid credentials')).toBeVisible()
-      await page.locator('#password input').fill('newpassword123')
+      await page.getByLabel('Password', { exact: true }).fill('newpassword123')
       await expect(page.getByText('Invalid credentials')).toBeHidden()
     })
   })
@@ -184,17 +185,42 @@ test.describe('Auth — Sign in', () => {
       expect(signinCalled).toBe(false)
     })
 
-    test('shows email error on blur when email is invalid', async ({ page }) => {
+    test('clears only the focused field and toggles password visibility by keyboard', async ({ page }) => {
       await page.goto('/sign-in')
-      await page.getByLabel('Email').fill('not-an-email')
-      await page.locator('#password input').click()
-      await expect(page.getByText('Email is incorrect')).toBeVisible()
+      const email = page.getByLabel('Email', { exact: true })
+      const password = page.getByLabel('Password', { exact: true })
+      await password.fill('password123')
+      await page.getByRole('button', { name: 'Show password' }).press('Enter')
+      await expect(password).toHaveAttribute('type', 'text')
+      await page.getByRole('button', { name: 'Hide password' }).press('Space')
+      await expect(password).toHaveAttribute('type', 'password')
+      await email.fill('test@example.com')
+      await page.getByRole('button', { name: 'Clear Email' }).click()
+      await expect(email).toHaveValue('')
+      await expect(password).toHaveValue('password123')
+    })
+
+    test('waits for blur and revalidates the email while typing corrections', async ({ page }) => {
+      await page.goto('/sign-in')
+      const email = page.getByLabel('Email', { exact: true })
+      const error = page.getByText('Email is incorrect')
+      await email.pressSequentially('not-an-email')
+      await expect(error).toBeHidden()
+      await email.blur()
+      await expect(email).toHaveAccessibleDescription('Email is incorrect')
+      await expect(error).toBeVisible()
+      await email.fill('user@example.com')
+      await expect(error).toBeHidden()
+      await expect(email).not.toHaveAttribute('aria-describedby')
+      await email.fill('invalid')
+      await expect(error).toBeVisible()
+      await expect(email).toBeFocused()
     })
 
     test('shows password error on blur when password is too short', async ({ page }) => {
       await page.goto('/sign-in')
-      await page.locator('#password input').fill('short')
-      await page.getByLabel('Email').click()
+      await page.getByLabel('Password', { exact: true }).fill('short')
+      await page.getByLabel('Email', { exact: true }).click()
       await expect(page.getByText('Password must be between 8 and 128 characters')).toBeVisible()
     })
 
@@ -209,8 +235,8 @@ test.describe('Auth — Sign in', () => {
       })
 
       await page.goto('/sign-in')
-      await page.getByLabel('Email').fill('not-an-email')
-      await page.locator('#password input').fill('short')
+      await page.getByLabel('Email', { exact: true }).fill('not-an-email')
+      await page.getByLabel('Password', { exact: true }).fill('short')
       await page.getByRole('button', { name: 'Sign in', exact: true }).click()
 
       await expect(page.getByText('Email is incorrect')).toBeVisible()
@@ -232,4 +258,26 @@ test.describe('Auth — Sign in', () => {
       await expect(page).toHaveURL(/\/forgot-password$/)
     })
   })
+})
+
+test('validates the recovery email and sends only the corrected address', async ({
+  page,
+  apiMocks,
+}) => {
+  const requests: unknown[] = []
+  await apiMocks.get('**/v1/auth/users/me', { status: 401 })
+  await apiMocks.post('**/v1/auth/forgot-password', (request: Request) => {
+    requests.push(request.postDataJSON())
+    return { detail: 'ok' }
+  })
+  await page.goto('/forgot-password')
+  const email = page.getByLabel('Email', { exact: true })
+  const send = page.getByRole('button', { name: 'Send email' })
+  await email.fill('invalid')
+  await send.click()
+  await expect(email).toHaveAccessibleDescription('Email is incorrect')
+  await email.fill('user@example.com')
+  await send.click()
+  await expect(page.getByText('Email sent', { exact: true })).toBeVisible()
+  expect(requests).toEqual([{ email: 'user@example.com' }])
 })

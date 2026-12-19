@@ -143,7 +143,7 @@ test.describe('Orbits', () => {
 
       await dialog.getByLabel('Orbit name').fill('New Orbit')
 
-      await dialog.getByLabel('Bucket').click()
+      await dialog.getByRole('combobox', { name: 'Bucket' }).click()
       await page.getByRole('option', { name: 'main-bucket' }).click()
 
       await dialog.getByRole('button', { name: 'Create', exact: true }).click()
@@ -152,7 +152,7 @@ test.describe('Orbits', () => {
         name: 'New Orbit',
         bucket_secret_id: BUCKET_ID,
       })
-      await expect(page.getByText('Orbit created')).toBeVisible()
+      await expect(page.getByText('Orbit created', { exact: true })).toBeVisible()
     })
 
     test('blocks create when name is empty', async ({ page, apiMocks }) => {
@@ -170,7 +170,7 @@ test.describe('Orbits', () => {
       const dialog = page.getByRole('dialog', { name: /CREATE A NEW ORBIT/i })
       await dialog.getByRole('button', { name: 'Create', exact: true }).click()
 
-      await page.waitForTimeout(500)
+      await expect(dialog.getByLabel('Orbit name')).toHaveAttribute('aria-invalid', 'true')
       expect(createCalled).toBe(false)
     })
 
@@ -190,11 +190,13 @@ test.describe('Orbits', () => {
 
       const dialog = page.getByRole('dialog', { name: /CREATE A NEW ORBIT/i })
       await dialog.getByLabel('Orbit name').fill('Main Orbit')
-      await dialog.getByLabel('Bucket').click()
+      await dialog.getByRole('combobox', { name: 'Bucket' }).click()
       await page.getByRole('option', { name: 'main-bucket' }).click()
       await dialog.getByRole('button', { name: 'Create', exact: true }).click()
 
-      await page.waitForTimeout(500)
+      await expect(dialog.getByLabel('Orbit name')).toHaveAccessibleDescription(
+        'An Orbit with this name already exists',
+      )
       expect(createCalled).toBe(false)
     })
 
@@ -251,25 +253,12 @@ test.describe('Orbits', () => {
       const dialog = page.getByRole('dialog', { name: /CREATE A NEW ORBIT/i })
       await dialog.getByLabel('Orbit name').fill('With Members')
 
-      const membersField = dialog.locator('#members')
-      await membersField.click()
-
-      const memberOption = page
-        .locator('.p-multiselect-overlay, .p-multiselect-panel, [role="listbox"]')
-        .getByText('Second Member', { exact: true })
-        .first()
-      await memberOption.waitFor({ state: 'visible', timeout: 5000 })
-      await memberOption.click()
+      await dialog.getByLabel('Members', { exact: true }).click()
+      await page.getByRole('option', { name: 'Second Member' }).click()
       await page.keyboard.press('Escape')
 
-      const bucketField = dialog.locator('#bucket')
-      await bucketField.click()
-      const bucketOption = page
-        .locator('.p-select-overlay, .p-select-panel, [role="listbox"]')
-        .getByText('main-bucket', { exact: true })
-        .first()
-      await bucketOption.waitFor({ state: 'visible', timeout: 5000 })
-      await bucketOption.click()
+      await dialog.getByRole('combobox', { name: 'Bucket' }).click()
+      await page.getByRole('option', { name: 'main-bucket' }).click()
 
       await dialog.getByRole('button', { name: 'Create', exact: true }).click()
 
@@ -310,7 +299,7 @@ test.describe('Orbits', () => {
         id: ORBIT_ID,
         name: 'Renamed Orbit',
       })
-      await expect(page.getByText('Orbit info successfully updated')).toBeVisible()
+      await expect(page.getByText('Orbit info successfully updated', { exact: true })).toBeVisible()
     })
   })
 
@@ -342,7 +331,7 @@ test.describe('Orbits', () => {
       await confirmBtn.click()
 
       await expect.poll(() => deleteCalled).toBe(true)
-      await expect(page.getByText('Orbit successfully deleted')).toBeVisible()
+      await expect(page.getByText('Orbit successfully deleted', { exact: true })).toBeVisible()
     })
   })
 })

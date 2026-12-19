@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent, markRaw, ref } from 'vue'
-import PrimeVue from 'primevue/config'
 import DynamicMetrics from '../DynamicMetrics.vue'
 import DynamicMetricsItem from '../DynamicMetricsItem.vue'
 import { ThemeKey } from '@/lib/theme/ThemeProvider'
@@ -13,8 +12,8 @@ import { plotlyService } from '@/services/PlotlyService'
 import { FakeBucketSource, points, type ExperimentPoints } from './helpers/fakeBucketSource'
 import { createPlotlyMock, installIntersectionObserver, settle } from './helpers/plotlyMock'
 
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: vi.fn() }),
 }))
 
@@ -75,9 +74,8 @@ async function mountMetrics(
       modelsInfo: { m1: { name: 'A', color: '#111111' }, m2: { name: 'B', color: '#222222' } },
     },
     global: {
-      plugins: [[PrimeVue, { unstyled: true }]],
       provide: { [ThemeKey]: theme },
-      stubs: { DynamicMetricsItemContent: ContentStub, ProgressSpinner: true },
+      stubs: { DynamicMetricsItemContent: ContentStub, LuiProgressSpinner: true },
     },
   })
   await settle()

@@ -2,28 +2,24 @@
   <div class="model">
     <h3 class="model-title">{{ title }}</h3>
     <div class="model-description">{{ description }}</div>
-    <d-select
+    <LuiSelect
       v-model="selectedModel"
       :options="options"
-      optionValue="id"
-      optionLabel="label"
-      optionGroupLabel="label"
-      optionGroupChildren="items"
       placeholder="Select a model"
-      filter
+      searchable
+      :aria-label="title"
       fluid
       size="small"
-      filterPlaceholder="Search model"
     >
       <template #option="slotProps">
         <div class="option">
-          <img :alt="slotProps.option.label" :src="slotProps.option.icon" />
+          <img alt="" :src="icons.get(slotProps.option.value)" />
           <div>{{ slotProps.option.label }}</div>
         </div>
       </template>
       <template #footer>
         <div class="footer">
-          <d-button
+          <LuiButton
             class="settings-button"
             variant="text"
             size="small"
@@ -31,14 +27,15 @@
           >
             Model provider settings
             <bolt :size="14" />
-          </d-button>
+          </LuiButton>
         </div>
       </template>
-    </d-select>
+    </LuiSelect>
   </div>
 </template>
 
 <script setup lang="ts">
+import { LuiButton, LuiSelect } from '@luml/lui'
 import {
   ModelTypeEnum,
   ProviderModelsEnum,
@@ -56,13 +53,21 @@ type Props = {
 
 const props = defineProps<Props>()
 
-const options = ref(promptFusionService.availableModels)
+const providers = ref(promptFusionService.availableModels)
+const options = computed(() =>
+  providers.value.flatMap(({ label: group, items }) =>
+    items.map(({ id: value, label, icon }) => ({ value, label, group, icon })),
+  ),
+)
+const icons = computed(
+  () => new Map<string | number, string>(options.value.map(({ value, icon }) => [value, icon])),
+)
 const selectedModel = ref<ProviderModelsEnum | null>(null)
 
 const isTeacherModel = computed(() => props.modelType === ModelTypeEnum.teacher)
 
 function changeOptions(models: ProviderWithModels[]) {
-  options.value = models
+  providers.value = models
 }
 
 watch(selectedModel, (value) => {

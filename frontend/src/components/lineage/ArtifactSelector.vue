@@ -10,32 +10,26 @@
 
       <div class="field">
         <label for="type" class="label"> Type </label>
-        <Select
+        <LuiSelect
           v-model="values.type"
           :options="ARTIFACT_TYPE_OPTIONS"
-          option-label="label"
-          option-value="value"
           placeholder="Select type"
           name="type"
           id="type"
           fluid
-          label-id="type"
         />
       </div>
       <div class="field">
         <label for="artifact-search" class="label"> Artifact </label>
-        <IconField class="artifact-search-field">
-          <InputText
-            v-model="values.search"
-            fluid
-            placeholder="Search artifacts"
-            name="artifactSearch"
-            id="artifact-search"
-          />
-          <InputIcon>
-            <Search :size="12" />
-          </InputIcon>
-        </IconField>
+        <LuiInput
+          v-model="values.search"
+          fluid
+          placeholder="Search artifacts"
+          name="artifactSearch"
+          id="artifact-search"
+        >
+          <template #suffix><Search :size="12" /></template>
+        </LuiInput>
       </div>
     </div>
     <ArtifactsList
@@ -53,12 +47,12 @@
 <script setup lang="ts">
 import type { AxiosError } from 'axios'
 import type { ArtifactListed, ArtifactTypeEnum } from '@/lib/api/artifacts/interfaces'
-import { IconField, InputIcon, InputText, Select, useToast } from 'primevue'
+import { LuiInput, LuiSelect, useToast } from '@luml/lui'
 import { Search } from '@lucide/vue'
 import { computed, onBeforeMount, ref, watch } from 'vue'
 import { ARTIFACT_TYPE_OPTIONS } from '../orbits/tabs/registry/collection/artifacts-table/models-table.data'
 import { useArtifactsList } from '@/hooks/useArtifactsList'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 import CollectionSelect from '../orbits/tabs/registry/CollectionSelect.vue'
 import ArtifactsList from '../orbits/tabs/registry/collection/artifact/ArtifactsList.vue'
 
@@ -86,7 +80,11 @@ const {
   computed(() => props.lockedArtifacts),
 )
 
-const values = ref({
+const values = ref<{
+  collection: string | null
+  type: ArtifactTypeEnum | null
+  search: string | null
+}>({
   collection: null,
   type: null,
   search: null,
@@ -172,11 +170,5 @@ onBeforeMount(() => {
   flex-direction: column;
   align-items: flex-start;
   gap: 7px;
-}
-.artifact-search-field {
-  width: 100%;
-}
-:deep(.p-iconfield .p-inputicon:last-child) {
-  inset-inline-end: 14px;
 }
 </style>

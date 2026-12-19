@@ -1,25 +1,46 @@
 <template>
   <div class="flex items-center gap-1">
-    <Button severity="secondary" variant="text" :disabled="deleteDisabled" @click="onDelete">
+    <LuiButton
+      class="h-[43px]"
+      severity="secondary"
+      variant="text"
+      :disabled="deleteDisabled"
+      aria-label="Delete selected experiments"
+      @click="onDelete"
+    >
       <template #icon>
         <Trash2 :size="14" />
       </template>
-    </Button>
-    <Button severity="secondary" variant="text" :disabled="settingsDisabled" @click="onSettings">
+    </LuiButton>
+    <LuiButton
+      class="h-[43px]"
+      severity="secondary"
+      variant="text"
+      :disabled="settingsDisabled"
+      aria-label="Edit selected experiments"
+      @click="onSettings"
+    >
       <template #icon>
         <Bolt :size="14" />
       </template>
-    </Button>
-    <Button severity="secondary" variant="text" :disabled="compareDisabled" @click="onCompare">
+    </LuiButton>
+    <LuiButton
+      class="h-[43px]"
+      severity="secondary"
+      variant="text"
+      :disabled="compareDisabled"
+      aria-label="Compare selected experiments"
+      @click="onCompare"
+    >
       <template #icon>
         <Repeat :size="14" />
       </template>
-    </Button>
+    </LuiButton>
   </div>
 </template>
 
 <script setup lang="ts">
-import { Button, useConfirm, useToast } from 'primevue'
+import { LuiButton, useConfirm, useToast } from '@luml/lui'
 import { Trash2, Bolt, Repeat } from '@lucide/vue'
 import { computed } from 'vue'
 import { deleteExperimentConfirmOptions } from '@/confirm/confirm'

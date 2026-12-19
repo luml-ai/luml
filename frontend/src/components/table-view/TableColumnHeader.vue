@@ -43,45 +43,39 @@
         </template>
       </div>
     </div>
-    <d-button
-      v-if="showMenu"
-      severity="secondary"
-      rounded
-      variant="text"
-      aria-haspopup="true"
-      aria-controls="overlay_menu"
-      @click="toggleMenu"
-      :style="{ width: '30px', height: '31px' }"
-    >
-      <template #icon>
-        <EllipsisVertical :size="14" />
+    <LuiMenu v-if="showMenu" :model="menuItems">
+      <template #trigger>
+        <LuiButton
+          severity="secondary"
+          rounded
+          variant="text"
+          :aria-label="'Options for ' + column"
+          style="width: 30px; height: 31px"
+        >
+          <template #icon><EllipsisVertical :size="14" /></template>
+        </LuiButton>
       </template>
-    </d-button>
-    <Menu :model="menuItems" :popup="true" ref="menu">
-      <template #itemicon="{ item }">
+      <template #item="{ item }">
         <component
-          :is="item.iconComponent"
-          width="14"
-          height="14"
-          :color="getCurrentMenuIconColor(item.iconComponent)"
+          :is="item.icon"
+          :size="14"
+          :color="item.icon === Target ? 'var(--p-message-error-color)' : 'var(--p-primary-color)'"
         />
+        {{ item.label }}
       </template>
-    </Menu>
+    </LuiMenu>
   </div>
 </template>
 
 <script setup lang="ts">
-import type { MenuItem } from 'primevue/menuitem'
-import type { LucideIcon } from '@lucide/vue'
+import { LuiButton, LuiMenu, type MenuItem } from '@luml/lui'
 import { PROMPT_NODES_ICONS } from '@/components/express-tasks/prompt-fusion/interfaces'
 import { Blocks, CalendarFold, CaseUpper, Hash, Target, EllipsisVertical } from '@lucide/vue'
-import { Menu } from 'primevue'
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import type { ColumnType, PromptFusionColumn } from '@/hooks/useDataTable'
 import { cutStringOnMiddle } from '@/helpers/helpers'
 
 type Props = {
-  values: object[]
   column: string
   target?: string
   group?: string[]
@@ -97,12 +91,11 @@ type Emits = {
 const props = defineProps<Props>()
 const emit = defineEmits<Emits>()
 
-const menu = ref()
 const menuItems = computed<MenuItem[]>(() => {
   const items: MenuItem[] = [
     {
       label: 'Set as group',
-      iconComponent: Blocks,
+      icon: Blocks,
       disabled: true,
       command() {
         emit('changeGroup', props.column)
@@ -113,7 +106,7 @@ const menuItems = computed<MenuItem[]>(() => {
   if (props.column !== props.target) {
     items.push({
       label: 'Set as target',
-      iconComponent: Target,
+      icon: Target,
       command() {
         emit('setTarget', props.column)
       },
@@ -123,19 +116,11 @@ const menuItems = computed<MenuItem[]>(() => {
   return items
 })
 
-const getCurrentMenuIconColor = computed(() => (icon: LucideIcon) => {
-  if (icon === Target) return 'var(--p-message-error-color)'
-  if (icon === Blocks) return 'var(--p-primary-color)'
-})
 const currentColumnTypeIcon = computed(() => {
   if (props.columnType === 'number') return Hash
   else if (props.columnType === 'date') return CalendarFold
   else return CaseUpper
 })
-
-function toggleMenu(event: Event) {
-  menu.value.toggle(event)
-}
 </script>
 
 <style scoped>

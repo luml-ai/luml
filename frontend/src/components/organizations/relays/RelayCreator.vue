@@ -1,51 +1,42 @@
 <template>
   <div>
-    <Button @click="visible = true">
+    <LuiButton @click="visible = true">
       <Plus :size="14" />
       <span>New relay</span>
-    </Button>
-    <Dialog
-      v-model:visible="visible"
-      modal
-      :draggable="false"
-      style="max-width: 500px; width: 100%"
-      :pt="dialogPT"
-    >
+    </LuiButton>
+    <LuiDialog v-model:visible="visible" style="width: 500px; --p-dialog-header-padding: 28px">
       <template #header>
-        <h2 class="creator-title">Add a relay</h2>
+        <span class="creator-title">Add a relay</span>
       </template>
       <RelayForm v-model="formData" form-id="relayCreateForm" @submit="create" />
-      <Button type="submit" form="relayCreateForm" fluid rounded :loading="loading" class="submit">
+      <LuiButton
+        type="submit"
+        form="relayCreateForm"
+        fluid
+        rounded
+        :loading="loading"
+        class="submit"
+      >
         Create
-      </Button>
-    </Dialog>
+      </LuiButton>
+    </LuiDialog>
     <RelayTokenDialog v-if="token" :token="token" @close="token = null" />
   </div>
 </template>
 
 <script setup lang="ts">
 import type { RelayCreatePayload } from '@/lib/api/relays/interfaces'
-import type { DialogPassThroughOptions } from 'primevue'
 import { ref } from 'vue'
-import { Button, Dialog, useToast } from 'primevue'
+import { LuiButton, LuiDialog, useToast } from '@luml/lui'
 import { Plus } from '@lucide/vue'
 import { useRelaysStore } from '@/stores/relays'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import RelayForm from './RelayForm.vue'
 import RelayTokenDialog from './RelayTokenDialog.vue'
 
 type Props = {
   organizationId: string
-}
-
-const dialogPT: DialogPassThroughOptions = {
-  header: {
-    style: 'padding: 28px;',
-  },
-  content: {
-    style: 'padding: 0 28px 28px',
-  },
 }
 
 const props = defineProps<Props>()

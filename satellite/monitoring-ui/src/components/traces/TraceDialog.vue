@@ -1,45 +1,44 @@
 <template>
-  <Dialog
+  <LuiDialog
     v-model:visible="visible"
-    modal
-    block-scroll
+    class="monitoring-dialog"
+    flush
     dismissable-mask
-    :draggable="false"
-    :style="dialogStyle"
-    :pt="dialogPt"
     :aria-labelledby="titleId"
     @show="load"
   >
     <template #header>
       <TraceDialogHeader :title-id="titleId" :title="title" :event-id="eventId" :trace="trace" />
     </template>
-    <TraceLoader v-if="!trace && loading" />
-    <div v-else-if="error" class="state">
-      <MErrorState :error="error" @retry="load" />
+    <div class="monitoring-dialog-content">
+      <TraceLoader v-if="!trace && loading" />
+      <div v-else-if="error" class="state">
+        <MErrorState :error="error" @retry="load" />
+      </div>
+      <div v-else-if="emptyState" class="state">
+        <MEmpty :title="emptyState.title" :detail="emptyState.detail" />
+      </div>
+      <div v-else-if="selectedSpan" class="content" :class="{ loading }" :aria-busy="loading">
+        <TraceSpans
+          :tree="tree"
+          :count="spans.length"
+          :range="range"
+          :selected-span-id="selectedSpan.span_id"
+          @select="selectSpan"
+        />
+        <TraceBody :span="selectedSpan" />
+      </div>
     </div>
-    <div v-else-if="emptyState" class="state">
-      <MEmpty :title="emptyState.title" :detail="emptyState.detail" />
-    </div>
-    <div v-else-if="selectedSpan" class="content" :class="{ loading }" :aria-busy="loading">
-      <TraceSpans
-        :tree="tree"
-        :count="spans.length"
-        :range="range"
-        :selected-span-id="selectedSpan.span_id"
-        @select="selectSpan"
-      />
-      <TraceBody :span="selectedSpan" />
-    </div>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, shallowRef, useId, watch } from 'vue'
-import { Dialog } from 'primevue'
+import { LuiDialog } from '@luml/lui'
 import { api, ApiError } from '@/api'
 import type { TraceDetailResponse, TraceSpan } from '@/api/monitoring/interfaces'
 import { useFiltersStore } from '@/store/filters'
-import { NOT_FOUND_STATUS, TRACE_DIALOG_GAP } from '@/constants/traces'
+import { NOT_FOUND_STATUS } from '@/constants/traces'
 import {
   buildSpanTree,
   getSpanRange,
@@ -67,19 +66,6 @@ const loaded = shallowRef<{ eventId: string; response: TraceDetailResponse | nul
 const error = shallowRef<Error | null>(null)
 const loading = ref(false)
 const selection = shallowRef<{ eventId: string; spanId: string } | null>(null)
-
-const dialogStyle = {
-  width: `calc(100vw - ${2 * TRACE_DIALOG_GAP}px)`,
-  height: `calc(100vh - ${2 * TRACE_DIALOG_GAP}px)`,
-  maxWidth: 'none',
-  maxHeight: 'none',
-}
-
-const dialogPt = {
-  mask: { style: { '--px-mask-background': 'transparent' } },
-  header: { class: 'trace-dialog-header' },
-  content: { class: 'trace-dialog-content' },
-}
 
 const titleId = useId()
 
@@ -152,6 +138,12 @@ function selectSpan(span: TraceSpan) {
 </script>
 
 <style scoped>
+.monitoring-dialog-content {
+  height: 100%;
+  overflow: hidden;
+  border-top: 1px solid var(--p-content-border-color);
+}
+
 .content {
   display: flex;
   height: 100%;
@@ -166,20 +158,5 @@ function selectSpan(span: TraceSpan) {
 
 .state {
   padding: 20px;
-}
-</style>
-
-<style>
-.trace-dialog-header {
-  border-bottom: 1px solid var(--p-content-border-color);
-  padding-top: 9px;
-  padding-bottom: 9px;
-}
-
-.trace-dialog-content {
-  flex: 1;
-  min-height: 0;
-  padding: 0;
-  overflow: hidden;
 }
 </style>

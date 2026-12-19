@@ -1,0 +1,15 @@
+<!doctype html>
+<div id="app"></div>
+<script type="module">
+  import '@luml/design-tokens/index.css'
+  import '@luml/lui/style.css'
+  import { LuiServices } from '@luml/lui'
+  import { createApp, h } from 'vue'
+  import AnnotationForm from '../src/components/annotations/form/AnnotationForm.vue'
+  import TableFilter from '../src/components/table/filter/TableFilter.vue'
+
+  createApp(() => [
+    h(AnnotationForm, { existingNames: [] }),
+    h(TableFilter, { fields: [{ name: 'Score', type: 'number' }] }),
+  ]).use(LuiServices).mount('#app')
+</script>

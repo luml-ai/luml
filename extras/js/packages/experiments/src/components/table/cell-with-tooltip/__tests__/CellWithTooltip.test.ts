@@ -8,17 +8,17 @@ vi.mock('@/helpers/texts', async (importOriginal) => {
   return { ...original, valueToString: vi.fn(original.valueToString) }
 })
 
-// Exposes the tooltip text as an attribute.
-const tooltip = {
-  mounted(element: HTMLElement, binding: { value: string }) {
-    element.dataset.tooltip = binding.value
+vi.mock('@luml/lui', () => ({
+  vTooltip: {
+    mounted(element: HTMLElement, binding: { value: string }): void {
+      element.dataset.tooltip = binding.value
+    },
   },
-}
+}))
 
 function mountCell(value: unknown) {
   return mount(CellWithTooltip, {
     props: { value },
-    global: { directives: { tooltip } },
   })
 }
 

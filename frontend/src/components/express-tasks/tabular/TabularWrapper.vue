@@ -1,25 +1,11 @@
 <template>
-  <Stepper
-    :value="currentStep"
-    class="stepper"
-    @update:value="(step: number) => (currentStep = step)"
-  >
-    <StepList>
-      <Step
-        v-for="step in steps"
-        :key="step.id"
-        :value="step.id"
-        :disabled="!isStepAvailable(step.id)"
-      >
-        <span class="step-label">
-          {{ step.text }}
-        </span>
-      </Step>
-    </StepList>
-    <StepPanels class="steppanels">
-      <StepPanel v-slot="{ activateCallback }" :value="1">
+  <LuiStepper v-model="currentStep" class="stepper" :items="stepItems">
+    <template #title="{ item }">
+      <span class="step-label">{{ item.label }}</span>
+    </template>
+    <template #default="{ activate }">
+      <template v-if="currentStep === 1">
         <upload-data
-          v-if="currentStep === 1"
           :errors="uploadDataErrors"
           :is-table-exist="isTableExist"
           :file="fileData"
@@ -31,20 +17,20 @@
           @removeFile="onRemoveFile"
         />
         <div class="navigation">
-          <d-button
+          <LuiButton
             label="Back"
             severity="secondary"
             @click="$router.push({ name: 'express-tasks' })"
           />
-          <d-button :disabled="!isStepAvailable(2)" @click="activateCallback(2)">
+          <LuiButton :disabled="!isStepAvailable(2)" @click="activate(2)">
             <span style="font-weight: 500">Continue</span>
             <arrow-right width="14" height="14" />
-          </d-button>
+          </LuiButton>
         </div>
-      </StepPanel>
-      <StepPanel v-slot="{ activateCallback }" :value="2">
+      </template>
+      <template v-else-if="currentStep === 2">
         <table-view
-          v-if="currentStep === 2 && columnsCount && rowsCount && viewValues"
+          v-if="columnsCount && rowsCount && viewValues"
           :columns-count="columnsCount"
           :rows-count="rowsCount"
           :all-columns="getAllColumnNames"
@@ -62,16 +48,16 @@
           @change-filters="setFilters"
         />
         <div class="navigation">
-          <d-button label="Back" severity="secondary" @click="activateCallback(1)" />
-          <d-button @click="startTraining">
+          <LuiButton label="Back" severity="secondary" @click="activate(1)" />
+          <LuiButton @click="startTraining">
             <span style="font-weight: 500">Continue</span>
             <arrow-right width="14" height="14" />
-          </d-button>
+          </LuiButton>
         </div>
-      </StepPanel>
-      <StepPanel :value="3">
+      </template>
+      <template v-else>
         <service-evaluate
-          v-if="currentStep === 3 && trainingModelId"
+          v-if="trainingModelId"
           :prediction-fields="getPredictionFields"
           :total-score="getTotalScore"
           :test-metrics="getTestMetrics"
@@ -84,30 +70,26 @@
           :current-task="currentTask"
           :model-blob="modelBlob"
         />
-      </StepPanel>
-    </StepPanels>
-  </Stepper>
+      </template>
+    </template>
+  </LuiStepper>
   <ui-training v-model="isLoading" />
 </template>
 
 <script setup lang="ts">
+import { LuiButton, LuiStepper } from '@luml/lui'
 import { computed, ref, watch } from 'vue'
 import { Tasks } from '@/lib/data-processing/interfaces'
 import { useDataTable } from '@/hooks/useDataTable'
 import { useModelTraining } from '@/hooks/useModelTraining'
 import { classificationResources, regressionResources } from '@/constants/constants'
 import { ArrowRight } from '@lucide/vue'
-import Stepper from 'primevue/stepper'
-import StepList from 'primevue/steplist'
-import StepPanels from 'primevue/steppanels'
-import Step from 'primevue/step'
-import StepPanel from 'primevue/steppanel'
 import UploadData from '../../ui/UploadData.vue'
 import ServiceEvaluate from './third-step/ServiceEvaluate.vue'
 import TableView from '@/components/table-view/index.vue'
 import UiTraining from '@/components/ui/UiTraining.vue'
 import { useRouteLeaveConfirm } from '@/hooks/useRouteLeaveConfirm'
-import { dashboardFinishConfirmOptions } from '@/lib/primevue/data/confirm'
+import { dashboardFinishConfirmOptions } from '@/constants/confirm'
 
 type Step = {
   id: number
@@ -177,17 +159,21 @@ const sampleFileName = computed(() =>
 const resources = computed(() =>
   props.task === Tasks.TABULAR_CLASSIFICATION ? classificationResources : regressionResources,
 )
-const isStepAvailable = computed(() => (id: number) => {
-  if (currentStep.value === 3) return
+function isStepAvailable(id: number): boolean {
+  if (currentStep.value === 3) return false
 
   if (id === 1) return true
   else if (id === 2) return isTableExist.value && !isUploadWithErrors.value
-  else if (id === 3) return false
-})
+  return false
+}
 const getPredictionFields = computed(() => {
   const columns = selectedColumns.value.length ? selectedColumns.value : getAllColumnNames.value
   return columns.filter((column) => column !== getTarget.value)
 })
+
+const stepItems = computed(() =>
+  props.steps.map(({ id, text }) => ({ label: text, disabled: !isStepAvailable(id) })),
+)
 
 async function startTraining() {
   const data = getDataForTraining()
@@ -212,10 +198,6 @@ watch(
 <style scoped>
 .stepper {
   padding-top: 32px;
-}
-
-.steppanels {
-  padding: 0;
 }
 
 .navigation {

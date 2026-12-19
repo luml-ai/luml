@@ -1,51 +1,31 @@
 <template>
-  <Tabs :value="routeName">
-    <TabList>
-      <template v-for="tab in items" :key="tab.label">
-        <Tab :value="tab.routeName" class="tab" @click="$router.push({ name: tab.routeName })">
-          <component :is="tab.icon" :size="14" />
-          <span>{{ tab.label }}</span>
-        </Tab>
-      </template>
-    </TabList>
-  </Tabs>
+  <LuiTabs
+    style="--p-tabs-tab-padding: 1rem 1.125rem calc(1rem - var(--p-tabs-tab-border-width))"
+    :items="items"
+    :model-value="$route.name as string"
+    @update:model-value="$router.push({ name: String($event) })"
+  >
+    <template #tab="{ item }">
+      <component :is="item.icon" :size="14" />
+      {{ item.label }}
+    </template>
+  </LuiTabs>
 </template>
 
 <script setup lang="ts">
+import { LuiTabs } from '@luml/lui'
 import { Folders, TrainTrack } from '@lucide/vue'
-import { Tabs, TabList, Tab } from 'primevue'
-import { computed } from 'vue'
-import { useRoute } from 'vue-router'
-
-const route = useRoute()
 
 const items = [
   {
     label: 'Collections',
-    routeName: 'orbit-collections',
+    value: 'orbit-collections',
     icon: Folders,
   },
   {
     label: 'Tracks',
-    routeName: 'orbit-tracks',
+    value: 'orbit-tracks',
     icon: TrainTrack,
   },
 ]
-
-const routeName = computed(() => route.name as string)
 </script>
-
-<style scoped>
-:deep(.p-tablist-tab-list) {
-  border-left: none;
-  border-top: none;
-  border-right: none;
-}
-
-.tab {
-  border: none;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-</style>

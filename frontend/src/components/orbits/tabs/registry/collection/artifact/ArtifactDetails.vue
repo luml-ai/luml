@@ -12,12 +12,12 @@
       <div class="details__item">
         <div class="details__label">Status</div>
         <div class="details__value">
-          <Tag
+          <LuiTag
             v-if="statusConfig"
             :severity="statusConfig.severity"
             :value="statusConfig.text"
             class="tag"
-          ></Tag>
+          ></LuiTag>
         </div>
       </div>
       <div class="details__item">
@@ -33,7 +33,7 @@
         <div class="details__value">
           <div class="details__tags">
             <template v-if="artifact.tags?.length">
-              <Tag v-for="tag in artifact.tags" :key="tag" :value="tag" class="tag"></Tag>
+              <LuiTag v-for="tag in artifact.tags" :key="tag" :value="tag" class="tag"></LuiTag>
             </template>
             <span v-else>-</span>
           </div>
@@ -74,7 +74,7 @@
       >
         <div class="details__label">Manifest</div>
         <div class="details__value">
-          <Button
+          <LuiButton
             variant="text"
             size="small"
             severity="secondary"
@@ -82,7 +82,7 @@
             @click="manifestVisible = true"
           >
             Show
-          </Button>
+          </LuiButton>
         </div>
       </div>
     </div>
@@ -108,7 +108,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRoute, type RouteLocationRaw } from 'vue-router'
-import { Button, Tag } from 'primevue'
+import { LuiButton, LuiTag } from '@luml/lui'
 import type { Artifact, ArtifactListed } from '@/lib/api/artifacts/interfaces'
 import { getSizeText } from '@/helpers/helpers'
 import { STATUS_TAGS_CONFIG } from '../artifacts-table/models-table.data'

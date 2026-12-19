@@ -5,63 +5,46 @@
     title="orbit settings"
     :footer-actions="footerActions"
   >
-    <Form
-      id="orbit-edit-form"
-      :initial-values="initialValues"
-      :resolver
-      class="form"
-      @submit="saveChanges"
-    >
-      <div class="form-item">
+    <form id="orbit-edit-form" class="form" novalidate @submit="saveChanges">
+      <LuiField v-slot="{ field }" class="form-item" name="name">
         <label for="name" class="label">Name</label>
-        <InputText name="name" id="name" />
-      </div>
-      <div class="form-item">
+        <LuiInput v-bind="field" id="name" fluid />
+      </LuiField>
+      <LuiField v-slot="{ field }" class="form-item" name="bucket_secret_id">
         <label for="bucket" class="label">Bucket</label>
-        <Select
-          v-model="initialValues.bucket_secret_id"
-          disabled
-          :options="bucketsStore.buckets"
-          option-label="bucket_name"
-          option-value="id"
-          name="bucket_secret_id"
-          id="bucket"
-        ></Select>
+        <LuiSelect v-bind="field" disabled :options="bucketOptions" id="bucket" fluid />
         <p class="message">
           Please contact <a href="mailto:contact@dataforce.solutions" class="link">Support</a> to
           change the bucket
         </p>
-      </div>
-      <div class="form-item">
+      </LuiField>
+      <LuiField v-slot="{ field }" class="form-item" name="relay_id">
         <label for="relay" class="label">Relay</label>
-        <Select
+        <LuiSelect
+          v-bind="field"
           :options="relayOptions"
-          option-label="name"
-          option-value="id"
-          name="relay_id"
           id="relay"
           placeholder="Select a relay"
-          show-clear
+          clearable
+          fluid
         >
           <template #footer>
             <div v-if="!relayOptions.length" class="select-footer">
-              <d-button variant="text" as-child v-slot="slotProps" size="small">
-                <RouterLink
-                  :to="{
-                    name: 'organization-relays',
-                    params: { id: orbit.organization_id },
-                  }"
-                  :class="slotProps.class"
-                >
+              <RouterLink
+                v-slot="{ href, navigate }"
+                :to="{ name: 'organization-relays', params: { id: orbit.organization_id } }"
+                custom
+              >
+                <LuiButton :href="href" variant="text" size="small" @click="navigate">
                   <Plus :size="14" />
                   <span>Add a relay</span>
-                </RouterLink>
-              </d-button>
+                </LuiButton>
+              </RouterLink>
             </div>
           </template>
-        </Select>
-      </div>
-    </Form>
+        </LuiSelect>
+      </LuiField>
+    </form>
   </UiDialogRight>
 </template>
 
@@ -72,27 +55,24 @@ import {
   type UpdateOrbitPayload,
 } from '@/lib/api/api.interfaces'
 import { computed, ref, watch } from 'vue'
-import { InputText, Select, useToast, useConfirm } from 'primevue'
+import { LuiButton, LuiField, LuiInput, LuiSelect, useToast, useConfirm } from '@luml/lui'
 import { Orbit, Plus } from '@lucide/vue'
-import { Form, type FormSubmitEvent } from '@primevue/forms'
+import { useForm } from 'vee-validate'
 import { z } from 'zod'
-import { zodResolver } from '@primevue/forms/resolvers/zod'
 import { useBucketsStore } from '@/stores/buckets'
 import { useRelaysStore } from '@/stores/relays'
 import { getRelayOptions } from '../relay-options'
 import { useOrbitsStore } from '@/stores/orbits'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
-import { deleteOrbitConfirmOptions } from '@/lib/primevue/data/confirm'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
+import { deleteOrbitConfirmOptions } from '@/constants/confirm'
 import type { FooterActions, FooterButton } from '@/components/ui/dialogs/UiDialogRight.vue'
 import UiDialogRight from '@/components/ui/dialogs/UiDialogRight.vue'
 
-const resolver = zodResolver(
-  z.object({
-    name: z.string().min(1).max(100),
-    bucket_secret_id: z.string(),
-    relay_id: z.string().nullable(),
-  }),
-)
+const schema = z.object({
+  name: z.string().min(1).max(100),
+  bucket_secret_id: z.string(),
+  relay_id: z.string().nullable(),
+})
 
 type Props = {
   orbit: OrbitType
@@ -114,6 +94,14 @@ const initialValues = computed(() => ({
   relay_id: props.orbit.relay_id ?? null,
 }))
 
+const { handleSubmit, resetForm, isSubmitting } = useForm({
+  validationSchema: schema,
+  initialValues: initialValues.value,
+})
+
+const bucketOptions = computed(() =>
+  bucketsStore.buckets.map((bucket) => ({ label: bucket.bucket_name, value: bucket.id })),
+)
 const relayOptions = computed(() => getRelayOptions(relaysStore.relays, props.orbit.relay_id))
 
 const leftButton = computed<FooterButton | undefined>(() => {
@@ -145,19 +133,11 @@ const footerActions = computed<FooterActions>(() => {
   }
 })
 
-const loading = ref(false)
+const deleting = ref(false)
+const loading = computed(() => deleting.value || isSubmitting.value)
 
-type FormValues = {
-  name: string
-  bucket_secret_id: string
-  relay_id: string | null
-}
-
-async function saveChanges({ valid, values }: FormSubmitEvent) {
-  if (!valid) return
-  const formValues = values as FormValues
+const saveChanges = handleSubmit(async (formValues) => {
   try {
-    loading.value = true
     const payload: UpdateOrbitPayload = {
       id: props.orbit.id,
       name: formValues.name,
@@ -169,32 +149,31 @@ async function saveChanges({ valid, values }: FormSubmitEvent) {
     visible.value = false
   } catch {
     toast.add(simpleErrorToast('Failed to update orbit'))
-  } finally {
-    loading.value = false
   }
-}
+})
 
-function onDeleteClick() {
+function onDeleteClick(): void {
   confirm.require(deleteOrbitConfirmOptions(deleteOrbit))
 }
 
-async function deleteOrbit() {
+async function deleteOrbit(): Promise<void> {
   try {
-    loading.value = true
+    deleting.value = true
     await orbitsStore.deleteOrbit(props.orbit.organization_id, props.orbit.id)
     toast.add(simpleSuccessToast('Orbit successfully deleted'))
     visible.value = false
   } catch {
     toast.add(simpleErrorToast('Failed to delete orbit'))
   } finally {
-    loading.value = false
+    deleting.value = false
   }
 }
 
 watch(
-  visible,
-  (val) => {
-    if (!val) return
+  [visible, initialValues],
+  ([open, values]) => {
+    if (!open) return
+    resetForm({ values })
     bucketsStore.getBuckets(props.orbit.organization_id)
     relaysStore.getRelays(props.orbit.organization_id)
   },

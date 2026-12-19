@@ -1,25 +1,6 @@
 import type { Experiment } from '@/store/experiments/experiments.interface'
 import { Check, CircleX, Timer } from '@lucide/vue'
 
-export const BREADCRUMBS_PT = {
-  root: {
-    style: 'padding-left: 0',
-  },
-}
-
-export const AUTOCOMPLETE_PT = {
-  optionGroup: 'font-normal!',
-}
-
-export const SEARCH_ICON_TOOLTIP_PT = {
-  root: '!max-w-[302px]',
-  text: 'w-[284px] text-sm',
-}
-
-export const AUTOCOMPLETE_VIRTUAL_SCROLLER_OPTIONS = {
-  itemSize: 32,
-}
-
 export const CONSTANTS_COLUMNS: string[] = [
   'Experiment name',
   'Creation time',

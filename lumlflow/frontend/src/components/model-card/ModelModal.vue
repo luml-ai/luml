@@ -1,15 +1,15 @@
 <template>
-  <Dialog
+  <LuiDialog
     :visible="modelCardStore.dialogVisible"
-    modal
     dismissable-mask
-    :draggable="false"
-    :pt="DIALOG_PT"
-    :header="dialogHeader"
+    class="w-[calc(100vw-32px)]! max-w-[938px]! rounded-lg!"
     :style="{ height: 'calc(100vh - 115px)' }"
     @update:visible="onVisibleChange"
   >
-    <Skeleton v-if="modelCardStore.modelCardLoading" class="min-h-full" />
+    <template #header
+      ><span class="uppercase">{{ dialogHeader }}</span></template
+    >
+    <LuiSkeleton v-if="modelCardStore.modelCardLoading" class="min-h-full" />
     <div
       v-else-if="!modelCardStore.modelCardHtmlUrl"
       class="flex items-center justify-center min-h-full text-muted-color"
@@ -32,13 +32,12 @@
         @update:model-value="(value) => zoomChange(Number(value))"
       />
     </div>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Dialog, Skeleton } from 'primevue'
-import { DIALOG_PT } from './model-card.const'
+import { LuiDialog, LuiSkeleton } from '@luml/lui'
 import { useModelCardStore } from '@/store/model-card'
 import UiZoom from '@/components/ui/UiZoom.vue'
 

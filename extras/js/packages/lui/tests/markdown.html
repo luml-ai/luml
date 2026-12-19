@@ -1,0 +1,10 @@
+<!doctype html>
+<div id="app" style="width: 320px"></div>
+<script type="module">
+  import '@luml/design-tokens/index.css'
+  import { createApp, h } from 'vue'
+  import MarkdownValue from '../src/MarkdownValue.vue'
+
+  const text = '| Model | Score |\n| --- | --- |\n| A | 0.8 |\n| B | 0.9 |\n\n~~~\nscore = 0.9\n~~~'
+  createApp(() => h(MarkdownValue, { source: new URLSearchParams(location.search).get('source') ?? text })).mount('#app')
+</script>

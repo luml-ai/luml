@@ -1,53 +1,52 @@
 <template>
-  <Button variant="text" severity="secondary" v-tooltip="'Link to track'" @click="visible = true">
+  <LuiButton
+    variant="text"
+    severity="secondary"
+    v-tooltip="'Link to track'"
+    @click="visible = true"
+  >
     <template #icon>
       <TrainTrack :size="14" />
     </template>
-  </Button>
+  </LuiButton>
   <UiDialogRight
     v-model:visible="visible"
     :icon="TrainTrack"
     title="LINK ARTIFACT TO TRACK"
     :footer-actions="footerActions"
   >
-    <Form
-      ref="formRef"
-      id="link-artifact-to-track-form"
-      :initialValues
-      :resolver
-      class="form"
-      @submit="onSubmit"
-    >
-      <TracksSelect
-        name="track_id"
-        :disabled="false"
-        :organization-id="organizationId"
-        :orbit-id="orbitId"
-        required
-        :types="[props.artifactType]"
-        :hidden-tracks="props.existingTracks.map((track) => track.id)"
-      />
-      <StageSelect :options="tracksStore.trackStages" />
+    <form id="link-artifact-to-track-form" class="form" novalidate @submit="onSubmit">
+      <LuiField name="track_id" v-slot="{ field }">
+        <TracksSelect
+          v-bind="field"
+          :disabled="false"
+          :organization-id="organizationId"
+          :orbit-id="orbitId"
+          required
+          :types="[props.artifactType]"
+          :hidden-tracks="props.existingTracks.map((track) => track.id)"
+        />
+      </LuiField>
+      <StageSelect :options="tracksStore.trackStages" show-clear />
       <StageWarning
         v-if="artifactWithSelectedStage"
         :artifact="artifactWithSelectedStage"
         :allow-reassignment="false"
       />
-    </Form>
+    </form>
   </UiDialogRight>
 </template>
 
 <script setup lang="ts">
 import type { ArtifactTrack, ArtifactTypeEnum } from '@/lib/api/artifacts/interfaces'
 import type { TrackEntry, TrackEntryCreateIn } from '@/lib/api/orbit-tracks/interfaces'
-import { Form, type FormInstance, type FormSubmitEvent } from '@primevue/forms'
+import { useForm } from 'vee-validate'
 import { computed, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
-import { Button, useToast } from 'primevue'
-import { zodResolver } from '@primevue/forms/resolvers/zod'
+import { LuiButton, LuiField, useToast } from '@luml/lui'
 import { TrainTrack } from '@lucide/vue'
 import { useRoute } from 'vue-router'
 import { useTracksStore } from '@/stores/tracks'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import { useArtifactLinksStore } from '@/stores/artifact-links/artifact-links'
 import z from 'zod'
@@ -94,8 +93,6 @@ const footerActions = computed<FooterActions>(() => {
   }
 })
 
-const formRef = ref<FormInstance>()
-
 const visible = ref(false)
 
 const saveLoading = ref(false)
@@ -105,22 +102,17 @@ const stagesLoading = ref(false)
 const artifactWithSelectedStage = ref<TrackEntry | null>(null)
 let stageRequest = 0
 
-const initialValues = computed(() => {
-  return {
-    track_id: '',
-    stage_id: '',
-  }
+const schema = z.object({
+  track_id: z.string().min(1).max(100),
+  stage_id: z.string().min(1).max(100).optional(),
 })
 
-const resolver = zodResolver(
-  z.object({
-    track_id: z.string().min(1).max(100),
-    stage_id: z.string().min(1).max(100).optional(),
-  }),
-)
-
+const { values, handleSubmit, resetForm, setFieldValue } = useForm({
+  validationSchema: schema,
+  initialValues: { track_id: '', stage_id: undefined },
+})
 const submitDisabled = computed(() => {
-  return !formRef.value?.valid || !!artifactWithSelectedStage.value
+  return !values.track_id || !!artifactWithSelectedStage.value
 })
 
 async function getTrackStages(trackId: string) {
@@ -134,8 +126,8 @@ async function getTrackStages(trackId: string) {
   }
 }
 
-async function onSubmit({ valid, values }: FormSubmitEvent) {
-  if (!valid) return
+const onSubmit = handleSubmit(async (values) => {
+  if (submitDisabled.value) return
 
   try {
     saveLoading.value = true
@@ -155,7 +147,7 @@ async function onSubmit({ valid, values }: FormSubmitEvent) {
   } finally {
     saveLoading.value = false
   }
-}
+})
 
 async function getArtifactWithSelectedStage(trackId: string, stageId: string) {
   const request = ++stageRequest
@@ -169,10 +161,10 @@ async function getArtifactWithSelectedStage(trackId: string, stageId: string) {
 }
 
 watch(
-  () => formRef.value?.states.track_id.value,
+  () => values.track_id,
   (value) => {
     if (value) {
-      formRef.value?.setFieldValue('stage_id', undefined)
+      setFieldValue('stage_id', undefined)
       getTrackStages(value)
     } else {
       tracksStore.resetTrackStages()
@@ -182,14 +174,14 @@ watch(
 
 watch(visible, (value) => {
   if (value) {
-    formRef.value?.reset()
+    resetForm()
   }
 })
 
 watchEffect(() => {
   stageRequest++
-  const trackId = formRef.value?.getFieldState('track_id')?.value
-  const stageId = formRef.value?.getFieldState('stage_id')?.value
+  const trackId = values.track_id
+  const stageId = values.stage_id
   if (!trackId || !stageId) {
     artifactWithSelectedStage.value = null
     return
@@ -204,28 +196,9 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.dialog-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.footer-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 12px;
-}
 .form {
   display: flex;
   flex-direction: column;
   gap: 20px;
-}
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.label {
-  font-weight: 500;
-  align-self: flex-start;
 }
 </style>

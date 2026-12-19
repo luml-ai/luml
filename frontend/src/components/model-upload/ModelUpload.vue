@@ -1,79 +1,56 @@
 <template>
-  <Dialog
-    v-model:visible="visible"
-    header="upload model to registry"
-    modal
-    :draggable="false"
-    :pt="dialogPt"
-  >
-    <Form
-      v-if="visible"
-      :initial-values="formData"
-      :resolver="modelUploadResolver"
-      @submit="onSubmit"
+  <LuiDialog v-model:visible="visible" style="width: 500px; --p-dialog-header-padding: 28px">
+    <template #header
+      ><span style="text-transform: uppercase">upload model to registry</span></template
     >
+    <form novalidate @submit="onSubmit">
       <div class="inputs">
-        <div class="field">
+        <LuiField v-slot="{ field }" name="orbit" class="field">
           <label for="orbit" class="label required">Orbit</label>
-          <Select
-            v-model="formData.orbit"
-            input-id="orbit"
-            name="orbit"
+          <LuiSelect
+            v-bind="field"
+            id="orbit"
             placeholder="Select orbit"
             fluid
-            :options="orbitsStore.orbitsList"
-            option-label="name"
-            option-value="id"
+            :options="orbitsStore.orbitsList.map(({ id, name }) => ({ value: id, label: name }))"
           />
-        </div>
-        <ArtifactUploadCollectionSelect
-          v-model="formData.collection"
-          :organization-id="organizationId"
-          :orbit-id="formData.orbit"
-        />
-        <div class="field">
+        </LuiField>
+        <LuiField name="collection" v-slot="{ field }"
+          ><ArtifactUploadCollectionSelect
+            v-bind="field"
+            :organization-id="organizationId"
+            :orbit-id="formData.orbit"
+        /></LuiField>
+        <LuiField v-slot="{ field }" name="name" class="field">
           <label for="name" class="label required">Name</label>
-          <InputText
-            v-model="formData.name"
-            id="name"
-            name="name"
-            placeholder="Name your artifact"
-            fluid
-          />
-        </div>
-        <div class="field">
+          <LuiInput v-bind="field" id="name" placeholder="Name your artifact" fluid />
+        </LuiField>
+        <LuiField v-slot="{ field }" name="description" class="field">
           <label for="description" class="label">Description</label>
-          <Textarea
-            v-model="formData.description"
-            name="description"
+          <LuiTextarea
+            v-bind="field"
             id="description"
             placeholder="Describe your artifact"
             style="height: 72px; resize: none"
-          ></Textarea>
-        </div>
-        <div class="field">
+          />
+        </LuiField>
+        <LuiField v-slot="{ field }" name="tags" class="field">
           <label for="tags" class="label">Tags</label>
-          <AutoComplete
-            v-model="formData.tags"
+          <LuiTagsInput
+            v-bind="field"
             id="tags"
-            name="tags"
             placeholder="Type to add tags"
-            fluid
-            multiple
-            :suggestions="autocompleteItems"
-            @complete="searchTags"
-          ></AutoComplete>
-        </div>
+            suggest-on-input
+            searchable
+            :items="tags"
+          />
+        </LuiField>
       </div>
       <div v-if="loading" class="upload-section">
         <p class="upload-description">Model uploading</p>
-        <ProgressBar
-          :value="progress ?? undefined"
-          :mode="progress === null ? 'indeterminate' : 'determinate'"
-          aria-label="Model upload progress"
-        />
+        <LuiProgressBar :value="progress" aria-label="Model upload progress" />
       </div>
-      <Button
+      <LuiButton
         v-if="loading"
         type="button"
         fluid
@@ -82,34 +59,34 @@
         @click="visible = false"
       >
         Cancel
-      </Button>
-      <Button v-else type="submit" fluid rounded>Upload</Button>
-    </Form>
-  </Dialog>
+      </LuiButton>
+      <LuiButton v-else type="submit" fluid rounded>Upload</LuiButton>
+    </form>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
 import { getErrorMessage } from '@/helpers/helpers'
-import type { AutoCompleteCompleteEvent, DialogPassThroughOptions } from 'primevue'
 import type { Tasks } from '@/lib/data-processing/interfaces'
 import { computed, onBeforeMount, onBeforeUnmount, ref, watch } from 'vue'
-import { Form, type FormSubmitEvent } from '@primevue/forms'
+import { useForm } from 'vee-validate'
 import {
-  Button,
-  Select,
-  Dialog,
-  InputText,
-  Textarea,
-  AutoComplete,
-  ProgressBar,
+  LuiButton,
+  LuiSelect,
+  LuiDialog,
+  LuiInput,
+  LuiField,
+  LuiTextarea,
+  LuiTagsInput,
+  LuiProgressBar,
   useToast,
-} from 'primevue'
+} from '@luml/lui'
 import { useOrbitsStore } from '@/stores/orbits'
 import { useOrganizationStore } from '@/stores/organization'
 import { useArtifactsTags } from '@/hooks/useArtifactsTags'
 import { useArtifactUpload } from '@/hooks/useArtifactUpload'
 import { modelUploadResolver } from '@/utils/forms/resolvers'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import { ArtifactTypeEnum } from '@/lib/api/artifacts/interfaces'
 import ArtifactUploadCollectionSelect from './ModelUploadCollectionSelect.vue'
 
@@ -129,23 +106,11 @@ interface FormData {
   tags: string[]
 }
 
-const dialogPt: DialogPassThroughOptions = {
-  root: {
-    style: 'max-width: 500px; width: 100%;',
-  },
-  header: {
-    style: 'padding: 28px; text-transform: uppercase; font-size: 20px;',
-  },
-  content: {
-    style: 'padding: 0 28px 28px;',
-  },
-}
-
 const visible = defineModel<boolean>('visible')
 const organizationStore = useOrganizationStore()
 const orbitsStore = useOrbitsStore()
 const toast = useToast()
-const { getTagsByQuery, loadTags } = useArtifactsTags()
+const { tags, loadTags } = useArtifactsTags()
 const { upload, progress } = useArtifactUpload()
 let uploadController: AbortController | null = null
 
@@ -157,8 +122,15 @@ const makeInitialFormData = (): FormData => ({
   description: '',
   tags: [],
 })
-const formData = ref<FormData>(makeInitialFormData())
-const autocompleteItems = ref<string[]>([])
+const {
+  values: formData,
+  handleSubmit,
+  resetForm,
+} = useForm<FormData>({
+  keepValuesOnUnmount: true,
+  validationSchema: modelUploadResolver,
+  initialValues: makeInitialFormData(),
+})
 
 const organizationId = computed(() => {
   if (!organizationStore.currentOrganization?.id) throw new Error('Current organization not found')
@@ -169,34 +141,33 @@ async function getOrbitsList() {
   await orbitsStore.loadOrbitsList(organizationId.value)
 }
 
-function searchTags(event: AutoCompleteCompleteEvent) {
-  autocompleteItems.value = getTagsByQuery(event.query)
-}
-
-async function onCollectionChange(collectionId: string | null) {
-  if (collectionId) {
-    if (!formData.value.orbit) throw new Error('Orbit was not found')
-    await loadTags(organizationId.value, formData.value.orbit, collectionId)
+async function onCollectionChange(collectionId: string | null): Promise<void> {
+  tags.value = []
+  if (!collectionId || !formData.orbit) return
+  try {
+    await loadTags(organizationId.value, formData.orbit, collectionId)
+  } catch (error) {
+    toast.add(simpleErrorToast(getErrorMessage(error, 'Failed to load tags')))
   }
 }
 
 function getRequestInfo() {
-  if (!formData.value.orbit) throw new Error('Orbit was not found')
-  if (!formData.value.collection) throw new Error('Collection not found')
+  if (!formData.orbit) throw new Error('Orbit was not found')
+  if (!formData.collection) throw new Error('Collection not found')
 
   return {
     organizationId: organizationId.value,
-    orbitId: formData.value.orbit,
-    collectionId: formData.value.collection,
+    orbitId: formData.orbit,
+    collectionId: formData.collection,
   }
 }
 
-async function onSubmit({ valid }: FormSubmitEvent) {
-  if (!valid || loading.value) return
+const onSubmit = handleSubmit(async () => {
+  if (loading.value) return
 
   const controller = new AbortController()
   uploadController = controller
-  const name = formData.value.name
+  const name = formData.name
 
   try {
     loading.value = true
@@ -206,10 +177,10 @@ async function onSubmit({ valid }: FormSubmitEvent) {
     const ids = getRequestInfo()
     await upload(
       file,
-      formData.value.name,
+      formData.name,
       ArtifactTypeEnum.model,
-      formData.value.description,
-      [...formData.value.tags],
+      formData.description,
+      [...formData.tags],
       ids,
       controller.signal,
     )
@@ -224,15 +195,14 @@ async function onSubmit({ valid }: FormSubmitEvent) {
       uploadController = null
     }
   }
-}
+})
 
 function reset() {
   uploadController?.abort()
   uploadController = null
   loading.value = false
   progress.value = null
-  formData.value = makeInitialFormData()
-  autocompleteItems.value = []
+  resetForm()
 }
 
 onBeforeMount(async () => {
@@ -249,7 +219,7 @@ watch(
   { flush: 'sync' },
 )
 
-watch(() => formData.value.collection, onCollectionChange)
+watch(() => formData.collection, onCollectionChange)
 </script>
 
 <style scoped>

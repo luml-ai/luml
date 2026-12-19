@@ -1,8 +1,6 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import PrimeVue from 'primevue/config'
-import ConfirmationService from 'primevue/confirmationservice'
-import ConfirmDialog from 'primevue/confirmdialog'
+import { LuiConfirmDialog, LuiServices } from '@luml/lui'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent } from 'vue'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
@@ -41,7 +39,7 @@ vi.mock('@/stores/orbits', () => ({
     getCurrentOrbitPermissions: { track: [PermissionEnum.delete], artifact: [] },
   }),
 }))
-vi.mock('primevue', async (importOriginal) => ({
+vi.mock('@luml/lui', async (importOriginal) => ({
   ...((await importOriginal()) as Record<string, unknown>),
   useToast: () => ({ add: mocks.toastAdd }),
 }))
@@ -104,13 +102,13 @@ function mountDeletion(
   ])
   const wrapper = mount(
     defineComponent({
-      components: { Deletion: component, ConfirmDialog },
-      template: '<Deletion /><ConfirmDialog />',
+      components: { Deletion: component, LuiConfirmDialog },
+      template: '<Deletion /><LuiConfirmDialog />',
     }),
     {
       attachTo: document.body,
       global: {
-        plugins: [pinia, [PrimeVue, { unstyled: true }], ConfirmationService],
+        plugins: [pinia, LuiServices],
         directives: { tooltip: {} },
         stubs: {
           UiDialogRight: {

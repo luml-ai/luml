@@ -1,23 +1,23 @@
 <template>
   <div class="field">
     <label for="collection" class="label required">Collection</label>
-    <Select
+    <LuiSelect
+      v-bind="$attrs"
       v-model="modelValue"
-      input-id="collection"
+      id="collection"
       name="collection"
       :placeholder="orbitId ? 'Select collection' : 'Select orbit first'"
       :disabled="!orbitId"
       fluid
-      filter
-      :options="collectionsList"
-      option-label="name"
-      option-value="id"
-      :virtualScrollerOptions="virtualScrollerOptions"
-      @filter="onFilter"
+      searchable
+      :options="options"
+      :item-size="options.length >= 10 ? 38 : undefined"
+      @load-more="onLazyLoad({ first: 0, last: options.length })"
+      @search="onFilter"
     >
       <template #footer>
         <div class="select-footer">
-          <Button
+          <LuiButton
             label="Create new collection"
             variant="text"
             @click="collectionCreatorVisible = true"
@@ -25,10 +25,10 @@
             <template #icon>
               <Plus :size="14" />
             </template>
-          </Button>
+          </LuiButton>
         </div>
       </template>
-    </Select>
+    </LuiSelect>
   </div>
   <CollectionCreator
     v-if="organizationId && orbitId"
@@ -39,15 +39,17 @@
 </template>
 
 <script setup lang="ts">
-import { Select, Button, useToast, type SelectFilterEvent } from 'primevue'
+import { LuiSelect, LuiButton, useToast } from '@luml/lui'
 import { useCollectionsList } from '@/hooks/useCollectionsList'
 import { getErrorMessage } from '@/helpers/helpers'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 import { watch, ref, computed } from 'vue'
 import { useDebounceFn } from '@vueuse/core'
 import { Plus } from '@lucide/vue'
 import { OrbitCollectionTypeEnum } from '@/lib/api/orbit-collections/interfaces'
 import CollectionCreator from '../orbits/tabs/registry/CollectionCreator.vue'
+
+defineOptions({ inheritAttrs: false })
 
 type Props = {
   organizationId: string
@@ -66,10 +68,9 @@ const { setRequestInfo, getInitialPage, collectionsList, reset, onLazyLoad, setS
 
 const collectionCreatorVisible = ref(false)
 
-const virtualScrollerOptions = computed(() => {
-  if (collectionsList.value.length < 10) return undefined
-  return { lazy: true, onLazyLoad: onLazyLoad, itemSize: 38 }
-})
+const options = computed(() =>
+  collectionsList.value.map((collection) => ({ label: collection.name, value: collection.id })),
+)
 
 async function onRequestInfoChange() {
   try {
@@ -87,8 +88,8 @@ async function onRequestInfoChange() {
 
 const debouncedOnRequestInfoChange = useDebounceFn(onRequestInfoChange, 500)
 
-function onFilter(event: SelectFilterEvent) {
-  setSearchQuery(event.value)
+function onFilter(query: string) {
+  setSearchQuery(query)
   debouncedOnRequestInfoChange()
 }
 

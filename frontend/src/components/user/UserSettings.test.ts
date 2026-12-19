@@ -1,23 +1,12 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { mount } from '@vue/test-utils'
 import { createPinia, defineStore } from 'pinia'
 import { computed } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import PrimeVue from 'primevue/config'
-import { Form } from '@primevue/forms'
-import Button from 'primevue/button'
-import FloatLabel from 'primevue/floatlabel'
-import IconField from 'primevue/iconfield'
-import InputIcon from 'primevue/inputicon'
-import InputText from 'primevue/inputtext'
-import Message from 'primevue/message'
+import { LuiServices } from '@luml/lui'
 import UserSettings from './UserSettings.vue'
 
 const state = vi.hoisted(() => ({ sso: false, updateUser: vi.fn() }))
 vi.mock('@/stores/user', () => ({ useUserStore: () => useTestUser() }))
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
-vi.mock('@/hooks/useInputIcon', () => ({
-  useInputIcon: () => ({ getCurrentInputIcon: () => null, onIconClick: vi.fn() }),
-}))
 const useTestUser = defineStore('settings-test', () => ({
   getUserFullName: computed(() => 'Original Name'),
   getUserEmail: computed(() => 'old@example.com'),
@@ -29,17 +18,8 @@ const useTestUser = defineStore('settings-test', () => ({
 function mountSettings() {
   return mount(UserSettings, {
     global: {
-      plugins: [createPinia(), PrimeVue],
-      components: {
-        DForm: Form,
-        DButton: Button,
-        DFloatLabel: FloatLabel,
-        DIconField: IconField,
-        DInputIcon: InputIcon,
-        DInputText: InputText,
-        DMessage: Message,
-      },
-      stubs: { DAvatar: true, DeleteAccountModal: true },
+      plugins: [createPinia(), LuiServices],
+      stubs: { DeleteAccountModal: true },
     },
   })
 }
@@ -50,11 +30,12 @@ describe('profile email', () => {
     wrapper?.unmount()
     state.updateUser.mockReset()
     state.sso = false
+    vi.useRealTimers()
   })
 
   it.each([
-    ['Change email', '#email', 'showChangeEmail'],
-    ['Change password', '#password', 'showChangePassword'],
+    ['Change email', 'input[name=email]', 'showChangeEmail'],
+    ['Change password', 'input[name=password]', 'showChangePassword'],
   ] as const)(
     'opens %s from the pencil in a read-only field without submitting the profile',
     async (label, field, event) => {
@@ -70,17 +51,42 @@ describe('profile email', () => {
 
   it('shows the password masked, never as a password input', () => {
     wrapper = mountSettings()
-    const password = wrapper.get<HTMLInputElement>('#password')
+    const password = wrapper.get<HTMLInputElement>('input[name=password]')
     expect(password.attributes('type')).not.toBe('password')
     expect(password.element.value).toBe('••••••••')
   })
 
+  it('clears the name and shows its validation error on blur', async () => {
+    vi.useFakeTimers()
+    wrapper = mountSettings()
+    const input = wrapper.get<HTMLInputElement>('input[name=username]')
+    await input.trigger('focus')
+    await wrapper.get('button[aria-label="Clear name"]').trigger('click')
+    expect(input.element.value).toBe('')
+    await vi.runAllTimersAsync()
+    expect(wrapper.find('[role=alert]').exists()).toBe(false)
+    await input.trigger('blur')
+    await vi.runAllTimersAsync()
+    expect(wrapper.get('[role=alert]').text()).toBe('Name must be more 3 characters')
+    expect(state.updateUser).not.toHaveBeenCalled()
+  })
+
+  it('closes without submitting an unchanged profile', async () => {
+    vi.useFakeTimers()
+    wrapper = mountSettings()
+    await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
+    expect(wrapper.emitted('close')).toHaveLength(1)
+    expect(state.updateUser).not.toHaveBeenCalled()
+  })
+
   it('submits only the changed full name', async () => {
+    vi.useFakeTimers()
     state.updateUser.mockResolvedValueOnce({ detail: 'Updated' })
     wrapper = mountSettings()
     await wrapper.get('input[name="username"]').setValue('Updated Name')
     await wrapper.get('form').trigger('submit')
-    await flushPromises()
+    await vi.runAllTimersAsync()
     expect(state.updateUser).toHaveBeenCalledExactlyOnceWith({ full_name: 'Updated Name' })
   })
 
@@ -90,7 +96,7 @@ describe('profile email', () => {
     expect(wrapper.text()).toContain('Email is managed by your sign-in provider.')
     expect(wrapper.find('button[aria-label="Change email"]').exists()).toBe(false)
     expect(wrapper.find('button[aria-label="Change password"]').exists()).toBe(false)
-    expect(wrapper.find('#password').exists()).toBe(false)
-    expect(wrapper.get('#email').attributes('readonly')).toBeDefined()
+    expect(wrapper.find('input[name=password]').exists()).toBe(false)
+    expect(wrapper.get('input[name=email]').attributes('readonly')).toBeDefined()
   })
 })

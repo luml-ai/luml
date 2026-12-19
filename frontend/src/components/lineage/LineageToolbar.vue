@@ -8,8 +8,8 @@
         @zoom-change="zoomTo"
       />
       <UiPointerSelect v-model="cursorMode" />
-      <Divider layout="vertical" class="divider" />
-      <Button
+      <span aria-hidden="true" class="divider" />
+      <LuiButton
         v-tooltip.top="'Link an artifact'"
         class="small-button"
         variant="text"
@@ -20,34 +20,14 @@
         <template #icon>
           <CirclePlus :size="14" />
         </template>
-      </Button>
+      </LuiButton>
     </div>
-    <!--<OnClickOutside
-      v-if="isMenuOpen"
-      :options="{ ignore: [toggleMenuButton] }"
-      class="menu"
-      @trigger="onMenuOutsideClick"
-    >
-      <button class="menu-item" @click.stop="addNode(NodeTypeEnum.gate)">
-        <component
-          :is="PROMPT_NODES_ICONS.gate"
-          :size="14"
-          color="var(--p-badge-success-background)"
-        />
-        <span>Gate</span>
-      </button>
-      <Divider :style="{ margin: '2px 0' }" />
-      <button class="menu-item" @click.stop="addNode(NodeTypeEnum.processor)">
-        <component :is="PROMPT_NODES_ICONS.cpu" :size="14" color="var(--p-badge-warn-background)" />
-        <span>Processor</span>
-      </button>
-    </OnClickOutside>-->
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Button, Divider } from 'primevue'
+import { LuiButton } from '@luml/lui'
 import { CirclePlus } from '@lucide/vue'
 import { useVueFlow } from '@vue-flow/core'
 import UiZoom from '../ui/UiZoom.vue'
@@ -96,6 +76,8 @@ watch(
   gap: 8px;
 }
 .divider {
+  align-self: stretch;
+  border-left: 1px solid var(--p-divider-border-color);
   margin: 0 4px;
 }
 .small-button {

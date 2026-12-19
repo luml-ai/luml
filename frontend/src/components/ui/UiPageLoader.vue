@@ -5,13 +5,13 @@
       height: `calc(100vh - ${headerSizes.height}px)`,
     }"
   >
-    <ProgressSpinner></ProgressSpinner>
+    <LuiProgressSpinner></LuiProgressSpinner>
   </div>
 </template>
 
 <script setup lang="ts">
+import { LuiProgressSpinner } from '@luml/lui'
 import { useLayout } from '@/hooks/useLayout'
-import { ProgressSpinner } from 'primevue'
 
 const { headerSizes } = useLayout()
 </script>

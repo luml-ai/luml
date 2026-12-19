@@ -1,5 +1,4 @@
-import { shallowMount, flushPromises } from '@vue/test-utils'
-import { Form } from '@primevue/forms'
+import { mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
 import OrganizationCreator from './OrganizationCreator.vue'
 import OrganizationInfo from './OrganizationInfo.vue'
@@ -10,24 +9,37 @@ const store = vi.hoisted(() => ({
   updateOrganization: vi.fn(),
 }))
 vi.mock('@/stores/organization', () => ({ useOrganizationStore: () => store }))
-vi.mock('primevue', async (original) => ({
-  ...(await original<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (original) => ({
+  ...(await original<typeof import('@luml/lui')>()),
   useToast: () => ({ add: vi.fn() }),
 }))
 
 it.each([OrganizationCreator, OrganizationInfo])(
   'does not overwrite organization logos when saving names',
   async (component) => {
-    const wrapper = shallowMount(component, { global: { renderStubDefaultSlot: true } })
-    wrapper.getComponent(Form).vm.$emit('submit', { valid: true, values: { name: 'Renamed' } })
-    await flushPromises()
-    if (component === OrganizationCreator)
-      expect(store.createOrganization).toHaveBeenCalledExactlyOnceWith({ name: 'Renamed' })
-    else
-      expect(store.updateOrganization).toHaveBeenCalledExactlyOnceWith('org', {
-        name: 'Renamed',
-        logo: 'https://example.com/logo.png',
-      })
+    const wrapper = mount(component, {
+      global: { stubs: { UiDialogRight: { template: '<div><slot /></div>' }, UiId: true } },
+    })
+    if (component === OrganizationInfo) {
+      await wrapper.get('.edit-button').trigger('click')
+      expect(wrapper.get<HTMLInputElement>('input').element.value).toBe('Original')
+    }
+    await wrapper.get('input').setValue('ab')
+    await wrapper.get('form').trigger('submit')
+    await vi.waitFor(() => expect(wrapper.get('input').attributes('aria-invalid')).toBe('true'))
+    expect(store.createOrganization).not.toHaveBeenCalled()
+    expect(store.updateOrganization).not.toHaveBeenCalled()
+    await wrapper.get('input').setValue('Renamed')
+    await wrapper.get('form').trigger('submit')
+    await vi.waitFor(() => {
+      if (component === OrganizationCreator)
+        expect(store.createOrganization).toHaveBeenCalledExactlyOnceWith({ name: 'Renamed' })
+      else
+        expect(store.updateOrganization).toHaveBeenCalledExactlyOnceWith('org', {
+          name: 'Renamed',
+          logo: 'https://example.com/logo.png',
+        })
+    })
     wrapper.unmount()
   },
 )

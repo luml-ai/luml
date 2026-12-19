@@ -5,7 +5,7 @@
         <h3 class="title">{{ title }}</h3>
         <span v-if="subtitle" class="subtitle">{{ subtitle }}</span>
       </div>
-      <Button
+      <LuiButton
         class="maximize-button"
         variant="text"
         severity="secondary"
@@ -15,48 +15,39 @@
         <template #icon>
           <Maximize2 :size="14" />
         </template>
-      </Button>
+      </LuiButton>
     </div>
     <div class="content">
       <slot :scaled="false" />
     </div>
-    <Dialog
+    <LuiDialog
       v-model:visible="isScaled"
-      modal
-      block-scroll
+      class="monitoring-dialog"
+      flush
       dismissable-mask
-      :close-on-escape="false"
-      :draggable="false"
-      :style="dialogStyle"
       :aria-labelledby="title ? titleId : undefined"
       :aria-label="title ? undefined : 'Expanded chart'"
-      :pt="{ mask: { class: maskClass, style: { '--px-mask-background': 'transparent' } } }"
-      @after-hide="restoreScrollLock"
     >
       <template #header>
         <div v-if="title" class="header-text">
-          <h3 :id="titleId" class="title">{{ title }}</h3>
+          <span :id="titleId" class="title">{{ title }}</span>
           <span v-if="subtitle" class="subtitle">{{ subtitle }}</span>
         </div>
       </template>
-      <template #closeicon>
+      <template #close-icon>
         <Minimize2 :size="14" />
       </template>
-      <div class="dialog-content">
+      <div class="monitoring-dialog-content dialog-content">
         <slot :scaled="true" />
       </div>
-    </Dialog>
+    </LuiDialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { useId } from 'vue'
 import { Maximize2, Minimize2 } from '@lucide/vue'
-import Button from 'primevue/button'
-import Dialog from 'primevue/dialog'
-import { useNestedDialog } from '@/composables/useNestedDialog'
-
-const DIALOG_GAP = 15
+import { LuiButton, LuiDialog } from '@luml/lui'
 
 interface Props {
   title?: string
@@ -77,15 +68,6 @@ defineSlots<Slots>()
 const isScaled = defineModel<boolean>('scaled', { default: false })
 
 const titleId = useId()
-
-const { maskClass, restoreScrollLock } = useNestedDialog(isScaled)
-
-const dialogStyle = {
-  width: `calc(100vw - ${2 * DIALOG_GAP}px)`,
-  height: `calc(100vh - ${2 * DIALOG_GAP}px)`,
-  maxWidth: 'none',
-  maxHeight: 'none',
-}
 </script>
 
 <style scoped>
@@ -148,7 +130,7 @@ const dialogStyle = {
   top: 0;
   right: 0;
   width: 35px;
-  padding-block: 10px;
+  height: 42px;
 }
 
 .content {

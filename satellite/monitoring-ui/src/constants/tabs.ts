@@ -1,14 +1,14 @@
 import { TabKey, type TabItem } from '@/types/tabs'
 
 export const ML_TABS: TabItem[] = [
-  { key: TabKey.OVERVIEW, label: 'Overview' },
-  { key: TabKey.RUNTIME, label: 'Runtime' },
-  { key: TabKey.TRACES, label: 'Traces' },
-  { key: TabKey.DATA_QUALITY, label: 'Data quality' },
-  { key: TabKey.FEATURE_DRIFT, label: 'Feature drift' },
-  { key: TabKey.OUTPUT_DRIFT, label: 'Output drift' },
-  { key: TabKey.REFERENCE_PROFILE, label: 'Reference profile' },
-  { key: TabKey.ALERTS, label: 'Alerts' },
+  { value: TabKey.OVERVIEW, label: 'Overview' },
+  { value: TabKey.RUNTIME, label: 'Runtime' },
+  { value: TabKey.TRACES, label: 'Traces' },
+  { value: TabKey.DATA_QUALITY, label: 'Data quality' },
+  { value: TabKey.FEATURE_DRIFT, label: 'Feature drift' },
+  { value: TabKey.OUTPUT_DRIFT, label: 'Output drift' },
+  { value: TabKey.REFERENCE_PROFILE, label: 'Reference profile' },
+  { value: TabKey.ALERTS, label: 'Alerts' },
 ]
 
 export const LLM_TAB_KEYS: TabKey[] = [
@@ -18,4 +18,4 @@ export const LLM_TAB_KEYS: TabKey[] = [
   TabKey.ALERTS,
 ]
 
-export const LLM_TABS: TabItem[] = ML_TABS.filter((tab) => LLM_TAB_KEYS.includes(tab.key))
+export const LLM_TABS: TabItem[] = ML_TABS.filter((tab) => LLM_TAB_KEYS.includes(tab.value))

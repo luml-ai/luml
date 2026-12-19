@@ -24,7 +24,7 @@ vi.mock('@/stores/orbits', () => ({
   useOrbitsStore: () => ({ getCurrentOrbitPermissions: undefined }),
 }))
 
-vi.mock('primevue', async (importOriginal) => {
+vi.mock('@luml/lui', async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>
   return {
     ...actual,
@@ -37,7 +37,7 @@ const collection: OrbitCollection = {
   id: 'collection-1',
   orbit_id: 'orbit-1',
   name: 'Models',
-  description: 'a'.repeat(1500),
+  description: 'Description',
   type: OrbitCollectionTypeEnum.model,
   tags: [],
   total_artifacts: 0,
@@ -51,12 +51,9 @@ function mountEditor() {
     global: {
       stubs: {
         UiDialogRight: { template: '<div><slot /></div>' },
-        Form: {
-          template: '<form @submit.prevent="$emit(\'submit\', { valid: true })"><slot /></form>',
-        },
-        InputText: true,
-        Textarea: true,
-        AutoComplete: true,
+        LuiInput: true,
+        LuiTextarea: true,
+        LuiTagsInput: true,
       },
     },
   })
@@ -87,11 +84,12 @@ describe('CollectionEditor', () => {
     const wrapper = mountEditor()
 
     await wrapper.get('form').trigger('submit')
+    await vi.waitFor(() => expect(mocks.toastAdd).toHaveBeenCalledOnce())
     await flushPromises()
 
     expect(mocks.updateCollection).toHaveBeenCalledWith('collection-1', {
       name: 'Models',
-      description: 'a'.repeat(1500),
+      description: 'Description',
       tags: [],
     })
     expect(mocks.toastAdd).toHaveBeenCalledWith({

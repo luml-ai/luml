@@ -3722,30 +3722,48 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
         dataset_id: str | None = None,
         search: str | None = None,
         filters: list[str] | None = None,
+        score: str | None = None,
+        order: Literal["asc", "desc"] = "asc",
     ) -> tuple[bool, list[str]]:
         base_conditions = self._build_evals_where_conditions(
             dataset_id, search, filters
         )
 
         candidate_ids: set[str] = set()
+        where_sql, params = self._flatten_where_conditions(
+            base_conditions, cursor_str if score is None else None
+        )
+        query = f"SELECT id FROM evals {where_sql}"
+        if score is None:
+            query += " ORDER BY id LIMIT ?"
+            params.append(limit + 1)
         for exp_id in experiment_ids:
             self._check_exp_exists(exp_id)
 
             with self._get_experiment_connection(exp_id) as conn:
-                where_sql, params = self._flatten_where_conditions(
-                    base_conditions, cursor_str
-                )
+                candidate_ids.update(row[0] for row in conn.execute(query, params))
+
+        sorted_ids: list[str] = []
+        if score is not None and candidate_ids:
+            # A different model may have matched the filter. Rank by the first
+            # model's score even when its own row did not match.
+            direction = "DESC" if order == "desc" else "ASC"
+            dataset_sql = "AND e.dataset_id = ?" if dataset_id else ""
+            with self._get_experiment_connection(experiment_ids[0]) as conn:
                 rows = conn.execute(
-                    f"SELECT id FROM evals {where_sql} ORDER BY id LIMIT ?",
-                    params + [limit + 1],
-                ).fetchall()
-
-                candidate_ids.update(row[0] for row in rows)
-
-        sorted_ids = sorted(candidate_ids)
-        has_more = len(sorted_ids) > limit
-
-        return has_more, sorted_ids[:limit]
+                    f"""SELECT e.id FROM evals e, json_each(e.scores) s
+                    WHERE s.key = ? AND s.value IS NOT NULL {dataset_sql}
+                    ORDER BY s.value {direction}, e.id""",
+                    [score, dataset_id] if dataset_id else [score],
+                )
+                for (eval_id,) in rows:
+                    if eval_id in candidate_ids:
+                        sorted_ids.append(eval_id)
+                        candidate_ids.remove(eval_id)
+        sorted_ids.extend(sorted(candidate_ids))
+        if score is not None and cursor_str is not None:
+            sorted_ids = sorted_ids[sorted_ids.index(cursor_str) + 1 :]
+        return len(sorted_ids) > limit, sorted_ids[:limit]
 
     def get_batch_experiment_evals(
         self,
@@ -3755,16 +3773,17 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
         dataset_id: str | None = None,
         search: str | None = None,
         filters: list[str] | None = None,
+        score: str | None = None,
+        order: Literal["asc", "desc"] = "asc",
     ) -> PaginatedResponse[BatchEvalRecord]:
         """
         Retrieve paginated eval samples across multiple experiments, grouped by eval ID.
 
         Returns flat list of BatchEvalRecord where each item carries its experiment_id.
-        Pagination is cursor-based on eval.id (lexicographic order). No sorting — evals
-        are ordered by id ASC.
+        The cursor is the last eval ID, in ID order or first-experiment score order.
         """
         has_more, page_ids = self._get_evals_ids_for_experiments_batch_pagination(
-            experiment_ids, limit, cursor_str, dataset_id, search, filters
+            experiment_ids, limit, cursor_str, dataset_id, search, filters, score, order
         )
 
         if not page_ids:
@@ -3809,7 +3828,8 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
                     record.annotations = summaries.get(record.id)
                     items.append(record)
 
-        items.sort(key=lambda r: (r.id, r.experiment_id))
+        positions = {key: index for index, key in enumerate(page_ids)}
+        items.sort(key=lambda r: (positions[r.id], r.experiment_id))
         next_cursor = page_ids[-1] if has_more else None
         return PaginatedResponse(items=items, cursor=next_cursor)
 

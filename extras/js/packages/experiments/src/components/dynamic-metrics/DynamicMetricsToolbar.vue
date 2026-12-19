@@ -4,32 +4,29 @@
       <h2 v-if="showTitle" class="title">Dynamic Metrics</h2>
     </div>
     <div class="toolbar-body">
-      <IconField>
-        <InputText
-          :model-value="filter"
-          size="small"
-          placeholder="Filter metrics"
-          data-testid="metric-filter"
-          @update:model-value="onFilterChange"
-        />
-        <InputIcon>
-          <Search :size="12" />
-        </InputIcon>
-      </IconField>
-      <Paginator
+      <LuiInput
+        :model-value="filter"
+        size="small"
+        placeholder="Filter metrics"
+        data-testid="metric-filter"
+        @update:model-value="onFilterChange"
+      >
+        <template #suffix><Search :size="12" color="var(--p-iconfield-icon-color)" /></template>
+      </LuiInput>
+      <LuiPaginator
         :rows="limit"
         :first="first"
         :totalRecords="total"
         :alwaysShow="false"
         @page="onPageChange"
-      ></Paginator>
+      ></LuiPaginator>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import type { PageState } from 'primevue'
-import { IconField, InputIcon, InputText, Paginator } from 'primevue'
+import type { PageState } from '@luml/lui'
+import { LuiInput, LuiPaginator } from '@luml/lui'
 import { Search } from '@lucide/vue'
 
 type Props = {
@@ -52,7 +49,7 @@ function onPageChange(event: PageState) {
   emits('pageChange', event)
 }
 
-function onFilterChange(value: string | undefined) {
+function onFilterChange(value: string | null | undefined) {
   emits('filterChange', value ?? '')
 }
 </script>
@@ -69,17 +66,5 @@ function onFilterChange(value: string | undefined) {
   display: flex;
   align-items: center;
   gap: 12px;
-}
-
-:deep(.p-iconfield .p-inputtext) {
-  width: 100%;
-}
-
-.p-iconfield .p-inputtext:not(:last-child) {
-  padding-inline-end: calc(var(--p-form-field-padding-x) + var(--p-icon-size));
-}
-
-:deep(.p-iconfield .p-inputicon:last-child) {
-  inset-inline-end: 9px;
 }
 </style>

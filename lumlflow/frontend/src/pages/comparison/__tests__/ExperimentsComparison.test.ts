@@ -7,10 +7,6 @@ const { getExperiment } = vi.hoisted(() => ({
 }))
 vi.mock('@/api/api.service', () => ({ apiService: { getExperiment } }))
 vi.mock('@/store/theme', () => ({ useThemeStore: () => ({ theme: 'light' }) }))
-vi.mock('primevue', () => ({
-  useToast: () => ({ add: vi.fn() }),
-  Skeleton: { render: () => null },
-}))
 vi.mock('@luml/experiments', () => ({
   useAnnotationsStore: () => ({ allowEdit: vi.fn() }),
   ComparisonHeader: { render: () => null },

@@ -20,45 +20,22 @@
           />
         </div>
       </header>
-      <Tabs v-model:value="currentTab" class="tabs">
-        <TabList class="tabs-list" :pt="{ tabList: 'tabs-list' }">
-          <Tab :value="0" class="tab">Attributes</Tab>
-          <Tab :value="1" class="tab">Events</Tab>
-          <Tab :value="2" class="tab">Metadata</Tab>
-        </TabList>
-        <TabPanels class="tabs-panels">
-          <TabPanel :value="0">
+      <LuiTabs :items="tabs" aria-label="Span details" class="tabs">
+        <template #default="{ item }">
+          <div class="tab-content">
             <div v-if="payloadMessage">{{ payloadMessage }}</div>
-            <div v-else-if="sortedAttributes" class="items">
-              <UiMultiTypeText
-                v-for="[key, value] in sortedAttributes"
+            <div v-else-if="item.entries" class="items">
+              <LuiValueView
+                v-for="[key, value] in item.entries"
                 :key="key"
                 :title="key"
                 :text="value"
-              ></UiMultiTypeText>
+              />
             </div>
-            <div v-else>Attributes not found.</div>
-          </TabPanel>
-          <TabPanel :value="1">
-            <div v-if="payloadMessage">{{ payloadMessage }}</div>
-            <div v-else-if="sortedEvents" class="items">
-              <UiMultiTypeText
-                v-for="[key, value] in sortedEvents"
-                :key="key"
-                :title="key"
-                :text="value"
-              >
-              </UiMultiTypeText>
-            </div>
-            <div v-else>Events not found.</div></TabPanel
-          >
-          <TabPanel :value="2">
-            <div v-if="payloadMessage">{{ payloadMessage }}</div>
-            <div v-else-if="span.attributes" class="items"></div>
-            <div v-else>Metadata not found.</div>
-          </TabPanel>
-        </TabPanels>
-      </Tabs>
+            <div v-else>{{ item.label }} not found.</div>
+          </div>
+        </template>
+      </LuiTabs>
     </div>
     <AnnotationsView
       v-if="isAnnotationsVisible"
@@ -75,12 +52,11 @@
 import type { SpanPayload, TraceSpan } from '@/interfaces/interfaces'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { History } from '@lucide/vue'
-import { Tabs, TabList, Tab, TabPanels, TabPanel, useToast } from 'primevue'
+import { LuiTabs, LuiValueView, useToast } from '@luml/lui'
 import { getErrorMessage, getFormattedTime, getSpanTypeData, safeParse } from '@/helpers/helpers'
 import { useAnnotationsStore } from '@/store/annotations'
 import { useEvalsStore } from '@/store/evals'
-import { showReadErrorToast } from '@/lib/primevue/data/toasts'
-import UiMultiTypeText from '../../../../ui/UiMultiTypeText.vue'
+import { showReadErrorToast } from '@/lib/data/toasts'
 import AnnotationsButton from '../../../../annotations/AnnotationsButton.vue'
 import AnnotationsView from '../../../../annotations/view/AnnotationsView.vue'
 
@@ -96,7 +72,6 @@ const annotationsStore = useAnnotationsStore()
 const evalsStore = useEvalsStore()
 const toast = useToast()
 
-const currentTab = ref(0)
 const isAnnotationsVisible = ref(false)
 const annotationsLoading = ref(false)
 const payload = shallowRef<SpanPayload | null>(null)
@@ -142,6 +117,12 @@ const sortedEvents = computed(() => {
     return a[0].localeCompare(b[0], undefined, { numeric: true, sensitivity: 'base' })
   })
 })
+
+const tabs = computed(() => [
+  { label: 'Attributes', value: 'attributes', entries: sortedAttributes.value },
+  { label: 'Events', value: 'events', entries: sortedEvents.value },
+  { label: 'Metadata', value: 'metadata', entries: span.value.attributes ? [] : null },
+])
 
 const showAnnotationsButton = computed(() => {
   if (isAnnotationsVisible.value) return false
@@ -279,27 +260,19 @@ watch(
 }
 
 .tabs {
+  --p-tabs-tablist-background: transparent;
+  --p-tabs-tabpanel-background: transparent;
   flex: 1 1 auto;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
   overflow: hidden;
 }
 
-:deep(.tabs-list) {
-  border-left: none;
-  border-top: none;
-  border-right: none;
-  background-color: transparent;
-  flex: 0 0 auto;
-}
-
-.tabs-panels {
-  padding: 20px;
-  background-color: transparent;
-  flex: 1 1 auto;
+.tab-content {
+  box-sizing: border-box;
+  height: 100%;
+  padding: 8px 20px;
   overflow-y: auto;
-}
-
-.tab {
-  border: none;
 }
 
 .items {

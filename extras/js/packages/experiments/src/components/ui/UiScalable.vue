@@ -1,20 +1,19 @@
 <template>
   <slot></slot>
-  <Dialog
+  <LuiDialog
     v-model:visible="scaled"
     :header="title.toUpperCase()"
-    blockScroll
-    class="p-dialog-maximized"
+    style="width: 100vw; height: 100dvh; max-width: none; max-height: none; border-radius: 0"
   >
-    <template #closeicon>
+    <template #close-icon>
       <Minimize2 :size="14" />
     </template>
     <slot name="scaled"></slot>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
-import { Dialog } from 'primevue'
+import { LuiDialog } from '@luml/lui'
 import { Minimize2 } from '@lucide/vue'
 
 type Props = {
@@ -25,5 +24,3 @@ defineProps<Props>()
 
 const scaled = defineModel<boolean>('modelValue')
 </script>
-
-<style scoped></style>

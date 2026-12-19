@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { ERROR_TOAST, expect, test } from './error_guard'
+import { ERROR_TOAST_SELECTOR, expect, test } from './error_guard'
 import { parseCsv } from './csv'
 import { expectChartOfLoggedValues } from './platform_checks'
 import { SLOW_LINK, ThrottleProxy } from './proxy'
@@ -271,8 +271,7 @@ const CHARTS_PER_PAGE = 50
 const EVALS_VIEW_READS = {
   'evals/dataset-ids': 1,
   'evals/typed-columns': 1,
-  // The first page, then the next one, which the table reads ahead as its view nears the end.
-  evals: 2,
+  evals: 1,
   'evals/average-scores': 1,
   'evals/annotations/summary': 1,
 }
@@ -295,11 +294,11 @@ async function firstButtons(rows: Locator): Promise<string[]> {
 async function applyTraceFilter(page: Page, field: string, operator: string, value: string) {
   const toolbar = page.locator('.toolbar').filter({ has: page.getByPlaceholder('Search traces') })
   await toolbar.getByRole('button', { name: 'Filters' }).click()
-  const popover = page.locator('.table-filter-popover')
-  await popover.getByRole('combobox', { name: 'Choose field' }).last().click()
-  await popover.getByRole('option', { name: field, exact: true }).click()
-  await popover.locator('#operator').click()
-  await popover.getByRole('option', { name: operator, exact: true }).click()
+  const popover = page.getByRole('dialog', { name: 'Filters' })
+  await popover.getByRole('combobox', { name: 'Field' }).last().click()
+  await page.getByRole('option', { name: field, exact: true }).click()
+  await popover.getByRole('combobox', { name: 'Operator' }).click()
+  await page.getByRole('option', { name: operator, exact: true }).click()
   await popover.getByPlaceholder('Put value').fill(value)
   await popover.getByRole('button', { name: 'Apply' }).click()
   await expect(popover).toBeHidden()
@@ -523,7 +522,7 @@ for (const [format, key] of [
     await expectAverageScores(page, TRACES.averages)
     await expect(evalRows(page).first()).toBeVisible()
     await expect.poll(() => reads.pending).toBe(0)
-    // One dataset: the dataset ids once, then for it its columns, two pages of rows, its score
+    // One dataset: the dataset ids once, then for it its columns, one page of rows, its score
     // averages and its annotation summary; a read per dataset more would be a reload.
     expect(reads.counts).toEqual(EVALS_VIEW_READS)
 
@@ -614,13 +613,13 @@ for (const [format, key] of [
     const pro = REGULAR_TRACE_IDS.filter((_, index) => index % 2 === 1)
     await applyTraceFilter(page, 'attributes.user.tier', '=', '"pro"')
     await expect(
-      page.locator('.traces-table tbody tr[data-p-index] td:first-child').first(),
+      page.locator('.traces-table tbody tr[data-index] td:first-child').first(),
     ).toHaveText(/^trace-/)
     await expect
       .poll(
         async () => {
           const listed = await page
-            .locator('.traces-table tbody tr[data-p-index] td:first-child')
+            .locator('.traces-table tbody tr[data-index] td:first-child')
             .allInnerTexts()
           return listed.length > 0 && listed.every((id) => pro.includes(id.trim()))
         },
@@ -730,14 +729,14 @@ test.describe('leaving an experiment in Flow', () => {
  * virtual scroller draws only the rows in view, so it is scrolled down from the top.
  */
 async function listedTraceIds(page: Page, count: number): Promise<string[]> {
-  return page.locator('.traces-table .p-virtualscroller').evaluate(async (element, count) => {
+  return page.locator('.traces-table .viewport').evaluate(async (element, count) => {
     const ids: string[] = []
     const frame = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)))
     element.scrollTo(0, 0)
     for (let step = 0; step < 100 && ids.filter(Boolean).length < count; step++) {
       await frame()
-      for (const row of element.querySelectorAll('tbody tr[data-p-index]')) {
-        const index = Number(row.getAttribute('data-p-index'))
+      for (const row of element.querySelectorAll('tbody tr[data-index]')) {
+        const index = Number(row.getAttribute('data-index'))
         if (index < count) ids[index] = row.querySelector('td')?.textContent?.trim() ?? ''
       }
       element.scrollBy(0, element.clientHeight / 2)
@@ -791,24 +790,24 @@ test.describe('paging while a list reloads in Flow', () => {
     errors.expect({ kind: 'toast', text: /Failed on purpose by the test proxy/ })
     await open(page, `/experiments/${experiment.group_id}/${experiment.id}/traces`, SLOW_FLOW)
     const row = (index: number) =>
-      page.locator(`.traces-table tbody tr[data-p-index="${index}"]`).locator('td').first()
+      page.locator(`.traces-table tbody tr[data-index="${index}"]`).locator('td').first()
     await expect(row(0)).toHaveText(/^trace-/, { timeout: 60_000 })
     const firstBefore = await row(0).innerText()
     await expect.poll(async () => (await reads()).some((item) => item.endedAt === 0)).toBe(false)
 
     // The shortest-first reload fails: the rows stay in the old order.
     await PROXY.configure({ failMatching: `^${listRead}\\?` })
-    await page.getByRole('columnheader', { name: 'execution time' }).click()
+    await page.getByRole('columnheader', { name: 'execution time' }).getByRole('button').click()
     await expect
       .poll(async () => (await reads()).filter((item) => item.status === 500).length, {
         message: 'the reload failed',
       })
       .toBe(1)
     await PROXY.configure({ failMatching: null })
-    await expect(page.locator(`.${ERROR_TOAST}`)).toHaveCount(1)
+    await expect(page.locator(ERROR_TOAST_SELECTOR)).toHaveCount(1)
     await expect(row(0)).toHaveText(firstBefore)
 
-    await scrollToEndOnce(page.locator('.traces-table .p-virtualscroller'))
+    await scrollToEndOnce(page.locator('.traces-table .viewport'))
     // trace_data.py: shortest first, a regular trace sits at its index.
     await expect(row(20), 'the second page, with no more scrolling').toHaveText('trace-0020')
     await expect.poll(async () => (await reads()).some((item) => item.endedAt === 0)).toBe(false)
@@ -828,7 +827,7 @@ test.describe('paging while a list reloads in Flow', () => {
     await expectAverageScores(page, TRACES.averages)
     await expect.poll(async () => (await reads()).some((item) => item.endedAt === 0)).toBe(false)
     await PROXY.configure({ stallMatching: `^${listRead}\\?` })
-    await page.getByRole('columnheader', { name: 'accuracy' }).click()
+    await page.getByRole('columnheader', { name: 'accuracy' }).getByRole('button').click()
     await expect
       .poll(
         async () => (await reads()).filter((item) => item.stalled && item.endedAt === 0).length,
@@ -837,11 +836,16 @@ test.describe('paging while a list reloads in Flow', () => {
         },
       )
       .toBe(1)
-    await scrollToEndOnce(page.locator('.evals-table .p-virtualscroller'))
+    await scrollToEndOnce(page.locator('.evals-table .viewport'))
+    const secondPage = page.waitForResponse((response) => {
+      const url = new URL(response.url())
+      return url.pathname === listRead && url.searchParams.has('cursor')
+    })
     await PROXY.configure({ stallMatching: null })
     const rows = evalRows(page)
+    const firstOnSecondPage = (await (await secondPage).json()).items[0].id
     await expect(
-      rows.and(page.locator('[data-p-index="20"]')),
+      rows.getByRole('button', { name: firstOnSecondPage, exact: true }),
       'the second page, with no more scrolling',
     ).toHaveCount(1)
     await expect.poll(async () => (await reads()).some((item) => item.endedAt === 0)).toBe(false)
@@ -936,7 +940,7 @@ async function expectUsableWhileLoading(page: Page, ids: string[], path: string)
   await PROXY.configure({ stallMatching: `^/api/experiments/(${ids.join('|')})/metric-buckets` })
   await open(page, path, SLOW_FLOW)
   const card = chartCard(page, KEY)
-  await expect(card.locator('.p-progressspinner').first()).toBeVisible()
+  await expect(card.getByRole('progressbar', { name: 'Loading' }).first()).toBeVisible()
   await card.locator('.header-right').getByRole('button').click()
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible()
@@ -1129,7 +1133,15 @@ function recordExperimentRequests(page: Page): { path: string; ids: string[] }[]
 /** The score averages, and rows of these evals only. */
 async function expectEvalsOf(page: Page, ids: string[], averages: Record<string, number>) {
   await expectAverageScores(page, averages)
-  await expect(evalRows(page)).toHaveCount(Math.min(ids.length, 20), { timeout: 60_000 })
+  await expect(evalRows(page).first()).toBeVisible({ timeout: 60_000 })
+  const grid = page.locator('.evals-table').getByRole('grid')
+  const loaded = await grid.evaluate((table: HTMLTableElement) => {
+    const rowHeight = table.querySelector('tr.data')!.getBoundingClientRect().height
+    let bodyHeight = 0
+    for (const body of table.tBodies) bodyHeight += body.getBoundingClientRect().height
+    return Math.round(bodyHeight / rowHeight)
+  })
+  expect(loaded).toBe(Math.min(ids.length, 20))
   const shown = await firstButtons(evalRows(page))
   expect(
     shown.every((id) => ids.includes(id)),
@@ -1139,7 +1151,7 @@ async function expectEvalsOf(page: Page, ids: string[], averages: Record<string,
 
 /** Rows of these traces only. */
 async function expectTracesOf(page: Page, ids: string[]) {
-  const firstCells = page.locator('.traces-table tbody tr[data-p-index] td:first-child')
+  const firstCells = page.locator('.traces-table tbody tr[data-index] td:first-child')
   await expect(firstCells.first()).toHaveText(new RegExp(`^(${ids.join('|')})$`), {
     timeout: 60_000,
   })
@@ -1258,7 +1270,7 @@ test.describe('moving between experiments in Flow', () => {
     const firstRead = `/api/experiments/${experiment.id}/traces/${first}`
     await open(page, experimentPath(experiment, 'traces'), SLOW_FLOW)
     // Shortest first: trace_data.py's first two traces are the first two rows.
-    await page.getByRole('columnheader', { name: 'execution time' }).click()
+    await page.getByRole('columnheader', { name: 'execution time' }).getByRole('button').click()
     await expect(traceRows(page).nth(1).locator('td').first()).toHaveText(second, {
       timeout: 60_000,
     })
@@ -1458,9 +1470,7 @@ test.describe('Flow functions on a store', () => {
     const expectAll = async () => {
       await page.getByRole('tab', { name: 'Traces' }).click()
       await expectTracesOf(page, traceIds)
-      await expect(page.locator('.traces-table tbody tr[data-p-index]')).toHaveCount(
-        traceIds.length,
-      )
+      await expect(page.locator('.traces-table tbody tr[data-index]')).toHaveCount(traceIds.length)
       await page.getByRole('tab', { name: 'Evals' }).click()
       await expectEvalsOf(page, Object.keys(scores), { accuracy: mean(Object.values(scores)) })
     }
@@ -1644,7 +1654,7 @@ test.describe('Flow functions on a store', () => {
       const rows = await searchEval(page, evalId)
       await expect(page.locator('.evals-table thead')).toContainText(name)
       await expect(rows.first()).toContainText(/False\s*\(1\)/)
-      // The header's last row names the leaf columns; the ID column spans both rows before them.
+      // The header's last row names the leaf columns.
       const leaves = (
         await page.locator('.evals-table thead tr').last().locator('th').allInnerTexts()
       ).map((text) => text.trim())

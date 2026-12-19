@@ -9,28 +9,26 @@
     </div>
     <div class="flex items-center gap-4">
       <div class="flex items-center gap-2">
-        <Button
-          as="a"
+        <LuiButton
           href="https://github.com/luml-ai/luml"
           target="_blank"
           rel="noopener noreferrer"
-          class="p-2! text-color! hover:text-muted-color! hover:bg-transparent! active:bg-transparent! no-underline!"
+          class="relative font-normal! p-2! text-color! hover:text-muted-color! hover:bg-transparent! active:bg-transparent! no-underline!"
           variant="text"
         >
           <GithubIcon :size="14" />
           GitHub
-        </Button>
-        <Button
-          as="a"
+        </LuiButton>
+        <LuiButton
           href="https://docs.luml.ai"
           target="_blank"
           rel="noopener noreferrer"
-          class="p-2! text-color! hover:text-muted-color! hover:bg-transparent! active:bg-transparent! no-underline!"
+          class="relative font-normal! p-2! text-color! hover:text-muted-color! hover:bg-transparent! active:bg-transparent! no-underline!"
           variant="text"
         >
           <File :size="14" />
           Docs
-        </Button>
+        </LuiButton>
       </div>
       <ThemeToggle />
       <ApiKeyButton />
@@ -41,7 +39,7 @@
 <script setup lang="ts">
 import { File } from '@lucide/vue'
 import { GithubIcon } from '@/components/icons/github-icon'
-import Button from 'primevue/button'
+import { LuiButton } from '@luml/lui'
 import { useRoute } from 'vue-router'
 import logo from '@/assets/img/logo.svg'
 import logoDark from '@/assets/img/logo-dark.svg'

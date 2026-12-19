@@ -1,7 +1,6 @@
 import type { CellStaleState, CellSummary } from '@/api/slices/workspace/workspace.interface'
 import type { NotebookAssetInterface } from '@/components/notebooks/notebooks.interface'
 import type { LucideIcon } from '@lucide/vue'
-import type { MenuItem } from 'primevue/menuitem'
 
 export interface ExpandedCellProps {
   cell: CellSummary
@@ -30,8 +29,6 @@ export interface NotebookCellHeaderProps {
   costSeconds: number | null
   cell: CellSummary
 }
-
-export type CellHeaderMenuItem = MenuItem & { glyph?: LucideIcon }
 
 export interface NotebookCellNodeProps {
   asset: NotebookAssetInterface

@@ -1,12 +1,10 @@
 <template>
   <div>
-    <Select
+    <LuiSelect
+      v-bind="$attrs"
       v-model="modelValue"
-      :options="secretsList"
-      filter
-      filter-placeholder="Select secret"
-      option-label="name"
-      option-value="id"
+      :options="secretsList.map(({ id, name }) => ({ label: name, value: id }))"
+      searchable
       placeholder="Select secret"
       size="small"
       fluid
@@ -14,13 +12,13 @@
     >
       <template #footer>
         <div class="select-footer">
-          <Button variant="text" @click="initCreateSecret">
+          <LuiButton variant="text" @click="initCreateSecret">
             <Plus :size="14"></Plus>
             Add new secret
-          </Button>
+          </LuiButton>
         </div>
       </template>
-    </Select>
+    </LuiSelect>
     <SecretCreator
       v-if="isCreating"
       v-model:visible="isCreating"
@@ -32,10 +30,12 @@
 
 <script setup lang="ts">
 import type { OrbitSecret } from '@/lib/api/orbit-secrets/interfaces'
-import { Select, Button } from 'primevue'
+import { LuiSelect, LuiButton } from '@luml/lui'
 import { Plus } from '@lucide/vue'
 import { ref } from 'vue'
 import SecretCreator from '@/components/orbit-secrets/SecretCreator.vue'
+
+defineOptions({ inheritAttrs: false })
 
 type Props = {
   secretsList: OrbitSecret[]

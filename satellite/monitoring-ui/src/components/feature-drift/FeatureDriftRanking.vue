@@ -11,9 +11,9 @@
         :aria-pressed="feature.feature === selected"
         @click="emit('select', feature.feature)"
       >
-        <Tag class="feature-tag" severity="secondary">
+        <LuiTag class="feature-tag" severity="secondary">
           <MEllipsis :text="feature.feature" />
-        </Tag>
+        </LuiTag>
         <span class="meta">
           <span class="psi">{{ formatPsiLabel(feature.psi) }}</span>
           <span
@@ -23,10 +23,10 @@
           >
             {{ formatSignedDelta(feature.psi_delta, formatPsi) }}
           </span>
-          <Tag
+          <LuiTag
             :value="getSeverityLabel(feature.severity)"
             :severity="getSeverityTagSeverity(feature.severity)"
-            :dt="STATUS_TAG_TOKENS"
+            :style="STATUS_TAG_STYLE"
           />
         </span>
       </button>
@@ -35,9 +35,9 @@
 </template>
 
 <script setup lang="ts">
-import { Tag } from 'primevue'
+import { LuiTag } from '@luml/lui'
 import type { DriftedFeature } from '@/api/monitoring/interfaces'
-import { STATUS_TAG_TOKENS } from '@/constants/drift'
+import { STATUS_TAG_STYLE } from '@/constants/drift'
 import { getSeverityLabel, getSeverityTagSeverity } from '@/utils/alerts'
 import { formatPsi, formatPsiLabel } from '@/utils/drift'
 import { formatSignedDelta, getDeltaTone } from '@/utils/format'

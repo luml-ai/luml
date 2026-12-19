@@ -1,21 +1,20 @@
 <template>
   <div class="item">
     <span :id="labelId" class="label">Severity:</span>
-    <SelectButton
+    <LuiSegmentedControl
+      joined
       :model-value="filtersStore.severity"
       :options="SEVERITY_OPTIONS"
-      option-label="label"
-      option-value="value"
-      :allow-empty="false"
       :aria-labelledby="labelId"
-      @update:model-value="filtersStore.setSeverity"
+      @update:model-value="filtersStore.setSeverity($event as SeverityFilter)"
     />
   </div>
 </template>
 
 <script setup lang="ts">
+import { LuiSegmentedControl } from '@luml/lui'
 import { useId } from 'vue'
-import SelectButton from 'primevue/selectbutton'
+import type { SeverityFilter } from '@/api/monitoring/interfaces'
 import { useFiltersStore } from '@/store/filters'
 import { SEVERITY_OPTIONS } from '@/constants/filters'
 

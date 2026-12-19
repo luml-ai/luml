@@ -9,14 +9,14 @@
           }"
         >
           <span>{{ flowStore.currentBranch?.branch }}</span>
-          <Tag v-if="health" :severity="health.severity" v-tooltip.bottom="health.tooltip">
+          <LuiTag v-if="health" :severity="health.severity" v-tooltip.bottom="health.tooltip">
             <component
               :is="health.icon"
               :size="10"
               :class="{ 'animate-spin': flowStore.laneHealth === 'running' }"
             />
             {{ health.label }}
-          </Tag>
+          </LuiTag>
         </div>
         <div class="heading-right">
           <button class="heading-right-button" @click="flowStore.toggleSidebar">
@@ -57,7 +57,7 @@
 
 <script setup lang="ts">
 import { ArrowRightToLine, History, ListTree } from '@lucide/vue'
-import { Tag } from 'primevue'
+import { LuiTag } from '@luml/lui'
 import { computed } from 'vue'
 import { useFlowStore } from '@/store/flow'
 import { NOTEBOOK_HEALTH } from '@/components/notebooks/notebooks.const'

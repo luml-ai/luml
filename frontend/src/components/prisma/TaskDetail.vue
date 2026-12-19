@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { Button, Tag } from 'primevue'
+import { LuiButton, LuiTag } from '@luml/lui'
 import { Play, GitMerge } from '@lucide/vue'
 import type { AgentTask } from '@/lib/api/prisma/prisma.interfaces'
 import { api } from '@/lib/api'
@@ -32,16 +32,16 @@ function handleMerged() {
   <div class="task-detail">
     <div class="header">
       <h3 class="task-title">{{ task.name }}</h3>
-      <Tag :value="task.status" :severity="statusSeverity(task.status)" />
+      <LuiTag :value="task.status" :severity="statusSeverity(task.status)" />
       <div class="actions">
-        <Button v-if="task.status === 'pending'" severity="success" @click="handleStart">
+        <LuiButton v-if="task.status === 'pending'" severity="success" @click="handleStart">
           <Play :size="14" />
           <span>Start</span>
-        </Button>
-        <Button v-if="task.status === 'succeeded'" severity="success" @click="showMerge = true">
+        </LuiButton>
+        <LuiButton v-if="task.status === 'succeeded'" severity="success" @click="showMerge = true">
           <GitMerge :size="14" />
           <span>Merge</span>
-        </Button>
+        </LuiButton>
       </div>
     </div>
     <div class="info">

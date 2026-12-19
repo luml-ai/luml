@@ -2,7 +2,7 @@
   <div class="toolbar">
     <div class="toolbar-left">
       <div class="counter">{{ selectedArtifacts.length }} Selected</div>
-      <Button
+      <LuiButton
         v-if="orbitsStore.getCurrentOrbitPermissions?.artifact.includes(PermissionEnum.delete)"
         variant="text"
         severity="secondary"
@@ -14,8 +14,8 @@
         <template #icon>
           <Trash2 :size="14" />
         </template>
-      </Button>
-      <Button
+      </LuiButton>
+      <LuiButton
         v-if="orbitsStore.getCurrentOrbitPermissions?.artifact.includes(PermissionEnum.update)"
         variant="text"
         severity="secondary"
@@ -26,8 +26,8 @@
         <template #icon>
           <Bolt :size="14" />
         </template>
-      </Button>
-      <Button
+      </LuiButton>
+      <LuiButton
         variant="text"
         severity="secondary"
         aria-label="Download"
@@ -38,8 +38,8 @@
         <template #icon>
           <Download :size="14" />
         </template>
-      </Button>
-      <Button
+      </LuiButton>
+      <LuiButton
         v-if="showDeployButton"
         variant="text"
         severity="secondary"
@@ -50,8 +50,8 @@
         <template #icon>
           <Rocket :size="14" />
         </template>
-      </Button>
-      <Button
+      </LuiButton>
+      <LuiButton
         v-if="showCompareButton"
         variant="text"
         severity="secondary"
@@ -63,7 +63,7 @@
         <template #icon>
           <Repeat :size="14" />
         </template>
-      </Button>
+      </LuiButton>
     </div>
     <div class="toolbar-right">
       <MetricsSelect v-model="selectedMetrics" :metrics="metrics" />
@@ -105,10 +105,10 @@ import {
   type ArtifactListed,
 } from '@/lib/api/artifacts/interfaces'
 import { useArtifactsStore } from '@/stores/artifacts'
-import { Button, useConfirm, useToast } from 'primevue'
+import { LuiButton, useConfirm, useToast } from '@luml/lui'
 import { useRouter } from 'vue-router'
-import { deleteArtifactConfirmOptions } from '@/lib/primevue/data/confirm'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { deleteArtifactConfirmOptions } from '@/constants/confirm'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import { useCollectionsStore } from '@/stores/collections'
 import { OrbitCollectionTypeEnum } from '@/lib/api/orbit-collections/interfaces'

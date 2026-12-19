@@ -1,19 +1,14 @@
 <template>
-  <FormField :name="fieldName" class="flex flex-col gap-2">
-    <label for="collection">
-      Collection <span class="text-(--p-badge-warn-background)">*</span>
-    </label>
-    <Select
-      :options="accepting"
-      option-label="name"
-      option-value="id"
+  <LuiField v-slot="{ field }" name="collection">
+    <label :for="field.id" class="required">Collection</label>
+    <LuiSelect
+      v-bind="field"
+      :options="options"
       :disabled="!orbitId"
       :placeholder="orbitId ? 'Select collection' : 'Select orbit first'"
       fluid
-      :virtualScrollerOptions="
-        accepting.length < 10 ? undefined : { itemSize: 35, lazy: true, onLazyLoad: onLazyLoad }
-      "
-      @change="handleChange"
+      :item-size="options.length >= 10 ? 35 : undefined"
+      @load-more="getNextPage"
     >
       <template #empty>
         <div v-if="isLoading">Loading collections…</div>
@@ -29,9 +24,9 @@
             LUML.
           </a>
         </div>
-      </template></Select
-    >
-  </FormField>
+      </template>
+    </LuiSelect>
+  </LuiField>
 </template>
 
 <script setup lang="ts">
@@ -39,86 +34,82 @@ import type { CollectionFieldProps, CollectionInfo, CollectionFieldEmits } from 
 import type { GetLumlCollectionsParams } from '@/api/api.interface'
 import { apiService } from '@/api/api.service'
 import { usePagination } from '@/hooks/usePagination'
-import { computed, ref, watch } from 'vue'
-import { Select, type SelectChangeEvent, type VirtualScrollerLazyEvent } from 'primevue'
-import { FormField } from '@primevue/forms'
+import { computed, watch } from 'vue'
+import { LuiField, LuiSelect, useToast } from '@luml/lui'
+import { useFieldValue, useSetFieldValue } from 'vee-validate'
 import { collectionAccepts } from './collectionTypes'
 import { LUML_APP_URL } from '@/helpers/luml'
+import { errorToast } from '@/toasts'
 
 const props = defineProps<CollectionFieldProps>()
-
-const emits = defineEmits<CollectionFieldEmits>()
+const emit = defineEmits<CollectionFieldEmits>()
+const toast = useToast()
+const chosen = useFieldValue<string | null>('collection')
+const setCollection = useSetFieldValue<string | null>('collection')
 
 const {
   data: collections,
   getInitialPage,
+  getParams,
   setParams,
   getNextPageCursor,
-  getNextPage,
+  getNextPage: loadNextPage,
   isLoading,
-  getParams,
-  reset: resetList,
+  reset,
 } = usePagination<CollectionInfo, GetLumlCollectionsParams>(apiService.getLumlCollections)
 
 const accepting = computed(() =>
   collections.value.filter((collection) => collectionAccepts(collection.type, props.requiredKinds)),
 )
-
-const lastVisible = ref(0)
-function onLazyLoad(event: VirtualScrollerLazyEvent) {
-  lastVisible.value = event.last
-}
-
-// Only compatible options contribute to the scroll range. Empty pages may have a successor.
-watch([accepting, lastVisible, getNextPageCursor], ([options, last, cursor]) => {
-  if (cursor && (options.length < 10 || last >= options.length)) return getNextPage()
-})
-
+const options = computed(() => accepting.value.map(({ name, id }) => ({ label: name, value: id })))
 const kindsLine = computed(() => props.requiredKinds.join(' + '))
 
-function resetValue() {
-  props.formRef?.setFieldValue(props.fieldName, null)
-  emits('change-collection', undefined)
+let lastVisible = 0
+async function getNextPage(): Promise<void> {
+  lastVisible = options.value.length
+  try {
+    await loadNextPage()
+  } catch (error) {
+    toast.add(errorToast(error))
+  }
 }
 
-function handleChange(event: SelectChangeEvent) {
-  const collectionId = event.value
-  const collection = collections.value.find((c) => c.id === collectionId)
-  emits('change-collection', collection)
-}
+// Filtered pages may be too short to scroll, or contain no compatible collections.
+watch([options, getNextPageCursor], ([items, cursor]) => {
+  if (cursor && (items.length < 10 || items.length <= lastVisible)) return getNextPage()
+})
 
-watch(
-  () => props.organizationId,
-  (value) => {
-    if (value) {
-      setParams({ ...getParams(), organization_id: value })
-    }
-  },
-)
+watch(chosen, (id) => {
+  emit(
+    'change-collection',
+    collections.value.find((collection) => collection.id === id),
+  )
+})
 
 watch(
   () => props.requiredKinds,
-  (kinds) => {
-    const chosen = props.formRef?.states[props.fieldName]?.value
-    if (!chosen) return
-    const collection = collections.value.find((c) => c.id === chosen)
-    if (collection && !collectionAccepts(collection.type, kinds)) resetValue()
+  () => {
+    if (chosen.value && !accepting.value.some((item) => item.id === chosen.value)) {
+      setCollection(null, false)
+    }
   },
 )
 
 watch(
   () => props.orbitId,
-  async (value) => {
-    lastVisible.value = 0
-    if (value) {
-      setParams({ ...getParams(), orbit_id: value })
+  async (orbitId) => {
+    lastVisible = 0
+    setCollection(null, false)
+    if (!orbitId || !props.organizationId) {
+      reset()
+      return
+    }
+    setParams({ ...getParams(), organization_id: props.organizationId, orbit_id: orbitId })
+    try {
       await getInitialPage()
-    } else {
-      resetList()
-      resetValue()
+    } catch (error) {
+      toast.add(errorToast(error))
     }
   },
 )
 </script>
-
-<style scoped></style>

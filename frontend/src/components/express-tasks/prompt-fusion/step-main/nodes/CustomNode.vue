@@ -6,8 +6,9 @@
         <h3 class="header-title">{{ data.label }}</h3>
       </div>
       <template v-if="data.showMenu">
-        <d-button
+        <LuiButton
           ref="toggleMenuButton"
+          aria-label="Card options"
           severity="secondary"
           variant="text"
           rounded
@@ -17,7 +18,7 @@
           <template #icon>
             <ellipsis width="20" height="20" />
           </template>
-        </d-button>
+        </LuiButton>
         <on-click-outside
           v-if="isMenuOpen"
           :options="{ ignore: [toggleMenuButton] }"
@@ -26,7 +27,7 @@
           @trigger="onMenuOutsideClick"
         >
           <button class="menu-item" @click.stop="onDuplicateClick">Duplicate</button>
-          <d-divider :style="{ margin: '2px 0' }" />
+          <hr :style="{ margin: '2px 0' }" />
           <button class="menu-item" @click.stop="onDeleteClick">Delete</button>
         </on-click-outside>
       </template>
@@ -35,7 +36,7 @@
       <div v-if="inputFields.length" class="fields input-fields">
         <node-field v-for="field in inputFields" :key="field.id" :field="field" />
       </div>
-      <d-divider v-if="inputFields.length && outputFields.length" style="margin: 8px 0" />
+      <hr v-if="inputFields.length && outputFields.length" style="margin: 8px 0" />
       <div v-if="outputFields.length" class="fields output-fields">
         <node-field v-for="field in outputFields" :key="field.id" :field="field" />
       </div>
@@ -52,6 +53,7 @@
 </template>
 
 <script setup lang="ts">
+import { LuiButton } from '@luml/lui'
 import { PROMPT_NODES_ICONS, type NodeData } from '../../interfaces'
 import { Ellipsis } from '@lucide/vue'
 import { computed, ref } from 'vue'
@@ -103,6 +105,11 @@ function onMenuOutsideClick() {
 </script>
 
 <style scoped>
+hr {
+  border: none;
+  border-top: 1px solid var(--p-divider-border-color);
+}
+
 .node-body {
   width: 215px;
 }

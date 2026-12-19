@@ -15,23 +15,23 @@
       </div>
       <div class="tags">
         <template v-if="data.tags?.length">
-          <Tag v-for="tag in data.tags" :key="tag" class="tag">{{ tag }}</Tag>
+          <LuiTag v-for="tag in data.tags" :key="tag" class="tag">{{ tag }}</LuiTag>
         </template>
         <div v-else class="placeholder">No tags</div>
       </div>
     </div>
     <div class="right">
-      <Button v-if="selected" severity="secondary" variant="text" disabled>
+      <LuiButton v-if="selected" severity="secondary" variant="text" disabled>
         <template #icon>
           <Check :size="16" class="check-icon" />
         </template>
-      </Button>
+      </LuiButton>
 
-      <Button v-else severity="secondary" variant="text" @click="$emit('add')">
+      <LuiButton v-else severity="secondary" variant="text" @click="$emit('add')">
         <template #icon>
           <CirclePlus :size="16" />
         </template>
-      </Button>
+      </LuiButton>
     </div>
   </div>
 </template>
@@ -42,7 +42,7 @@ import { computed } from 'vue'
 import { ARTIFACT_TYPE_TAGS_CONFIG } from '../artifacts-table/models-table.data'
 import { Check, CirclePlus, FileIcon, Folders } from '@lucide/vue'
 import { cutStringOnMiddle } from '@/helpers/helpers'
-import { Button, Tag } from 'primevue'
+import { LuiButton, LuiTag } from '@luml/lui'
 
 interface Props {
   data: ArtifactListed

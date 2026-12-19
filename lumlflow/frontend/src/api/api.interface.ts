@@ -6,7 +6,7 @@ export interface PaginatedResponse<T> {
 export interface GetGroupsParams {
   limit: number
   cursor: string | null
-  sort_by: 'name' | 'created_at' | 'description'
+  sort_by: 'name' | 'created_at' | 'last_modified' | 'description'
   order: 'asc' | 'desc'
   search: string | null
 }
@@ -40,7 +40,7 @@ export interface GetExperimentEvalsParams {
   experiment_id: string
   limit?: number
   cursor?: string | null
-  sort_by: 'created_at'
+  sort_by: string
   order: 'asc' | 'desc'
   search: string
   dataset_id: string
@@ -49,6 +49,8 @@ export interface GetExperimentEvalsParams {
 
 export interface GetBatchExperimentEvalsParams {
   experiment_ids: string[]
+  score?: string
+  order?: 'asc' | 'desc'
   limit?: number
   cursor?: string | null
   dataset_id?: string

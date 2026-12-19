@@ -6,13 +6,13 @@
     @keydown.esc.prevent="cancel"
   >
     <div class="flex items-center gap-2">
-      <InputText
+      <LuiInput
         v-model="name"
         aria-label="New name"
         :disabled="busy"
         class="min-w-0 max-w-50 max-h-6.5 rounded-none! shadow-none! border-x-0! border-t-0! px-0!"
       />
-      <Button
+      <LuiButton
         label="Save"
         type="submit"
         size="small"
@@ -30,7 +30,7 @@
 <script setup lang="ts">
 import { onMounted, ref, useTemplateRef } from 'vue'
 import { onClickOutside } from '@vueuse/core'
-import { Button, InputText } from 'primevue'
+import { LuiButton, LuiInput } from '@luml/lui'
 import type { IWorkspaceFolderItem } from './interface'
 import { FILE_PATH_NOTE } from './operations'
 

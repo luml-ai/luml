@@ -1,17 +1,17 @@
 <template>
   <div>
     <div v-if="loading">
-      <Skeleton style="height: 40px; margin-bottom: 20px"></Skeleton>
-      <Skeleton style="height: 31px; margin-bottom: 20px"></Skeleton>
-      <Skeleton style="height: 210px; margin-bottom: 20px"></Skeleton>
-      <Skeleton style="height: 210px; margin-bottom: 20px"></Skeleton>
+      <LuiSkeleton style="height: 40px; margin-bottom: 20px" />
+      <LuiSkeleton style="height: 31px; margin-bottom: 20px" />
+      <LuiSkeleton style="height: 210px; margin-bottom: 20px" />
+      <LuiSkeleton style="height: 210px; margin-bottom: 20px" />
       <div
         style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; margin-bottom: 20px"
       >
-        <Skeleton style="height: 300px; width: 100%"></Skeleton>
-        <Skeleton style="height: 300px; width: 100%"></Skeleton>
+        <LuiSkeleton style="height: 300px; width: 100%" />
+        <LuiSkeleton style="height: 300px; width: 100%" />
       </div>
-      <Skeleton style="height: 200px; margin-bottom: 20px"></Skeleton>
+      <LuiSkeleton style="height: 200px; margin-bottom: 20px" />
     </div>
     <div
       v-else-if="error"
@@ -42,7 +42,7 @@ import type { Experiment } from '@/store/experiments/experiments.interface'
 import { apiService } from '@/api/api.service'
 import { computed, onBeforeMount, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { useToast } from 'primevue'
+import { useToast, LuiSkeleton } from '@luml/lui'
 import { errorToast } from '@/toasts'
 import { useExperimentProvider } from '@/hooks/useExperimentProvider'
 import {
@@ -54,7 +54,6 @@ import {
 } from '@luml/experiments'
 import { getArtifactColorByIndex } from '@/helpers/colors'
 import { useThemeStore } from '@/store/theme'
-import { Skeleton } from 'primevue'
 import { getErrorMessage } from '@/helpers/errors'
 
 const { provider, createProvider, resetProvider } = useExperimentProvider()

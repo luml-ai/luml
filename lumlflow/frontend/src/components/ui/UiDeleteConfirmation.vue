@@ -1,64 +1,23 @@
 <template>
-  <ConfirmDialog group="delete" class="w-full max-w-md" @update:visible="resetState">
-    <template #container="slotProps">
-      <div class="flex flex-col gap-4 p-4">
-        <header class="flex items-center justify-between uppercase">
-          <h3 class="text-lg font-medium">{{ slotProps.message.header }}</h3>
-          <Button variant="text" severity="secondary" @click="slotProps.closeCallback">
-            <template #icon>
-              <X :size="16" />
-            </template>
-          </Button>
-        </header>
-        <div class="text-sm text-gray-500 flex flex-col gap-2">
-          <p>{{ slotProps.message.message }}</p>
-          <p>Please type "delete" to confirm</p>
-        </div>
-        <InputText v-model="input" placeholder="delete" fluid size="small" />
-        <footer class="flex items-center justify-end gap-2">
-          <Button
-            v-bind:attrs="slotProps.message.rejectProps"
-            :label="slotProps.message.rejectProps?.label || 'cancel'"
-            @click="onReject(slotProps.rejectCallback)"
-          />
-          <Button
-            variant="outlined"
-            severity="warn"
-            v-bind:attrs="slotProps.message.acceptProps"
-            :label="slotProps.message.acceptProps?.label || 'delete'"
-            :disabled="confirmDisabled"
-            @click="onAccept(slotProps.acceptCallback)"
-          />
-        </footer>
-      </div>
+  <LuiConfirmDialog group="delete" class="max-w-md!">
+    <p class="my-2 text-sm text-muted-color">Please type "delete" to confirm</p>
+    <LuiInput v-model="input" placeholder="delete" fluid size="small" @vue:unmounted="input = ''" />
+    <template #footer="{ message, reject, accept }">
+      <LuiButton :label="message.rejectProps?.label ?? 'cancel'" @click="reject" />
+      <LuiButton
+        variant="outlined"
+        severity="warn"
+        :label="message.acceptProps?.label ?? 'delete'"
+        :disabled="input !== 'delete'"
+        @click="accept"
+      />
     </template>
-  </ConfirmDialog>
+  </LuiConfirmDialog>
 </template>
 
 <script setup lang="ts">
-import { ConfirmDialog, Button, InputText } from 'primevue'
-import { X } from '@lucide/vue'
-import { computed, ref } from 'vue'
+import { LuiButton, LuiConfirmDialog, LuiInput } from '@luml/lui'
+import { ref } from 'vue'
 
 const input = ref('')
-
-const confirmDisabled = computed(() => {
-  return input.value !== 'delete'
-})
-
-function resetState() {
-  input.value = ''
-}
-
-function onReject(callback: () => void) {
-  resetState()
-  callback()
-}
-
-function onAccept(callback: () => void) {
-  resetState()
-  callback()
-}
 </script>
-
-<style scoped></style>

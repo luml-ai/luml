@@ -17,15 +17,15 @@
       </div>
     </div>
     <div class="footer" v-if="task.btnText">
-      <SplitButton
+      <LuiSplitButton
         v-if="task.dropdownOptions?.length"
         :label="task.btnText"
         :model="dropdownItems"
         severity="secondary"
-        class="w-full"
+        fluid
         @click="onButtonClick"
       />
-      <d-button
+      <LuiButton
         v-else
         :label="task.btnText"
         severity="secondary"
@@ -39,11 +39,11 @@
 </template>
 
 <script setup lang="ts">
+import { LuiButton, LuiSplitButton } from '@luml/lui'
 import type { TaskData } from './interfaces'
 import { CircleHelp } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import SplitButton from 'primevue/splitbutton'
 import TaskModal from '@/components/express-tasks/prompt-fusion/TaskModal.vue'
 import { AnalyticsService, AnalyticsTrackKeysEnum } from '@/lib/analytics/AnalyticsService'
 
@@ -120,19 +120,6 @@ const dropdownItems = computed(() =>
   color: var(--p-text-muted-color);
   font-size: 14px;
   line-height: 1.42;
-}
-:deep(.p-splitbutton) {
-  width: 100%;
-}
-:deep(.p-splitbutton .p-splitbutton-button) {
-  flex: 1;
-}
-:deep(.p-splitbutton .p-splitbutton-dropdown) {
-  border-left: 1.5px solid var(--p-card-background);
-}
-:deep(.p-splitbutton .p-splitbutton-dropdown .p-icon) {
-  width: 10px;
-  height: 10px;
 }
 @media (max-width: 768px) {
   .tooltip-icon {

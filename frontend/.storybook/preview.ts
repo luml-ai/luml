@@ -1,9 +1,8 @@
 import type { Preview } from '@storybook/vue3'
 import { setup } from '@storybook/vue3'
 import { createPinia } from 'pinia'
-import PrimeVue from 'primevue/config'
-import ToastService from 'primevue/toastservice'
-import { dPreset } from '../src/lib/primevue/preset'
+import { LuiServices, vTooltip } from '@luml/lui'
+import '@luml/lui/style.css'
 import { vueRouter } from 'storybook-vue3-router'
 import '../src/assets/main.css'
 import '../src/assets/tables.css'
@@ -21,14 +20,9 @@ if (typeof window !== 'undefined') {
 const pinia = createPinia()
 
 setup((app) => {
+  app.use(LuiServices)
   app.use(pinia)
-  app.use(PrimeVue, {
-    theme: {
-      preset: dPreset,
-      options: { darkModeSelector: '[data-theme="dark"]' },
-    },
-  })
-  app.use(ToastService)
+  app.directive('tooltip', vTooltip)
 })
 
 const preview: Preview = {

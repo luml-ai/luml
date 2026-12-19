@@ -1,13 +1,7 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import PrimeVue from 'primevue/config'
-import { Form } from '@primevue/forms'
-import Button from 'primevue/button'
-import FloatLabel from 'primevue/floatlabel'
-import Message from 'primevue/message'
-import Password from 'primevue/password'
 import ChangePasswordPage from './ChangePasswordPage.vue'
-import { passwordResetSuccessToast } from '@/lib/primevue/data/toasts'
+import { passwordResetSuccessToast } from '@/constants/toasts'
 
 const { resetPassword, addToast, push } = vi.hoisted(() => ({
   resetPassword: vi.fn(),
@@ -23,22 +17,14 @@ vi.mock('vue-router', () => ({
   useRouter: () => ({ push }),
 }))
 
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: addToast }),
 }))
 
 function mountPage() {
   return mount(ChangePasswordPage, {
     global: {
-      plugins: [PrimeVue],
-      components: {
-        DForm: Form,
-        DButton: Button,
-        DFloatLabel: FloatLabel,
-        DMessage: Message,
-        DPassword: Password,
-      },
       stubs: {
         AuthorizationWrapper: { template: '<div><slot name="form" /><slot name="footer" /></div>' },
         RouterLink: { template: '<a><slot /></a>' },
@@ -51,12 +37,14 @@ describe('ChangePasswordPage', () => {
   let wrapper: ReturnType<typeof mountPage> | undefined
 
   beforeEach(() => {
+    vi.useFakeTimers()
     resetPassword.mockReset().mockResolvedValue(undefined)
     addToast.mockReset()
     push.mockReset()
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     wrapper?.unmount()
     window.history.replaceState({}, '', '/')
     vi.restoreAllMocks()
@@ -73,7 +61,7 @@ describe('ChangePasswordPage', () => {
       await wrapper.get('input[name="password"]').setValue('new-password')
       await wrapper.get('input[name="password_confirm"]').setValue('new-password')
       await wrapper.get('form').trigger('submit')
-      await flushPromises()
+      await vi.runAllTimersAsync()
 
       expect(wrapper.text()).toContain('Invalid or missing reset link')
       expect(resetPassword).not.toHaveBeenCalled()
@@ -91,7 +79,7 @@ describe('ChangePasswordPage', () => {
     await wrapper.get('input[name="password"]').setValue('new-password')
     await wrapper.get('input[name="password_confirm"]').setValue('new-password')
     await wrapper.get('form').trigger('submit')
-    await flushPromises()
+    await vi.runAllTimersAsync()
 
     expect(resetPassword).toHaveBeenCalledExactlyOnceWith('test-reset-link', 'new-password')
     expect(addToast).toHaveBeenCalledExactlyOnceWith(passwordResetSuccessToast)
@@ -105,7 +93,7 @@ describe('ChangePasswordPage', () => {
     await wrapper.get('input[name="password"]').setValue('new-password')
     await wrapper.get('input[name="password_confirm"]').setValue('different-password')
     await wrapper.get('form').trigger('submit')
-    await flushPromises()
+    await vi.runAllTimersAsync()
 
     expect(wrapper.text()).toContain('Passwords must match')
     expect(resetPassword).not.toHaveBeenCalled()
@@ -131,7 +119,7 @@ describe('ChangePasswordPage', () => {
       await wrapper.get('input[name="password"]').setValue('new-password')
       await wrapper.get('input[name="password_confirm"]').setValue('new-password')
       await wrapper.get('form').trigger('submit')
-      await flushPromises()
+      await vi.runAllTimersAsync()
 
       expect(resetPassword).toHaveBeenCalledExactlyOnceWith('test-reset-link', 'new-password')
       expect(addToast).toHaveBeenCalledExactlyOnceWith(

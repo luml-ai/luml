@@ -2,48 +2,49 @@
   <div class="item">
     <span :id="labelId" class="label">Window:</span>
     <div class="controls">
-      <SelectButton
+      <LuiSegmentedControl
+        joined
         :model-value="activeWindow"
         :options="WINDOW_OPTIONS"
-        option-label="label"
-        option-value="value"
-        :allow-empty="false"
         :aria-labelledby="labelId"
-        @update:model-value="filtersStore.setWindow"
+        @update:model-value="filtersStore.setWindow($event as Window)"
       />
-      <ToggleButton
-        class="custom-button"
-        :model-value="filtersStore.isCustomMode"
-        :readonly="filtersStore.isCustomMode"
-        @click="onCustomClick"
-      >
-        <CalendarDays :size="16" />
-        <span>Custom</span>
-      </ToggleButton>
-      <Popover
-        ref="rangePopover"
-        :dt="{ content: { padding: '24px' } }"
+      <LuiPopover
+        v-model:open="open"
+        class="filter-popover"
+        :arrow="false"
+        @show="filtersStore.enableCustomMode"
         @hide="filtersStore.cancelCustomMode"
       >
+        <template #trigger>
+          <LuiToggleButton
+            class="custom-button"
+            :model-value="filtersStore.isCustomMode"
+            :readonly="filtersStore.isCustomMode"
+          >
+            <CalendarDays :size="16" />
+            <span>Custom</span>
+          </LuiToggleButton>
+        </template>
         <div class="range">
           <span class="range-title">Select custom period</span>
           <MDateRangeForm
             :start="filtersStore.customStart"
             :end="filtersStore.customEnd"
             @apply="onApply"
+            @cancel="open = false"
           />
         </div>
-      </Popover>
+      </LuiPopover>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, useId, useTemplateRef } from 'vue'
-import SelectButton from 'primevue/selectbutton'
-import ToggleButton from 'primevue/togglebutton'
-import Popover from 'primevue/popover'
+import { LuiSegmentedControl, LuiToggleButton, LuiPopover } from '@luml/lui'
+import { computed, ref, useId } from 'vue'
 import { CalendarDays } from '@lucide/vue'
+import type { Window } from '@/api/monitoring/interfaces'
 import { useFiltersStore } from '@/store/filters'
 import { WINDOW_OPTIONS } from '@/constants/filters'
 import MDateRangeForm from './MDateRangeForm.vue'
@@ -56,16 +57,11 @@ const activeWindow = computed(() =>
   filtersStore.isCustomRange ? null : filtersStore.selectedWindow,
 )
 
-const rangePopover = useTemplateRef<InstanceType<typeof Popover>>('rangePopover')
-
-function onCustomClick(event: Event) {
-  filtersStore.enableCustomMode()
-  rangePopover.value?.show(event)
-}
+const open = ref(false)
 
 function onApply({ start, end }: { start: Date; end: Date }) {
   filtersStore.setCustomRange(start, end)
-  rangePopover.value?.hide()
+  open.value = false
 }
 </script>
 
@@ -80,6 +76,11 @@ function onApply({ start, end }: { start: Date; end: Date }) {
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+.controls :deep(.custom-button) {
+  border: 1px solid var(--p-togglebutton-border-color);
+  overflow: hidden;
 }
 
 .range {

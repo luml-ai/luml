@@ -1,16 +1,22 @@
 <template>
   <div class="flex flex-col gap-2">
-    <DataTable :value="rows" scrollable scrollHeight="240px" size="small">
-      <Column
-        v-for="column in block.columns"
-        :key="column"
-        :field="column"
-        :header="column"
-      ></Column>
-    </DataTable>
+    <div class="max-h-[240px] overflow-auto">
+      <table class="w-full text-left bg-(--p-datatable-row-background)">
+        <thead class="sticky top-0 bg-(--p-datatable-header-cell-background)">
+          <tr>
+            <th v-for="(column, index) in block.columns" :key="index" scope="col">{{ column }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="(row, rowIndex) in allRows" :key="rowIndex">
+            <td v-for="(_, index) in block.columns" :key="index">{{ row[index] }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
     <div class="table-footer">
       <p class="text-sm text-muted-color">{{ shownRows }} of {{ block.total_rows }} rows</p>
-      <Button
+      <LuiButton
         v-if="canLoadMore"
         label="Show more rows"
         size="small"
@@ -24,9 +30,8 @@
 
 <script setup lang="ts">
 import type { CellTableBlockProps } from './preview.interface'
-import { Button, Column, DataTable } from 'primevue'
+import { LuiButton, useToast } from '@luml/lui'
 import { computed, ref, watch } from 'vue'
-import { useToast } from 'primevue/usetoast'
 import { errorToast } from '@/toasts'
 import { useFlowStore } from '@/store/flow'
 
@@ -52,12 +57,6 @@ const allRows = computed(() => [...props.block.rows, ...extraRows.value])
 const shownRows = computed(() => allRows.value.length)
 const canLoadMore = computed(
   () => !!props.slug && !!props.output && shownRows.value < props.block.total_rows,
-)
-
-const rows = computed(() =>
-  allRows.value.map((row) =>
-    Object.fromEntries(props.block.columns.map((column, index) => [column, row[index]])),
-  ),
 )
 
 async function loadMore() {
@@ -86,6 +85,11 @@ async function loadMore() {
 
 <style scoped>
 @reference "@/assets/css/index.css";
+
+th,
+td {
+  @apply border-b border-surface p-2;
+}
 
 .table-footer {
   @apply flex items-center justify-between gap-2;

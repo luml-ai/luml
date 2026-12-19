@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { Dialog, Button } from 'primevue'
+import { LuiDialog, LuiButton } from '@luml/lui'
 import { Check } from '@lucide/vue'
 import type { MergePreview } from '@/lib/api/prisma/prisma.interfaces'
 import { api } from '@/lib/api'
@@ -69,7 +69,7 @@ async function confirmMerge() {
 </script>
 
 <template>
-  <Dialog
+  <LuiDialog
     :visible="visible"
     :header="kind === 'task' ? 'Merge Branch' : 'Merge Best Branch'"
     modal
@@ -122,15 +122,15 @@ async function confirmMerge() {
       </div>
     </div>
     <template #footer>
-      <Button severity="secondary" @click="emit('close')">
+      <LuiButton severity="secondary" @click="emit('close')">
         <span>Cancel</span>
-      </Button>
-      <Button :disabled="!preview" @click="confirmMerge">
+      </LuiButton>
+      <LuiButton :disabled="!preview" @click="confirmMerge">
         <Check :size="14" />
         <span>Merge</span>
-      </Button>
+      </LuiButton>
     </template>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <style scoped>

@@ -3,14 +3,14 @@
     <ComparisonHeader></ComparisonHeader>
     <ComparisonModelsList :models-info="artifactsInfo"></ComparisonModelsList>
     <div v-if="loading">
-      <Skeleton style="height: 210px; margin-bottom: 20px"></Skeleton>
+      <LuiSkeleton style="height: 210px; margin-bottom: 20px"></LuiSkeleton>
       <div
         style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; margin-bottom: 20px"
       >
-        <Skeleton style="height: 300px; width: 100%"></Skeleton>
-        <Skeleton style="height: 300px; width: 100%"></Skeleton>
+        <LuiSkeleton style="height: 300px; width: 100%"></LuiSkeleton>
+        <LuiSkeleton style="height: 300px; width: 100%"></LuiSkeleton>
       </div>
-      <Skeleton style="height: 210px; margin-bottom: 20px"></Skeleton>
+      <LuiSkeleton style="height: 210px; margin-bottom: 20px"></LuiSkeleton>
     </div>
     <ExperimentSnapshot
       v-else-if="artifactsStore.experimentSnapshotProvider"
@@ -30,7 +30,7 @@ import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useArtifactsStore } from '@/stores/artifacts'
 import { useExperimentSnapshotsDatabaseProvider } from '@/hooks/useExperimentSnapshotsDatabaseProvider'
-import { Skeleton } from 'primevue'
+import { LuiSkeleton } from '@luml/lui'
 import { getArtifactColorByIndex } from '@/helpers/helpers'
 import { useThemeStore } from '@/stores/theme'
 

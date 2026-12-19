@@ -1,26 +1,23 @@
 <template>
-  <UiRightDialog
-    v-model:visible="visible"
-    :icon="PencilIcon"
-    title="ADD ANNOTATION"
-    max-width="420px"
-  >
-    <AnnotationForm :existing-names="existingNames" @submit="onSubmit" />
+  <LuiDrawer v-model:visible="visible" :icon="PencilIcon" title="ADD ANNOTATION" max-width="420px">
+    <AnnotationForm :id="formId" :existing-names="existingNames" @submit="onSubmit" />
     <template #footer>
-      <Button severity="secondary" variant="outlined" @click="onCancel"> Cancel </Button>
-      <Button type="submit" form="annotation-edit-form" severity="primary" :loading="loading">
+      <LuiButton class="cancel" severity="secondary" variant="outlined" @click="onCancel">
+        Cancel
+      </LuiButton>
+      <LuiButton type="submit" :form="formId" severity="primary" :loading="loading">
         <PlusIcon :size="14" />
         Add annotation
-      </Button>
+      </LuiButton>
     </template>
-  </UiRightDialog>
+  </LuiDrawer>
 </template>
 
 <script setup lang="ts">
 import type { AddAnnotationPayload, AnnotationFormInterface } from './annotations.interface'
 import { PencilIcon, PlusIcon } from '@lucide/vue'
-import { Button } from 'primevue'
-import UiRightDialog from '../ui/UiRightDialog.vue'
+import { LuiButton, LuiDrawer } from '@luml/lui'
+import { useId } from 'vue'
 import AnnotationForm from './form/AnnotationForm.vue'
 
 type Props = {
@@ -36,9 +33,10 @@ defineProps<Props>()
 
 const emit = defineEmits<Emits>()
 
+const formId = useId()
 const visible = defineModel<boolean>('visible', { default: false })
 
-async function onSubmit(data: AnnotationFormInterface) {
+function onSubmit(data: AnnotationFormInterface): void {
   const payload: AddAnnotationPayload = {
     annotation_kind: data.type,
     value_type: data.dataType,
@@ -49,9 +47,13 @@ async function onSubmit(data: AnnotationFormInterface) {
   emit('submit', payload)
 }
 
-function onCancel() {
+function onCancel(): void {
   visible.value = false
 }
 </script>
 
-<style scoped></style>
+<style scoped>
+.cancel {
+  margin-right: auto;
+}
+</style>

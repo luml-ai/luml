@@ -1,8 +1,7 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
-import PrimeVue from 'primevue/config'
-import { Dialog } from 'primevue'
+import { LuiDialog, LuiServices, LuiToast } from '@luml/lui'
 import SatellitesApiKeyModal from './SatellitesApiKeyModal.vue'
 
 const { regenerateApiKey, addToast } = vi.hoisted(() => ({
@@ -21,8 +20,8 @@ vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { organizationId: 'organization-1', id: 'orbit-1' } }),
 }))
 
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: addToast }),
 }))
 
@@ -35,9 +34,13 @@ function mountModal(apiKey: string | null = null) {
   return mount(SatellitesApiKeyModal, {
     props: { apiKey, satelliteId: 'satellite-1', visible: true },
     global: {
-      plugins: [PrimeVue],
+      plugins: [LuiServices],
       stubs: {
-        Dialog: { props: ['header'], template: '<div><slot /><slot name="footer" /></div>' },
+        LuiDialog: {
+          components: { LuiToast },
+          props: ['header'],
+          template: '<div><slot /><slot name="footer" /><LuiToast /></div>',
+        },
       },
     },
   })
@@ -63,9 +66,9 @@ describe('SatellitesApiKeyModal', () => {
     await wrapper.get('button').trigger('click')
     await flushPromises()
 
-    expect(wrapper.find('.lucide-copy-check').exists()).toBe(false)
-    expect(addToast).toHaveBeenCalledWith(
-      expect.objectContaining({ severity: 'error', detail: 'Failed to copy to clipboard' }),
+    expect(wrapper.find('[aria-label="Copied"]').exists()).toBe(false)
+    expect(document.querySelector('[data-severity="error"]')?.textContent).toContain(
+      'Failed to copy to clipboard',
     )
     expect(addToast).not.toHaveBeenCalledWith(expect.objectContaining({ severity: 'success' }))
   })
@@ -73,14 +76,14 @@ describe('SatellitesApiKeyModal', () => {
   it('uses the existing satellite header and correct API key placeholder', () => {
     const wrapper = mountModal()
 
-    expect(wrapper.getComponent(Dialog).props('header')).toBe('Satellite API key')
+    expect(wrapper.getComponent(LuiDialog).props('header')).toBe('Satellite API key')
     expect(wrapper.get('input').attributes('placeholder')).toBe('API key')
   })
 
   it('preserves the connection header and supplied key for a newly created satellite', async () => {
     const wrapper = mountModal('test-initial-key')
 
-    expect(wrapper.getComponent(Dialog).props('header')).toBe('Connect a new satellite')
+    expect(wrapper.getComponent(LuiDialog).props('header')).toBe('Connect a new satellite')
     expect(wrapper.get('input').element.value).toBe('test-initial-key')
     await wrapper.get('button').trigger('click')
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith('test-initial-key')
@@ -100,7 +103,7 @@ describe('SatellitesApiKeyModal', () => {
     expect(wrapper.get('input').element.value).not.toContain('test-satellite-key')
     expect(wrapper.text()).toContain('For security reasons, this key is no longer visible.')
     expect(wrapper.get('button').text()).toBe('Regenerate key')
-    expect(wrapper.find('.lucide-copy-check').exists()).toBe(false)
+    expect(wrapper.find('[aria-label="Copied"]').exists()).toBe(false)
     expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(1)
   })
 

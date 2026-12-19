@@ -1,19 +1,19 @@
 <template>
   <div class="loader">
     <div class="spans">
-      <Skeleton width="40%" height="20px" />
-      <Skeleton v-for="index in 3" :key="index" height="64px" />
+      <LuiSkeleton width="40%" height="20px" />
+      <LuiSkeleton v-for="index in 3" :key="index" height="64px" />
     </div>
     <div class="body">
-      <Skeleton width="30%" height="20px" />
-      <Skeleton width="50%" height="36px" />
-      <Skeleton v-for="index in 3" :key="index" height="96px" />
+      <LuiSkeleton width="30%" height="20px" />
+      <LuiSkeleton width="50%" height="36px" />
+      <LuiSkeleton v-for="index in 3" :key="index" height="96px" />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { Skeleton } from 'primevue'
+import { LuiSkeleton } from '@luml/lui'
 </script>
 
 <style scoped>

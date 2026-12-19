@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
+import { LuiServices } from '@luml/lui'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import OrbitDeploymentsView from './OrbitDeploymentsView.vue'
 
@@ -31,10 +32,6 @@ vi.mock('@/stores/orbits', () => ({
     getCurrentOrbitPermissions: { deployment: ['create'], orbit_secret: ['create'] },
   }),
 }))
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
-  useToast: () => ({ add: vi.fn() }),
-}))
 
 async function mountRoute(name = 'orbit-secrets') {
   const router = createRouter({
@@ -58,12 +55,8 @@ async function mountRoute(name = 'orbit-secrets') {
     { template: '<router-view />' },
     {
       global: {
-        plugins: [router],
+        plugins: [router, LuiServices],
         stubs: {
-          'd-button': {
-            props: ['label'],
-            template: '<button>{{ label }}</button>',
-          },
           DeploymentsTable: true,
           DeploymentsCreateModal: true,
           UiCardAdd: true,
@@ -90,9 +83,9 @@ describe('orbit deployments and secrets tabs', () => {
     expect(secretsStore.loadSecrets).toHaveBeenCalledOnce()
 
     for (const index of [1, 0, 1]) {
-      await wrapper.findAll('button.tab')[index].trigger('click')
+      await wrapper.findAll('[role="tab"]')[index].trigger('mousedown')
       await flushPromises()
-      expect(wrapper.find('.p-skeleton').exists()).toBe(false)
+      expect(wrapper.find('.loading-container').exists()).toBe(false)
     }
 
     expect(router.currentRoute.value.name).toBe('orbit-secrets')
@@ -104,21 +97,21 @@ describe('orbit deployments and secrets tabs', () => {
 
   it('keeps secret creation and return navigation after opening the Secrets tab', async () => {
     const { wrapper, router } = await mountRoute('orbit-deployments')
-    await wrapper.findAll('button.tab')[1].trigger('click')
+    await wrapper.findAll('[role="tab"]')[1].trigger('mousedown')
     await flushPromises()
 
     expect(router.currentRoute.value.name).toBe('orbit-secrets')
-    expect(wrapper.get('.tab.active').text()).toBe('Secrets')
+    expect(wrapper.get('[role="tab"][aria-selected="true"]').text()).toBe('Secrets')
     const createButton = wrapper.get('.page-header button')
     expect(createButton.text()).toBe('Create secret')
     await createButton.trigger('click')
     expect(secretsStore.showCreator).toHaveBeenCalledOnce()
     expect(wrapper.getComponent({ name: 'SecretCreator' }).props('visible')).toBe(true)
 
-    await wrapper.findAll('button.tab')[0].trigger('click')
+    await wrapper.findAll('[role="tab"]')[0].trigger('mousedown')
     await flushPromises()
     expect(router.currentRoute.value.name).toBe('orbit-deployments')
-    expect(wrapper.get('.tab.active').text()).toBe('Deployments')
+    expect(wrapper.get('[role="tab"][aria-selected="true"]').text()).toBe('Deployments')
     expect(wrapper.text()).toContain('Create deployment')
     wrapper.unmount()
   })
@@ -126,7 +119,7 @@ describe('orbit deployments and secrets tabs', () => {
   it('loads secrets using the deep-linked route and reloads after an orbit change', async () => {
     const { wrapper, router } = await mountRoute()
     expect(secretsStore.loadSecrets).toHaveBeenCalledWith('org-1', 'orbit-1')
-    expect(wrapper.get('.tab.active').text()).toBe('Secrets')
+    expect(wrapper.get('[role="tab"][aria-selected="true"]').text()).toBe('Secrets')
 
     await router.push({
       name: 'orbit-secrets',
@@ -139,7 +132,7 @@ describe('orbit deployments and secrets tabs', () => {
       organizationId: 'org-2',
       orbitId: 'orbit-2',
     })
-    expect(wrapper.get('.tab.active').text()).toBe('Secrets')
+    expect(wrapper.get('[role="tab"][aria-selected="true"]').text()).toBe('Secrets')
     wrapper.unmount()
   })
 
@@ -147,7 +140,7 @@ describe('orbit deployments and secrets tabs', () => {
     authStore.isAuth = false
     const { wrapper } = await mountRoute()
     expect(wrapper.text()).not.toContain('Create secret')
-    expect(wrapper.findAll('button.tab')).toHaveLength(2)
+    expect(wrapper.findAll('[role="tab"]')).toHaveLength(2)
     wrapper.unmount()
   })
 })

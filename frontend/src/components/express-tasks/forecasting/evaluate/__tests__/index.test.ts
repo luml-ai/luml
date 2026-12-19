@@ -68,13 +68,6 @@ const baseForecast: ForecastPredictedRecord[] = [
   { date: '2020-06-01', predicted_sales: 22, predicted_sales_lower: 20, predicted_sales_upper: 24 },
 ]
 
-const DButton = {
-  name: 'DButton',
-  props: ['label', 'disabled', 'severity'],
-  emits: ['click'],
-  template: `<button :disabled="disabled" @click="$emit('click')"><slot>{{ label }}</slot></button>`,
-}
-
 const modelStub = (name: string) => ({
   name,
   props: ['modelValue'],
@@ -84,9 +77,9 @@ const modelStub = (name: string) => ({
 
 const stubs = {
   apexchart: true,
-  DatePicker: modelStub('DatePicker'),
-  SplitButton: {
-    name: 'SplitButton',
+  LuiDatePicker: modelStub('LuiDatePicker'),
+  LuiSplitButton: {
+    name: 'LuiSplitButton',
     props: ['label', 'model', 'severity'],
     emits: ['click'],
     template: `<button data-testid="export-model" @click="$emit('click')">{{ label }}</button>`,
@@ -141,13 +134,13 @@ function mountEvaluate(over: Overrides = {}) {
       predict,
       downloadModel,
     },
-    global: { components: { DButton }, stubs },
+    global: { stubs },
   })
   return { wrapper, predict, downloadModel }
 }
 
 async function setEndDate(wrapper: VueWrapper, date: Date) {
-  wrapper.findComponent({ name: 'DatePicker' }).vm.$emit('update:modelValue', date)
+  wrapper.findComponent({ name: 'LuiDatePicker' }).vm.$emit('update:modelValue', date)
   await nextTick()
 }
 
@@ -436,7 +429,7 @@ describe('Forecasting evaluate — downloads', () => {
 
   it('offers a registry upload entry in the export menu', () => {
     const { wrapper } = mountEvaluate()
-    const items = wrapper.findComponent({ name: 'SplitButton' }).props('model') as Array<{
+    const items = wrapper.findComponent({ name: 'LuiSplitButton' }).props('model') as Array<{
       label: string
     }>
     expect(items.map((item) => item.label)).toEqual(['Upload to Registry', 'Download model'])

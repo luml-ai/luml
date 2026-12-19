@@ -1,54 +1,55 @@
 <template>
   <div class="loader">
-    <Card class="card">
+    <MPanel class="card">
       <template #content>
         <div class="alert">
           <div class="alert-title">
-            <Skeleton shape="circle" size="14px" />
-            <Skeleton width="140px" height="14px" />
+            <LuiSkeleton shape="circle" size="14px" />
+            <LuiSkeleton width="140px" height="14px" />
           </div>
-          <Skeleton width="220px" height="12px" />
+          <LuiSkeleton width="220px" height="12px" />
         </div>
       </template>
-    </Card>
-    <Card class="card metric">
+    </MPanel>
+    <MPanel class="card metric">
       <template #title>
-        <Skeleton width="80px" height="12px" />
+        <LuiSkeleton width="80px" height="12px" />
       </template>
       <template #content>
-        <Skeleton width="100px" height="30px" />
+        <LuiSkeleton width="100px" height="30px" />
       </template>
       <template #footer>
-        <Skeleton width="160px" height="12px" />
+        <LuiSkeleton width="160px" height="12px" />
       </template>
-    </Card>
+    </MPanel>
     <div class="charts">
       <div v-for="index in CHARTS_COUNT" :key="index" class="chart">
         <div class="chart-header">
-          <Skeleton width="180px" height="14px" />
-          <Skeleton size="20px" />
+          <LuiSkeleton width="180px" height="14px" />
+          <LuiSkeleton size="20px" />
         </div>
-        <Skeleton :height="chartHeight" />
+        <LuiSkeleton :height="chartHeight" />
       </div>
     </div>
-    <Card v-for="index in LISTS_COUNT" :key="index" class="card">
+    <MPanel v-for="index in LISTS_COUNT" :key="index" class="card">
       <template #content>
         <div class="list-header">
-          <Skeleton width="160px" height="14px" />
-          <Skeleton width="240px" height="12px" />
+          <LuiSkeleton width="160px" height="14px" />
+          <LuiSkeleton width="240px" height="12px" />
         </div>
         <div v-for="row in ROWS_COUNT" :key="row" class="row">
-          <Skeleton width="80px" height="16px" />
-          <Skeleton width="100px" height="16px" />
-          <Skeleton width="60px" height="16px" />
+          <LuiSkeleton width="80px" height="16px" />
+          <LuiSkeleton width="100px" height="16px" />
+          <LuiSkeleton width="60px" height="16px" />
         </div>
       </template>
-    </Card>
+    </MPanel>
   </div>
 </template>
 
 <script setup lang="ts">
-import { Card, Skeleton } from 'primevue'
+import MPanel from '@/components/MPanel.vue'
+import { LuiSkeleton } from '@luml/lui'
 import { OUTPUT_DRIFT_CHART_HEIGHT } from '@/constants/output-drift'
 
 const CHARTS_COUNT = 2
@@ -63,10 +64,6 @@ const chartHeight = `${OUTPUT_DRIFT_CHART_HEIGHT}px`
   display: flex;
   flex-direction: column;
   gap: 20px;
-}
-
-.card {
-  border: 1px solid var(--p-content-border-color);
 }
 
 .metric {

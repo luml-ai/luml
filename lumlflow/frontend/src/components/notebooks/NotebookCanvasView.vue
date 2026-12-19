@@ -24,11 +24,18 @@
       </template>
       <Background pattern-color="var(--p-content-border-color)" />
     </VueFlow>
-    <Button class="zoom-button" severity="secondary" variant="text" @click="toggleFullScreen()">
+    <LuiButton
+      class="zoom-button"
+      severity="secondary"
+      variant="text"
+      aria-label="Toggle full screen"
+      :aria-pressed="isFullScreen"
+      @click="toggleFullScreen()"
+    >
       <template #icon>
         <Maximize2 :size="14" />
       </template>
-    </Button>
+    </LuiButton>
     <NotebooksCanvasToolbar
       v-model:zoom="zoomValue"
       :can-reset-layout="flowStore.hasCanvasLayout"
@@ -61,7 +68,7 @@ import {
   type Node,
   type NodeMouseEvent,
 } from '@vue-flow/core'
-import { Button } from 'primevue'
+import { LuiButton } from '@luml/lui'
 import { Maximize2 } from '@lucide/vue'
 import type { CellSummary } from '@/api/slices/workspace/workspace.interface'
 import type {

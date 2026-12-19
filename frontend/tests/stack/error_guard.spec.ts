@@ -1,13 +1,5 @@
 import type { BrowserContext, Page } from '@playwright/test'
-import {
-  ErrorGuard,
-  ERROR_TOAST,
-  expect,
-  newUnwatchedContext,
-  redact,
-  test,
-  THIRD_PARTY,
-} from './error_guard'
+import { ErrorGuard, expect, newUnwatchedContext, redact, test, THIRD_PARTY } from './error_guard'
 
 // The guard itself, on a page of its own served by the test (no stack needed): it reports each
 // kind of error, keeps signed query strings out of its message, allows what a test declares and
@@ -29,21 +21,17 @@ async function serveApp(context: BrowserContext) {
   })
 }
 
-/** One error of every kind, one cancelled request and one toast's move clone. */
+/** One error of every kind and one cancelled request. */
 async function causeErrors(page: Page) {
-  await page.evaluate(async (toastClass) => {
-    const toast = document.createElement('div')
-    toast.className = toastClass
+  await page.evaluate(async () => {
+    const toast = document.createElement('li')
+    toast.className = 'lui-toast'
+    toast.dataset.severity = 'error'
     document.body.append(toast)
     await new Promise((resolve) => setTimeout(resolve, 50))
     toast.textContent = 'Toast text'
-    const clone = document.createElement('div')
-    clone.className = `${toastClass} p-toast-message-move`
-    clone.textContent = 'Clone'
-    document.body.append(clone)
     await new Promise((resolve) => setTimeout(resolve, 50))
     toast.remove()
-    clone.remove()
     console.error('Console text')
     console.warn('[Vue warn]: Warning text')
     console.warn('An ordinary warning')
@@ -65,7 +53,7 @@ async function causeErrors(page: Page) {
     )
     await new Promise((resolve) => (worker.onmessage = resolve))
     await new Promise((resolve) => setTimeout(resolve, 200))
-  }, ERROR_TOAST)
+  })
 }
 
 test.describe('the error guard', () => {
@@ -135,14 +123,28 @@ test.describe('the error guard', () => {
     expect(await guard.problems(true)).toBeNull()
   })
 
-  test('a toast that becomes an error toast by its class alone is reported', async () => {
-    await page.evaluate((toastClass) => {
-      const toast = document.createElement('div')
-      toast.className = 'p-toast-message p-toast-message-info'
+  test('lui error toasts are reported while success messages stay quiet', async () => {
+    await page.evaluate(() => {
+      document.body.innerHTML = `
+        <li class="lui-toast" data-severity="success">Saved</li>
+        <li class="lui-toast" data-severity="error">Read failed</li>`
+    })
+    expect(await guard.problems()).toBe(
+      ['1 unexpected error(s) in the browser:', `  toast: Read failed ${APP}/app`].join('\n'),
+    )
+  })
+
+  test('a toast that changes severity to error is reported', async () => {
+    await page.evaluate(() => {
+      const toast = document.createElement('li')
+      toast.className = 'lui-toast'
+      toast.dataset.severity = 'info'
       toast.textContent = 'Became an error'
       document.body.append(toast)
-      setTimeout(() => toast.classList.replace('p-toast-message-info', toastClass), 50)
-    }, ERROR_TOAST)
+      setTimeout(() => {
+        toast.dataset.severity = 'error'
+      }, 50)
+    })
     // Seen as it changes, not only by the scan at the end.
     await expect.poll(() => guard.recorded.length).toBe(1)
     expect(await guard.problems()).toBe(
@@ -156,11 +158,11 @@ test.describe('the error guard', () => {
         <div data-testid="metric-chart" data-metric-key="train/loss">
           <svg data-testid="chart-error"></svg>
         </div>
-        <div data-testid="experiment-status-notice" class="p-message p-message-error">
+        <div data-testid="experiment-status-notice" class="lui-message" data-severity="error">
           Read failed
         </div>
-        <div data-testid="experiment-status-notice" class="p-message p-message-warn">Skipped</div>
-        <div data-testid="experiment-status-notice" class="p-message p-message-info">Full</div>
+        <div data-testid="experiment-status-notice" class="lui-message" data-severity="warn">Skipped</div>
+        <div data-testid="experiment-status-notice" class="lui-message" data-severity="info">Full</div>
         <div class="state-content warning">Too big</div>
         <div class="table-preview"><p><span class="error">Not this one</span></p></div>`
       const later = () => {
@@ -299,12 +301,9 @@ test.describe('the error guard', () => {
   })
 
   test('a toast of an earlier document of the page still counts', async () => {
-    await page.evaluate((toastClass) => {
-      const toast = document.createElement('div')
-      toast.className = toastClass
-      toast.textContent = 'Before reload'
-      document.body.append(toast)
-    }, ERROR_TOAST)
+    await page.evaluate(() => {
+      document.body.innerHTML = '<li class="lui-toast" data-severity="error">Before reload</li>'
+    })
     await expect.poll(() => guard.recorded.length).toBe(1)
     await page.reload()
     expect(await guard.problems()).toBe(

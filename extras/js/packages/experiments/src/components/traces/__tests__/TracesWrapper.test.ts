@@ -1,9 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import PrimeVue from 'primevue/config'
-import Tooltip from 'primevue/tooltip'
-import { Popover } from 'primevue'
+import { LuiPopover } from '@luml/lui'
 import type { ExperimentSnapshotProvider } from '@/interfaces/interfaces'
 import { useEvalsStore } from '@/store/evals'
 import { useTraceStore } from '@/store/trace'
@@ -11,8 +9,8 @@ import TracesWrapper from '../TracesWrapper.vue'
 import TracesTable from '../TracesTable.vue'
 import TableFilter from '../../table/filter/TableFilter.vue'
 
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: vi.fn() }),
 }))
 
@@ -40,15 +38,13 @@ function mountWrapper() {
   return mount(TracesWrapper, {
     props: { artifactId: 'model-1' },
     global: {
-      plugins: [[PrimeVue, { unstyled: true }]],
-      directives: { tooltip: Tooltip },
       stubs: { TracesTable: true },
     },
   })
 }
 
 function openFilterEditor(wrapper: ReturnType<typeof mountWrapper>) {
-  wrapper.findComponent(TableFilter).findComponent(Popover).vm.$emit('show')
+  wrapper.findComponent(TableFilter).findComponent(LuiPopover).vm.$emit('show')
   return flushPromises()
 }
 

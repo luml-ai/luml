@@ -1,5 +1,6 @@
 import { enableAutoUnmount, flushPromises, mount, shallowMount } from '@vue/test-utils'
 import { nextTick, reactive } from 'vue'
+import { LuiServices } from '@luml/lui'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PermissionEnum as P } from '@/lib/api/api.interfaces'
 import { ArtifactTypeEnum } from '@/lib/api/artifacts/interfaces'
@@ -70,15 +71,11 @@ vi.mock('@/stores/deployments', () => ({ useDeploymentsStore: () => deployments 
 vi.mock('@/stores/satellites', () => ({ useSatellitesStore: () => satellites }))
 vi.mock('@/stores/orbit-secrets', () => ({ useSecretsStore: () => secrets }))
 vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => ({ push: vi.fn() }) }))
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
-  useToast: () => ({ add: vi.fn() }),
-  useConfirm: () => ({ require: vi.fn() }),
-}))
 
+const buttonStub = { props: ['label'], template: '<button>{{ label }}</button>' }
 const global = {
-  stubs: { 'd-button': false },
-  components: { 'd-button': { props: ['label'], template: '<button>{{ label }}</button>' } },
+  plugins: [LuiServices],
+  stubs: { LuiButton: buttonStub },
 }
 const trackProps = {
   id: 'track',
@@ -109,7 +106,7 @@ describe('track actions', () => {
     'hides linking without permissions to create an entry and select artifacts: %j',
     async (permissions) => {
       orbit.getCurrentOrbitPermissions = permissions
-      const wrapper = shallowMount(TrackPage)
+      const wrapper = shallowMount(TrackPage, { global })
       await flushPromises()
       expect(wrapper.find('.link-artifact-btn').exists()).toBe(false)
       expect(wrapper.findComponent(LinkArtifactCreator).exists()).toBe(false)
@@ -117,7 +114,7 @@ describe('track actions', () => {
   )
 
   it('reacts to link permissions and preserves the link action', async () => {
-    const wrapper = shallowMount(TrackPage)
+    const wrapper = shallowMount(TrackPage, { global })
     await flushPromises()
     orbit.getCurrentOrbitPermissions = { track: [P.create], artifact: [P.list] }
     await nextTick()
@@ -153,7 +150,7 @@ describe('resource creation controls', () => {
     const deploymentView = shallowMount(OrbitDeploymentsView, { global })
     const satelliteView = shallowMount(OrbitSatellitesView, { global })
     await flushPromises()
-    expect(deploymentView.find('button').exists()).toBe(true) // navigation tabs remain available
+    expect(deploymentView.findComponent({ name: 'LuiTabs' }).exists()).toBe(true)
     expect(deploymentView.text()).not.toContain('Create deployment')
     expect(deploymentView.findComponent(UiCardAdd).exists()).toBe(false)
     expect(deploymentView.findComponent(DeploymentsCreateModal).exists()).toBe(false)
@@ -232,14 +229,14 @@ describe('secret access', () => {
     const wrapper = shallowMount(SecretsList, {
       props: { organizationId: 'organization', editAvailable: false, copyAvailable: false },
     })
-    expect(wrapper.find('.actions button-stub').exists()).toBe(false)
-    expect(wrapper.find('.eye-button').exists()).toBe(false)
+    expect(wrapper.find('[aria-label="Edit secret"]').exists()).toBe(false)
+    expect(wrapper.find('[aria-label="Show secret"]').exists()).toBe(false)
     expect(wrapper.findComponent(SecretsEditor).exists()).toBe(false)
     expect(wrapper.findComponent(SecretModal).exists()).toBe(false)
     await wrapper.setProps({ editAvailable: true })
-    expect(wrapper.find('.actions button-stub').exists()).toBe(true)
-    expect(wrapper.find('.eye-button').exists()).toBe(false)
-    await wrapper.get('.actions button-stub').trigger('click')
+    expect(wrapper.find('[aria-label="Edit secret"]').exists()).toBe(true)
+    expect(wrapper.find('[aria-label="Show secret"]').exists()).toBe(false)
+    await wrapper.get('[aria-label="Edit secret"]').trigger('click')
     expect(wrapper.getComponent(SecretsEditor).props('visible')).toBe(true)
     expect(wrapper.getComponent(SecretsEditor).props('deleteAvailable')).toBe(false)
     orbit.getCurrentOrbitPermissions = { orbit_secret: [P.delete] }
@@ -247,7 +244,7 @@ describe('secret access', () => {
     expect(wrapper.getComponent(SecretsEditor).props('deleteAvailable')).toBe(true)
     await wrapper.setProps({ editAvailable: false, copyAvailable: true })
     expect(wrapper.findComponent(SecretsEditor).exists()).toBe(false)
-    await wrapper.get('.eye-button').trigger('click')
+    await wrapper.get('[aria-label="Show secret"]').trigger('click')
     expect(wrapper.getComponent(SecretModal).props('visible')).toBe(true)
     await wrapper.setProps({ copyAvailable: false })
     expect(wrapper.findComponent(SecretModal).exists()).toBe(false)
@@ -278,12 +275,6 @@ it('masks the S3 secret key while leaving the access key readable', () => {
     props: { loading: false },
     global: {
       directives: { tooltip: () => undefined },
-      stubs: {
-        Form: { template: '<form><slot :endpoint="{}" :bucket_name="{}" :region="{}" /></form>' },
-        InputText: { template: '<input />' },
-        ToggleSwitch: true,
-        Button: true,
-      },
     },
   })
   expect(wrapper.get('#secret_key').attributes('type')).toBe('password')
@@ -310,12 +301,12 @@ describe('resource edit controls', () => {
       props: { data },
       global: { directives: { tooltip: () => undefined } },
     })
-    expect(wrapper.findComponent({ name: 'Button' }).exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'LuiMenu' }).exists()).toBe(false)
     expect(wrapper.findComponent(SatellitesEditModal).exists()).toBe(false)
     expect(wrapper.findComponent(SatellitesApiKeyModal).exists()).toBe(false)
     orbit.getCurrentOrbitPermissions = { satellite: [P.update] }
     await nextTick()
-    expect(wrapper.findComponent({ name: 'Button' }).exists()).toBe(true)
+    expect(wrapper.findComponent({ name: 'LuiMenu' }).exists()).toBe(true)
     expect(wrapper.findComponent(SatellitesEditModal).exists()).toBe(true)
     expect(wrapper.findComponent(SatellitesApiKeyModal).exists()).toBe(true)
     orbit.getCurrentOrbitPermissions = { satellite: [P.read] }

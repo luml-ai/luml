@@ -1,13 +1,13 @@
 <template>
   <div v-if="loading">
-    <Skeleton style="height: 210px; margin-bottom: 20px"></Skeleton>
+    <LuiSkeleton style="height: 210px; margin-bottom: 20px"></LuiSkeleton>
     <div
       style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; margin-bottom: 20px"
     >
-      <Skeleton style="height: 300px; width: 100%"></Skeleton>
-      <Skeleton style="height: 300px; width: 100%"></Skeleton>
+      <LuiSkeleton style="height: 300px; width: 100%"></LuiSkeleton>
+      <LuiSkeleton style="height: 300px; width: 100%"></LuiSkeleton>
     </div>
-    <Skeleton style="height: 210px; margin-bottom: 20px"></Skeleton>
+    <LuiSkeleton style="height: 210px; margin-bottom: 20px"></LuiSkeleton>
   </div>
   <ExperimentSnapshot
     v-if="artifactsStore.experimentSnapshotProvider && artifactsStore.currentArtifact"
@@ -23,7 +23,7 @@ import type { ModelInfo } from '@luml/experiments'
 import { ExperimentSnapshot } from '@luml/experiments'
 import { computed, onBeforeMount, ref } from 'vue'
 import { useArtifactsStore } from '@/stores/artifacts'
-import { Skeleton } from 'primevue'
+import { LuiSkeleton } from '@luml/lui'
 import { useExperimentSnapshotsDatabaseProvider } from '@/hooks/useExperimentSnapshotsDatabaseProvider'
 import { getArtifactColorByIndex } from '@/helpers/helpers'
 import { useThemeStore } from '@/stores/theme'

@@ -1,7 +1,8 @@
 <template>
-  <VirtualScroller
+  <LuiVirtualList
     :items="list"
-    :itemSize="160"
+    :item-size="160"
+    :item-key="(item) => item.id"
     lazy
     @lazy-load="$emit('lazy-load', $event)"
     class="border border-surface-200 dark:border-surface-700 rounded"
@@ -10,7 +11,6 @@
     <template v-slot:item="{ item }">
       <div class="card-wrapper">
         <TrackCard
-          :key="item.id"
           :createdAt="item.created_at"
           :updatedAt="item.updated_at"
           :type="item.artifact_type"
@@ -23,20 +23,20 @@
         />
       </div>
     </template>
-  </VirtualScroller>
+  </LuiVirtualList>
 </template>
 
 <script setup lang="ts">
 import type { Track } from '@/lib/api/orbit-tracks/interfaces'
 import TrackCard from './TrackCard.vue'
-import { VirtualScroller, type VirtualScrollerLazyEvent } from 'primevue'
+import { LuiVirtualList, type VirtualListRange } from '@luml/lui'
 
 interface Props {
   list: Track[]
 }
 
 type Emits = {
-  (e: 'lazy-load', event: VirtualScrollerLazyEvent): void
+  (e: 'lazy-load', event: VirtualListRange): void
 }
 
 defineProps<Props>()

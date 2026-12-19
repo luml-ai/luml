@@ -1,114 +1,92 @@
 <template>
-  <d-form
-    class="wrapper"
-    ref="formRef"
-    v-slot="$form"
-    :initialValues
-    :resolver
-    :validateOnValueUpdate="false"
-    :validateOnSubmit="true"
-    :validateOnBlur="true"
-    @submit="onFormSubmit"
-  >
-    <d-avatar
+  <form class="wrapper" novalidate @submit="onFormSubmit">
+    <LuiAvatar
       :label="userStore.getUserAvatar ? undefined : getUserFullName?.[0] || getUserEmail?.[0]"
       :image="userStore.getUserAvatar"
       shape="circle"
       size="xlarge"
       class="image-input"
-    ></d-avatar>
+    />
     <div class="inputs">
+      <LuiField v-slot="{ field }" name="username" label="Name" floating>
+        <LuiInput v-bind="field" fluid @focus="editingName = true" @blur="editingName = false">
+          <template #suffix>
+            <button
+              type="button"
+              class="field-action"
+              :aria-label="editingName ? 'Clear name' : 'Edit name'"
+              @mousedown.prevent
+              @click="editName(field.id, field['onUpdate:modelValue'])"
+            >
+              <X v-if="editingName" :size="14" />
+              <PencilLine v-else :size="14" />
+            </button>
+          </template>
+        </LuiInput>
+      </LuiField>
       <div class="input-wrapper">
-        <d-float-label variant="on">
-          <d-icon-field>
-            <d-input-text
-              ref="usernameRef"
-              id="username"
-              name="username"
-              fluid
-              v-model="initialValues.username"
-            />
-            <d-input-icon>
-              <component
-                :is="getCurrentInputIcon('username')"
-                :size="14"
-                @click="onIconClick('username')"
-              />
-            </d-input-icon>
-          </d-icon-field>
-          <label class="label" for="username">Name</label>
-        </d-float-label>
-        <d-message v-if="$form.username?.invalid" severity="error" size="small" variant="simple">
-          {{ $form.username.error?.message }}
-        </d-message>
-      </div>
-      <div class="input-wrapper">
-        <d-float-label variant="on">
-          <d-icon-field>
-            <d-input-text id="email" :model-value="getUserEmail" fluid readonly />
-            <d-input-icon v-if="!isUserLoggedWithSSO">
+        <LuiField v-slot="{ field }" name="email" label="Email" floating>
+          <LuiInput v-bind="field" fluid readonly>
+            <template v-if="!isUserLoggedWithSSO" #suffix>
               <button
                 type="button"
                 class="field-action"
                 aria-label="Change email"
-                @click="$emit('showChangeEmail')"
+                @click="emit('showChangeEmail')"
               >
-                <pencil-line :size="14" />
+                <PencilLine :size="14" />
               </button>
-            </d-input-icon>
-          </d-icon-field>
-          <label class="label" for="email">Email</label>
-        </d-float-label>
+            </template>
+          </LuiInput>
+        </LuiField>
         <small v-if="isUserLoggedWithSSO">Email is managed by your sign-in provider.</small>
       </div>
-      <div v-if="!isUserLoggedWithSSO" class="input-wrapper">
-        <d-float-label variant="on">
-          <d-icon-field>
-            <d-input-text id="password" model-value="••••••••" fluid readonly />
-            <d-input-icon>
-              <button
-                type="button"
-                class="field-action"
-                aria-label="Change password"
-                @click="$emit('showChangePassword')"
-              >
-                <pencil-line :size="14" />
-              </button>
-            </d-input-icon>
-          </d-icon-field>
-          <label class="label" for="password">Password</label>
-        </d-float-label>
-      </div>
+      <LuiField
+        v-if="!isUserLoggedWithSSO"
+        v-slot="{ field }"
+        name="password"
+        label="Password"
+        floating
+      >
+        <LuiInput v-bind="field" fluid readonly>
+          <template #suffix>
+            <button
+              type="button"
+              class="field-action"
+              aria-label="Change password"
+              @click="emit('showChangePassword')"
+            >
+              <PencilLine :size="14" />
+            </button>
+          </template>
+        </LuiInput>
+      </LuiField>
     </div>
-    <d-message v-if="formResponseError" severity="error" size="small" variant="simple">
+    <LuiMessage v-if="formResponseError" severity="error" size="small" variant="simple">
       {{ formResponseError }}
-    </d-message>
+    </LuiMessage>
     <div class="footer">
-      <d-button
+      <LuiButton
         label="Delete account"
         severity="warn"
         variant="outlined"
         @click="isDeleteAccountVisible = true"
       />
-      <d-button label="Save changes" type="submit" :disabled="userStore.isUserDisabled" />
+      <LuiButton label="Save changes" type="submit" :disabled="userStore.isUserDisabled" />
     </div>
     <DeleteAccountModal v-model:show="isDeleteAccountVisible" />
-  </d-form>
+  </form>
 </template>
 
 <script setup lang="ts">
+import { LuiAvatar, LuiButton, LuiField, LuiInput, LuiMessage, useToast } from '@luml/lui'
+import { PencilLine, X } from '@lucide/vue'
+import { useForm } from 'vee-validate'
 import { ref, watch } from 'vue'
-import type { FormSubmitEvent } from '@primevue/forms'
-import { PencilLine } from '@lucide/vue'
-
-import { useInputIcon } from '@/hooks/useInputIcon'
-import { useUserStore } from '@/stores/user'
-import { useToast } from 'primevue/usetoast'
-
-import type { IUpdateUserRequest } from '@/lib/api/api.interfaces'
-import { userSettingResolver } from '@/utils/forms/resolvers'
-import { userProfileUpdateSuccessToast } from '@/lib/primevue/data/toasts'
 import { storeToRefs } from 'pinia'
+import { useUserStore } from '@/stores/user'
+import { userSettingSchema } from '@/utils/forms/schemas'
+import { userProfileUpdateSuccessToast } from '@/constants/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import DeleteAccountModal from './DeleteAccountModal.vue'
 
@@ -125,53 +103,43 @@ type Emits = {
 
 const emit = defineEmits<Emits>()
 
-const initialValues = ref({
+const initialValues = {
   username: getUserFullName.value || '',
+  email: getUserEmail.value,
+  password: '••••••••',
+}
+const { handleSubmit, values } = useForm({
+  initialValues,
+  validationSchema: userSettingSchema,
 })
-const resolver = ref(userSettingResolver)
-
-const formRef = ref()
-const usernameRef = ref<HTMLInputElement | null>()
-
-const { getCurrentInputIcon, onIconClick } = useInputIcon([usernameRef], formRef, initialValues)
-
+const editingName = ref(false)
 const isDeleteAccountVisible = ref(false)
 const formResponseError = ref('')
 
-const showSuccess = (detail?: string) => {
-  toast.add(userProfileUpdateSuccessToast(detail))
+function editName(id: string, update: (name: string) => void): void {
+  if (editingName.value) update('')
+  else document.getElementById(id)?.focus()
 }
 
-const onFormSubmit = async ({ valid }: FormSubmitEvent) => {
-  if (!valid) return
-
-  const data: IUpdateUserRequest = {}
-
-  if (userStore.getUserFullName !== initialValues.value.username)
-    data.full_name = initialValues.value.username
-
-  if (!Object.keys(data).length) {
+const onFormSubmit = handleSubmit(async ({ username }): Promise<void> => {
+  if (getUserFullName.value === username) {
     emit('close')
     return
   }
 
   try {
-    const response = await userStore.updateUser(data)
+    const response = await userStore.updateUser({ full_name: username })
 
-    showSuccess(response.detail)
+    toast.add(userProfileUpdateSuccessToast(response.detail))
     emit('close')
   } catch (e: unknown) {
     formResponseError.value = getErrorMessage(e, 'Form is invalid')
   }
-}
+})
 
-watch(
-  initialValues,
-  () => {
-    formResponseError.value = ''
-  },
-  { deep: true },
-)
+watch(values, () => {
+  formResponseError.value = ''
+})
 </script>
 
 <style scoped>

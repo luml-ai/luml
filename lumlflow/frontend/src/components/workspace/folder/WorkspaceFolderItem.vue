@@ -62,24 +62,26 @@
         :flows="openBeneath.length"
         :agents="openBeneath.reduce((sum, flow) => sum + flow.leased_sessions, 0)"
       />
-      <Button
-        severity="secondary"
-        variant="text"
-        class="relative"
-        :aria-label="`Actions for ${item.name}`"
-        aria-haspopup="menu"
-        :disabled="busy"
-        @click="emit('menu', $event, item)"
-      >
-        <template #icon><EllipsisVertical :size="16" /></template>
-      </Button>
+      <LuiMenu :model="actions" :disabled="busy" align="end">
+        <template #trigger>
+          <LuiButton
+            severity="secondary"
+            variant="text"
+            class="relative h-[43px]"
+            :aria-label="`Actions for ${item.name}`"
+            :disabled="busy"
+          >
+            <template #icon><EllipsisVertical :size="16" /></template>
+          </LuiButton>
+        </template>
+      </LuiMenu>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Button } from 'primevue'
+import { LuiButton, LuiMenu, type MenuItem } from '@luml/lui'
 import { getFileExtension, getFileType } from '@luml/attachments'
 import {
   EllipsisVertical,
@@ -112,10 +114,21 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   open: [item: IWorkspaceFolderItem]
-  menu: [event: MouseEvent, item: IWorkspaceFolderItem]
+  action: [action: 'rename' | 'move' | 'delete']
+  duplicate: []
   rename: [name: string]
   cancel: []
 }>()
+const actions: MenuItem[] = [
+  { label: 'Rename', command: () => emit('action', 'rename') },
+  {
+    label: 'Duplicate',
+    visible: () => props.item.type === 'flow',
+    command: () => emit('duplicate'),
+  },
+  { label: 'Move to…', command: () => emit('action', 'move') },
+  { label: 'Delete', command: () => emit('action', 'delete') },
+]
 const store = useWorkspaceStore()
 const openFlow = computed(
   () => props.item.type === 'flow' && store.openFlowsByPath.get(props.item.path),

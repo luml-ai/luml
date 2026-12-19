@@ -6,13 +6,13 @@
     class="attachments"
   />
   <p v-else-if="empty || provider" class="text-muted-color">This experiment has no attachments.</p>
-  <Skeleton v-else height="16rem" />
+  <LuiSkeleton v-else height="16rem" />
 </template>
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { ModelAttachments, TarAttachmentsProvider, urlPreviewBytes } from '@luml/attachments'
-import { Skeleton } from 'primevue'
+import { LuiSkeleton } from '@luml/lui'
 import {
   ARCHIVE_CHANGED_STATUS,
   ArchiveChangedError,

@@ -13,8 +13,8 @@ vi.mock('@/stores/artifacts', () => ({
   useArtifactsStore: () => ({ downloadArtifact: mocks.downloadArtifact }),
 }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useConfirm: () => ({ require: vi.fn() }),
   useToast: () => ({ add: mocks.toast }),
 }))
@@ -51,7 +51,7 @@ describe('artifact comparison selection', () => {
       global: {
         directives: { tooltip: () => {} },
         stubs: {
-          Button: {
+          LuiButton: {
             props: ['disabled'],
             template: '<button :disabled="disabled"><slot /></button>',
           },
@@ -78,7 +78,7 @@ describe('artifact download', () => {
       global: {
         directives: { tooltip: () => {} },
         stubs: {
-          Button: {
+          LuiButton: {
             emits: ['click'],
             template: '<button @click="$emit(\'click\')"></button>',
           },

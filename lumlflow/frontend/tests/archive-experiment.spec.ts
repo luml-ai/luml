@@ -3,12 +3,11 @@ import { execFileSync } from 'node:child_process'
 import { resolve } from 'node:path'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia } from 'pinia'
-import ToastService from 'primevue/toastservice'
-import ConfirmationService from 'primevue/confirmationservice'
-import { Message } from 'primevue'
+import { LuiMessage } from '@luml/lui'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import { useAnnotationsStore, type ExperimentSnapshotModelSource } from '@luml/experiments'
+import { stubVirtualViewport } from '../../../extras/js/tests/virtualViewport'
 import { workspaceApi } from '@/api/slices/workspace/workspace.api'
 import { api } from '@/api/client'
 import ArchiveExperimentPage from '@/pages/workspaces/ArchiveExperimentPage.vue'
@@ -66,6 +65,7 @@ let reads: { name: string; range: string | null }[] = []
 let page: VueWrapper
 let router: Router
 beforeEach(() => {
+  stubVirtualViewport()
   archive = generation1
   reads = []
   vi.spyOn(api, 'post').mockResolvedValue({ data: { signature: 'scoped', expires: 1234 } })
@@ -95,7 +95,7 @@ function open(file = path) {
   page = mount(ArchiveExperimentPage, {
     props: { path: file },
     global: {
-      plugins: [router, createPinia(), ToastService, ConfirmationService],
+      plugins: [router, createPinia()],
       stubs: { DynamicMetricsItem: true },
     },
   })
@@ -104,7 +104,7 @@ async function tab(label: string) {
   await page
     .findAll('[role="tab"]')
     .find((t) => t.text() === label)!
-    .trigger('click')
+    .trigger('mousedown')
   await flushPromises()
 }
 
@@ -147,11 +147,9 @@ describe('archived experiment details', () => {
       open()
       await vi.waitFor(() => expect(page.text()).toContain('learning_rate'), { timeout: 10000 })
       expect(page.text()).toContain('0.001')
-      const notice = page.getComponent(Message)
+      const notice = page.getComponent(LuiMessage)
       expect(notice.text()).toBe(String.raw`Read-only experiment from run\42.luml`)
-      // Inset by the outline width, which Message draws outside its box, so main does not clip it.
-      expect(notice.classes()).toContain('mx-(--p-message-border-width)')
-      expect(page.findAll('.p-breadcrumb-item').map((crumb) => crumb.text())).toEqual([
+      expect(page.findAll('nav[aria-label="Breadcrumb"] li').map((crumb) => crumb.text())).toEqual([
         '/',
         'work',
         String.raw`run\42.luml`,
@@ -199,7 +197,7 @@ describe('archived experiment details', () => {
     open(file)
     await flushPromises()
     expect(page.getComponent(WorkspacePath).props('path')).toBe(file)
-    const crumbs = page.findAll('.p-breadcrumb-item')
+    const crumbs = page.findAll('nav[aria-label="Breadcrumb"] li')
     expect(crumbs.map((crumb) => crumb.text())).toEqual([
       '/',
       'home',

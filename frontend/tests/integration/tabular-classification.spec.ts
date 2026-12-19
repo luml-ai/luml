@@ -68,6 +68,6 @@ test.describe('Tabular Classification', () => {
     await page.getByRole('button', { name: /continue/i }).click()
     await page.getByRole('button', { name: /continue/i }).click()
 
-    await expect(page.getByText(/invalid data shape/i)).toBeVisible({ timeout: 10000 })
+    await expect(page.locator('[data-severity="error"]').getByText(/invalid data shape/i)).toBeVisible({ timeout: 10000 })
   })
 })

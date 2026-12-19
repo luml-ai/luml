@@ -1,9 +1,8 @@
 import type { GetGroupsParams } from '@/api/api.interface'
-import type { VirtualScrollerLazyEvent } from 'primevue'
 import type { DetailedGroup, Group, UpdateGroupPayload } from './groups.interface'
 import { ref, watch } from 'vue'
 import { defineStore } from 'pinia'
-import { useToast } from 'primevue'
+import { useToast, type VirtualListRange } from '@luml/lui'
 import { errorToast, successToast } from '@/toasts'
 import { usePagination } from '@/hooks/usePagination'
 import { apiService } from '@/api/api.service'
@@ -72,7 +71,7 @@ export const useGroupsStore = defineStore('groups', () => {
     }
   }
 
-  async function onLazyLoad(event: VirtualScrollerLazyEvent) {
+  async function onLazyLoad(event: VirtualListRange) {
     try {
       await lazyLoadPage(event)
     } catch (error) {

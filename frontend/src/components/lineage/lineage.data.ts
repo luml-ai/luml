@@ -1,6 +1,5 @@
 import { ArtifactTypeEnum } from '@/lib/api/artifacts/interfaces'
 import { CircuitBoard, FlaskConical, FileChartColumn } from '@lucide/vue'
-import type { DialogPassThroughOptions } from 'primevue'
 
 /**
  * Identifier of the Vue Flow instance shared by the lineage store, the canvas
@@ -22,17 +21,5 @@ export const LINEAGE_NODE_ICONS = {
   [ArtifactTypeEnum.dataset]: {
     icon: FileChartColumn,
     color: '#F97316',
-  },
-}
-
-export const LINK_CREATOR_DIALOG_PT: DialogPassThroughOptions = {
-  root: {
-    style: 'width: 100%; max-width: 500px; height: 737px;',
-  },
-  header: {
-    style: 'padding: 28px; text-transform: uppercase; font-size: 20px;',
-  },
-  content: {
-    style: 'padding: 0 28px 28px;',
   },
 }

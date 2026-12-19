@@ -1,17 +1,6 @@
 import { mount } from '@vue/test-utils'
-import { defineComponent } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
 import ArtifactTabs from '../ArtifactTabs.vue'
-
-const SlotStub = defineComponent({ template: '<div><slot /></div>' })
-const TabStub = defineComponent({
-  props: ['disabled', 'value'],
-  template: '<div class="tab-stub"><slot /></div>',
-})
-const RouterLinkStub = defineComponent({
-  props: ['to'],
-  template: '<a><slot /></a>',
-})
 
 function mountTabs(showModelAttachments: boolean, modelAttachmentsDisabled = false) {
   return mount(ArtifactTabs, {
@@ -29,18 +18,12 @@ function mountTabs(showModelAttachments: boolean, modelAttachmentsDisabled = fal
         $route: { name: 'artifact' },
         $router: { push: vi.fn() },
       },
-      stubs: {
-        Tabs: SlotStub,
-        TabList: SlotStub,
-        Tab: TabStub,
-        RouterLink: RouterLinkStub,
-      },
     },
   })
 }
 
 function attachmentsTab(wrapper: ReturnType<typeof mountTabs>) {
-  return wrapper.findAllComponents(TabStub).find((tab) => tab.props('value') === 'attachments')
+  return wrapper.findAll('[role=tab]').find((tab) => tab.text() === 'Attachments')
 }
 
 describe('ArtifactTabs', () => {
@@ -49,10 +32,10 @@ describe('ArtifactTabs', () => {
   })
 
   it('renders a disabled attachments tab while attachments are not confirmed', () => {
-    expect(attachmentsTab(mountTabs(true, true))?.props('disabled')).toBe(true)
+    expect(attachmentsTab(mountTabs(true, true))?.element.hasAttribute('disabled')).toBe(true)
   })
 
   it('enables the attachments tab once attachments are confirmed', () => {
-    expect(attachmentsTab(mountTabs(true, false))?.props('disabled')).toBe(false)
+    expect(attachmentsTab(mountTabs(true, false))?.element.hasAttribute('disabled')).toBe(false)
   })
 })

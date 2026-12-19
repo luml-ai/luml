@@ -3,14 +3,14 @@
     <div v-for="item in items" :key="item.label" class="item">
       <dt class="label">{{ item.label }}:</dt>
       <dd class="value">
-        <Tag :value="item.value" severity="secondary" />
+        <LuiTag :value="item.value" severity="secondary" />
       </dd>
     </div>
   </dl>
 </template>
 
 <script setup lang="ts">
-import Tag from 'primevue/tag'
+import { LuiTag } from '@luml/lui'
 import type { ReferenceProfileSummaryItem } from '@/types/reference-profile'
 
 interface Props {

@@ -1,5 +1,5 @@
 <template>
-  <div v-if="data" v-tooltip.top="data.name" class="cell" style="width: 123px">
+  <div v-if="data" class="cell">
     <span class="circle" :style="{ backgroundColor: data.color }"></span>
     {{ data.name }}
   </div>
@@ -15,7 +15,6 @@ defineProps<ModelIdColumnProps>()
 .cell {
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
   max-width: 100%;
 }
 

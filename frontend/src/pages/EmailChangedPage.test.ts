@@ -1,7 +1,5 @@
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import PrimeVue from 'primevue/config'
-import Button from 'primevue/button'
 import EmailChangedPage from './EmailChangedPage.vue'
 
 const { route, push, clearSession } = vi.hoisted(() => ({
@@ -16,8 +14,6 @@ function mountPage(status?: string) {
   route.query = status ? { status } : {}
   return mount(EmailChangedPage, {
     global: {
-      plugins: [PrimeVue],
-      components: { DButton: Button },
       stubs: {
         AuthorizationWrapper: {
           props: ['title', 'subTitle'],

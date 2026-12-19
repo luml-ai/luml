@@ -1,3 +1,4 @@
+import { LuiServices } from '@luml/lui'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -22,26 +23,14 @@ const confirmRequire = vi.hoisted(() => vi.fn())
 
 vi.mock('@/lib/api', () => ({ api: { relays: relaysApi } }))
 vi.mock('@/stores/organization', () => ({ useOrganizationStore: () => organizationStore }))
-vi.mock('primevue', async (importOriginal) => ({
+vi.mock('@luml/lui', async (importOriginal) => ({
   ...((await importOriginal()) as Record<string, unknown>),
   useToast: () => ({ add: toastAdd }),
   useConfirm: () => ({ require: confirmRequire }),
 }))
 
 const stubs = {
-  Button: {
-    props: ['label', 'type', 'form', 'disabled', 'loading'],
-    emits: ['click'],
-    template:
-      '<button :type="type || \'button\'" :form="form" :disabled="disabled" @click="$emit(\'click\')"><slot name="icon" />{{ label }}<slot /></button>',
-  },
-  InputText: {
-    props: ['modelValue', 'value', 'id', 'name'],
-    emits: ['update:modelValue'],
-    template:
-      '<input :id="id" :name="name" :value="modelValue ?? value" @input="$emit(\'update:modelValue\', $event.target.value)" />',
-  },
-  Dialog: {
+  LuiDialog: {
     props: ['visible', 'header'],
     emits: ['update:visible'],
     template:
@@ -54,15 +43,12 @@ const stubs = {
       <button class="remove" @click="footerActions.leftButton.props.onClick">remove</button>
     </div>`,
   },
-  ToggleSwitch: {
+  LuiSwitch: {
     props: ['modelValue', 'disabled'],
     emits: ['update:modelValue'],
     template:
       '<input type="checkbox" class="toggle" :checked="modelValue" @change="$emit(\'update:modelValue\', $event.target.checked)" />',
   },
-  Tag: { props: ['value'], template: '<span class="tag">{{ value }}</span>' },
-  InputGroup: { template: '<div><slot /></div>' },
-  InputGroupAddon: { template: '<div><slot /></div>' },
 }
 
 function relay(overrides: Partial<Relay> = {}): Relay {
@@ -109,7 +95,9 @@ const ownerPermissions = [
 
 async function mountTab(permissions: string[] = ownerPermissions) {
   organizationStore.currentOrganization.permissions.relay = permissions
-  const wrapper = mount(OrganizationRelays, { global: { stubs, directives: { tooltip: {} } } })
+  const wrapper = mount(OrganizationRelays, {
+    global: { plugins: [LuiServices], stubs, directives: { tooltip: {} } },
+  })
   await flushPromises()
   return wrapper
 }
@@ -320,7 +308,10 @@ describe('RelayTokenDialog', () => {
   })
 
   it('shows the token masked with what the relay needs to run', () => {
-    const wrapper = mount(RelayTokenDialog, { props: { token }, global: { stubs } })
+    const wrapper = mount(RelayTokenDialog, {
+      props: { token },
+      global: { plugins: [LuiServices], stubs },
+    })
 
     expect(wrapper.find('input').element.value).toMatch(/^dfsrelay_a\*+TAIL01$/)
     expect(wrapper.text()).toContain(`LUML_BASE_URL=${import.meta.env.VITE_API_URL}`)
@@ -330,8 +321,24 @@ describe('RelayTokenDialog', () => {
     expect(wrapper.text()).not.toContain(token)
   })
 
+  it('does not report success when copying fails', async () => {
+    vi.mocked(navigator.clipboard.writeText).mockRejectedValueOnce(
+      new Error('Clipboard unavailable'),
+    )
+    const wrapper = mount(RelayTokenDialog, {
+      props: { token },
+      global: { plugins: [LuiServices], stubs },
+    })
+    await wrapper.get('[aria-label="Copy token"]').trigger('click')
+    await flushPromises()
+    expect(toastAdd).not.toHaveBeenCalled()
+  })
+
   it('copies the full token and the full command', async () => {
-    const wrapper = mount(RelayTokenDialog, { props: { token }, global: { stubs } })
+    const wrapper = mount(RelayTokenDialog, {
+      props: { token },
+      global: { plugins: [LuiServices], stubs },
+    })
     const [copyToken, , copyCommand] = wrapper.findAll('button')
 
     await copyToken?.trigger('click')
@@ -341,5 +348,6 @@ describe('RelayTokenDialog', () => {
     expect(writeText).toHaveBeenNthCalledWith(1, token)
     expect(writeText.mock.calls[1]?.[0]).toContain(`LUML_RELAY_TOKEN=${token}`)
     expect(writeText.mock.calls[1]?.[0]).toContain('docker run')
+    expect(lastToast().detail).toBe('Command copied to clipboard.')
   })
 })

@@ -22,7 +22,7 @@
     <div class="steps">
       <template v-for="(step, index) in steps" :key="step.id">
         <ArrowRight v-if="index" :size="16" class="arrow" />
-        <d-button
+        <LuiButton
           v-if="step.active"
           variant="link"
           class="step active"
@@ -30,7 +30,7 @@
         >
           <component :is="step.icon" :size="16" />
           <span>{{ step.label }}</span>
-        </d-button>
+        </LuiButton>
         <div v-else class="step">
           <component :is="step.icon" :size="16" />
           <span>{{ step.label }}</span>
@@ -41,6 +41,7 @@
 </template>
 
 <script setup lang="ts">
+import { LuiButton } from '@luml/lui'
 import { Activity, ArrowRight, Folders, Rocket } from '@lucide/vue'
 import type { QuickStartStep, QuickStartStepEnum } from '@/hooks/useQuickStart'
 import coreImage from '@/assets/img/home/core.svg'

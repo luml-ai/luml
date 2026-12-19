@@ -1,22 +1,15 @@
 <template>
-  <Dialog v-model:visible="visible" header="upload to LUML" modal :pt="DIALOG_PT">
-    <Form
-      id="upload-form"
-      ref="formRef"
-      v-slot="$form"
-      :initial-values="initialValues"
-      :resolver="resolver"
-      class="flex flex-col gap-3"
-      @submit="handleSubmit"
-    >
-      <!-- Hidden, not unmounted: the form validates every field it registers, so `type` must stay one. -->
-      <SelectButton
-        v-show="!publish && hasModels"
-        name="type"
-        :options="selectTypeOptions"
-        option-label="label"
-        option-value="value"
-      />
+  <LuiDialog v-model:visible="visible" class="w-[500px]!" draggable>
+    <template #header><span class="uppercase">upload to LUML</span></template>
+    <form id="upload-form" class="flex flex-col gap-3" novalidate @submit="onSubmit">
+      <LuiField v-if="!publish && hasModels" v-slot="{ field }" name="type">
+        <LuiSegmentedControl
+          v-bind="field"
+          :options="selectTypeOptions"
+          joined
+          aria-label="Upload type"
+        />
+      </LuiField>
       <p
         v-if="!publish && modelsKnown && !hasModels"
         class="text-sm text-muted-color"
@@ -24,26 +17,24 @@
       >
         This experiment has no models, so only the experiment is uploaded.
       </p>
-      <FormField name="organization" class="flex flex-col gap-2">
-        <label for="organization">
-          Organization <span class="text-(--p-badge-warn-background)">*</span>
-        </label>
-        <Select
+      <LuiField v-slot="{ field }" name="organization">
+        <label :for="field.id" class="required">Organization</label>
+        <LuiSelect
+          v-bind="field"
           :options="organizations"
-          option-label="name"
-          option-value="id"
+          :loading="organizationsLoading"
           placeholder="Select organization"
           fluid
         />
-      </FormField>
-      <FormField name="orbit" class="flex flex-col gap-2">
-        <label for="orbit"> Orbit <span class="text-(--p-badge-warn-background)">*</span> </label>
-        <Select
+      </LuiField>
+      <LuiField v-slot="{ field }" name="orbit">
+        <label :for="field.id" class="required">Orbit</label>
+        <LuiSelect
+          v-bind="field"
           :options="orbits"
-          option-label="name"
-          option-value="id"
-          :disabled="!$form['organization']?.value"
-          :placeholder="$form['organization']?.value ? 'Select orbit' : 'Select organization first'"
+          :loading="orbitsLoading"
+          :disabled="!values.organization"
+          :placeholder="values.organization ? 'Select orbit' : 'Select organization first'"
           fluid
         >
           <template #empty>
@@ -58,40 +49,42 @@
               </a>
             </div>
           </template>
-        </Select>
-      </FormField>
+        </LuiSelect>
+      </LuiField>
       <CollectionField
-        fieldName="collection"
-        :organization-id="$form['organization']?.value"
-        :orbit-id="$form['orbit']?.value"
-        :form-ref="formRef"
+        :organization-id="values.organization"
+        :orbit-id="values.orbit"
         :required-kinds="requiredKinds"
-        @change-collection="handleChangeCollection"
+        @change-collection="existingTags = $event?.tags ?? []"
       />
-      <FormField name="name" class="flex flex-col gap-2">
-        <label for="name"> Name <span class="text-(--p-badge-warn-background)">*</span> </label>
-        <InputText id="name" placeholder="Enter name" fluid />
-      </FormField>
-      <FormField name="description" class="flex flex-col gap-2">
-        <label for="description"> Description </label>
-        <Textarea id="description" placeholder="Enter description" fluid class="h-24 resize-none" />
-      </FormField>
-      <FormField name="tags" class="flex flex-col gap-2">
-        <label for="tags">Tags</label>
-        <UiTagsSelect id="tags" :items="existingTags" placeholder="Type to add tags" />
-      </FormField>
-      <FormField
-        v-show="!publish && $form['type']?.value === UploadTypeEnum.MODEL"
+      <LuiField v-slot="{ field }" name="name">
+        <label :for="field.id" class="required">Name</label>
+        <LuiInput v-bind="field" placeholder="Enter name" fluid />
+      </LuiField>
+      <LuiField v-slot="{ field }" name="description" label="Description">
+        <LuiTextarea
+          v-bind="field"
+          placeholder="Enter description"
+          fluid
+          class="h-24 resize-none"
+        />
+      </LuiField>
+      <LuiField v-slot="{ field }" name="tags" label="Tags">
+        <LuiTagsInput v-bind="field" :items="existingTags" placeholder="Type to add tags" />
+      </LuiField>
+      <LuiField
+        v-if="!publish && values.type === UploadTypeEnum.MODEL"
+        v-slot="{ field }"
         name="embedExperiment"
-        class="flex items-center gap-2"
+        label="Embed experiment into model"
+        class="flex-row! items-center"
       >
-        <label for="embedExperiment">Embed experiment into model</label>
-        <ToggleSwitch id="embedExperiment" />
-      </FormField>
-    </Form>
+        <LuiSwitch v-bind="field" />
+      </LuiField>
+    </form>
     <template #footer>
       <div class="flex flex-col gap-4 w-full">
-        <Button
+        <LuiButton
           type="submit"
           form="upload-form"
           label="Export"
@@ -99,44 +92,34 @@
           rounded
           :loading="uploadLoading"
         />
-        <ProgressBar
-          v-if="progress !== null && progress !== undefined"
-          :value="progress"
-          class="rounded-full!"
-        ></ProgressBar>
+        <LuiProgressBar v-if="progress != null" :value="progress" class="rounded-full!" />
       </div>
     </template>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
+import { UploadTypeEnum, type UploadModalProps } from './upload.interface'
 import {
-  UploadTypeEnum,
-  type CollectionInfo,
-  type OrbitInfo,
-  type OrganizationInfo,
-  type PublishTarget,
-  type UploadArtifactPayload,
-  type UploadModalProps,
-} from './upload.interface'
-import {
-  Button,
-  Dialog,
-  SelectButton,
-  Select,
-  InputText,
-  Textarea,
-  ToggleSwitch,
+  type Choice,
+  LuiButton,
+  LuiDialog,
+  LuiField,
+  LuiInput,
+  LuiProgressBar,
+  LuiSegmentedControl,
+  LuiSelect,
+  LuiSwitch,
+  LuiTagsInput,
+  LuiTextarea,
   useToast,
-  ProgressBar,
-} from 'primevue'
-import { computed, reactive, ref, watch } from 'vue'
-import { FormField, Form, type FormInstance, type FormSubmitEvent } from '@primevue/forms'
-import { DIALOG_PT, resolver, selectTypeOptions } from './data'
+} from '@luml/lui'
+import { computed, ref, watch } from 'vue'
+import { useForm } from 'vee-validate'
+import { uploadSchema, selectTypeOptions } from './data'
 import { errorToast, successToast } from '@/toasts'
 import { apiService } from '@/api/api.service'
 import { describeUploaded, useUpload } from '@/hooks/useUpload'
-import UiTagsSelect from '../ui/UiTagsSelect.vue'
 import CollectionField from './CollectionField.vue'
 import { requiredArtifactKinds, type ArtifactKind } from './collectionTypes'
 import type { Model } from '@/store/experiments/experiments.interface'
@@ -169,7 +152,7 @@ function loadFailed(error: unknown) {
   if (!isApiKeyDismissed(error)) toast.add(errorToast(error))
 }
 
-const initialValues = reactive({
+const initialValues = {
   type: props.publish ? UploadTypeEnum.MODEL : UploadTypeEnum.AUTO,
   organization: null,
   orbit: null,
@@ -178,16 +161,20 @@ const initialValues = reactive({
   description: '',
   tags: [],
   embedExperiment: true,
+}
+
+const { handleSubmit, values, setFieldValue, resetForm } = useForm({
+  validationSchema: uploadSchema,
+  initialValues,
+  keepValuesOnUnmount: true,
 })
 
-const formRef = ref<FormInstance>()
+const visible = defineModel<boolean>('visible', { default: false })
 
-const visible = defineModel<boolean>('visible')
-
-const organizations = ref<OrganizationInfo[]>([])
+const organizations = ref<Choice[]>([])
 const organizationsLoading = ref<boolean>(false)
 
-const orbits = ref<OrbitInfo[]>([])
+const orbits = ref<Choice[]>([])
 const orbitsLoading = ref<boolean>(false)
 
 const existingTags = ref<string[]>([])
@@ -205,25 +192,17 @@ const hasModels = computed(() => modelCount.value > 0)
 /** False while the experiment's models are still being fetched, so the note does not flash. */
 const modelsKnown = ref<boolean>(!!props.models || !props.experimentId)
 
-// With no models there is nothing for `model` to send and `auto` sends only the
-// experiment, so the choice is not offered and the experiment is what goes.
-function chosenType(event: FormSubmitEvent): UploadTypeEnum {
-  return hasModels.value ? event.values.type : UploadTypeEnum.EXPERIMENT
-}
-
 const requiredKinds = computed<ArtifactKind[]>(() =>
   props.publish
     ? [props.artifactKind ?? 'model']
-    : requiredArtifactKinds(
-        (formRef.value?.states['type']?.value as UploadTypeEnum | undefined) ?? UploadTypeEnum.AUTO,
-        modelCount.value,
-      ),
+    : requiredArtifactKinds(values.type, modelCount.value),
 )
 
 async function getOrganizations() {
   try {
     organizationsLoading.value = true
-    organizations.value = await authStore.withApiKey(() => apiService.getLumlOrganizations())
+    const items = await authStore.withApiKey(() => apiService.getLumlOrganizations())
+    organizations.value = items.map(({ name, id }) => ({ label: name, value: id }))
   } catch (error) {
     loadFailed(error)
   } finally {
@@ -234,7 +213,10 @@ async function getOrganizations() {
 async function getOrbits(organizationId: string) {
   try {
     orbitsLoading.value = true
-    orbits.value = await authStore.withApiKey(() => apiService.getLumlOrbits(organizationId))
+    const items = await authStore.withApiKey(() => apiService.getLumlOrbits(organizationId))
+    if (values.organization === organizationId) {
+      orbits.value = items.map(({ name, id }) => ({ label: name, value: id }))
+    }
   } catch (error) {
     loadFailed(error)
   } finally {
@@ -242,105 +224,62 @@ async function getOrbits(organizationId: string) {
   }
 }
 
-function handleChangeCollection(collection: CollectionInfo | undefined) {
-  existingTags.value = collection?.tags || []
-}
-
-function publishTarget(event: FormSubmitEvent): PublishTarget {
-  return {
-    organization_id: event.values.organization,
-    orbit_id: event.values.orbit,
-    collection_id: event.values.collection,
-    artifact: {
-      name: event.values.name,
-      description: event.values.description,
-      tags: event.values.tags,
-    },
+const onSubmit = handleSubmit((data) => {
+  if (!data.organization || !data.orbit || !data.collection) return
+  const target = {
+    organization_id: data.organization,
+    orbit_id: data.orbit,
+    collection_id: data.collection,
+    artifact: { name: data.name, description: data.description, tags: data.tags },
   }
-}
+  const { publish, publishExperiment, experimentId } = props
+  if (publish) return startUpload(() => publish(target))
 
-function handleSubmit(event: FormSubmitEvent) {
-  if (!event.valid) return
-  if (props.publish) {
-    const publish = props.publish
-    const target = publishTarget(event)
-    startUpload(() => publish(target))
-    return
+  const options = {
+    upload_type: hasModels.value ? data.type : UploadTypeEnum.EXPERIMENT,
+    embed_experiment: data.embedExperiment,
   }
-  if (props.publishExperiment) {
-    const publishExperiment = props.publishExperiment
-    const target = publishTarget(event)
-    const options = {
-      upload_type: chosenType(event),
-      embed_experiment: event.values.embedExperiment,
-    }
-    startUpload(() => publishExperiment(target, options))
-    return
-  }
-  const experimentId = props.experimentId
-  if (!experimentId) return
-  const payload: UploadArtifactPayload = {
-    upload_type: chosenType(event),
-    embed_experiment: event.values.embedExperiment,
-    experiment_id: experimentId,
-    organization_id: event.values.organization,
-    orbit_id: event.values.orbit,
-    collection_id: event.values.collection,
-    artifact: {
-      name: event.values.name,
-      description: event.values.description,
-      tags: event.values.tags,
-    },
-  }
-  startUpload(() => apiService.uploadArtifact(payload))
-}
-
-watch(
-  () => formRef.value?.states['organization']?.value,
-  () => {
-    formRef.value?.setFieldValue('orbit', null)
-  },
-)
-
-watch(
-  () => formRef.value?.states['orbit']?.value,
-  () => {
-    formRef.value?.setFieldValue('collection', null)
-  },
-)
-
-watch(visible, async (value) => {
-  if (value) {
-    initialValues.name = props.defaultName ?? ''
-    const experimentId = props.experimentId
-    if (!props.models && experimentId) {
-      modelsKnown.value = false
-      try {
-        models.value = await apiService.getExperimentModels(experimentId)
-        modelsKnown.value = true
-      } catch (error) {
-        toast.add(errorToast(error))
-      }
-    } else {
-      modelsKnown.value = true
-    }
-    if (props.defaultName) formRef.value?.setFieldValue('name', props.defaultName)
-    await getOrganizations()
-  } else {
-    organizations.value = []
-    formRef.value?.setFieldValue('organization', null)
+  if (publishExperiment) return startUpload(() => publishExperiment(target, options))
+  if (experimentId) {
+    return startUpload(() =>
+      apiService.uploadArtifact({ ...target, ...options, experiment_id: experimentId }),
+    )
   }
 })
 
 watch(
-  () => formRef.value?.states['organization']?.value,
+  visible,
   async (value) => {
     if (value) {
-      await getOrbits(value)
+      resetForm({ values: { ...initialValues, name: props.defaultName ?? '' } })
+      const experimentId = props.experimentId
+      if (!props.models && experimentId) {
+        modelsKnown.value = false
+        try {
+          models.value = await apiService.getExperimentModels(experimentId)
+          modelsKnown.value = true
+        } catch (error) {
+          toast.add(errorToast(error))
+        }
+      } else {
+        modelsKnown.value = true
+      }
+      await getOrganizations()
     } else {
-      orbits.value = []
-      formRef.value?.setFieldValue('orbit', null)
+      organizations.value = []
+      existingTags.value = []
+      setFieldValue('organization', null, false)
     }
+  },
+  { immediate: true },
+)
+
+watch(
+  () => values.organization,
+  async (value) => {
+    orbits.value = []
+    setFieldValue('orbit', null, false)
+    if (value) await getOrbits(value)
   },
 )
 

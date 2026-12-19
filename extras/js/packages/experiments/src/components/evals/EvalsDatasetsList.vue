@@ -1,5 +1,5 @@
 <template>
-  <Skeleton v-if="initialLoading" style="height: 210px; margin-bottom: 20px"></Skeleton>
+  <LuiSkeleton v-if="initialLoading" style="height: 210px; margin-bottom: 20px"></LuiSkeleton>
   <div v-else-if="evalsStore.datasets?.length" class="evals-list">
     <EvalsDataset
       v-for="item of evalsStore.datasets"
@@ -21,8 +21,8 @@ import type { DatasetListProps, FilterInterface, SortParams } from './evals.inte
 import { computed, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useEvalsStore } from '../../store/evals'
 import { COMPARISON_LIMIT } from '../../store/evals/evals.data'
-import { showReadErrorToast } from '@/lib/primevue/data/toasts'
-import { useToast, Skeleton } from 'primevue'
+import { showReadErrorToast } from '@/lib/data/toasts'
+import { useToast, LuiSkeleton } from '@luml/lui'
 import EvalsDataset from './EvalsDataset.vue'
 
 const props = defineProps<DatasetListProps>()

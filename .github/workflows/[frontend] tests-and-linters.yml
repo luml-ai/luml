@@ -53,6 +53,7 @@ jobs:
 
       - name: Build workspace packages
         run: |
+          npm run build --workspace=@luml/lui
           npm run build-only --workspace=@luml/attachments
           npm run build-only --workspace=@luml/experiments
 
@@ -91,6 +92,7 @@ jobs:
 
       - name: Build workspace packages
         run: |
+          npm run build --workspace=@luml/lui
           npm run build-only --workspace=@luml/attachments
           npm run build-only --workspace=@luml/experiments
 

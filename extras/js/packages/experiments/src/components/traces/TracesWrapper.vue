@@ -1,5 +1,5 @@
 <template>
-  <Skeleton v-if="firstLoading" style="height: 550px; width: 100%" />
+  <LuiSkeleton v-if="firstLoading" style="height: 550px; width: 100%" />
   <UiCard v-else-if="showTable">
     <template #header-left>
       <div class="title">
@@ -30,9 +30,9 @@
 <script setup lang="ts">
 import type { SortParams, TracesWrapperProps } from './traces.interface'
 import { computed, onBeforeMount, onBeforeUnmount, ref, watch } from 'vue'
-import { useToast, Skeleton } from 'primevue'
+import { useToast, LuiSkeleton } from '@luml/lui'
 import { ListTree } from '@lucide/vue'
-import { showReadErrorToast } from '@/lib/primevue/data/toasts'
+import { showReadErrorToast } from '@/lib/data/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import { useAnnotationsStore } from '@/store/annotations'
 import { useTracesTable } from '@/hooks/useTracesTable'

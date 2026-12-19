@@ -3,7 +3,7 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 
 import App from './App.vue'
-import { initPrimeVue } from './lib/primevue'
+import { LuiServices, vTooltip } from '@luml/lui'
 import { initTheme } from './lib/theme'
 
 initTheme()
@@ -11,7 +11,7 @@ initTheme()
 const app = createApp(App)
 
 app.use(createPinia())
-
-initPrimeVue(app)
+app.use(LuiServices)
+app.directive('tooltip', vTooltip)
 
 app.mount('#app')

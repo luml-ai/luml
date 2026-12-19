@@ -1,85 +1,59 @@
 <template>
-  <Dialog
-    v-model:visible="visible"
-    header="add a new artifact"
-    modal
-    :draggable="false"
-    :pt="dialogPt"
-  >
-    <Form
-      v-if="visible"
-      :initial-values="formData"
-      :resolver="artifactCreateResolver"
-      @submit="onSubmit"
-    >
+  <LuiDialog v-model:visible="visible" style="width: 500px; --p-dialog-header-padding: 28px">
+    <template #header><span style="text-transform: uppercase">add a new artifact</span></template>
+    <form novalidate @submit="onSubmit">
       <div class="inputs">
-        <div class="field">
+        <LuiField v-slot="{ field }" name="name" class="field">
           <label for="name" class="label required">Name</label>
-          <InputText
-            v-model="formData.name"
-            id="name"
-            name="name"
-            placeholder="Name your artifact"
-            fluid
-          />
-        </div>
-        <div class="field">
+          <LuiInput v-bind="field" id="name" placeholder="Name your artifact" fluid />
+        </LuiField>
+        <LuiField v-slot="{ field }" name="type" class="field">
           <label for="type" class="label required">Type</label>
-          <Select
-            v-model="formData.type"
+          <LuiSelect
+            v-bind="field"
             :options="availableArtifactTypes"
-            option-label="label"
-            option-value="value"
-            option-disabled="disabled"
             placeholder="Select artifact types"
-            name="type"
             id="type"
-          ></Select>
-        </div>
-        <div class="field">
+          />
+        </LuiField>
+        <LuiField v-slot="{ field }" name="description" class="field">
           <label for="description" class="label">Description</label>
-          <Textarea
-            v-model="formData.description"
-            name="description"
+          <LuiTextarea
+            v-bind="field"
             id="description"
             placeholder="Describe your artifact"
             style="height: 72px; resize: none"
-          ></Textarea>
-        </div>
-        <div class="field">
+          />
+        </LuiField>
+        <LuiField v-slot="{ field }" name="tags" class="field">
           <label for="tags" class="label">Tags</label>
-          <AutoComplete
-            v-model="formData.tags"
+          <LuiTagsInput
+            v-bind="field"
             id="tags"
-            name="tags"
             placeholder="Type to add tags"
-            fluid
-            multiple
-            :suggestions="autocompleteItems"
-            @complete="searchTags"
-          ></AutoComplete>
-        </div>
+            suggest-on-input
+            searchable
+            :items="tags"
+          />
+        </LuiField>
       </div>
-      <FileInput
-        id="artifact-file"
-        :file="fileInfo"
-        :error="fileError"
-        :accept-text="fileInputAcceptText"
-        upload-text="upload artifact file"
-        class="file-field"
-        @select-file="onSelectFile"
-        @remove-file="onRemoveFile"
-      />
+      <LuiField v-slot="{ field }" name="file" class="file-field">
+        <FileInput
+          id="artifact-file"
+          :file="fileInfo"
+          :error="fileError"
+          :accept-text="fileInputAcceptText"
+          upload-text="upload artifact file"
+          @select-file="onSelectFile($event, field['onUpdate:modelValue'])"
+          @remove-file="onSelectFile(null, field['onUpdate:modelValue'])"
+          @focusout="field.onBlur"
+        />
+      </LuiField>
       <div v-if="loading" class="upload-section">
         <p class="upload-description">Artifact uploading</p>
-        <ProgressBar
-          :value="progress ?? undefined"
-          :mode="progress === null ? 'indeterminate' : 'determinate'"
-          aria-label="Artifact upload progress"
-          showValue
-        />
+        <LuiProgressBar :value="progress" aria-label="Artifact upload progress" showValue />
       </div>
-      <Button
+      <LuiButton
         v-if="loading"
         type="button"
         fluid
@@ -88,31 +62,30 @@
         @click="visible = false"
       >
         Cancel
-      </Button>
-      <Button v-else type="submit" fluid rounded>Add</Button>
-    </Form>
-  </Dialog>
+      </LuiButton>
+      <LuiButton v-else type="submit" fluid rounded>Add</LuiButton>
+    </form>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
-import type { AutoCompleteCompleteEvent, DialogPassThroughOptions } from 'primevue'
-import type { FormSubmitEvent } from '@primevue/forms'
-import { useRoute } from 'vue-router'
-import { computed, onBeforeMount, onBeforeUnmount, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { artifactCreateResolver } from '@/utils/forms/resolvers'
-import { Form } from '@primevue/forms'
+import { useForm } from 'vee-validate'
 import {
-  Dialog,
-  Button,
-  InputText,
-  Textarea,
-  AutoComplete,
+  LuiDialog,
+  LuiButton,
+  LuiInput,
+  LuiField,
+  LuiTextarea,
+  LuiTagsInput,
   useToast,
-  ProgressBar,
-  Select,
-} from 'primevue'
+  LuiProgressBar,
+  LuiSelect,
+} from '@luml/lui'
 import { useArtifactUpload } from '@/hooks/useArtifactUpload'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 import { useArtifactsTags } from '@/hooks/useArtifactsTags'
 import { getErrorMessage } from '@/helpers/helpers'
 import { ArtifactTypeEnum } from '@/lib/api/artifacts/interfaces'
@@ -129,26 +102,13 @@ interface FormData {
   tags: string[]
 }
 
-const dialogPt: DialogPassThroughOptions = {
-  root: {
-    style: 'max-width: 500px; width: 100%;',
-  },
-  header: {
-    style: 'padding: 28px; text-transform: uppercase; font-size: 20px;',
-  },
-  content: {
-    style: 'padding: 0 28px 28px;',
-  },
-}
-
 const makeInitialFormData = (): FormData => ({
   name: '',
-  type: ArtifactTypeEnum.model,
+  type: getInitialArtifactType(),
   description: '',
   file: null,
   tags: [],
 })
-const initialFormData: FormData = makeInitialFormData()
 
 const ARTIFACT_TYPE_OPTIONS = [
   { label: 'Model', value: ArtifactTypeEnum.model, disabled: false },
@@ -158,16 +118,25 @@ const ARTIFACT_TYPE_OPTIONS = [
 
 const { upload, progress } = useArtifactUpload()
 let uploadController: AbortController | null = null
-const { getTagsByQuery, loadTags } = useArtifactsTags()
+const { tags, loadTags } = useArtifactsTags()
 const toast = useToast()
 const route = useRoute()
+const router = useRouter()
 const collectionsStore = useCollectionsStore()
 
 const visible = defineModel<boolean>('visible')
 const loading = ref(false)
-const formData = ref<FormData>(initialFormData)
+const {
+  values: formData,
+  handleSubmit,
+  resetForm,
+  setFieldValue,
+} = useForm<FormData>({
+  keepValuesOnUnmount: true,
+  validationSchema: artifactCreateResolver,
+  initialValues: makeInitialFormData(),
+})
 const fileError = ref(false)
-const autocompleteItems = ref<string[]>([])
 
 const availableArtifactTypes = computed(() => {
   const collectionType = collectionsStore.currentCollection?.type
@@ -184,7 +153,7 @@ const availableArtifactTypes = computed(() => {
 })
 
 const fileInfo = computed(() => {
-  const file = formData.value.file
+  const file = formData.file
   if (!file) return {}
   return {
     name: file.name,
@@ -193,50 +162,43 @@ const fileInfo = computed(() => {
 })
 
 const fileInputAcceptText = computed(() => {
-  if (formData.value.type === ArtifactTypeEnum.model) {
+  if (formData.type === ArtifactTypeEnum.model) {
     return 'Accepts .luml, .dfs, .fnnx, .pyfnx file type'
-  } else if (formData.value.type === ArtifactTypeEnum.experiment) {
+  } else if (formData.type === ArtifactTypeEnum.experiment) {
     return 'Accepts .luml, .fnnx, .pyfnx, .tar file type'
-  } else if (formData.value.type === ArtifactTypeEnum.dataset) {
+  } else if (formData.type === ArtifactTypeEnum.dataset) {
     return 'Accepts .tar file type'
   } else return ''
 })
-
-function searchTags(event: AutoCompleteCompleteEvent) {
-  autocompleteItems.value = getTagsByQuery(event.query)
-}
 
 function checkFileSize(size: number) {
   return size < 524288000
 }
 
-function onSelectFile(event: File) {
+function onSelectFile(event: File | null, update: (file: File | null) => void): void {
   fileError.value = false
+  if (!event) return update(null)
   const isFileNameCorrect = isCorrectFileName(event.name)
   const isCorrectFileFormat = checkFileFormat(event.name)
   const fileSizeCorrect = checkFileSize(event.size)
   if (isCorrectFileFormat && isFileNameCorrect && fileSizeCorrect) {
-    formData.value.file = event
+    update(event)
   } else {
+    update(null)
     fileError.value = true
     if (!isFileNameCorrect) toast.add(simpleErrorToast('Incorrect file name'))
   }
 }
 
 function checkFileFormat(fileName: string) {
-  if (formData.value.type === ArtifactTypeEnum.model) {
+  if (formData.type === ArtifactTypeEnum.model) {
     return isModelFile(fileName)
-  } else if (formData.value.type === ArtifactTypeEnum.experiment) {
+  } else if (formData.type === ArtifactTypeEnum.experiment) {
     return isExperimentFile(fileName)
-  } else if (formData.value.type === ArtifactTypeEnum.dataset) {
+  } else if (formData.type === ArtifactTypeEnum.dataset) {
     return isDatasetFile(fileName)
   }
   return false
-}
-
-function onRemoveFile() {
-  fileError.value = false
-  formData.value.file = null
 }
 
 function getInitialArtifactType() {
@@ -251,28 +213,32 @@ function getInitialArtifactType() {
   return ArtifactTypeEnum.model
 }
 
-async function onSubmit({ valid }: FormSubmitEvent) {
-  if (!valid || !formData.value.file || loading.value) return
+const onSubmit = handleSubmit(async () => {
+  if (!formData.file || loading.value) return
 
   const controller = new AbortController()
   uploadController = controller
-  const name = formData.value.name
+  const name = formData.name
   loading.value = true
 
   try {
     await upload(
-      formData.value.file,
-      formData.value.name,
-      formData.value.type,
-      formData.value.description,
-      formData.value.tags,
+      formData.file,
+      formData.name,
+      formData.type,
+      formData.description,
+      formData.tags,
       undefined,
       controller.signal,
     )
     toast.add({
       severity: 'success',
       summary: 'Success',
-      detail: `${name} has been added to the collection successfully.<br><a href="#" class="toast-action-link" data-route="orbit-collections" data-params="{}">Go to Collections</a>`,
+      detail: `${name} has been added to the collection successfully.`,
+      action: {
+        label: 'Go to Collections',
+        onClick: () => router.push({ name: 'orbit-collections' }),
+      },
       life: 5000,
     })
     if (!controller.signal.aborted) visible.value = false
@@ -285,27 +251,25 @@ async function onSubmit({ valid }: FormSubmitEvent) {
       uploadController = null
     }
   }
-}
+})
 
 function reset() {
   uploadController?.abort()
   uploadController = null
   loading.value = false
   progress.value = null
-  formData.value = makeInitialFormData()
-  formData.value.type = getInitialArtifactType()
-  autocompleteItems.value = []
-  resetFile()
+  resetForm({ values: makeInitialFormData() })
+  fileError.value = false
 }
 
-function resetFile() {
-  formData.value.file = null
+function resetFile(): void {
+  setFieldValue('file', null, false)
   fileError.value = false
 }
 
 async function initTags() {
   try {
-    loadTags(
+    await loadTags(
       String(route.params.organizationId),
       String(route.params.id),
       String(route.params.collectionId),
@@ -316,10 +280,6 @@ async function initTags() {
   }
 }
 
-onBeforeMount(() => {
-  formData.value.type = getInitialArtifactType()
-})
-
 onBeforeUnmount(() => uploadController?.abort())
 
 watch(
@@ -328,10 +288,10 @@ watch(
     if (val) initTags()
     else reset()
   },
-  { flush: 'sync' },
+  { flush: 'sync', immediate: true },
 )
 
-watch(() => formData.value.type, resetFile)
+watch(() => formData.type, resetFile)
 </script>
 
 <style scoped>

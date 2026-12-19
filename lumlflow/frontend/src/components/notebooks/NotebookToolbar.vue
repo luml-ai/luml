@@ -4,7 +4,7 @@
       <NotebookCellCreator />
     </div>
     <div class="toolbar-right">
-      <Button
+      <LuiButton
         v-if="isRerunning"
         variant="text"
         severity="danger"
@@ -14,20 +14,19 @@
       >
         <Pause :size="14" />
         Stop session
-      </Button>
-      <Button variant="text" :loading="isRerunning" :disabled="isRerunning" @click="onRerunLane">
+      </LuiButton>
+      <LuiButton variant="text" :loading="isRerunning" :disabled="isRerunning" @click="onRerunLane">
         <Play :size="14" />
         Rerun lane
-      </Button>
+      </LuiButton>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { Pause, Play } from '@lucide/vue'
-import { Button } from 'primevue'
+import { LuiButton, useToast } from '@luml/lui'
 import { ref } from 'vue'
-import { useToast } from 'primevue/usetoast'
 import { errorToast, successToast } from '@/toasts'
 import { useFlowStore } from '@/store/flow'
 import NotebookCellCreator from '@/components/notebooks/cell/NotebookCellCreator.vue'

@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
+import { LuiServices } from '@luml/lui'
 import UserToolbar from '../UserToolbar.vue'
 import ApiKeyModal from '../ApiKeyModal.vue'
 
@@ -9,20 +10,18 @@ const route = reactive({ name: 'home' as string })
 const router = { replace: vi.fn() }
 
 vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => router }))
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
 
 function mountToolbar() {
   return mount(UserToolbar, {
     global: {
+      plugins: [LuiServices],
       stubs: {
         UserInvitations: true,
         UserSettings: true,
         UserChangePassword: true,
         ApiKeyModal: true,
-        DButton: true,
-        DAvatar: true,
-        DDialog: true,
-        DMenu: true,
+        LuiPopover: true,
+        LuiDialog: true,
       },
     },
   })

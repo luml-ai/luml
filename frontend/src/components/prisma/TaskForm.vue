@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { ref, watch, onMounted } from 'vue'
-import { InputText, Textarea, Select, Checkbox } from 'primevue'
+import { LuiInput, LuiTextarea, LuiSelect, LuiCheckbox } from '@luml/lui'
 import type { AgentRepository, Agent } from '@/lib/api/prisma/prisma.interfaces'
 import { api } from '@/lib/api'
 
-defineProps<{
+const props = defineProps<{
   repositories: AgentRepository[]
   loading: boolean
 }>()
@@ -22,8 +22,8 @@ const emit = defineEmits<{
 }>()
 
 const name = ref('')
-const selectedRepository = ref<AgentRepository | null>(null)
-const selectedAgent = ref<Agent | null>(null)
+const selectedRepository = ref<string | null>(null)
+const selectedAgent = ref<string | null>(null)
 const prompt = ref('')
 const agents = ref<Agent[]>([])
 const baseBranch = ref('main')
@@ -51,11 +51,12 @@ let branchAbort: AbortController | null = null
 onMounted(async () => {
   agents.value = await api.dataAgent.listAvailableAgents()
   if (agents.value.length > 0) {
-    selectedAgent.value = agents.value[0]
+    selectedAgent.value = agents.value[0].id
   }
 })
 
-watch(selectedRepository, async (repo) => {
+watch(selectedRepository, async (id) => {
+  const repo = props.repositories.find((repo) => repo.id === id)
   branchAbort?.abort()
   branchOptions.value = []
   showAgentBranches.value = false
@@ -80,9 +81,9 @@ watch(selectedRepository, async (repo) => {
 function submit() {
   if (!selectedRepository.value || !selectedAgent.value) return
   emit('submit', {
-    repository_id: selectedRepository.value.id,
+    repository_id: selectedRepository.value,
     name: name.value,
-    agent_id: selectedAgent.value.id,
+    agent_id: selectedAgent.value,
     prompt: prompt.value,
     base_branch: baseBranch.value,
   })
@@ -97,19 +98,18 @@ defineExpose({ submit })
   <div class="form">
     <div class="field">
       <label class="label">Repository</label>
-      <Select
+      <LuiSelect
         v-model="selectedRepository"
-        :options="repositories"
-        optionLabel="name"
+        :options="repositories.map(({ id, name }) => ({ value: id, label: name }))"
         placeholder="Select a repository"
         class="w-full"
       />
     </div>
     <div class="field">
       <label class="label">Base Branch</label>
-      <Select
+      <LuiSelect
         v-model="baseBranch"
-        :options="filteredBranches()"
+        :options="filteredBranches().map((branch) => ({ value: branch, label: branch }))"
         :disabled="!selectedRepository"
         :loading="branchesLoading"
         editable
@@ -117,27 +117,26 @@ defineExpose({ submit })
         class="w-full"
       />
       <div v-if="hasAgentBranches()" class="agent-branch-toggle">
-        <Checkbox v-model="showAgentBranches" :binary="true" inputId="showAgentBranchesTask" />
+        <LuiCheckbox v-model="showAgentBranches" id="showAgentBranchesTask" />
         <label for="showAgentBranchesTask">Show agent branches</label>
       </div>
     </div>
     <div class="field">
       <label class="label">Agent</label>
-      <Select
+      <LuiSelect
         v-model="selectedAgent"
-        :options="agents"
-        optionLabel="name"
+        :options="agents.map(({ id, name }) => ({ value: id, label: name }))"
         placeholder="Select an agent"
         class="w-full"
       />
     </div>
     <div class="field">
       <label class="label">Task Name</label>
-      <InputText v-model="name" placeholder="fix-auth-bug" class="w-full" />
+      <LuiInput v-model="name" placeholder="fix-auth-bug" class="w-full" />
     </div>
     <div class="field">
       <label class="label">Prompt</label>
-      <Textarea
+      <LuiTextarea
         v-model="prompt"
         rows="4"
         placeholder="Describe what the agent should do..."

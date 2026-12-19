@@ -1,72 +1,14 @@
 <template>
   <authorization-wrapper title="Sign in" sub-title="Welcome to LUML" :image="MainImage">
     <template #form>
-      <d-form
-        v-slot="$form"
-        class="form"
-        ref="formRef"
-        :initialValues
-        :resolver
-        :validateOnValueUpdate="false"
-        :validateOnSubmit="true"
-        :validateOnBlur="true"
-        @submit="onFormSubmit"
-      >
-        <div class="inputs">
-          <div class="input-wrapper">
-            <d-float-label variant="on">
-              <d-icon-field>
-                <d-input-text
-                  ref="emailRef"
-                  id="email"
-                  name="email"
-                  fluid
-                  type="text"
-                  autocomplete="off"
-                  v-model="initialValues.email"
-                />
-                <d-input-icon>
-                  <component
-                    :is="getCurrentInputIcon('email')"
-                    :size="14"
-                    @click="onIconClick('email')"
-                  />
-                </d-input-icon>
-              </d-icon-field>
-              <label for="email" class="label">Email</label>
-            </d-float-label>
-            <d-message v-if="$form.email?.invalid" severity="error" size="small" variant="simple">
-              {{ $form.email.error?.message }}
-            </d-message>
-          </div>
-          <div class="input-wrapper">
-            <d-float-label variant="on">
-              <d-password
-                id="password"
-                name="password"
-                fluid
-                autocomplete="off"
-                toggleMask
-                :feedback="false"
-                v-model="initialValues.password"
-              />
-              <label for="password" class="label">Password</label>
-            </d-float-label>
-            <d-message
-              v-if="$form.password?.invalid"
-              severity="error"
-              size="small"
-              variant="simple"
-            >
-              {{ $form.password.error?.message }}
-            </d-message>
-          </div>
-        </div>
-        <d-button type="submit" label="Sign in" rounded />
-        <d-message v-if="formResponseError" severity="error" size="small" variant="simple">
+      <form class="form" novalidate @submit="onFormSubmit">
+        <AuthorizationField name="email" label="Email" clearable />
+        <AuthorizationField name="password" label="Password" type="password" />
+        <LuiButton type="submit" label="Sign in" rounded />
+        <LuiMessage v-if="formResponseError" severity="error" size="small" variant="simple">
           {{ formResponseError }}
-        </d-message>
-      </d-form>
+        </LuiMessage>
+      </form>
     </template>
     <template #footer>
       <div class="footer-message">
@@ -79,8 +21,9 @@
 </template>
 
 <script setup lang="ts">
-import type { FormSubmitEvent } from '@primevue/forms'
-import type { IPostSignInRequest } from '@/lib/api/api.interfaces'
+import { LuiButton, LuiMessage } from '@luml/lui'
+import { useForm } from 'vee-validate'
+import AuthorizationField from '@/components/authorization/AuthorizationField.vue'
 
 import { computed, ref, watch } from 'vue'
 
@@ -88,11 +31,10 @@ import AuthorizationWrapper from '@/components/authorization/AuthorizationWrappe
 import MainImage from '@/assets/img/form-bg.webp'
 
 import { signInInitialValues } from '@/utils/forms/initialValues'
-import { signInResolver } from '@/utils/forms/resolvers'
+import { signInSchema } from '@/utils/forms/schemas'
 
 import { useAuthStore } from '@/stores/auth'
 import { useRoute, useRouter } from 'vue-router'
-import { useInputIcon } from '@/hooks/useInputIcon'
 import { getErrorMessage } from '@/helpers/helpers'
 import { clearStoredAuthRedirect, getSafeAuthRedirect } from '@/utils/authRedirect'
 
@@ -100,11 +42,10 @@ const authStore = useAuthStore()
 const router = useRouter()
 const route = useRoute()
 
-const initialValues = ref({ ...signInInitialValues })
-const resolver = ref(signInResolver)
-
-const formRef = ref()
-const emailRef = ref<HTMLInputElement | null>(null)
+const { handleSubmit, values } = useForm({
+  initialValues: signInInitialValues,
+  validationSchema: signInSchema,
+})
 const formResponseError = ref('')
 const redirect = computed(() => getSafeAuthRedirect(route.query.redirect))
 const signUpRoute = computed(() => ({
@@ -112,38 +53,18 @@ const signUpRoute = computed(() => ({
   query: redirect.value ? { redirect: redirect.value } : {},
 }))
 
-const { getCurrentInputIcon, onIconClick } = useInputIcon([emailRef], formRef, initialValues, false)
-
-const onFormSubmit = async ({ valid, values }: FormSubmitEvent) => {
-  if (!valid) return
-
-  const data: IPostSignInRequest = {
-    email: values.email,
-    password: values.password,
-  }
-
+const onFormSubmit = handleSubmit(async (data): Promise<void> => {
   try {
     await authStore.signIn(data)
     clearStoredAuthRedirect()
     router.push(redirect.value || { name: 'home' })
   } catch (e: unknown) {
-    const errorDetails = getErrorMessage(e)
-
-    if (typeof errorDetails === 'string') formResponseError.value = errorDetails
-    else if (typeof errorDetails === 'object') {
-      const firstError = errorDetails[0] as { msg: string } | undefined
-      formResponseError.value = firstError?.msg || ''
-    } else formResponseError.value = 'Form is invalid'
+    formResponseError.value = getErrorMessage(e, 'Form is invalid')
   }
-}
-
-watch(
-  initialValues,
-  () => {
-    formResponseError.value = ''
-  },
-  { deep: true },
-)
+})
+watch(values, () => {
+  formResponseError.value = ''
+})
 </script>
 
 <style scoped>
@@ -151,18 +72,6 @@ watch(
   display: flex;
   flex-direction: column;
   gap: 20px;
-}
-
-.inputs {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
-.input-wrapper {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
 }
 
 .footer-message {

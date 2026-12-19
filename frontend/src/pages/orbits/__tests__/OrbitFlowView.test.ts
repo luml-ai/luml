@@ -1,7 +1,6 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { reactive } from 'vue'
 import OrbitFlowView from '../OrbitFlowView.vue'
 import { getLastUpdateText } from '@/helpers/helpers'
 import { LiveSessionStatusEnum } from '@/lib/api/live-sessions/interfaces'
@@ -25,40 +24,16 @@ vi.mock('vue-router', () => ({
 }))
 vi.mock('@/lib/api', () => ({ api: { flows: flowsApi, liveSessions: liveSessionsApi } }))
 vi.mock('@/stores/orbits', () => ({ useOrbitsStore: () => orbitsStore }))
-vi.mock('primevue', async (importOriginal) => ({
+vi.mock('@luml/lui', async (importOriginal) => ({
   ...((await importOriginal()) as Record<string, unknown>),
   useToast: () => ({ add: toastAdd }),
   useConfirm: () => ({ require: confirmRequire }),
 }))
 
 const stubs = {
-  DButton: {
-    props: ['label'],
-    emits: ['click'],
-    template: '<button v-bind="$attrs" @click="$emit(\'click\')">{{ label }}</button>',
-  },
-  Button: {
-    props: ['label', 'type', 'loading'],
-    emits: ['click'],
-    template:
-      '<button :type="type || \'button\'" @click="$emit(\'click\')"><slot name="icon" />{{ label }}</button>',
-  },
-  Skeleton: { template: '<div data-testid="skeleton" />' },
-  Dialog: {
+  LuiDialog: {
     props: ['visible', 'header'],
     template: '<div v-if="visible" class="dialog">{{ header }}<slot /></div>',
-  },
-  InputText: {
-    props: ['modelValue', 'id'],
-    emits: ['update:modelValue'],
-    template:
-      '<input :id="id" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
-  },
-  InputNumber: {
-    props: ['modelValue', 'inputId'],
-    emits: ['update:modelValue'],
-    template:
-      '<input :id="inputId" :value="modelValue" @input="$emit(\'update:modelValue\', Number($event.target.value))" />',
   },
   RouterLink: {
     props: ['to'],
@@ -118,6 +93,7 @@ async function openAddDialog(wrapper: VueWrapper) {
 async function addLocalFlow(wrapper: VueWrapper, port: number, name = '') {
   await wrapper.get('[data-testid="choice-local"]').trigger('click')
   await wrapper.get('#flow-port').setValue(String(port))
+  await wrapper.get('#flow-port').trigger('blur')
   await wrapper.get('#flow-name').setValue(name)
   await wrapper.get('[data-testid="local-form"]').trigger('submit')
   await flushPromises()

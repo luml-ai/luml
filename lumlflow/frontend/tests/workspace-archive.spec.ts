@@ -1,22 +1,20 @@
 import { Blob as NodeBlob } from 'node:buffer'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
+import { DOMWrapper, mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Table, tableFromArrays, tableToIPC } from 'apache-arrow'
-import { Form } from '@primevue/forms'
-import { ProgressBar } from 'primevue'
+import { LuiCodeView, LuiProgressBar, LuiSelect, LuiTagsInput } from '@luml/lui'
+import { stubVirtualViewport } from '../../../extras/js/tests/virtualViewport'
 import { workspaceApi } from '@/api/slices/workspace/workspace.api'
 import type { ArchiveInspection } from '@/api/slices/workspace/workspace.interface'
 import { apiService } from '@/api/api.service'
 import { api } from '@/api/client'
 import CollectionField from '@/components/upload/CollectionField.vue'
-import UiCodeEditor from '@/components/ui/code-editor/UiCodeEditor.vue'
 import WorkspaceFileViewer from '@/components/workspace/WorkspaceFileViewer.vue'
 import { ROUTE_NAMES } from '@/router/router.const'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { createPinia } from 'pinia'
-import ToastService from 'primevue/toastservice'
 
 const file = {
   path: '/work/run #1.luml',
@@ -45,11 +43,13 @@ async function open(inspection?: ArchiveInspection) {
   await router.push('/')
   wrapper = mount(WorkspaceFileViewer, {
     props: { file, gone: false, refreshKey: 0 },
-    global: { plugins: [router, createPinia(), ToastService], stubs: { teleport: true } },
+    attachTo: document.body,
+    global: { plugins: [router, createPinia()] },
   })
   await flushPromises()
 }
 beforeEach(() => {
+  stubVirtualViewport()
   vi.stubGlobal('Blob', NodeBlob)
   localStorage.setItem('lumlflow.flow.token', 'fixture')
 })
@@ -69,7 +69,7 @@ describe('Workspace archives', () => {
       vi.stubGlobal('fetch', fetch)
       await open({ kind, files, manifest })
       expect(workspaceApi.inspectFile).toHaveBeenCalledWith(file.path)
-      expect(wrapper.getComponent(UiCodeEditor).props()).toMatchObject({
+      expect(wrapper.getComponent(LuiCodeView).props()).toMatchObject({
         language: 'yaml',
         readonly: true,
         modelValue: expect.stringContaining('name: Test artifact'),
@@ -83,7 +83,9 @@ describe('Workspace archives', () => {
         )
       expect(fetch).not.toHaveBeenCalled()
       await wrapper.get('.contents-row').trigger('click')
-      await vi.waitFor(() => expect(wrapper.get('[role="dialog"]').text()).toMatch(/"score": 123/))
+      await vi.waitFor(() =>
+        expect(document.querySelector('[role="dialog"]')?.textContent).toMatch(/"score": 123/),
+      )
       const url = new URL(fetch.mock.calls[0]![0], location.origin)
       expect(url.pathname).toBe('/api/flow/file/entry')
       expect(Object.fromEntries(url.searchParams)).toEqual({
@@ -106,7 +108,7 @@ describe('Workspace archives', () => {
     })
     try {
       await open()
-      expect(wrapper.getComponent(UiCodeEditor).props('modelValue')).toContain(
+      expect(wrapper.getComponent(LuiCodeView).props('modelValue')).toContain(
         'seed: 9223372036854775807',
       )
     } finally {
@@ -173,9 +175,9 @@ describe('Workspace archives', () => {
       ])
       expect(wrapper.findAll('.contents button')).toHaveLength(4)
       expect(new Set(reads)).toEqual(new Set([splits[0]!.files[0]]))
-      expect(wrapper.get('[role="tablist"]').attributes('style')).toContain('border-top:')
-      expect(wrapper.findAll('[role="tab"].split-tab')).toHaveLength(2)
-      await wrapper.get('[role="tablist"]').findAll('[role="tab"]')[1]!.trigger('click')
+      const tabs = wrapper.get('[aria-label="Dataset splits"]').findAll('[role="tab"]')
+      expect(tabs.map((tab) => tab.text())).toEqual(['default / train', 'default / test'])
+      await tabs[1]!.trigger('mousedown')
       await vi.waitFor(() => expect(wrapper.text()).toContain('Showing first 1,000 rows'))
       expect(new Set(reads)).toEqual(new Set(splits.map((s) => s.files[0])))
     },
@@ -276,28 +278,29 @@ describe('Workspace archives', () => {
       .find((b) => b.text() === 'Upload dataset to LUML')!
       .trigger('click')
     await flushPromises()
-    const form = wrapper.getComponent(Form)
-    expect((wrapper.get('input#name').element as HTMLInputElement).value).toBe('Refreshed dataset')
+    const body = new DOMWrapper(document.body)
+    const form = body.get('#upload-form')
+    expect(form.get<HTMLInputElement>('input[name=name]').element.value).toBe('Refreshed dataset')
     expect(wrapper.getComponent(CollectionField).props('requiredKinds')).toEqual(['dataset'])
-    const fields = wrapper.getComponent(CollectionField).props('formRef')!
-    fields.setFieldValue('organization', 'org')
+    const [organization, orbit] = wrapper.findAllComponents(LuiSelect)
+    organization!.vm.$emit('update:modelValue', 'org')
     await flushPromises()
-    fields.setFieldValue('orbit', 'orbit')
+    orbit!.vm.$emit('update:modelValue', 'orbit')
     await flushPromises()
     await wrapper.getComponent(CollectionField).get('[role="combobox"]').trigger('click')
-    const option = wrapper.findAll('[role="option"]').find((item) => item.text() === 'Datasets')
+    const option = body.findAll('[role="option"]').find((item) => item.text() === 'Datasets')
     expect(option).toBeDefined()
-    await option!.trigger('mousedown')
-    await wrapper.get('input#name').setValue('Uploaded dataset')
+    await option!.trigger('click')
+    await form.get<HTMLInputElement>('input[name=name]').setValue('Uploaded dataset')
     await wrapper.setProps({ refreshKey: 2 })
     await flushPromises()
-    expect((wrapper.get('input#name').element as HTMLInputElement).value).toBe('Uploaded dataset')
+    expect(form.get<HTMLInputElement>('input[name=name]').element.value).toBe('Uploaded dataset')
     expect(workspaceApi.inspectFile).toHaveBeenCalledTimes(3)
     expect(publish).not.toHaveBeenCalled()
-    await wrapper.get('textarea#description').setValue('Test description')
-    fields.setFieldValue('tags', ['example'])
+    await form.get('textarea[name=description]').setValue('Test description')
+    wrapper.getComponent(LuiTagsInput).vm.$emit('update:modelValue', ['example'])
     await form.trigger('submit')
-    await flushPromises()
+    await vi.waitFor(() => expect(publish).toHaveBeenCalledOnce())
     expect(publish).toHaveBeenCalledWith(
       'flow/rpc',
       {
@@ -320,8 +323,8 @@ describe('Workspace archives', () => {
     await wrapper.setProps({ refreshKey: 3 })
     await flushPromises()
     progress.enqueue(new TextEncoder().encode('data: {"type":"progress","percent":45}\n\n'))
-    await vi.waitFor(() => expect(wrapper.getComponent(ProgressBar).props('value')).toBe(45))
+    await vi.waitFor(() => expect(wrapper.getComponent(LuiProgressBar).props('value')).toBe(45))
     progress.enqueue(new TextEncoder().encode('data: {"type":"complete"}\n\n'))
-    await vi.waitFor(() => expect(wrapper.findComponent(Form).exists()).toBe(false))
+    await vi.waitFor(() => expect(body.find('#upload-form').exists()).toBe(false))
   })
 })

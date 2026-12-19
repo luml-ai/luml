@@ -1,22 +1,22 @@
 <template>
   <div ref="containerRef" class="tags">
-    <Tag v-for="tag in visibleTags" :key="tag" class="tag">
+    <LuiTag v-for="tag in visibleTags" :key="tag" class="tag">
       <TagIcon :size="12" class="tag-icon" />
       <span>{{ tag }}</span>
-    </Tag>
+    </LuiTag>
     <span v-if="hiddenCount > 0" class="tag-more">+{{ hiddenCount }}</span>
   </div>
   <div class="tags-measure" aria-hidden="true">
-    <Tag v-for="tag in tags" :key="tag" ref="measureTagRefs" class="tag">
+    <LuiTag v-for="tag in tags" :key="tag" ref="measureTagRefs" class="tag">
       <TagIcon :size="12" class="tag-icon" />
       <span>{{ tag }}</span>
-    </Tag>
+    </LuiTag>
     <span ref="measureMoreRef" class="tag-more">+{{ tags.length }}</span>
   </div>
 </template>
 
 <script setup lang="ts">
-import { Tag } from 'primevue'
+import { LuiTag } from '@luml/lui'
 import { Tag as TagIcon } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 

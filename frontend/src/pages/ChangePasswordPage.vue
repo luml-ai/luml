@@ -1,57 +1,14 @@
 <template>
   <authorization-wrapper title="Reset password" :image="MainImage" :hide-sso="true">
     <template #form>
-      <d-form
-        v-slot="$form"
-        :initialValues
-        :resolver
-        :validateOnValueUpdate="false"
-        :validateOnSubmit="true"
-        :validateOnBlur="true"
-        @submit="onFormSubmit"
-        class="form"
-      >
-        <d-message v-if="!token" severity="error" size="small" variant="simple">
-          Invalid or missing reset link
-        </d-message>
-        <div class="input-wrapper">
-          <d-float-label variant="on">
-            <d-password
-              id="password"
-              name="password"
-              fluid
-              autocomplete="off"
-              toggleMask
-              :feedback="false"
-            />
-            <label for="password" class="label">New password</label>
-          </d-float-label>
-          <d-message v-if="$form.password?.invalid" severity="error" size="small" variant="simple">
-            {{ $form.password.error?.message }}
-          </d-message>
-        </div>
-        <div class="input-wrapper">
-          <d-float-label variant="on">
-            <d-password
-              id="password_confirm"
-              name="password_confirm"
-              fluid
-              autocomplete="off"
-              toggleMask
-              :feedback="false"
-            />
-            <label for="password_confirm" class="label">Confirm password</label>
-          </d-float-label>
-          <d-message
-            v-if="$form.password_confirm?.invalid"
-            severity="error"
-            size="small"
-            variant="simple"
-            >{{ $form.password_confirm.error?.message }}
-          </d-message>
-        </div>
-        <d-button type="submit" label="Save" rounded />
-      </d-form>
+      <form class="form" novalidate @submit="onFormSubmit">
+        <LuiMessage v-if="!token" severity="error" size="small" variant="simple"
+          >Invalid or missing reset link</LuiMessage
+        >
+        <AuthorizationField name="password" label="New password" type="password" />
+        <AuthorizationField name="password_confirm" label="Confirm password" type="password" />
+        <LuiButton type="submit" label="Save" rounded />
+      </form>
     </template>
     <template #footer>
       <router-link :to="{ name: 'sign-in' }" class="link">Back to Sign in</router-link>
@@ -60,34 +17,37 @@
 </template>
 
 <script setup lang="ts">
+import { LuiButton, LuiMessage, useToast } from '@luml/lui'
+import { useForm } from 'vee-validate'
+import AuthorizationField from '@/components/authorization/AuthorizationField.vue'
 import { onBeforeMount, ref } from 'vue'
 import AuthorizationWrapper from '@/components/authorization/AuthorizationWrapper.vue'
 
 import MainImage from '@/assets/img/form-bg.webp'
-import type { FormSubmitEvent } from '@primevue/forms'
-import { useToast } from 'primevue'
 import { useRouter } from 'vue-router'
 
 import { useUserStore } from '@/stores/user'
 
 import { resetPasswordInitialValues } from '@/utils/forms/initialValues'
-import { resetPasswordResolver } from '@/utils/forms/resolvers'
-import { passwordResetSuccessToast, simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { resetPasswordSchema } from '@/utils/forms/schemas'
+import { passwordResetSuccessToast, simpleErrorToast } from '@/constants/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 
 const userStore = useUserStore()
 const toast = useToast()
 const router = useRouter()
 
-const initialValues = ref({ ...resetPasswordInitialValues })
-const resolver = ref(resetPasswordResolver)
+const { handleSubmit } = useForm({
+  initialValues: resetPasswordInitialValues,
+  validationSchema: resetPasswordSchema,
+})
 const token = ref<string | null>(null)
 
-const onFormSubmit = async ({ valid, values }: FormSubmitEvent) => {
-  if (!valid || !token.value) return
+const onFormSubmit = handleSubmit(async ({ password }): Promise<void> => {
+  if (!token.value) return
 
   try {
-    await userStore.resetPassword(token.value, values.password)
+    await userStore.resetPassword(token.value, password)
 
     toast.add(passwordResetSuccessToast)
     router.push({ name: 'sign-in' })
@@ -96,7 +56,7 @@ const onFormSubmit = async ({ valid, values }: FormSubmitEvent) => {
       simpleErrorToast(getErrorMessage(error, 'Unable to reset password. Please try again.')),
     )
   }
-}
+})
 
 onBeforeMount(() => {
   const urlParams = new URLSearchParams(window.location.search)
@@ -112,9 +72,7 @@ onBeforeMount(() => {
   gap: 25px;
 }
 
-.input-wrapper {
-  display: flex;
-  flex-direction: column;
+.form > .auth-field {
   gap: 5px;
 }
 </style>

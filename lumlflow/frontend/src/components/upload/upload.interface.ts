@@ -1,4 +1,3 @@
-import type { FormInstance } from '@primevue/forms'
 import type { ArtifactKind } from './collectionTypes'
 import type { ExperimentPublishOptions, PublishTarget } from '@/flow/api/types'
 import type { Model } from '@/store/experiments/experiments.interface'
@@ -78,10 +77,8 @@ export interface UploadModalProps {
 }
 
 export interface CollectionFieldProps {
-  fieldName: string
   organizationId?: string | null
   orbitId?: string | null
-  formRef: FormInstance | undefined
   requiredKinds: ArtifactKind[]
 }
 

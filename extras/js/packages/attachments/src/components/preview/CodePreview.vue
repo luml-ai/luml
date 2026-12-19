@@ -1,36 +1,41 @@
 <template>
-  <SelectButton
+  <LuiSegmentedControl
     v-if="formattedLabel && !parseFailed"
     v-model="viewMode"
-    :options="[formattedLabel, 'Raw']"
-    :allow-empty="false"
+    :options="[formattedLabel, 'Raw'].map((value) => ({ label: value, value }))"
     size="small"
     aria-label="Preview mode"
     class="view-toggle"
   />
   <div v-if="parseFailed" class="parse-status" role="status">Raw · Can't parse</div>
   <div class="content-code">
-    <div v-if="viewMode === 'Rendered'" class="markdown-body" v-html="markdownText" />
-    <HighlightedSource
+    <MarkdownPreview v-if="viewMode === 'Rendered'" :source="textContent" />
+    <LuiCodeView
       v-else-if="language || getFileType(fileName) === 'code'"
-      :source="viewMode === 'Pretty' ? (prettyText ?? textContent) : textContent"
-      :language="language"
-      :file-name="fileName"
+      :key="fileName"
+      :model-value="viewMode === 'Pretty' ? (prettyText ?? textContent) : textContent"
+      :language="language ?? null"
+      :aria-label="`Contents of ${fileName}`"
+      readonly
+      max-height="none"
+      class="source"
     />
     <pre v-else><code>{{ textContent }}</code></pre>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { SelectButton } from 'primevue'
-import 'github-markdown-css/github-markdown.css'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { LuiCodeView, LuiSegmentedControl, markdownStates } from '@luml/lui'
 
 import type { CodePreviewProps } from '../../interfaces/interfaces'
 import { getFileType, getPreviewLanguage } from '../../utils/fileTypes'
 import { prettySource } from '../../utils/prettySource'
-import { renderMarkdown } from '../../utils/renderMarkdown'
-import HighlightedSource from './HighlightedSource.vue'
+
+const MarkdownPreview = defineAsyncComponent({
+  loader: () => import('./MarkdownPreview.vue'),
+  ...markdownStates,
+})
 
 const props = defineProps<CodePreviewProps>()
 const language = computed(() => getPreviewLanguage(props.fileName))
@@ -63,7 +68,6 @@ const viewMode = computed({
     rawSelected.value = value === 'Raw'
   },
 })
-const markdownText = computed(() => renderMarkdown(props.textContent))
 </script>
 
 <style scoped>
@@ -98,16 +102,8 @@ const markdownText = computed(() => renderMarkdown(props.textContent))
   overflow-wrap: anywhere;
 }
 
-.markdown-body {
-  background-color: transparent;
-  color: var(--p-text-color);
-}
-
-.markdown-body :deep(tr) {
-  background-color: transparent !important;
-}
-
-.markdown-body :deep(th:empty) {
-  display: none !important;
+.content-code .source {
+  --ui-code-bg: var(--p-content-background);
+  --ui-code-border: transparent;
 }
 </style>

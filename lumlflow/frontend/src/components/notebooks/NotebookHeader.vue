@@ -18,18 +18,14 @@
       <NotebookPairAgent />
     </div>
     <div class="toolbar-right">
-      <SelectButton
-        :key="viewModeSelectKey"
+      <LuiSegmentedControl
         :model-value="flowStore.viewMode"
         :options="NOTEBOOK_VIEW_MODE_OPTIONS"
-        :allow-empty="false"
-        optionLabel="label"
-        optionValue="value"
-        aria-labelledby="basic"
+        aria-label="Notebook view"
         size="small"
         @update:model-value="onViewModeChange"
       />
-      <Button
+      <LuiButton
         v-tooltip.bottom="kernelTooltip"
         variant="outlined"
         severity="secondary"
@@ -41,17 +37,16 @@
         @click="restartKernel"
       >
         <template #icon> <RotateCcw :size="12" /> </template>
-      </Button>
+      </LuiButton>
       <NotebookSettings />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import type { ViewMode } from '@/components/notebooks/notebooks.interface'
 import { ChevronLeft, RotateCcw } from '@lucide/vue'
-import { Button, SelectButton, useToast } from 'primevue'
-import { computed, ref } from 'vue'
+import { LuiButton, LuiSegmentedControl, useToast } from '@luml/lui'
+import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { ROUTE_NAMES } from '@/router/router.const'
 import { useFlowStore } from '@/store/flow'
@@ -64,10 +59,8 @@ import { errorToast } from '@/toasts'
 const flowStore = useFlowStore()
 const toast = useToast()
 
-const viewModeSelectKey = ref(0)
-
-async function onViewModeChange(mode: ViewMode) {
-  if (!(await flowStore.setViewMode(mode))) viewModeSelectKey.value++
+function onViewModeChange(mode: unknown): void {
+  if (mode === 'notebook' || mode === 'canvas') void flowStore.setViewMode(mode)
 }
 
 const kernelTooltip = computed(() =>

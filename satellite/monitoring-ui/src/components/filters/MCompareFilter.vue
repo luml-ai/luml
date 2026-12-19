@@ -1,48 +1,48 @@
 <template>
   <div class="item">
-    <Button
-      class="compare-button"
-      :class="{ active: filtersStore.isCompareActive }"
-      severity="secondary"
-      variant="outlined"
-      @click="comparePopover?.toggle($event)"
-    >
-      <Repeat :size="14" />
-      <span>Compare</span>
-    </Button>
-    <Popover
-      ref="comparePopover"
-      :dt="{ content: { padding: '24px' } }"
+    <LuiPopover
+      v-model:open="open"
+      class="filter-popover"
+      :arrow="false"
+      align="end"
       @hide="isCustomPending = false"
     >
+      <template #trigger>
+        <LuiButton
+          class="compare-button"
+          :class="{ active: filtersStore.isCompareActive }"
+          severity="secondary"
+          variant="outlined"
+        >
+          <Repeat :size="14" />
+          <span>Compare</span>
+        </LuiButton>
+      </template>
       <div class="compare-body">
         <span :id="titleId" class="compare-title">Select comparison mode</span>
-        <SelectButton
+        <LuiSegmentedControl
+          joined
           :model-value="selectedMode"
           :options="COMPARE_OPTIONS"
-          option-label="label"
-          option-value="value"
-          :allow-empty="false"
           :aria-labelledby="titleId"
           fluid
-          @update:model-value="onModeChange"
+          @update:model-value="onModeChange($event as Compare)"
         />
         <MDateRangeForm
           v-if="selectedMode === Compare.CUSTOM"
           :start="filtersStore.compareStart"
           :end="filtersStore.compareEnd"
           @apply="onApply"
+          @cancel="open = false"
         />
       </div>
-    </Popover>
+    </LuiPopover>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, useId, useTemplateRef } from 'vue'
-import SelectButton from 'primevue/selectbutton'
-import Button from 'primevue/button'
-import Popover from 'primevue/popover'
+import { LuiSegmentedControl, LuiButton, LuiPopover } from '@luml/lui'
+import { computed, ref, useId } from 'vue'
 import { Repeat } from '@lucide/vue'
 import { Compare } from '@/api/monitoring/interfaces'
 import { useFiltersStore } from '@/store/filters'
@@ -51,7 +51,7 @@ import MDateRangeForm from './MDateRangeForm.vue'
 
 const filtersStore = useFiltersStore()
 
-const comparePopover = useTemplateRef<InstanceType<typeof Popover>>('comparePopover')
+const open = ref(false)
 
 const titleId = useId()
 
@@ -67,7 +67,7 @@ function onModeChange(value: Compare) {
 function onApply({ start, end }: { start: Date; end: Date }) {
   filtersStore.setCompareRange(start, end)
   isCustomPending.value = false
-  comparePopover.value?.hide()
+  open.value = false
 }
 </script>
 <style scoped>
@@ -82,8 +82,7 @@ function onApply({ start, end }: { start: Date; end: Date }) {
   gap: 8px;
   padding: 8px 10px;
   background-color: var(--p-togglebutton-content-checked-background);
-  border-color: var(--p-togglebutton-content-checked-border-color);
-  color: var(--p-togglebutton-content-checked-color);
+  font-weight: inherit;
 }
 
 .compare-body {

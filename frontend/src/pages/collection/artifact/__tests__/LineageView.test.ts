@@ -1,7 +1,7 @@
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import { defineComponent } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ConfirmationOptions } from 'primevue/confirmationoptions'
+import type { ConfirmationOptions } from '@luml/lui'
 import LineageView from '../LineageView.vue'
 
 const harness = vi.hoisted(() => {
@@ -45,8 +45,8 @@ vi.mock('vue-router', async (importOriginal) => {
     },
   }
 })
-vi.mock('primevue', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('primevue')>()
+vi.mock('@luml/lui', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@luml/lui')>()
   return {
     ...actual,
     useConfirm: () => ({ require: harness.confirmRequire }),

@@ -1,8 +1,6 @@
 import type { Model } from '@fnnx-ai/web'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import PrimeVue from 'primevue/config'
-import { Button, Checkbox, InputText } from 'primevue'
 import { promptFusionService } from '@/lib/promt-fusion/PromptFusionService'
 import { ProvidersEnum } from '@/lib/promt-fusion/prompt-fusion.interfaces'
 import { LocalStorageService } from '@/utils/services/LocalStorageService'
@@ -17,11 +15,10 @@ vi.mock('@/lib/data-processing/DataProcessingWorker', () => ({
     deallocateModels: vi.fn().mockResolvedValue([]),
   },
 }))
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: vi.fn() }),
 }))
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
 vi.mock('@/lib/analytics/AnalyticsService', () => ({
   AnalyticsService: { track: vi.fn() },
   AnalyticsTrackKeysEnum: {},
@@ -55,14 +52,10 @@ async function mountRuntime(provider = ProvidersEnum.openAi) {
   const wrapper = mount(RuntimeDashboardPromptOptimization, {
     props: { model, modelId: 'runtime-model' },
     global: {
-      plugins: [PrimeVue],
-      components: { 'd-button': Button, 'd-checkbox': Checkbox, 'd-input-text': InputText },
       stubs: {
-        'd-dialog': { template: '<div><slot /><slot name="footer" /></div>' },
+        LuiDialog: { template: '<div><slot /><slot name="footer" /></div>' },
         PresentationArea: true,
         FileInput: true,
-        SelectButton: true,
-        FloatLabel: { template: '<div><slot /></div>' },
       },
     },
   })
@@ -99,9 +92,9 @@ describe('runtime provider session credentials', () => {
 
     await wrapper.get('.provider button').trigger('click')
     const settings = wrapper.getComponent(ProviderSettings)
-    await settings.get('input[type="checkbox"]').setValue(false)
+    await settings.get('[role="checkbox"]').trigger('click')
     expect(LocalStorageService.get('providersSettings')?.openAi?.apiKey).toBeUndefined()
-    await settings.get('button').trigger('click')
+    await settings.get('button:not([role="checkbox"])').trigger('click')
     await vi.runAllTimersAsync()
     expect(wrapper.get('.manual button').attributes('disabled')).toBeUndefined()
     await wrapper.get('.manual button').trigger('click')
@@ -121,7 +114,7 @@ describe('runtime provider session credentials', () => {
     await wrapper.get('.provider button').trigger('click')
     let settings = wrapper.getComponent(ProviderSettings)
     await settings.get('input[type="text"]').setValue('test-session-key')
-    await settings.get('button').trigger('click')
+    await settings.get('button:not([role="checkbox"])').trigger('click')
     await vi.runAllTimersAsync()
     await wrapper.get('.manual button').trigger('click')
     await flushPromises()
@@ -134,7 +127,7 @@ describe('runtime provider session credentials', () => {
     await wrapper.get('.provider button').trigger('click')
     settings = wrapper.getComponent(ProviderSettings)
     await settings.get('input[type="text"]').setValue('')
-    await settings.get('button').trigger('click')
+    await settings.get('button:not([role="checkbox"])').trigger('click')
     await vi.runAllTimersAsync()
 
     expect(wrapper.get('.manual button').attributes('disabled')).toBeDefined()
@@ -154,7 +147,7 @@ describe('runtime provider session credentials', () => {
     await wrapper.get('.provider button').trigger('click')
     const settings = wrapper.getComponent(ProviderSettings)
     await settings.get('input[type="text"]').setValue('http://localhost:11435')
-    await settings.get('button').trigger('click')
+    await settings.get('button:not([role="checkbox"])').trigger('click')
     await vi.runAllTimersAsync()
     await wrapper.get('.manual button').trigger('click')
     await flushPromises()

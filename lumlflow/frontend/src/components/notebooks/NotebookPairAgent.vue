@@ -1,29 +1,29 @@
 <template>
   <div class="pair-agent">
-    <Tag v-if="!agentsOnFlow.length" value="Unpaired" severity="secondary" />
-    <button
-      v-else
-      type="button"
-      class="agents-trigger"
-      :style="soleAgent ? { '--agent-color': soleAgent.color } : undefined"
-      :title="soleAgent ? chipText(soleAgent) : undefined"
-      aria-haspopup="dialog"
-      @click="popover?.toggle($event)"
-    >
-      <span class="agent-dots">
-        <span
-          v-for="agent in agentsOnFlow.slice(0, MAX_DOTS)"
-          :key="agent.actor"
-          class="agent-dot"
-          :class="{ 'agent-dot--busy': agent.tool }"
-          :style="{ '--agent-color': agent.color }"
-        />
-      </span>
-      <span class="truncate">{{
-        soleAgent ? chipText(soleAgent) : `${agentsOnFlow.length} agents`
-      }}</span>
-    </button>
-    <Popover ref="popover" :pt="POPOVER_PT">
+    <LuiTag v-if="!agentsOnFlow.length" value="Unpaired" severity="secondary" />
+    <LuiPopover v-else v-model:open="popoverOpen" class="[--p-popover-content-padding:0.75rem]">
+      <template #trigger>
+        <button
+          type="button"
+          class="agents-trigger"
+          :style="soleAgent ? { '--agent-color': soleAgent.color } : undefined"
+          :title="soleAgent ? chipText(soleAgent) : undefined"
+          aria-haspopup="dialog"
+        >
+          <span class="agent-dots">
+            <span
+              v-for="agent in agentsOnFlow.slice(0, MAX_DOTS)"
+              :key="agent.actor"
+              class="agent-dot"
+              :class="{ 'agent-dot--busy': agent.tool }"
+              :style="{ '--agent-color': agent.color }"
+            />
+          </span>
+          <span class="truncate">{{
+            soleAgent ? chipText(soleAgent) : `${agentsOnFlow.length} agents`
+          }}</span>
+        </button>
+      </template>
       <ul class="agents-list">
         <li
           v-for="agent in agentsOnFlow"
@@ -45,16 +45,15 @@
           </span>
         </li>
       </ul>
-    </Popover>
+    </LuiPopover>
     <button type="button" class="toolbar-pair-button" @click="openDialog">{{ buttonLabel }}</button>
 
-    <Dialog
+    <LuiDialog
       v-model:visible="visible"
       header="AGENTS"
       modal
       dismissable-mask
-      :draggable="false"
-      :pt="DIALOG_PT"
+      class="w-[520px]! rounded-lg!"
     >
       <div class="agents-body">
         <p class="agents-note">
@@ -89,9 +88,9 @@
               <span class="session-state" :class="{ 'session-state--live': session.leased }">
                 {{ session.leased ? 'connected' : 'registered, no connection' }}
               </span>
-              <Button
+              <LuiButton
                 v-if="!session.leased"
-                text
+                variant="text"
                 size="small"
                 severity="danger"
                 label="End"
@@ -113,15 +112,13 @@
           </ul>
         </section>
       </div>
-    </Dialog>
+    </LuiDialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import type { DialogPassThroughOptions, PopoverPassThroughOptions } from 'primevue'
-import { Button, Dialog, Popover, Tag } from 'primevue'
-import { computed, ref, useTemplateRef } from 'vue'
-import { useToast } from 'primevue/usetoast'
+import { LuiButton, LuiTag, LuiDialog, LuiPopover, useToast } from '@luml/lui'
+import { computed, ref } from 'vue'
 import { errorToast } from '@/toasts'
 import { useFlowStore } from '@/store/flow'
 import { sessionName } from '@/store/flow'
@@ -131,25 +128,13 @@ import AgentsPanel from './AgentsPanel.vue'
 import { useAgentHarnesses } from '@/composables/useAgentHarnesses'
 import { agentToolVerb } from '@/components/notebooks/cell/cell.const'
 
-const DIALOG_PT: DialogPassThroughOptions = {
-  root: {
-    class: 'w-[520px] max-w-[calc(100vw-2rem)] rounded-lg!',
-  },
-  header: {
-    class: 'text-xl uppercase',
-  },
-  content: {
-    class: 'pb-7',
-  },
-}
-
 const toast = useToast()
 const flowStore = useFlowStore()
 
 const visible = ref(false)
+const popoverOpen = ref(false)
 const ending = ref<string | null>(null)
 
-const popover = useTemplateRef<InstanceType<typeof Popover>>('popover')
 const agentsOnFlow = computed(() => flowStore.pairedAgents)
 const soleAgent = computed(() =>
   agentsOnFlow.value.length === 1 ? (agentsOnFlow.value[0] ?? null) : null,
@@ -157,13 +142,9 @@ const soleAgent = computed(() =>
 
 const MAX_DOTS = 4
 
-const POPOVER_PT: PopoverPassThroughOptions = {
-  content: { class: 'p-3' },
-}
-
 function onCellClick(slug: string) {
   flowStore.selectCell(slug)
-  popover.value?.hide()
+  popoverOpen.value = false
 }
 
 function chipText(agent: PairedAgent): string {

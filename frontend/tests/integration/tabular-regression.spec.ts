@@ -67,7 +67,7 @@ test.describe('Tabular Regression', () => {
     await page.getByRole('button', { name: /continue/i }).click()
     await page.getByRole('button', { name: /continue/i }).click()
 
-    await expect(page.getByText(/numerical target required/i)).toBeVisible({
+    await expect(page.locator('[data-severity="error"]').getByText(/numerical target required/i)).toBeVisible({
       timeout: 10000,
     })
   })

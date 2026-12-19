@@ -1,5 +1,5 @@
 <template>
-  <Message :severity="severity">
+  <LuiMessage :severity="severity">
     <template #icon>
       <Info :size="16" />
     </template>
@@ -7,12 +7,12 @@
       <span class="title">{{ title }}</span>
       <span class="detail">{{ detail }}</span>
     </div>
-  </Message>
+  </LuiMessage>
 </template>
 
 <script setup lang="ts">
+import { LuiMessage } from '@luml/lui'
 import { Info } from '@lucide/vue'
-import { Message } from 'primevue'
 import type { ReferenceNote } from '@/types/reference-profile'
 
 defineProps<ReferenceNote>()

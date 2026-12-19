@@ -1,9 +1,5 @@
 import { RelayKindEnum, RelayStatusEnum, type Relay } from '@/lib/api/relays/interfaces'
-
-export interface RelayOption {
-  id: string
-  name: string
-}
+import type { Choice } from '@luml/lui'
 
 function relayOptionName(relay: Relay): string {
   const marks = [
@@ -13,11 +9,8 @@ function relayOptionName(relay: Relay): string {
   return marks.length ? `${relay.label} (${marks.join(', ')})` : relay.label
 }
 
-export function getRelayOptions(
-  relays: Relay[],
-  currentRelayId: string | null = null,
-): RelayOption[] {
+export function getRelayOptions(relays: Relay[], currentRelayId: string | null = null): Choice[] {
   return relays
     .filter((relay) => relay.status === RelayStatusEnum.enabled || relay.id === currentRelayId)
-    .map((relay) => ({ id: relay.id, name: relayOptionName(relay) }))
+    .map((relay) => ({ value: relay.id, label: relayOptionName(relay) }))
 }

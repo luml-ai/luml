@@ -9,7 +9,6 @@ import OverviewView from '@/pages/details/OverviewView.vue'
 import MetricsView from '@/pages/details/MetricsView.vue'
 import TracesView from '@/pages/details/TracesView.vue'
 import EvalsView from '@/pages/details/EvalsView.vue'
-import AttachmentsView from '@/pages/details/AttachmentsView.vue'
 import ExperimentsComparison from '@/pages/comparison/ExperimentsComparison.vue'
 import GroupsComparisonPage from '@/pages/comparison/GroupsComparisonPage.vue'
 import WorkspaceFlowPage from '@/pages/workspaces/WorkspaceFlowPage.vue'
@@ -80,7 +79,7 @@ const router = createRouter({
             {
               name: ROUTE_NAMES.EXPERIMENT_ATTACHMENTS,
               path: ROUTES[ROUTE_NAMES.EXPERIMENT_ATTACHMENTS],
-              component: AttachmentsView,
+              component: () => import('@/pages/details/AttachmentsView.vue'),
             },
           ],
         },

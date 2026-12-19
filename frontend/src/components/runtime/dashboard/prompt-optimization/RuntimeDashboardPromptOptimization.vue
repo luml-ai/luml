@@ -7,7 +7,7 @@
         :initial-nodes="initialNodes"
         :initial-edges="initialEdges"
       ></PresentationArea>
-      <Skeleton v-else style="height: 100%"></Skeleton>
+      <LuiSkeleton v-else style="height: 100%"></LuiSkeleton>
       <div class="predict-card">
         <h2 class="predict-card-title">Predict</h2>
         <RuntimeDashboardPromptOptimizationPredict
@@ -22,6 +22,7 @@
 </template>
 
 <script setup lang="ts">
+import { LuiSkeleton } from '@luml/lui'
 import type { Model } from '@fnnx-ai/web'
 import type { PromptNode } from '@/components/express-tasks/prompt-fusion/interfaces'
 import type { Edge } from '@vue-flow/core'
@@ -34,7 +35,6 @@ import {
 } from '@/lib/promt-fusion/prompt-fusion.interfaces'
 import { computed, onBeforeMount, onMounted, onUnmounted, ref } from 'vue'
 import { promptFusionService } from '@/lib/promt-fusion/PromptFusionService'
-import { Skeleton } from 'primevue'
 import { parseProviderSettingsToObject } from '@/helpers/helpers'
 import RuntimeDashboardPromptOptimizationHeader from './RuntimeDashboardPromptOptimizationHeader.vue'
 import PresentationArea from './PresentationArea.vue'

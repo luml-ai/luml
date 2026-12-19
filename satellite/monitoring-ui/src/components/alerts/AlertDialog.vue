@@ -1,12 +1,9 @@
 <template>
-  <Dialog
+  <LuiDialog
     v-model:visible="visible"
-    modal
-    block-scroll
+    class="monitoring-dialog"
+    flush
     dismissable-mask
-    :draggable="false"
-    :style="dialogStyle"
-    :pt="dialogPt"
     @after-hide="emit('hidden')"
   >
     <template #header>
@@ -17,7 +14,7 @@
         :severity="alert.severity"
       />
     </template>
-    <div v-if="alert" class="content">
+    <div v-if="alert" class="monitoring-dialog-content content">
       <div class="cards">
         <AlertStatsCard title="Reading" :rows="readingRows" :note="getAlertThresholdNote(alert)" />
         <AlertStatsCard title="Since when" :rows="timingRows" />
@@ -38,14 +35,14 @@
         </template>
       </MScalableCard>
       <div class="actions">
-        <Button
+        <LuiButton
           v-if="targetTab"
           :label="showLabel"
           severity="secondary"
           variant="outlined"
           @click="emit('show', alert)"
         />
-        <Button
+        <LuiButton
           :label="acknowledged ? 'Acknowledged' : 'Acknowledge'"
           severity="secondary"
           :disabled="acknowledged"
@@ -54,17 +51,16 @@
         />
       </div>
     </div>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Button, Dialog } from 'primevue'
+import { LuiButton, LuiDialog } from '@luml/lui'
 import type { AlertBanner } from '@/api/monitoring/interfaces'
 import { useTabsStore } from '@/store/tabs'
 import { useFiltersStore } from '@/store/filters'
 import { TabKey } from '@/types/tabs'
-import { ALERT_DIALOG_GAP } from '@/constants/alerts'
 import {
   formatDuration,
   getAlertChartColor,
@@ -106,24 +102,11 @@ const tabsStore = useTabsStore()
 
 const filtersStore = useFiltersStore()
 
-const dialogStyle = {
-  width: `calc(100vw - ${2 * ALERT_DIALOG_GAP}px)`,
-  height: `calc(100vh - ${2 * ALERT_DIALOG_GAP}px)`,
-  maxWidth: 'none',
-  maxHeight: 'none',
-}
-
-const dialogPt = {
-  mask: { style: { '--px-mask-background': 'transparent' } },
-  header: { class: 'alert-dialog-header' },
-  content: { class: 'alert-dialog-content' },
-}
-
 const acknowledged = computed(() => (props.alert ? isAlertAcknowledged(props.alert) : false))
 
 const targetTab = computed(() => {
   const tab = props.alert ? getAlertTargetTab(props.alert) : null
-  if (!tab || !tabsStore.tabs.some(({ key }) => key === tab)) return null
+  if (!tab || !tabsStore.tabs.some(({ value }) => value === tab)) return null
   if (tab !== tabsStore.activeTab) return tab
   const feature = props.alert?.feature
   return tab === TabKey.FEATURE_DRIFT && feature && feature !== filtersStore.feature ? tab : null
@@ -162,6 +145,7 @@ const timingRows = computed<AlertStatsRow[]>(() => {
 
 <style scoped>
 .content {
+  border-top: 1px solid var(--p-content-border-color);
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -197,17 +181,5 @@ const timingRows = computed<AlertStatsRow[]>(() => {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 16px;
-}
-</style>
-
-<style>
-.alert-dialog-header {
-  border-bottom: 1px solid var(--p-content-border-color);
-}
-
-.alert-dialog-content {
-  flex: 1;
-  min-height: 0;
-  padding-top: 16px;
 }
 </style>

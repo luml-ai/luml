@@ -1,6 +1,6 @@
 <template>
   <div class="pointers">
-    <Button
+    <LuiButton
       class="small-button"
       variant="text"
       :severity="modelValue === 'hand' ? 'primary' : 'secondary'"
@@ -10,8 +10,8 @@
       <template #icon>
         <Pointer :size="14" />
       </template>
-    </Button>
-    <Button
+    </LuiButton>
+    <LuiButton
       class="small-button"
       variant="text"
       :severity="modelValue === 'pointer' ? 'primary' : 'secondary'"
@@ -21,13 +21,13 @@
       <template #icon>
         <MousePointer2 :size="14" />
       </template>
-    </Button>
+    </LuiButton>
   </div>
 </template>
 
 <script setup lang="ts">
+import { LuiButton } from '@luml/lui'
 import { MousePointer2, Pointer } from '@lucide/vue'
-import { Button } from 'primevue'
 
 const modelValue = defineModel<'pointer' | 'hand'>('modelValue', { required: true })
 </script>

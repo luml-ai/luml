@@ -15,8 +15,8 @@ vi.mock('@/lib/api', () => ({ api: {} }))
 vi.mock('axios', () => ({ default: { get: vi.fn() } }))
 vi.mock('@/utils/ParquetHandler', () => ({ ParquetHandler: vi.fn() }))
 const toast = vi.hoisted(() => ({ add: vi.fn() }))
-vi.mock('primevue', async (original) => ({
-  ...(await original<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (original) => ({
+  ...(await original<typeof import('@luml/lui')>()),
   useToast: () => toast,
 }))
 
@@ -32,7 +32,14 @@ async function setup(chunkLength = CHUNK_LENGTH) {
     file_index: { c0: [0, chunkLength], c1: [chunkLength, chunkLength] },
     manifest: {
       payload: {
-        subsets: { main: { splits: { train: { chunk_files: ['c0', 'c1'], file_format: 'csv' } } } },
+        subsets: {
+          main: {
+            splits: {
+              train: { chunk_files: ['c0', 'c1'], file_format: 'csv' },
+              test: { chunk_files: ['c0'], file_format: 'csv' },
+            },
+          },
+        },
       },
     },
   } as unknown as Artifact
@@ -67,6 +74,18 @@ describe('dataset paging', () => {
       '2023-12-31 19:00',
     ])
   })
+  it('resets the page when changing splits from a later chunk', async () => {
+    vi.mocked(axios.get).mockResolvedValue(csv('value'))
+    const { store } = await setup()
+    store.setCurrentPage(1)
+    await flushPromises()
+    store.setSelectedSplit('test')
+    await flushPromises()
+    expect(store.currentPage).toBe(0)
+    expect(store.rowsPerPage).toBe(1)
+    expect(toast.add).not.toHaveBeenCalled()
+  })
+
   it('reuses the presigned URL for subsequent chunks', async () => {
     vi.mocked(axios.get).mockResolvedValue(csv('value'))
     const { store, getDownloadUrl } = await setup()

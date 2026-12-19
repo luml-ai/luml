@@ -43,6 +43,7 @@ export interface FilterEmits {
 export interface FilterItemEmits {
   (e: 'remove'): void
   (e: 'clear-errors'): void
+  (e: 'blur', field: 'field' | 'operator' | 'value'): void
 }
 
 export type FilterItemsErrors = { [key: string]: string }[]

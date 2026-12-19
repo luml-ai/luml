@@ -1,8 +1,8 @@
-import { largeParquet } from '../../../extras/js/tests/attachmentSelection'
+import { largeParquet, stubVirtualViewport } from '../../../extras/js/tests/attachmentSelection'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent } from 'vue'
 import { createPinia } from 'pinia'
-import { Message } from 'primevue'
+import { LuiCodeView, LuiMessage } from '@luml/lui'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '@/api/client'
@@ -12,8 +12,8 @@ import WorkspaceCreateMenu from '@/components/workspace/WorkspaceCreateMenu.vue'
 import WorkspacesPage from '@/pages/workspaces/WorkspacesPage.vue'
 
 const { ask, toast } = vi.hoisted(() => ({ ask: vi.fn(), toast: vi.fn() }))
-vi.mock('primevue', async (original) => ({
-  ...(await original<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (original) => ({
+  ...(await original<typeof import('@luml/lui')>()),
   useConfirm: () => ({ require: ask }),
   useToast: () => ({ add: toast }),
 }))
@@ -157,7 +157,7 @@ describe('Workspace file selection', () => {
 
   it('marks the section as a preview with one quiet notice instead of a badge', async () => {
     await render({ directory: '/project' })
-    const notices = wrapper.findAllComponents(Message)
+    const notices = wrapper.findAllComponents(LuiMessage)
     expect(notices).toHaveLength(1)
     expect(notices[0]!.text()).toBe('This feature is in preview and can change.')
     expect(notices[0]!.props()).toMatchObject({
@@ -214,6 +214,7 @@ describe('Workspace file selection', () => {
   })
 
   it('pages through the first thousand Workspace Parquet rows using partial transfers', async () => {
+    stubVirtualViewport()
     const parquet = largeParquet()
     const { size } = parquet
     const entry = { ...file, path: '/project/train.parquet', name: 'train.parquet', size }
@@ -237,7 +238,7 @@ describe('Workspace file selection', () => {
     expect(wrapper.findAll('thead th').map((cell) => cell.text())).toEqual(['sample.id', 'score'])
     expect(wrapper.get('tbody td').text()).toBe('0')
     await wrapper.get('[aria-label="Last Page"]').trigger('click')
-    expect(wrapper.get('tbody tr:last-child td').text()).toBe('999')
+    expect(wrapper.findAll('tbody tr').at(-1)!.get('td').text()).toBe('999')
     expect(parquet.transferred).toBeGreaterThan(0)
     expect(parquet.transferred).toBeLessThan(size)
   })
@@ -285,7 +286,7 @@ describe('Workspace file selection', () => {
     await render({ directory: '/project', file: files[0]!.path }, true)
     const edit = wrapper.findAll('button').find((button) => button.text() === 'Edit')!
     await edit.trigger('click')
-    const editor = wrapper.getComponent({ name: 'UiCodeEditor' })
+    const editor = wrapper.getComponent(LuiCodeView)
     editor.vm.$emit('update:modelValue', 'keep my draft')
     files = []
     vi.mocked(workspaceApi.listFlows).mockRejectedValue(
@@ -315,7 +316,7 @@ describe('Workspace file selection', () => {
       .findAll('button')
       .find((button) => button.text() === 'Edit')!
       .trigger('click')
-    wrapper.getComponent({ name: 'UiCodeEditor' }).vm.$emit('update:modelValue', 'draft')
+    wrapper.getComponent(LuiCodeView).vm.$emit('update:modelValue', 'draft')
     await flushPromises()
     const guard = folder().props('beforeOperation')
     expect(await guard('/data/notes')).toBe(true)

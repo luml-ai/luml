@@ -10,8 +10,10 @@
     "build": "run-p type-check \"build-only {@}\" --",
     "preview": "vite preview",
     "build-only": "vite build && vite build --mode browser-global",
+    "pretype-check": "npm run build -w @luml/lui",
     "type-check": "vue-tsc --build",
     "test": "vitest",
+    "test:browser": "playwright test",
     "test:ci": "node --test ../../tests/package.test.mjs && vitest run",
     "lint": "eslint . --fix --cache",
     "format": "prettier --write --experimental-cli src/",
@@ -21,7 +23,6 @@
     "@fnnx-ai/common": "^0.0.1",
     "@fnnx-ai/web": "^0.0.2",
     "@luml/design-tokens": "*",
-    "@primevue/forms": "^4.5.4",
     "@sqlite.org/sqlite-wasm": "^3.53.4-build2",
     "@tsconfig/node22": "^22.0.5",
     "@tsconfig/node24": "^24.0.3",
@@ -57,19 +58,17 @@
   },
   "peerDependencies": {
     "@lucide/vue": "^1.84.0",
-    "@primevue/themes": "^4.3.9",
+    "@luml/lui": "^0.1.0",
     "@sqlite.org/sqlite-wasm": "^3.53.4-build2",
     "@vueuse/core": "^14.2.1",
     "arquero": "^7.2.1",
-    "dompurify": "^3.4.17",
-    "github-markdown-css": "^5.8.1",
     "js-yaml": "^5.4.1",
     "jszip": "^3.10.1",
-    "marked": "^17.0.0",
     "pinia": ">=2.2.6",
     "plotly.js-basic-dist-min": "^3.5.0",
-    "primevue": "^4.4.1",
     "uuid": "^14.0.3",
-    "vue": "^3.5.12"
+    "vee-validate": "^5.0.0-beta.0",
+    "vue": "^3.5.12",
+    "zod": "^4.6.7"
   }
 }

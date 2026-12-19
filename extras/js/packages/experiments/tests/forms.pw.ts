@@ -1,0 +1,50 @@
+import { expect, test } from '@playwright/test'
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/tests/forms.html')
+})
+
+test('validates numeric expectations while correcting them without reformatting drafts', async ({
+  page,
+}) => {
+  await page.getByText('Expectation', { exact: true }).click()
+  await page.getByRole('combobox', { name: 'Data type' }).click()
+  await page.getByRole('option', { name: 'Number' }).click()
+  const value = page.getByRole('spinbutton')
+  await value.clear()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await value.blur()
+  await expect(value).toHaveAttribute('aria-invalid', 'true')
+  await value.fill('1')
+  await expect(value).toHaveAttribute('aria-invalid', 'false')
+  await value.fill('-')
+  await expect(value).toHaveValue('-')
+  await expect(value).toHaveAttribute('aria-invalid', 'true')
+  await value.pressSequentially('01.')
+  await expect(value).toHaveValue('-01.')
+  await expect(value).toHaveAttribute('aria-invalid', 'false')
+  await value.press('Enter')
+  await expect(value).toHaveValue('-1')
+})
+
+test('validates filter controls independently on blur and Apply', async ({ page }) => {
+  await page.getByRole('button', { name: 'Filters' }).click()
+  const value = page.getByPlaceholder('Put value')
+  const field = page.getByLabel('Field', { exact: true })
+  const operator = page.getByLabel('Operator')
+  await value.focus()
+  await expect(value).not.toHaveAttribute('aria-invalid', 'true')
+  await value.blur()
+  await expect(value).toHaveAttribute('aria-invalid', 'true')
+  await expect(operator).not.toHaveAttribute('aria-invalid', 'true')
+  await page.getByRole('button', { name: 'Apply' }).click()
+  await value.fill('3')
+  await expect(value).not.toHaveAttribute('aria-invalid', 'true')
+  await expect(field).toHaveAttribute('aria-invalid', 'true')
+  await expect(operator).toHaveAttribute('aria-invalid', 'true')
+  await field.click()
+  await page.getByRole('option', { name: 'Score' }).click()
+  await expect(field).not.toHaveAttribute('aria-invalid', 'true')
+  await expect(operator).toHaveAttribute('aria-invalid', 'true')
+  await expect(value).toHaveAttribute('aria-invalid', 'true')
+})

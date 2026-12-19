@@ -1,18 +1,13 @@
 <template>
-  <Breadcrumb :model="breadcrumbs" :pt="{ root: { style: 'padding-left: 0' } }">
-    <template #item="{ item, props }">
-      <RouterLink v-if="item.route" v-slot="{ href, navigate }" :to="item.route" custom>
-        <a :href="href" v-bind="props.action" @click="navigate">
-          {{ item.label }}
-        </a>
-      </RouterLink>
+  <LuiBreadcrumb :items="breadcrumbs" style="padding-left: 0">
+    <template #item="{ item }">
+      <RouterLink :to="item.route">{{ item.label }}</RouterLink>
     </template>
-  </Breadcrumb>
+  </LuiBreadcrumb>
 </template>
 
 <script setup lang="ts">
-import type { MenuItem } from 'primevue/menuitem'
-import { Breadcrumb } from 'primevue'
+import { LuiBreadcrumb } from '@luml/lui'
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { useCollectionsStore } from '@/stores/collections'
@@ -22,7 +17,7 @@ const route = useRoute()
 const collectionStore = useCollectionsStore()
 const artifactsStore = useArtifactsStore()
 
-const breadcrumbs = computed<(MenuItem & { route: string })[]>(() => {
+const breadcrumbs = computed(() => {
   const list = [
     {
       label: 'Registry',

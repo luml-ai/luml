@@ -6,25 +6,24 @@
         <span>Inputs</span>
       </h3>
       <div class="header-right">
-        <Select
+        <LuiSelect
           v-if="showSelect"
           v-model="selectedModel"
           :options="currentModels"
-          option-label="name"
-          option-value="id"
+          aria-label="Artifact name"
           size="small"
           placeholder="Artifact name"
           class="select"
-        ></Select>
+        />
       </div>
     </header>
     <div class="list">
-      <UiMultiTypeText
+      <LuiValueView
         v-for="input in inputsList"
         :key="input[0]"
         :title="input[0]"
         :text="input[1]"
-      ></UiMultiTypeText>
+      />
     </div>
   </div>
 </template>
@@ -32,10 +31,9 @@
 <script setup lang="ts">
 import type { ModelsInfo } from '@/interfaces/interfaces'
 import { CircleArrowDown } from '@lucide/vue'
-import { Select } from 'primevue'
+import { LuiSelect, LuiValueView } from '@luml/lui'
 import { computed, ref, watch } from 'vue'
 import { useEvalsStore } from '@/store/evals'
-import UiMultiTypeText from '../../../ui/UiMultiTypeText.vue'
 
 type Props = {
   modelsInfo: ModelsInfo
@@ -58,7 +56,7 @@ const uniqueModelsIds = computed(() => {
 
 const currentModels = computed(() => {
   return uniqueModelsIds.value.map((id) => {
-    return { id, name: props.modelsInfo[id]?.name || 'Unknown model' }
+    return { value: id, label: props.modelsInfo[id]?.name || 'Unknown model' }
   })
 })
 
@@ -75,7 +73,7 @@ watch(
   currentModels,
   () => {
     if (currentModels.value && currentModels.value[0]) {
-      selectedModel.value = currentModels.value[0].id
+      selectedModel.value = currentModels.value[0].value
     }
   },
   { immediate: true },

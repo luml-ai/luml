@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch, onMounted, onUnmounted, inject, type Ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { useConfirm } from 'primevue'
+import { useConfirm } from '@luml/lui'
 import { api } from '@/lib/api'
 import { usePrismaStore } from '@/stores/prisma'
 import { useBoardItems } from '@/components/prisma/board/useBoardItems'

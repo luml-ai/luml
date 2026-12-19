@@ -26,60 +26,42 @@
           :column-types="columnTypes"
           @apply="(event) => $emit('changeFilters', event)"
         />
-        <table-edit
+        <LuiColumnPicker
           :columns="allColumns"
           :selected-columns="selectedColumns"
           :target="target"
           @edit="(event) => $emit('edit', event)"
         />
-        <d-button severity="secondary" variant="outlined" @click="exportCallback">
+        <LuiButton severity="secondary" variant="outlined" @click="exportCallback">
           <span class="button-label">Export</span>
           <CloudDownload width="14" height="14" />
-        </d-button>
+        </LuiButton>
       </div>
     </header>
     <div :style="{ height: tableHeight + 'px' }">
-      <DataTable
+      <PreviewRows
         v-if="value.length"
-        :value="value"
-        showGridlines
-        stripedRows
-        scrollable
-        :scrollHeight="tableHeight + 'px'"
-        :multiSortMeta="multiSortMeta"
-        sortMode="multiple"
-        :virtualScrollerOptions="{ itemSize: 31 }"
-        size="small"
-        :style="{ fontSize: '14px' }"
-        class="table-with-external-border"
+        aria-label="Data preview"
+        compact
+        :columns="currentColumns"
+        :rows="rows"
       >
-        <Column
-          v-for="column in currentColumns"
-          :key="column"
-          :id="column"
-          :field="column"
-          style="min-width: 13rem"
-        >
-          <template #body="{ data }">
-            {{ formatCellValue(data[column]) }}
-          </template>
-          <template #header>
-            <slot name="column-header" :column="column">
-              <table-column-header
-                :values="value"
-                :column="column"
-                :group="group"
-                :target="target"
-                :column-type="columnTypes[column]"
-                :show-menu="showColumnHeaderMenu"
-                :inputs-outputs-columns="inputsOutputsColumns"
-                @change-group="(event) => $emit('changeGroup', event)"
-                @set-target="(event) => $emit('setTarget', event)"
-              />
-            </slot>
-          </template>
-        </Column>
-      </DataTable>
+        <template #heading="{ column }">
+          <slot name="column-header" :column="column">
+            <table-column-header
+              :column="column"
+              :group="group"
+              :target="target"
+              :column-type="columnTypes[column]"
+              :show-menu="showColumnHeaderMenu"
+              :inputs-outputs-columns="inputsOutputsColumns"
+              @change-group="(event) => $emit('changeGroup', event)"
+              @set-target="(event) => $emit('setTarget', event)"
+            />
+          </slot>
+        </template>
+        <template #cell="{ value }">{{ formatCellValue(value) }}</template>
+      </PreviewRows>
       <div v-else class="placeholder">Values not found...</div>
     </div>
   </div>
@@ -104,11 +86,11 @@ import type { FilterItem } from '@/lib/data-table/interfaces'
 import type { ColumnType, PromptFusionColumn } from '@/hooks/useDataTable'
 import TableSort from './TableSort.vue'
 import TableFilters from './TableFilters.vue'
-import TableEdit from './TableEdit.vue'
+import { LuiButton, LuiColumnPicker } from '@luml/lui'
+import PreviewRows from './PreviewRows.vue'
 import TableColumnHeader from './TableColumnHeader.vue'
 import TableInputOutputs from './TableInputOutputs.vue'
 import { CloudDownload } from '@lucide/vue'
-import { DataTable, Column } from 'primevue'
 import { computed, onBeforeMount, onBeforeUnmount, ref } from 'vue'
 
 type Props = {
@@ -140,7 +122,34 @@ const props = withDefaults(defineProps<Props>(), {
 })
 defineEmits<Emits>()
 
-const multiSortMeta = ref([])
+const multiSortMeta = ref<{ field: string; order: 1 | -1 }[]>([])
+const collator = new Intl.Collator(undefined, { numeric: true })
+const rows = computed(() => {
+  const values = props.value as Record<string, unknown>[]
+  if (!multiSortMeta.value.length) return values
+
+  return values.slice().sort((left, right) => {
+    for (const { field, order } of multiSortMeta.value) {
+      const a = left[field]
+      const b = right[field]
+      if (a === b) continue
+      if (a == null || b == null) {
+        if (a == null && b == null) continue
+        return a == null ? 1 : -1
+      }
+      const result =
+        typeof a === 'string' && typeof b === 'string'
+          ? collator.compare(a, b)
+          : a < b
+            ? -1
+            : a > b
+              ? 1
+              : 0
+      if (result) return order * result
+    }
+    return 0
+  })
+})
 const tableHeight = ref(0)
 
 const currentColumns = computed(() => (props.value.length ? Object.keys(props.value[0]) : []))

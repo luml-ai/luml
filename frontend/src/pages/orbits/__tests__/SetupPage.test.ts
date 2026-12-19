@@ -35,7 +35,7 @@ beforeEach(() => {
 describe('SetupPage Flow tab', () => {
   it('shows the local card before the relayed card, and commands only on the local card', async () => {
     const wrapper = mount(SetupPage, {
-      global: { stubs: { DButton: true, OrbitCreator: true, UiPageLoader: true } },
+      global: { stubs: { OrbitCreator: true, UiPageLoader: true } },
     })
     await flushPromises()
 
@@ -55,7 +55,7 @@ describe('SetupPage Flow tab', () => {
 
   it('points to the docs page for exposing a flow instead of building a relay command', async () => {
     const wrapper = mount(SetupPage, {
-      global: { stubs: { DButton: true, OrbitCreator: true, UiPageLoader: true } },
+      global: { stubs: { OrbitCreator: true, UiPageLoader: true } },
     })
     await flushPromises()
 
@@ -71,7 +71,7 @@ describe('SetupPage first card', () => {
     state.isAuth = true
     state.currentOrganization = { id: 'organization-a', permissions: { orbit: orbitPermissions } }
     const wrapper = mount(SetupPage, {
-      global: { stubs: { DButton: true, OrbitCreator: true, UiPageLoader: true } },
+      global: { stubs: { OrbitCreator: true, UiPageLoader: true } },
     })
     await flushPromises()
     return wrapper.findAll('.card')[0]!
@@ -87,7 +87,7 @@ describe('SetupPage first card', () => {
   it('offers to create an orbit when there is no organization', async () => {
     state.isAuth = true
     const wrapper = mount(SetupPage, {
-      global: { stubs: { DButton: true, OrbitCreator: true, UiPageLoader: true } },
+      global: { stubs: { OrbitCreator: true, UiPageLoader: true } },
     })
     await flushPromises()
 

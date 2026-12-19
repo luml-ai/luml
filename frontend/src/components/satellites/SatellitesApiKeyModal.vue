@@ -1,48 +1,48 @@
 <template>
-  <Dialog
+  <LuiDialog
     v-model:visible="visible"
     :header="apiKey ? 'Connect a new satellite' : 'Satellite API key'"
-    :pt="dialogPt"
-    modal
-    :draggable="false"
+    style="width: 600px; --p-dialog-header-padding: 36px; --p-dialog-title-font-size: 20px"
   >
     <div>
       <div class="text">Use the pairing key to connect your Satellite.</div>
-      <InputGroup>
-        <InputText
-          placeholder="API key"
-          :value="inputValue"
-          :disabled="!copyAvailable"
-          readonly
-          @input.prevent
-        />
-        <InputGroupAddon v-if="copyAvailable">
-          <Button
-            variant="text"
-            severity="secondary"
-            size="small"
-            style="height: 100%"
-            @click="copy"
-          >
-            <component :is="isCopied ? CopyCheck : Copy" :size="14" />
-          </Button>
-        </InputGroupAddon>
-      </InputGroup>
+      <LuiInput
+        placeholder="API key"
+        :model-value="inputValue"
+        :disabled="!currentApiKey"
+        readonly
+        fluid
+      >
+        <template #suffix>
+          <LuiCopyableValue
+            v-if="currentApiKey"
+            :key="currentApiKey"
+            :value="currentApiKey"
+            variant="icon"
+            :icon-size="14"
+            :write-text="copy"
+          />
+        </template>
+      </LuiInput>
       <div v-if="!currentApiKey" class="message">
         For security reasons, this key is no longer visible. Generate a new one if needed.
       </div>
     </div>
     <template #footer>
-      <Button v-if="canRegenerate" label="Regenerate key" :loading="loading" @click="generate" />
+      <LuiButton
+        v-if="canRegenerate"
+        label="Regenerate key"
+        aria-label="Regenerate key"
+        :loading="loading"
+        @click="generate"
+      />
     </template>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
-import type { DialogPassThroughOptions } from 'primevue'
-import { Dialog, InputText, InputGroup, InputGroupAddon, Button, useToast } from 'primevue'
-import { Copy, CopyCheck } from '@lucide/vue'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { LuiDialog, LuiInput, LuiCopyableValue, LuiButton, useToast } from '@luml/lui'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useOrbitsStore } from '@/stores/orbits'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
@@ -52,21 +52,6 @@ import { useRoute } from 'vue-router'
 type Props = {
   apiKey: string | null
   satelliteId: string
-}
-
-const dialogPt: DialogPassThroughOptions = {
-  root: {
-    style: 'width: 100%; max-width: 600px',
-  },
-  header: {
-    style: 'text-transform: uppercase; font-size: 20px; padding: 36px 36px 12px;',
-  },
-  content: {
-    style: 'padding: 0 36px;',
-  },
-  footer: {
-    style: 'display: flex; justify-content: flex-end; padding: 28px 36px 36px;',
-  },
 }
 
 const toast = useToast()
@@ -82,7 +67,6 @@ const visible = defineModel<boolean>('visible')
 
 const currentApiKey = ref<string | null>(null)
 const loading = ref(false)
-const isCopied = ref(false)
 let generationId = 0
 
 const organizationId = computed(() => {
@@ -96,8 +80,6 @@ const orbitId = computed(() => {
   return typeof param === 'string' ? param : param[0]
 })
 
-const copyAvailable = computed(() => !!currentApiKey.value)
-
 const inputValue = computed(() => {
   if (!currentApiKey.value) return 'dfssat_***************************************'
   if (currentApiKey.value.length > 20) {
@@ -107,19 +89,9 @@ const inputValue = computed(() => {
   }
 })
 
-async function copy() {
-  if (!currentApiKey.value) return
-  try {
-    await navigator.clipboard.writeText(currentApiKey.value)
-    toast.add(simpleSuccessToast('API key copied to clipboard.'))
-    isCopied.value = true
-    setTimeout(() => {
-      isCopied.value = false
-    }, 1000)
-  } catch {
-    isCopied.value = false
-    toast.add(simpleErrorToast('Failed to copy to clipboard'))
-  }
+async function copy(key: string): Promise<void> {
+  await navigator.clipboard.writeText(key)
+  toast.add(simpleSuccessToast('API key copied to clipboard.'))
 }
 
 async function generate() {
@@ -147,7 +119,6 @@ watch(
   ([isVisible, apiKey]) => {
     generationId++
     currentApiKey.value = isVisible ? apiKey : null
-    isCopied.value = false
     loading.value = false
   },
   { immediate: true },

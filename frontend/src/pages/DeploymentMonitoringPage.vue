@@ -1,17 +1,11 @@
 <template>
   <div class="monitoring-page">
-    <Breadcrumb
-      :model="breadcrumbs"
-      :pt="{ root: { style: 'padding-left: 0' } }"
-      class="breadcrumbs"
-    >
-      <template #item="{ item, props: itemProps }">
-        <RouterLink v-if="item.route" v-slot="{ href, navigate }" :to="item.route" custom>
-          <a :href="href" v-bind="itemProps.action" @click="navigate">{{ item.label }}</a>
-        </RouterLink>
-        <span v-else v-bind="itemProps.action">{{ item.label }}</span>
+    <LuiBreadcrumb :items="breadcrumbs" class="breadcrumbs">
+      <template #item="{ item }">
+        <RouterLink v-if="item.route" :to="item.route">{{ item.label }}</RouterLink>
+        <span v-else>{{ item.label }}</span>
       </template>
-    </Breadcrumb>
+    </LuiBreadcrumb>
 
     <UiPageLoader v-if="store.status === 'loading' || store.status === 'idle'" />
 
@@ -32,9 +26,9 @@
     >
       <template #icon><TriangleAlert :size="40" /></template>
       <template #action>
-        <Button label="Try again" data-testid="monitoring-retry" @click="relaunch">
+        <LuiButton label="Try again" data-testid="monitoring-retry" @click="relaunch">
           <template #icon><RefreshCw :size="14" /></template>
-        </Button>
+        </LuiButton>
       </template>
     </MonitoringStatePanel>
 
@@ -46,9 +40,9 @@
     >
       <template #icon><Clock :size="40" /></template>
       <template #action>
-        <Button label="Re-launch" data-testid="monitoring-relaunch" @click="relaunch">
+        <LuiButton label="Re-launch" data-testid="monitoring-relaunch" @click="relaunch">
           <template #icon><RefreshCw :size="14" /></template>
-        </Button>
+        </LuiButton>
       </template>
     </MonitoringStatePanel>
 
@@ -73,7 +67,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { Breadcrumb, Button } from 'primevue'
+import { LuiBreadcrumb, LuiButton } from '@luml/lui'
 import { PowerOff, TriangleAlert, Clock, RefreshCw } from '@lucide/vue'
 import { useMonitoringStore, MONITORING_SESSION_EXPIRED_MESSAGE } from '@/stores/monitoring'
 import { useThemeStore } from '@/stores/theme'
@@ -205,6 +199,7 @@ onUnmounted(() => {
 }
 
 .breadcrumbs {
+  padding-left: 0;
   margin-bottom: 16px;
 }
 

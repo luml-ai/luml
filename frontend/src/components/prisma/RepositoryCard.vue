@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button } from 'primevue'
+import { LuiButton } from '@luml/lui'
 import { FolderGit, Trash2, Plus } from '@lucide/vue'
 import type { AgentRepository } from '@/lib/api/prisma/prisma.interfaces'
 
@@ -34,21 +34,21 @@ function onDelete(repo: AgentRepository) {
           <FolderGit :size="20" color="var(--p-primary-color)" class="icon" />
           <span>{{ data.name }}</span>
         </h3>
-        <Button variant="text" severity="secondary" class="delete-btn" @click="onDelete(data)">
+        <LuiButton variant="text" severity="secondary" class="delete-btn" @click="onDelete(data)">
           <template #icon>
             <Trash2 :size="14" />
           </template>
-        </Button>
+        </LuiButton>
       </div>
       <p class="path" :title="data.path">{{ truncateMiddle(data.path, 60) }}</p>
     </div>
 
     <div v-if="type === 'create'" class="content content--center">
-      <Button severity="secondary" rounded @click="$emit('createNew')">
+      <LuiButton severity="secondary" rounded @click="$emit('createNew')">
         <template #icon>
           <Plus :size="14" />
         </template>
-      </Button>
+      </LuiButton>
       <h3 class="title">Add new repository</h3>
       <p class="text">Connect a git repository to start running agents</p>
     </div>

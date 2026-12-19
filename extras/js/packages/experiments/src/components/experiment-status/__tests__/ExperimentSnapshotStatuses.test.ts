@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import PrimeVue from 'primevue/config'
 import ExperimentSnapshot from '@/ExperimentSnapshot.vue'
 import { useEvalsStore } from '@/store/evals'
 import type { ExperimentSnapshotProvider } from '@/interfaces/interfaces'
@@ -11,8 +10,8 @@ import {
 } from '@/components/dynamic-metrics/__tests__/helpers/fakeBucketSource'
 import { settle } from '@/components/dynamic-metrics/__tests__/helpers/plotlyMock'
 
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: vi.fn() }),
 }))
 
@@ -32,7 +31,6 @@ function mountSnapshot(provider: ExperimentSnapshotProvider, modelsIds: string[]
   return mount(ExperimentSnapshot, {
     props: { provider, modelsIds, modelsInfo: MODELS_INFO, theme: 'light' },
     global: {
-      plugins: [[PrimeVue, { unstyled: true }]],
       stubs: {
         DynamicMetricsItem: true,
         EvalsDatasetsList: true,

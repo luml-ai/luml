@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { Button, InputText } from 'primevue'
+import { LuiButton, LuiInput } from '@luml/lui'
 import { Pyramid } from '@lucide/vue'
 import { api } from '@/lib/api'
 import { getStoredBackendUrl } from '@/lib/api/prisma'
@@ -58,7 +58,7 @@ async function onRetry() {
 
       <div class="url-input-group">
         <label class="url-label">Engine URL</label>
-        <InputText
+        <LuiInput
           v-model="backendUrl"
           placeholder="http://localhost:8420"
           class="url-input"
@@ -67,7 +67,7 @@ async function onRetry() {
         <span class="url-hint">Default: http://localhost:8420</span>
       </div>
 
-      <Button :loading="retrying" @click="onRetry">Connect</Button>
+      <LuiButton :loading="retrying" @click="onRetry">Connect</LuiButton>
     </div>
   </div>
 </template>

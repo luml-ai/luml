@@ -6,12 +6,13 @@
     :hide-sso="true"
   >
     <template #form>
-      <d-button label="Go to sign in" rounded fluid @click="goToSignIn" />
+      <LuiButton label="Go to sign in" rounded fluid @click="goToSignIn" />
     </template>
   </authorization-wrapper>
 </template>
 
 <script setup lang="ts">
+import { LuiButton } from '@luml/lui'
 import { computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AuthorizationWrapper from '@/components/authorization/AuthorizationWrapper.vue'

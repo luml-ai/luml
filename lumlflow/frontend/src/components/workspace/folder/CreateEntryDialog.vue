@@ -1,18 +1,18 @@
 <template>
-  <Dialog
+  <LuiDialog
     visible
-    modal
-    :header="`Create new ${type}`"
-    dismissable-mask
-    :draggable="false"
-    :pt="ENTRY_DIALOG_PT"
+    :dismissable-mask="!busy"
+    class="w-[600px]! rounded-lg!"
     :closable="!busy"
     :close-on-escape="!busy"
     @update:visible="(visible) => !visible && !busy && emit('close')"
   >
+    <template #header
+      ><span class="uppercase">Create new {{ type }}</span></template
+    >
     <form id="workspace-create-form" @submit.prevent="create">
       <label for="entry-name" class="inline-block mb-2 required">Name</label>
-      <InputText
+      <LuiInput
         v-model="name"
         id="entry-name"
         fluid
@@ -22,14 +22,13 @@
         :invalid="!!errorMessage"
         :placeholder="type === 'folder' ? 'Name your folder' : 'Name your file, e.g. notes.md'"
         :aria-describedby="errorMessage ? 'entry-error' : undefined"
-        @update:model-value="errorMessage = ''"
+        @blur="touched = true"
+        @update:model-value="serverError = ''"
       />
-      <Message v-if="errorMessage" id="entry-error" severity="error" size="small" variant="simple">
-        {{ errorMessage }}
-      </Message>
+      <LuiFieldError id="entry-error" :message="errorMessage" />
     </form>
     <template #footer>
-      <Button
+      <LuiButton
         type="submit"
         :label="`Create ${type}`"
         :disabled="!name || busy"
@@ -39,26 +38,31 @@
         rounded
       />
     </template>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
-import { Button, Dialog, InputText, Message, useToast } from 'primevue'
+import { computed, ref } from 'vue'
+import { LuiButton, LuiDialog, LuiInput, LuiFieldError, useToast } from '@luml/lui'
 import { WorkspaceRefusedError, workspaceApi } from '@/api/slices/workspace/workspace.api'
 import { errorToast } from '@/toasts'
-import { ENTRY_DIALOG_PT, invalidName, operationError } from './operations'
+import { invalidName, operationError } from './operations'
 
 const props = defineProps<{ type: 'folder' | 'file'; directory: string }>()
 const emit = defineEmits<{ close: []; created: [path: string] }>()
 const toast = useToast()
 const name = ref('')
 const busy = ref(false)
-const errorMessage = ref('')
+const touched = ref(false)
+const serverError = ref('')
+const errorMessage = computed(
+  () => serverError.value || (touched.value ? invalidName(name.value) : ''),
+)
 
 async function create() {
   if (busy.value) return
-  errorMessage.value = invalidName(name.value)
+  touched.value = true
+  serverError.value = ''
   if (errorMessage.value) return
   busy.value = true
   try {
@@ -72,7 +76,7 @@ async function create() {
       (error.kind === 'AlreadyExists' ||
         (error.kind === 'FlowError' && error.message.includes('single path component')))
     ) {
-      errorMessage.value = error.message
+      serverError.value = error.message
     } else {
       toast.add(errorToast(operationError(error)))
     }

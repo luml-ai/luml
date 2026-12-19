@@ -9,15 +9,15 @@
       <div class="list">
         <div class="item">
           <div class="item-label">Owner</div>
-          <Badge :value="ownersCount" />
+          <LuiBadge :value="ownersCount" />
         </div>
         <div class="item">
           <div class="item-label">Admin</div>
-          <Badge :value="adminsCount" />
+          <LuiBadge :value="adminsCount" />
         </div>
         <div class="item">
           <div class="item-label">Member</div>
-          <Badge :value="membersCount" />
+          <LuiBadge :value="membersCount" />
         </div>
       </div>
     </div>
@@ -34,7 +34,7 @@
         <div class="users-list">
           <div v-for="member in members" :key="member.id" class="row">
             <div class="cell cell-user">
-              <Avatar
+              <LuiAvatar
                 :label="member.user.photo ? undefined : member.user.full_name[0]"
                 shape="circle"
                 :image="member.user.photo"
@@ -64,7 +64,7 @@
 </template>
 
 <script setup lang="ts">
-import { Badge, Avatar } from 'primevue'
+import { LuiBadge, LuiAvatar } from '@luml/lui'
 import { useOrganizationStore } from '@/stores/organization'
 import { computed } from 'vue'
 import { OrganizationRoleEnum } from './organization.interfaces'

@@ -9,21 +9,23 @@
       <div class="status" :class="{ connected: provider.status === ProviderStatus.connected }">
         {{ provider.status }}
       </div>
-      <d-button
+      <LuiButton
         severity="secondary"
         variant="text"
         rounded
+        :aria-label="'Set up ' + provider.name"
         @click.stop="promptFusionService.openProviderSettings(provider.id)"
       >
         <template #icon>
           <bolt :size="14" color="var(--p-button-text-secondary-color)" />
         </template>
-      </d-button>
+      </LuiButton>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { LuiButton } from '@luml/lui'
 import { ProviderStatus, type BaseProviderInfo } from '@/lib/promt-fusion/prompt-fusion.interfaces'
 import { Bolt } from '@lucide/vue'
 import { promptFusionService } from '@/lib/promt-fusion/PromptFusionService'

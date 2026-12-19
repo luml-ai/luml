@@ -1,7 +1,6 @@
 @import './fonts';
 @import './tailwind';
 @import '@luml/design-tokens/index.css';
-@import './primevue';
 
 html {
   font-size: 14px;
@@ -10,6 +9,22 @@ html {
 body {
   color: var(--p-text-color);
   background: var(--p-content-background);
+}
+
+.flow-route-tabs {
+  --p-tabs-tab-padding: 1rem 1.125rem calc(1rem - var(--p-tabs-tab-border-width));
+}
+
+.flow-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--p-card-body-gap);
+  padding: var(--p-card-body-padding);
+  color: var(--p-card-color);
+  background: var(--p-card-background);
+  border: 1px solid var(--p-content-border-color);
+  border-radius: var(--p-card-border-radius);
+  box-shadow: var(--p-card-shadow);
 }
 
 .link {

@@ -1,9 +1,9 @@
 <template>
   <template v-if="loading">
-    <Skeleton height="49px" class="mb-2"></Skeleton>
-    <Skeleton height="27px" class="mb-2"></Skeleton>
-    <Skeleton height="49px" class="mb-4"></Skeleton>
-    <Skeleton class="h-[calc(100vh-250px)]" height="calc(100vh-250px)"></Skeleton>
+    <LuiSkeleton height="49px" class="mb-2" />
+    <LuiSkeleton height="27px" class="mb-2" />
+    <LuiSkeleton height="49px" class="mb-4" />
+    <LuiSkeleton class="h-[calc(100vh-250px)]" height="calc(100vh-250px)" />
   </template>
 
   <div v-else-if="experimentStore.experiment" class="flex flex-col flex-1">
@@ -43,7 +43,7 @@
 import { useRoute } from 'vue-router'
 import { computed, onBeforeMount, onUnmounted, ref, toRef, watch } from 'vue'
 import { useExperimentStore } from '@/store/experiment'
-import { useToast, Skeleton } from 'primevue'
+import { useToast, LuiSkeleton } from '@luml/lui'
 import { errorToast } from '@/toasts'
 import { useExperimentProvider } from '@/hooks/useExperimentProvider'
 import {

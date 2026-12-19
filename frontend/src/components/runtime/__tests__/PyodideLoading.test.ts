@@ -1,9 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import PrimeVue from 'primevue/config'
-import Button from 'primevue/button'
-import InputText from 'primevue/inputtext'
+import { LuiButton } from '@luml/lui'
 
 const { compute, addToast, training, prediction, deallocate } = vi.hoisted(() => ({
   compute: vi.fn(),
@@ -13,11 +11,10 @@ const { compute, addToast, training, prediction, deallocate } = vi.hoisted(() =>
   deallocate: vi.fn(),
 }))
 
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: addToast }),
 }))
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: addToast }) }))
 vi.mock('@/lib/data-processing/DataProcessingWorker', () => ({
   DataProcessingWorker: {
     computePythonModel: compute,
@@ -52,9 +49,7 @@ import { Tasks } from '@/lib/data-processing/interfaces'
 beforeEach(() => vi.clearAllMocks())
 
 const global = {
-  plugins: [PrimeVue],
-  components: { DButton: Button },
-  stubs: { FileInput: true, SelectButton: true, FloatLabel: { template: '<div><slot /></div>' } },
+  stubs: { FileInput: true },
 }
 
 describe('first-use loading feedback', () => {
@@ -74,12 +69,12 @@ describe('first-use loading feedback', () => {
       },
       global,
     })
-    await wrapper.getComponent(InputText).setValue('input')
-    await wrapper.getComponent(Button).trigger('click')
-    expect(wrapper.getComponent(Button).props('loading')).toBe(true)
+    await wrapper.get('input').setValue('input')
+    await wrapper.getComponent(LuiButton).trigger('click')
+    expect(wrapper.getComponent(LuiButton).props('loading')).toBe(true)
     resolve({ status: 'success', predictions: { out: 'prediction' } })
     await flushPromises()
-    expect(wrapper.getComponent(Button).props('loading')).toBe(false)
+    expect(wrapper.getComponent(LuiButton).props('loading')).toBe(false)
     expect(wrapper.get('textarea').element.value).toContain('prediction')
     wrapper.unmount()
   })
@@ -95,10 +90,10 @@ describe('first-use loading feedback', () => {
       },
       global,
     })
-    await wrapper.getComponent(InputText).setValue('input')
-    await wrapper.getComponent(Button).trigger('click')
+    await wrapper.get('input').setValue('input')
+    await wrapper.getComponent(LuiButton).trigger('click')
     await flushPromises()
-    expect(wrapper.getComponent(Button).props('loading')).toBe(false)
+    expect(wrapper.getComponent(LuiButton).props('loading')).toBe(false)
     expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ detail: 'Download failed' }))
     wrapper.unmount()
   })

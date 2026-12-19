@@ -53,8 +53,8 @@ function mountDetails(data: Artifact, withManifest = false) {
       stubs: {
         RouterLink: RouterLinkStub,
         ArtifactTracks: TracksStub,
-        Tag: { props: ['value'], template: '<span>{{ value }}<slot /></span>' },
-        Button: { template: '<button><slot /></button>' },
+        LuiTag: { props: ['value'], template: '<span>{{ value }}<slot /></span>' },
+        LuiButton: { template: '<button><slot /></button>' },
         ModelManifestModal: true,
       },
     },

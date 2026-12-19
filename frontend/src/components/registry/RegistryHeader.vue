@@ -5,16 +5,17 @@
       <h1 class="page-header__title">Registry</h1>
     </div>
     <template v-if="authStore.isAuth && createAvailable">
-      <d-button :label="buttonProps.label" @click="buttonProps.action">
+      <LuiButton :label="buttonProps.label" @click="buttonProps.action">
         <template #icon>
           <Plus :size="14" />
         </template>
-      </d-button>
+      </LuiButton>
     </template>
   </div>
 </template>
 
 <script setup lang="ts">
+import { LuiButton } from '@luml/lui'
 import { Folders, Plus } from '@lucide/vue'
 import { useAuthStore } from '@/stores/auth'
 import { useCollectionsStore } from '@/stores/collections'

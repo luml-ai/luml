@@ -6,7 +6,10 @@
       :artifactId="modelsIds[0]"
       :show-empty-table="false"
     />
-    <Skeleton v-if="staticParamsLoading" style="height: 210px; margin-bottom: 20px"></Skeleton>
+    <LuiSkeleton
+      v-if="staticParamsLoading"
+      style="height: 210px; margin-bottom: 20px"
+    ></LuiSkeleton>
     <template v-else-if="staticParams?.length && showStaticParams">
       <StaticParameters
         v-if="modelsIds.length === 1 && staticParams[0]"
@@ -52,8 +55,8 @@ import type {
   ExperimentSnapshotStaticParams,
   ModelsInfo,
 } from './interfaces/interfaces'
-import { useToast, Skeleton } from 'primevue'
-import { showReadErrorToast } from './lib/primevue/data/toasts'
+import { useToast, LuiSkeleton } from '@luml/lui'
+import { showReadErrorToast } from './lib/data/toasts'
 import { useEvalsStore } from './store/evals'
 import { useDynamicMetricsStore } from './store/dynamic-metrics'
 import { provideTheme } from './lib/theme/ThemeProvider'

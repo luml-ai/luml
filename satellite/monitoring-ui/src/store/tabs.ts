@@ -12,7 +12,7 @@ export const useTabsStore = defineStore('tabs', () => {
   const tabs = computed(() => (headerStore.modelKind === 'tabular' ? ML_TABS : LLM_TABS))
 
   const activeTab = computed(() =>
-    tabs.value.some((tab) => tab.key === selectedTab.value) ? selectedTab.value : TabKey.OVERVIEW,
+    tabs.value.some((tab) => tab.value === selectedTab.value) ? selectedTab.value : TabKey.OVERVIEW,
   )
 
   function setActiveTab(key: TabKey) {

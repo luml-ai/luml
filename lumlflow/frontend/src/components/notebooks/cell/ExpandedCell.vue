@@ -1,5 +1,5 @@
 <template>
-  <RightFullHeightDialog v-model:visible="visible" :title="cell.slug">
+  <LuiDrawer max-width="462px" v-model:visible="visible" :title="cell.slug">
     <div>
       <div v-if="cell.note" class="item">
         <div class="item-header">
@@ -34,13 +34,13 @@
         </div>
       </div>
     </div>
-  </RightFullHeightDialog>
+  </LuiDrawer>
 </template>
 
 <script setup lang="ts">
+import { LuiDrawer } from '@luml/lui'
 import type { ExpandedCellProps } from '@/components/notebooks/cell/cell.interface'
 import { computed } from 'vue'
-import RightFullHeightDialog from '@/dialogs/RightFullHeightDialog.vue'
 import { capitalize } from '@/helpers/string'
 import NotebookOutput from '@/components/notebooks/cell/NotebookOutput.vue'
 import NotebookCode from '@/components/notebooks/cell/NotebookCode.vue'

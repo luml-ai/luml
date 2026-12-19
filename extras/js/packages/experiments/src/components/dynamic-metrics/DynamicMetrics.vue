@@ -28,7 +28,7 @@
 </template>
 
 <script setup lang="ts">
-import type { PageState } from 'primevue'
+import type { PageState } from '@luml/lui'
 import type { DynamicMetricsProps } from './dynamic-metrics.interface'
 import { computed, onBeforeUnmount, watch } from 'vue'
 import { useDynamicMetricsStore } from '../../store/dynamic-metrics'

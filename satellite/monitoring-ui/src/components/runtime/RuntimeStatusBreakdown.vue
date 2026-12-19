@@ -1,5 +1,5 @@
 <template>
-  <Card class="breakdown">
+  <MPanel class="breakdown">
     <template #content>
       <div class="header">
         <h3 class="title">Outcome breakdown</h3>
@@ -31,11 +31,11 @@
       </table>
       <span v-else class="empty">No calls to break down.</span>
     </template>
-  </Card>
+  </MPanel>
 </template>
 
 <script setup lang="ts">
-import Card from 'primevue/card'
+import MPanel from '@/components/MPanel.vue'
 import type { StatusBreakdownRow } from '@/api/monitoring/interfaces'
 import { formatInteger, formatPercent } from '@/utils/format'
 import { getOutcomeLabel, getStatusRowKey, isFailedOutcome } from '@/utils/runtime'
@@ -50,10 +50,6 @@ withDefaults(defineProps<Props>(), {
 </script>
 
 <style scoped>
-.breakdown {
-  border: 1px solid var(--p-content-border-color);
-}
-
 .header {
   display: flex;
   flex-direction: column;

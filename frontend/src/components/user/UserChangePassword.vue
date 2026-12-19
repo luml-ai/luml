@@ -1,131 +1,67 @@
 <template>
-  <d-form
-    class="wrapper"
-    v-slot="$form"
-    :initialValues
-    :resolver
-    :validateOnValueUpdate="false"
-    :validateOnSubmit="true"
-    :validateOnBlur="true"
-    @submit="onFormSubmit"
-  >
+  <form class="wrapper" novalidate @submit="onFormSubmit">
     <div class="inputs">
-      <div class="input-wrapper">
-        <d-float-label variant="on">
-          <d-password
-            input-id="oldPassword"
-            name="current_password"
-            :input-props="{ autocomplete: 'current-password' }"
-            :feedback="false"
-            fluid
-            toggleMask
-            v-model="initialValues.current_password"
-          />
-          <label class="label" for="oldPassword">Old password</label>
-        </d-float-label>
-        <d-message
-          v-if="$form.current_password?.invalid"
-          severity="error"
-          size="small"
-          variant="simple"
-        >
-          {{ $form.current_password.error?.message }}
-        </d-message>
-      </div>
-      <div class="input-wrapper">
-        <d-float-label variant="on">
-          <d-password
-            input-id="newPassword"
-            name="new_password"
-            :input-props="{ autocomplete: 'new-password' }"
-            :feedback="false"
-            fluid
-            toggleMask
-            v-model="initialValues.new_password"
-          />
-          <label class="label" for="newPassword">New password</label>
-        </d-float-label>
-        <d-message
-          v-if="$form.new_password?.invalid"
-          severity="error"
-          size="small"
-          variant="simple"
-        >
-          {{ $form.new_password.error?.message }}
-        </d-message>
-      </div>
-      <div class="input-wrapper">
-        <d-float-label variant="on">
-          <d-password
-            input-id="confirmPassword"
-            name="confirmPassword"
-            :input-props="{ autocomplete: 'new-password' }"
-            :feedback="false"
-            fluid
-            toggleMask
-            v-model="initialValues.confirmPassword"
-          />
-          <label class="label" for="confirmPassword">Confirm password</label>
-        </d-float-label>
-        <d-message
-          v-if="$form.confirmPassword?.invalid"
-          severity="error"
-          size="small"
-          variant="simple"
-        >
-          {{ $form.confirmPassword.error?.message }}
-        </d-message>
-      </div>
-      <d-message v-if="formResponseError" severity="error" size="small" variant="simple">
+      <LuiField
+        v-for="input in passwordInputs"
+        :key="input.name"
+        v-slot="{ field }"
+        :name="input.name"
+        :label="input.label"
+        floating
+      >
+        <LuiInput
+          v-bind="field"
+          type="password"
+          :autocomplete="input.autocomplete"
+          toggle-mask
+          fluid
+        />
+      </LuiField>
+      <LuiMessage v-if="formResponseError" severity="error" size="small" variant="simple">
         {{ formResponseError }}
-      </d-message>
+      </LuiMessage>
     </div>
     <div class="footer">
-      <d-button label="save changes" type="submit" />
+      <LuiButton label="save changes" type="submit" />
     </div>
-  </d-form>
+  </form>
 </template>
 
 <script setup lang="ts">
-import type { FormSubmitEvent } from '@primevue/forms'
+import { LuiButton, LuiField, LuiInput, LuiMessage } from '@luml/lui'
+import { useForm } from 'vee-validate'
 import { ref, watch } from 'vue'
 import { useUserStore } from '@/stores/user'
-import { userChangePasswordResolver } from '@/utils/forms/resolvers'
+import { userChangePasswordSchema } from '@/utils/forms/schemas'
 import { userChangePasswordInitialValues } from '@/utils/forms/initialValues'
 import { getErrorMessage } from '@/helpers/helpers'
 
-const emit = defineEmits(['success'])
-
+const emit = defineEmits<{ success: [] }>()
 const userStore = useUserStore()
+const passwordInputs = [
+  { name: 'current_password', label: 'Old password', autocomplete: 'current-password' },
+  { name: 'new_password', label: 'New password', autocomplete: 'new-password' },
+  { name: 'confirmPassword', label: 'Confirm password', autocomplete: 'new-password' },
+]
 
-const initialValues = ref({ ...userChangePasswordInitialValues })
-const resolver = ref(userChangePasswordResolver)
+const { handleSubmit, values } = useForm({
+  initialValues: userChangePasswordInitialValues,
+  validationSchema: userChangePasswordSchema,
+})
 const formResponseError = ref('')
 
-const onFormSubmit = async ({ valid, values }: FormSubmitEvent) => {
-  if (!valid) return
-
-  const data = {
-    current_password: values.current_password,
-    new_password: values.new_password,
-  }
-
+const onFormSubmit = handleSubmit(async ({ current_password, new_password }): Promise<void> => {
   try {
-    await userStore.changePassword(data)
-
+    await userStore.changePassword({ current_password, new_password })
     emit('success')
   } catch (e: unknown) {
     formResponseError.value = getErrorMessage(e, 'Form is invalid')
   }
-}
+})
 
-watch(
-  initialValues,
-  () => {
-    formResponseError.value = ''
-  },
-  { deep: true },
-)
+watch(values, () => {
+  formResponseError.value = ''
+})
 </script>
 
 <style scoped>
@@ -137,12 +73,6 @@ watch(
   flex-direction: column;
   gap: 20px;
   margin-bottom: 32px;
-}
-
-.input-wrapper {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
 }
 
 .footer {

@@ -9,15 +9,15 @@
       />
       <div class="overflow-hidden">
         <div v-if="isRenaming" class="rename-block">
-          <InputText
-            ref="renameInputRef"
+          <LuiInput
+            aria-label="Cell name"
             v-model="renameValue"
             :disabled="isSaving"
             :title="CELL_NAME_HINT"
             class="max-w-40 max-h-6.5 rounded-none! shadow-none! border-x-0! border-t-0! px-0!"
             @keyup.enter="saveName"
           />
-          <Button
+          <LuiButton
             label="Save"
             severity="secondary"
             size="small"
@@ -32,32 +32,39 @@
       </div>
     </div>
     <div class="header-right shrink-0">
-      <Button
-        variant="outlined"
-        severity="secondary"
-        class="p-0 w-10 h-10"
-        aria-haspopup="menu"
-        @click="menu?.toggle($event)"
+      <LuiMenu
+        :model="menuItems"
+        align="end"
+        class="bg-(--p-card-background)!"
+        @close-auto-focus="isRenaming && $event.preventDefault()"
       >
-        <template #icon>
-          <EllipsisVertical :size="14" />
+        <template #trigger>
+          <LuiButton
+            variant="outlined"
+            severity="secondary"
+            class="p-0 w-10! h-10!"
+            aria-label="Cell actions"
+          >
+            <template #icon><EllipsisVertical :size="14" /></template>
+          </LuiButton>
         </template>
-      </Button>
-      <Menu ref="menu" :model="menuItems" popup :pt="CELL_HEADER_MENU_PT">
-        <template #itemicon="{ item }">
-          <component :is="(item as CellHeaderMenuItem).glyph" :size="14" class="shrink-0" />
+        <template #item="{ item }">
+          <span
+            class="flex items-center gap-(--p-menu-item-gap)"
+            :class="{ 'text-(--p-button-text-warn-color)': item.command === onDelete }"
+          >
+            <component :is="item.icon" :size="14" class="shrink-0" />
+            {{ item.label }}
+          </span>
         </template>
-      </Menu>
+      </LuiMenu>
     </div>
   </header>
 </template>
 
 <script setup lang="ts">
-import type {
-  CellHeaderMenuItem,
-  NotebookCellHeaderProps,
-} from '@/components/notebooks/cell/cell.interface'
-import { Button, InputText, Menu, useConfirm, useToast } from 'primevue'
+import type { NotebookCellHeaderProps } from '@/components/notebooks/cell/cell.interface'
+import { LuiButton, LuiInput, LuiMenu, useConfirm, useToast, type MenuItem } from '@luml/lui'
 import { nextTick, ref, useTemplateRef } from 'vue'
 import { onClickOutside, onKeyStroke } from '@vueuse/core'
 import {
@@ -79,11 +86,7 @@ import { errorToast, successToast } from '@/toasts'
 import { hasStoredOutputs, useFlowStore } from '@/store/flow'
 import { useAuthStore } from '@/store/auth'
 import { useDownload } from '@/hooks/useDownload'
-import {
-  CELL_HEADER_MENU_PT,
-  CELL_NAME_HINT,
-  getCellNameError,
-} from '@/components/notebooks/cell/cell.const'
+import { CELL_NAME_HINT, getCellNameError } from '@/components/notebooks/cell/cell.const'
 
 const props = defineProps<NotebookCellHeaderProps>()
 
@@ -93,9 +96,7 @@ const toast = useToast()
 const confirm = useConfirm()
 const { download } = useDownload()
 
-const menu = useTemplateRef<InstanceType<typeof Menu>>('menu')
 const headerRef = useTemplateRef<HTMLElement>('headerRef')
-const renameInputRef = useTemplateRef<{ $el: HTMLInputElement }>('renameInputRef')
 
 const isRenaming = ref(false)
 const renameValue = ref('')
@@ -106,7 +107,7 @@ async function onRename() {
   renameValue.value = props.cell.slug
   isRenaming.value = true
   await nextTick()
-  const input = renameInputRef.value?.$el
+  const input = headerRef.value?.querySelector('input')
   if (!input) return
   input.focus()
   input.setSelectionRange(input.value.length, input.value.length)
@@ -303,51 +304,50 @@ async function onDeleteConfirm() {
   }
 }
 
-const menuItems: CellHeaderMenuItem[] = [
+const menuItems: MenuItem[] = [
   {
     label: 'Expand',
-    glyph: Maximize2,
+    icon: Maximize2,
     command: () => flowStore.setExpandedCellId(props.cell.slug),
   },
-  { label: 'Rename', glyph: Pencil, command: onRename },
-  { label: 'Duplicate', glyph: Copy, command: onDuplicate },
+  { label: 'Rename', icon: Pencil, command: onRename },
+  { label: 'Duplicate', icon: Copy, command: onDuplicate },
   {
     label: 'Add cell downstream',
-    glyph: Plus,
+    icon: Plus,
     command: onAddCellDownstream,
   },
   {
     label: 'Go to Notebook',
-    glyph: Notebook,
+    icon: Notebook,
     visible: () => flowStore.viewMode === 'canvas',
     command: onGoToNotebook,
   },
   {
     label: 'Go to Canvas',
-    glyph: Workflow,
+    icon: Workflow,
     visible: () => flowStore.viewMode === 'notebook',
     command: onGoToCanvas,
   },
   { separator: true },
-  { label: 'Send to agent', glyph: Send, command: onSendToAgent },
+  { label: 'Send to agent', icon: Send, command: onSendToAgent },
   {
     label: 'Open in Experiments',
-    glyph: ExternalLink,
+    icon: ExternalLink,
     visible: () => experimentOutputName() !== undefined,
     command: onOpenInExperiments,
   },
   {
     label: 'Upload to LUML',
-    glyph: CloudUpload,
+    icon: CloudUpload,
     visible: () => modelOutputName() !== undefined || experimentOutputName() !== undefined,
     command: onPromoteToLuml,
   },
-  { label: 'Download', glyph: Download, command: onDownload },
+  { label: 'Download', icon: Download, command: onDownload },
   { separator: true },
   {
     label: 'Delete from this lane',
-    glyph: Trash2,
-    class: 'notebook-cell-menu-danger',
+    icon: Trash2,
     command: onDelete,
   },
 ]
@@ -370,11 +370,5 @@ const menuItems: CellHeaderMenuItem[] = [
 }
 .status-circle::before {
   @apply content-[''] w-3 h-3 rounded-full bg-(--p-badge-success-background) shadow-[0px_2px_8px_0px_#22C55E80];
-}
-</style>
-
-<style>
-.notebook-cell-menu-danger .p-menu-item-content {
-  color: var(--p-button-text-warn-color);
 }
 </style>

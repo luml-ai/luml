@@ -1,6 +1,6 @@
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DataTable } from 'primevue'
+import { LuiCheckbox } from '@luml/lui'
 import type { ArtifactListed, GetArtifactsListResponse } from '@/lib/api/artifacts/interfaces'
 import ArtifactsTable from './ArtifactsTable.vue'
 import TableToolbar from './TableToolbar.vue'
@@ -33,18 +33,10 @@ vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { organizationId: 'org', id: 'orbit' } }),
   useRouter: () => ({ push: vi.fn() }),
 }))
-vi.mock('primevue', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('primevue')>()
-  const { defineComponent } = await import('vue')
+vi.mock('@luml/lui', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@luml/lui')>()
   return {
     ...actual,
-    DataTable: defineComponent({
-      name: 'DataTable',
-      inheritAttrs: false,
-      props: ['selection', 'selectAll', 'virtualScrollerOptions', 'scrollHeight'],
-      emits: ['update:selection', 'select-all-change', 'sort'],
-      template: '<div />',
-    }),
     useToast: () => ({ add: harness.toastAdd }),
   }
 })
@@ -58,7 +50,10 @@ vi.mock('./TableToolbar.vue', () => ({
 }))
 
 function artifacts(start: number, count: number): ArtifactListed[] {
-  return Array.from({ length: count }, (_, index) => ({ id: `${start + index}` }) as ArtifactListed)
+  return Array.from(
+    { length: count },
+    (_, index) => ({ size: 10, id: `${start + index}` }) as ArtifactListed,
+  )
 }
 
 function abortablePage() {
@@ -93,10 +88,19 @@ describe('ArtifactsTable Pick All', () => {
 
   async function mountTable() {
     wrapper = shallowMount(ArtifactsTable, {
-      global: { stubs: { DataTable: false }, directives: { tooltip: () => {} } },
+      global: {
+        stubs: {
+          LuiVirtualList: {
+            name: 'LuiVirtualList',
+            props: ['items'],
+            template: '<div><slot name="item" v-for="item in items" :item="item" /></div>',
+          },
+        },
+        directives: { tooltip: () => {} },
+      },
     })
     await flushPromises()
-    return wrapper.findComponent(DataTable)
+    return wrapper.getComponent(LuiCheckbox)
   }
 
   function selectedIds() {
@@ -112,7 +116,7 @@ describe('ArtifactsTable Pick All', () => {
       .mockResolvedValueOnce({ items: lastPage, cursor: null })
     const table = await mountTable()
 
-    table.vm.$emit('select-all-change', { checked: true })
+    table.vm.$emit('update:modelValue', true)
     await flushPromises()
 
     expect(selectedIds()).toEqual(artifacts(0, 45).map(({ id }) => id))
@@ -121,7 +125,7 @@ describe('ArtifactsTable Pick All', () => {
       'next',
       'last',
     ])
-    expect(table.props('selectAll')).toBe(true)
+    expect(table.props('modelValue')).toBe(true)
 
     const { useArtifactsStore } = await import('@/stores/artifacts')
     useArtifactsStore().setArtifactsList([...artifacts(0, 45), ...artifacts(45, 1)])
@@ -141,16 +145,16 @@ describe('ArtifactsTable Pick All', () => {
       const pending = deferredPage()
       harness.getOrbitArtifacts.mockReturnValueOnce(pending.promise)
       const table = await mountTable()
-      table.vm.$emit('select-all-change', { checked: true })
+      table.vm.$emit('update:modelValue', true)
       await flushPromises()
 
-      if (source === 'header') table.vm.$emit('select-all-change', { checked: false })
+      if (source === 'header') table.vm.$emit('update:modelValue', false)
       else wrapper.findComponent(TableToolbar).vm.$emit('clearSelectedArtifacts')
       pending.resolve({ items: secondPage, cursor: 'last' })
       await flushPromises()
 
       expect(selectedIds()).toEqual([])
-      expect(table.props('selectAll')).toBe(false)
+      expect(table.props('modelValue')).toBe(false)
       expect(harness.getOrbitArtifacts).toHaveBeenCalledTimes(2)
     },
   )
@@ -159,15 +163,15 @@ describe('ArtifactsTable Pick All', () => {
     const pending = deferredPage()
     harness.getOrbitArtifacts.mockReturnValueOnce(pending.promise)
     const table = await mountTable()
-    table.vm.$emit('select-all-change', { checked: true })
+    table.vm.$emit('update:modelValue', true)
     await flushPromises()
 
-    table.vm.$emit('update:selection', firstPage.slice(1))
+    wrapper.findAllComponents(LuiCheckbox)[1].vm.$emit('update:modelValue', false)
     pending.resolve({ items: secondPage, cursor: 'last' })
     await flushPromises()
 
     expect(selectedIds()).toEqual(firstPage.slice(1).map(({ id }) => id))
-    expect(table.props('selectAll')).toBe(false)
+    expect(table.props('modelValue')).toBe(false)
     expect(harness.getOrbitArtifacts).toHaveBeenCalledTimes(2)
   })
 
@@ -177,10 +181,10 @@ describe('ArtifactsTable Pick All', () => {
       .mockReturnValueOnce(pending.promise)
       .mockResolvedValueOnce({ items: lastPage, cursor: null })
     const table = await mountTable()
-    table.vm.$emit('select-all-change', { checked: true })
+    table.vm.$emit('update:modelValue', true)
     await flushPromises()
-    table.vm.$emit('select-all-change', { checked: false })
-    table.vm.$emit('select-all-change', { checked: true })
+    table.vm.$emit('update:modelValue', false)
+    table.vm.$emit('update:modelValue', true)
     await flushPromises()
     pending.resolve({ items: secondPage, cursor: 'last' })
     await flushPromises()
@@ -195,12 +199,10 @@ describe('ArtifactsTable Pick All', () => {
       .mockReturnValueOnce(pending.promise)
       .mockResolvedValueOnce({ items: lastPage, cursor: null })
     const table = await mountTable()
-    const options = table.props('virtualScrollerOptions')
-    if (!options?.onLazyLoad) throw new Error('Missing lazy load handler')
-    void options.onLazyLoad({ first: 0, last: 20 })
+    wrapper.getComponent({ name: 'LuiVirtualList' }).vm.$emit('lazyLoad', { first: 0, last: 20 })
     await flushPromises()
 
-    table.vm.$emit('select-all-change', { checked: true })
+    table.vm.$emit('update:modelValue', true)
     await flushPromises()
     expect(harness.getOrbitArtifacts).toHaveBeenCalledTimes(2)
     expect(wrapper.findComponent(TableToolbar).props('loadingSelection')).toBe(true)
@@ -222,15 +224,15 @@ describe('ArtifactsTable Pick All', () => {
         .mockResolvedValueOnce({ items: secondPage, cursor: 'sorted-last' })
         .mockResolvedValueOnce({ items: lastPage, cursor: null })
       const table = await mountTable()
-      table.vm.$emit('select-all-change', { checked: true })
+      table.vm.$emit('update:modelValue', true)
       await flushPromises()
 
-      table.vm.$emit('sort', { sortField: 'name', sortOrder: 1 })
+      await wrapper.get('.sort').trigger('click')
       await vi.advanceTimersByTimeAsync(500)
       await flushPromises()
 
       expect(selectedIds()).toEqual(artifacts(0, 45).map(({ id }) => id))
-      expect(table.props('selectAll')).toBe(true)
+      expect(table.props('modelValue')).toBe(true)
       expect(wrapper.findComponent(TableToolbar).props('loadingSelection')).toBe(false)
       expect(harness.toastAdd).not.toHaveBeenCalled()
       expect(harness.getOrbitArtifacts.mock.calls.map((call) => call[2].cursor)).toEqual([
@@ -250,18 +252,18 @@ describe('ArtifactsTable Pick All', () => {
       .mockResolvedValueOnce({ items: secondPage, cursor: 'last' })
       .mockRejectedValueOnce(new Error('network'))
     const table = await mountTable()
-    table.vm.$emit('select-all-change', { checked: true })
+    table.vm.$emit('update:modelValue', true)
     await flushPromises()
 
     expect(selectedIds()).toEqual(artifacts(0, 40).map(({ id }) => id))
-    expect(table.props('selectAll')).toBe(false)
+    expect(table.props('modelValue')).toBe(false)
     expect(wrapper.findComponent(TableToolbar).props('loadingSelection')).toBe(false)
     expect(harness.toastAdd).toHaveBeenCalledOnce()
 
     harness.getOrbitArtifacts.mockResolvedValueOnce({ items: lastPage, cursor: null })
-    table.vm.$emit('select-all-change', { checked: true })
+    table.vm.$emit('update:modelValue', true)
     await flushPromises()
     expect(selectedIds()).toEqual(artifacts(0, 45).map(({ id }) => id))
-    expect(table.props('selectAll')).toBe(true)
+    expect(table.props('modelValue')).toBe(true)
   })
 })

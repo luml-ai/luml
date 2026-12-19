@@ -1,18 +1,18 @@
 <template>
   <div class="details-header">
     <div class="feature">
-      <Tag class="feature-tag" severity="secondary">
+      <LuiTag class="feature-tag" severity="secondary">
         <MEllipsis :text="detail.feature" />
-      </Tag>
+      </LuiTag>
       <span v-if="detail.distribution?.kind" class="kind">{{ detail.distribution.kind }}</span>
     </div>
     <div class="details-actions">
       <span class="meta">
         <span class="psi">{{ formatPsiLabel(detail.psi) }}</span>
-        <Tag
+        <LuiTag
           :value="getSeverityLabel(detail.status)"
           :severity="getSeverityTagSeverity(detail.status)"
-          :dt="STATUS_TAG_TOKENS"
+          :style="STATUS_TAG_STYLE"
         />
       </span>
       <FeatureReferenceProfile :feature="detail.feature" />
@@ -21,9 +21,9 @@
 </template>
 
 <script setup lang="ts">
-import { Tag } from 'primevue'
+import { LuiTag } from '@luml/lui'
 import type { FeatureDriftDetail } from '@/api/monitoring/interfaces'
-import { STATUS_TAG_TOKENS } from '@/constants/drift'
+import { STATUS_TAG_STYLE } from '@/constants/drift'
 import { getSeverityLabel, getSeverityTagSeverity } from '@/utils/alerts'
 import { formatPsiLabel } from '@/utils/drift'
 import MEllipsis from '@/components/MEllipsis.vue'

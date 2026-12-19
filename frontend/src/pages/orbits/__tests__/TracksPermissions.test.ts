@@ -31,8 +31,8 @@ vi.mock('@/stores/collections', () => ({
   useCollectionsStore: () => ({ showCreator: mocks.showCollectionCreator }),
 }))
 vi.mock('vue-router', () => ({ useRoute: () => route }))
-vi.mock('primevue', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('primevue')>()
+vi.mock('@luml/lui', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@luml/lui')>()
   return { ...actual, useToast: () => ({ add: vi.fn() }) }
 })
 vi.mock('@/hooks/useTracksList', () => ({

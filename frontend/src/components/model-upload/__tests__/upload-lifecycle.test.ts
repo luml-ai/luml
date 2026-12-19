@@ -1,6 +1,6 @@
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import { ref } from 'vue'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest'
 import ModelUpload from '../ModelUpload.vue'
 import ArtifactCreator from '@/components/orbits/tabs/registry/collection/artifact/ArtifactCreator.vue'
 import { ArtifactTypeEnum } from '@/lib/api/artifacts/interfaces'
@@ -8,6 +8,7 @@ import { OrbitCollectionTypeEnum } from '@/lib/api/orbit-collections/interfaces'
 
 const harness = vi.hoisted(() => ({
   upload: vi.fn(),
+  loadTags: vi.fn(),
   toastAdd: vi.fn(),
   collection: { type: 'model' },
   progress: null as ReturnType<typeof ref<number | null>> | null,
@@ -17,7 +18,7 @@ vi.mock('@/hooks/useArtifactUpload', () => ({
   useArtifactUpload: () => ({ upload: harness.upload, progress: harness.progress }),
 }))
 vi.mock('@/hooks/useArtifactsTags', () => ({
-  useArtifactsTags: () => ({ loadTags: vi.fn(), getTagsByQuery: () => ['suggested'] }),
+  useArtifactsTags: () => ({ loadTags: harness.loadTags, tags: ref(['suggested']) }),
 }))
 vi.mock('@/stores/orbits', () => ({
   useOrbitsStore: () => ({ orbitsList: [], loadOrbitsList: vi.fn() }),
@@ -29,10 +30,11 @@ vi.mock('@/stores/collections', () => ({
   useCollectionsStore: () => ({ currentCollection: harness.collection }),
 }))
 vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: vi.fn() }),
   useRoute: () => ({ params: { organizationId: 'org', id: 'orbit', collectionId: 'collection' } }),
 }))
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: harness.toastAdd }),
 }))
 
@@ -45,6 +47,7 @@ describe.each([
   let rejectUpload: (error: Error) => void
 
   beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     harness.progress = ref(null)
     harness.collection.type = OrbitCollectionTypeEnum.model
     harness.upload.mockReset().mockImplementation(
@@ -59,29 +62,15 @@ describe.each([
       global: {
         renderStubDefaultSlot: true,
         stubs: {
-          Form: {
-            name: 'Form',
-            props: ['initialValues', 'resolver'],
-            template: '<form><slot /></form>',
-          },
-          InputText: { name: 'InputText', props: ['modelValue'], template: '<input />' },
-          Textarea: { name: 'Textarea', props: ['modelValue'], template: '<textarea />' },
-          AutoComplete: {
-            name: 'AutoComplete',
-            props: ['modelValue', 'suggestions'],
-            template: '<div />',
-          },
-          ProgressBar: {
-            name: 'ProgressBar',
-            props: ['value', 'mode'],
-            template: '<div role="progressbar" />',
-          },
-          Dialog: {
+          LuiField: false,
+          LuiFieldError: false,
+          Field: false,
+          LuiDialog: {
             props: ['visible'],
             emits: ['update:visible'],
             template: '<div v-if="visible"><slot /></div>',
           },
-          Button: {
+          LuiButton: {
             props: ['type', 'loading', 'disabled'],
             template: '<button :type="type" :disabled="disabled || loading"><slot /></button>',
           },
@@ -91,19 +80,21 @@ describe.each([
     await flushPromises()
   })
 
-  afterEach(() => wrapper.unmount())
+  afterEach(() => {
+    wrapper.unmount()
+    vi.useRealTimers()
+  })
 
   async function fillForm() {
-    wrapper.getComponent({ name: 'InputText' }).vm.$emit('update:modelValue', 'My model')
-    wrapper.getComponent({ name: 'Textarea' }).vm.$emit('update:modelValue', 'Description')
-    wrapper.getComponent({ name: 'AutoComplete' }).vm.$emit('update:modelValue', ['tag'])
-    wrapper.getComponent({ name: 'AutoComplete' }).vm.$emit('complete', { query: 'tag' })
+    wrapper.getComponent({ name: 'LuiInput' }).vm.$emit('update:modelValue', 'My model')
+    wrapper.getComponent({ name: 'LuiTextarea' }).vm.$emit('update:modelValue', 'Description')
+    wrapper.getComponent({ name: 'LuiTagsInput' }).vm.$emit('update:modelValue', ['tag'])
     if (registry) {
       wrapper
         .getComponent({ name: 'FileInput' })
         .vm.$emit('select-file', new File(['model'], 'model.luml'))
     } else {
-      wrapper.getComponent({ name: 'Select' }).vm.$emit('update:modelValue', 'orbit')
+      wrapper.getComponent({ name: 'LuiSelect' }).vm.$emit('update:modelValue', 'orbit')
       await flushPromises()
       wrapper
         .getComponent({ name: 'ArtifactUploadCollectionSelect' })
@@ -112,8 +103,9 @@ describe.each([
     await flushPromises()
   }
 
-  async function submit(valid = true) {
-    wrapper.getComponent({ name: 'Form' }).vm.$emit('submit', { valid })
+  async function submit() {
+    await wrapper.get('form').trigger('submit')
+    await vi.advanceTimersByTimeAsync(10)
     await flushPromises()
   }
 
@@ -121,13 +113,26 @@ describe.each([
     return harness.upload.mock.calls[call][6]
   }
 
+  if (!registry) {
+    it('reports a tag lookup failure and still allows uploading', async () => {
+      harness.loadTags.mockRejectedValueOnce(new Error('Tag lookup failed'))
+      await fillForm()
+      expect(harness.toastAdd).toHaveBeenCalledWith(
+        expect.objectContaining({ severity: 'error', detail: 'Tag lookup failed' }),
+      )
+      await submit()
+      expect(harness.upload).toHaveBeenCalledOnce()
+    })
+  }
+
   it('shows upload progress and prevents duplicate uploads', async () => {
     await fillForm()
     await submit()
-    expect(wrapper.findComponent({ name: 'ProgressBar' }).exists()).toBe(true)
-    harness.progress!.value = 42
+    expect(wrapper.findComponent({ name: 'LuiProgressBar' }).exists()).toBe(true)
+    assert.isNotNull(harness.progress)
+    harness.progress.value = 42
     await flushPromises()
-    expect(wrapper.getComponent({ name: 'ProgressBar' }).props('value')).toBe(42)
+    expect(wrapper.getComponent({ name: 'LuiProgressBar' }).props('value')).toBe(42)
     expect(uploadSignal()).toBeInstanceOf(AbortSignal)
     expect(wrapper.findAll('button').map((button) => button.text())).toEqual(['Cancel'])
     await submit()
@@ -138,8 +143,8 @@ describe.each([
     await fillForm()
     await submit()
     const cancel = wrapper.findAll('button').find((button) => button.text() === 'Cancel')
-    expect(cancel).toBeDefined()
-    await cancel!.trigger('click')
+    assert.isDefined(cancel)
+    await cancel.trigger('click')
     expect(uploadSignal().aborted).toBe(true)
     rejectUpload(new DOMException('Aborted', 'AbortError'))
     await flushPromises()
@@ -147,22 +152,26 @@ describe.each([
     expect(wrapper.emitted('update:visible')?.at(-1)).toEqual([false])
     await wrapper.setProps({ visible: false })
     await wrapper.setProps({ visible: true })
-    const defaults = wrapper.getComponent({ name: 'Form' }).props('initialValues')
-    expect(defaults).toMatchObject({ name: '', description: '', tags: [] })
-    if (registry) expect(defaults).toMatchObject({ file: null, type: ArtifactTypeEnum.model })
-    else expect(defaults).toMatchObject({ orbit: null, collection: null })
-    expect(wrapper.getComponent({ name: 'AutoComplete' }).props('suggestions')).toEqual([])
-    expect(wrapper.findComponent({ name: 'ProgressBar' }).exists()).toBe(false)
+    expect(wrapper.getComponent({ name: 'LuiInput' }).props('modelValue')).toBe('')
+    expect(wrapper.getComponent({ name: 'LuiTextarea' }).props('modelValue')).toBe('')
+    expect(wrapper.getComponent({ name: 'LuiTagsInput' }).props('modelValue')).toEqual([])
+    expect(wrapper.getComponent({ name: 'LuiSelect' }).props('modelValue')).toBe(
+      registry ? ArtifactTypeEnum.model : null,
+    )
+    if (registry) expect(wrapper.getComponent({ name: 'FileInput' }).props('file')).toEqual({})
+    else
+      expect(
+        wrapper.getComponent({ name: 'ArtifactUploadCollectionSelect' }).props('modelValue'),
+      ).toBeNull()
+    expect(wrapper.findComponent({ name: 'LuiProgressBar' }).exists()).toBe(false)
   })
 
   it('resets on an ordinary close and aborts when closed during upload', async () => {
     await fillForm()
     await wrapper.setProps({ visible: false })
     await wrapper.setProps({ visible: true })
-    expect(wrapper.getComponent({ name: 'Form' }).props('initialValues')).toMatchObject({
-      name: '',
-      tags: [],
-    })
+    expect(wrapper.getComponent({ name: 'LuiInput' }).props('modelValue')).toBe('')
+    expect(wrapper.getComponent({ name: 'LuiTagsInput' }).props('modelValue')).toEqual([])
     await fillForm()
     await submit()
     await wrapper.setProps({ visible: false })
@@ -217,15 +226,15 @@ describe.each([
     rejectUpload(new Error('Network failure'))
     await flushPromises()
     expect(harness.toastAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' }))
-    expect(wrapper.getComponent({ name: 'InputText' }).props('modelValue')).toBe('My model')
+    expect(wrapper.getComponent({ name: 'LuiInput' }).props('modelValue')).toBe('My model')
     await submit()
     expect(harness.upload).toHaveBeenCalledTimes(2)
   })
 
   it('ignores invalid submissions and resets after success', async () => {
-    await fillForm()
-    await submit(false)
+    await submit()
     expect(harness.upload).not.toHaveBeenCalled()
+    await fillForm()
     await submit()
     resolveUpload()
     await flushPromises()
@@ -233,14 +242,21 @@ describe.each([
     expect(wrapper.emitted('update:visible')?.at(-1)).toEqual([false])
     await wrapper.setProps({ visible: false })
     await wrapper.setProps({ visible: true })
-    expect(wrapper.getComponent({ name: 'Form' }).props('initialValues')).toMatchObject({
-      name: '',
-      description: '',
-      tags: [],
-    })
+    expect(wrapper.getComponent({ name: 'LuiInput' }).props('modelValue')).toBe('')
+    expect(wrapper.getComponent({ name: 'LuiTagsInput' }).props('modelValue')).toEqual([])
   })
 
   if (registry) {
+    it('never uploads the previous file after an invalid replacement', async () => {
+      await fillForm()
+      wrapper
+        .getComponent({ name: 'FileInput' })
+        .vm.$emit('select-file', new File(['invalid'], 'invalid.txt'))
+      await submit()
+      expect(harness.upload).not.toHaveBeenCalled()
+      expect(wrapper.get('.file-field').text()).toContain('File is required.')
+    })
+
     it.each([
       { collectionType: OrbitCollectionTypeEnum.dataset, artifactType: ArtifactTypeEnum.dataset },
       {
@@ -253,9 +269,7 @@ describe.each([
         harness.collection.type = collectionType
         await wrapper.setProps({ visible: false })
         await wrapper.setProps({ visible: true })
-        expect(wrapper.getComponent({ name: 'Form' }).props('initialValues').type).toBe(
-          artifactType,
-        )
+        expect(wrapper.getComponent({ name: 'LuiSelect' }).props('modelValue')).toBe(artifactType)
       },
     )
 
@@ -278,12 +292,13 @@ it('associates the model upload Orbit label with its select', () => {
     global: {
       renderStubDefaultSlot: true,
       stubs: {
-        Dialog: { template: '<div><slot /></div>' },
-        Form: { template: '<form><slot /></form>' },
+        LuiDialog: { template: '<div><slot /></div>' },
+        LuiField: false,
+        Field: false,
       },
     },
   })
   expect(wrapper.get('label').attributes('for')).toBe('orbit')
-  expect(wrapper.getComponent({ name: 'Select' }).attributes('input-id')).toBe('orbit')
+  expect(wrapper.getComponent({ name: 'LuiSelect' }).attributes('id')).toBe('orbit')
   wrapper.unmount()
 })

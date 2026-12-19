@@ -1,7 +1,7 @@
 import { mount, flushPromises } from '@vue/test-utils'
 import OrbitCreator from './OrbitCreator.vue'
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { createPinia } from 'pinia'
+import { assert, describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { LuiSelect } from '@luml/lui'
 import { RelayKindEnum, RelayStatusEnum, type Relay } from '@/lib/api/relays/interfaces'
 
 const ORGANIZATION_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
@@ -35,19 +35,10 @@ vi.mock('@/stores/relays', () => ({
   useRelaysStore: () => relaysStore,
 }))
 
-vi.mock('vue-router', () => ({
-  useRoute: () => ({ params: { organizationId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' } }),
-  useRouter: () => ({
-    push: vi.fn(),
-    replace: vi.fn(),
-    currentRoute: { value: { path: '/mock' } },
-  }),
-}))
-
 vi.mock('@/stores/buckets', () => ({
   useBucketsStore: () => ({
     getBuckets: vi.fn().mockResolvedValue([]),
-    buckets: [],
+    buckets: [{ id: 'bucket-1', bucket_name: 'Bucket One' }],
   }),
 }))
 
@@ -80,131 +71,49 @@ vi.mock('@/stores/user', () => ({
   }),
 }))
 
-vi.mock('primevue', async (importOriginal) => {
-  const actual = (await importOriginal()) as Record<string, unknown>
-  return {
-    ...actual,
-    useToast: () => ({ add: vi.fn() }),
-  }
-})
-
-vi.mock('@/utils/forms/resolvers', () => ({
-  orbitCreatorResolver: () => vi.fn(),
+const toastAdd = vi.hoisted(() => vi.fn())
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
+  useToast: () => ({ add: toastAdd }),
 }))
 
-vi.mock('@/lib/primevue/data/toasts', () => ({
-  simpleErrorToast: vi.fn(),
-  simpleSuccessToast: vi.fn(),
-}))
-
-vi.mock('@lucide/vue', () => ({
-  Plus: { template: '<span>+</span>' },
-}))
 describe('OrbitCreator', () => {
-  let wrapper: ReturnType<typeof mount>
-  const pinia = createPinia()
+  let wrapper: ReturnType<typeof mountCreator>
+  const scrollIntoView = HTMLElement.prototype.scrollIntoView
 
   function mountCreator() {
     return mount(OrbitCreator, {
       global: {
-        plugins: [pinia],
         stubs: {
-          Dialog: {
-            template: '<div v-if="visible"><slot></slot></div>',
-            props: ['visible', 'header', 'modal', 'draggable', 'pt'],
-          },
-
-          Form: {
-            template: '<form @submit="$emit(\'submit\', { valid: true })"><slot></slot></form>',
-            props: ['initialValues', 'resolver', 'validateOnValueUpdate'],
-          },
-
-          InputText: {
-            template:
-              '<input :id="id" :name="name" :placeholder="placeholder" v-model="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
-            props: ['id', 'name', 'placeholder', 'modelValue', 'fluid'],
-            emits: ['update:modelValue'],
-          },
-
-          MultiSelect: {
-            template: '<select multiple :id="id" :name="name"><slot name="footer"></slot></select>',
-            props: [
-              'options',
-              'optionLabel',
-              'modelValue',
-              'id',
-              'name',
-              'placeholder',
-              'filter',
-              'display',
-              'fluid',
-              'pt',
-            ],
-            emits: ['update:modelValue'],
-          },
-
-          Select: {
-            template:
-              '<div><select :id="id" :name="name" @change="$emit(\'update:modelValue\', $event.target.value || null)">' +
-              '<option value=""></option>' +
-              '<option v-for="opt in options" :key="opt[optionValue]" :value="opt[optionValue]">{{ opt[optionLabel] }}</option>' +
-              '</select><slot name="footer"></slot></div>',
-            props: [
-              'options',
-              'optionLabel',
-              'optionValue',
-              'modelValue',
-              'id',
-              'name',
-              'placeholder',
-              'filter',
-              'fluid',
-              'pt',
-              'size',
-            ],
-            emits: ['update:modelValue'],
-          },
-
-          Button: {
-            template: '<button type="submit" :disabled="loading"><slot></slot></button>',
-            props: ['type', 'fluid', 'rounded', 'loading'],
-          },
-
-          Checkbox: {
-            template:
-              '<input type="checkbox" :id="inputId" v-model="modelValue" @change="$emit(\'update:modelValue\', $event.target.checked)" />',
-            props: ['inputId', 'modelValue', 'binary'],
-            emits: ['update:modelValue'],
-          },
-
+          LuiDialog: { props: ['visible'], template: '<div v-if="visible"><slot /></div>' },
           RouterLink: {
-            template: '<a :data-route="to.name" :class="className"><slot></slot></a>',
-            props: ['to', 'className'],
-          },
-
-          'd-button': {
-            template:
-              '<button :class="className" :variant="variant" :size="size" :as-child="asChild"><slot></slot></button>',
-            props: ['variant', 'asChild', 'size', 'className'],
-          },
-
-          Plus: {
-            template: '<span>+</span>',
-            props: ['size'],
+            props: ['to'],
+            template: '<slot :href="to.name" :navigate="() => {}" />',
           },
         },
-        mocks: {
-          $route: { params: { organizationId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' } },
-        },
       },
-      props: {
-        visible: true,
-        organizationId: ORGANIZATION_ID,
-      },
+      props: { visible: true, organizationId: ORGANIZATION_ID },
     })
   }
 
+  function select(id: string) {
+    const select = wrapper
+      .findAllComponents(LuiSelect)
+      .find((component) => component.find('#' + id).exists())
+    assert.isDefined(select)
+    return select
+  }
+
+  async function submitOrbit(): Promise<void> {
+    await wrapper.get('#name').setValue('Test Orbit')
+    select('bucket').vm.$emit('update:modelValue', 'bucket-1')
+    await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
+  }
+
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    HTMLElement.prototype.scrollIntoView = vi.fn()
     vi.clearAllMocks()
     relaysStore.relays = [
       makeRelay('lab', RelayKindEnum.own, RelayStatusEnum.enabled),
@@ -214,125 +123,99 @@ describe('OrbitCreator', () => {
     wrapper = mountCreator()
   })
   afterEach(() => {
-    if (wrapper) {
-      wrapper.unmount()
-    }
+    wrapper.unmount()
+    HTMLElement.prototype.scrollIntoView = scrollIntoView
+    vi.useRealTimers()
   })
 
-  it('renders correctly when visible', async () => {
-    await flushPromises()
-    expect(wrapper.find('form').exists()).toBe(true)
-    expect(wrapper.find('input[name="name"]').exists()).toBe(true)
-    expect(wrapper.find('input[type="checkbox"]').exists()).toBe(true)
-  })
-
-  it('creates orbit on form submit with valid data', async () => {
-    const mockCreateOrbit = vi.fn().mockResolvedValue({})
-
-    vi.doMock('@/stores/orbits', () => ({
-      useOrbitsStore: () => ({
-        createOrbit: mockCreateOrbit,
-        orbitsList: [],
-      }),
-    }))
-
-    await flushPromises()
-
-    const nameInput = wrapper.find('input[name="name"]')
-    await nameInput.setValue('Test Orbit')
-    const form = wrapper.find('form')
-    await form.trigger('submit')
-    await flushPromises()
-    expect(form.exists()).toBe(true)
-  })
-
-  it('validates required fields', async () => {
-    await flushPromises()
-    const nameInput = wrapper.find('input[name="name"]')
-    expect(nameInput.exists()).toBe(true)
-    const nameLabel = wrapper.find('label[for="name"]')
-    expect(nameLabel.classes()).toContain('required')
-  })
-
-  it('shows members role assignment when members are selected', async () => {
-    await flushPromises()
-    expect(wrapper.find('.members').exists()).toBe(false)
-  })
-
-  it('handles form submission error', async () => {
-    const mockCreateOrbit = vi.fn().mockRejectedValue(new Error('API Error'))
-    const mockToastAdd = vi.fn()
-    vi.doMock('@/stores/orbits', () => ({
-      useOrbitsStore: () => ({
-        createOrbit: mockCreateOrbit,
-        orbitsList: [],
-      }),
-    }))
-
-    vi.doMock('primevue', async (importOriginal) => {
-      const actual = (await importOriginal()) as Record<string, unknown>
-      return {
-        ...actual,
-        useToast: () => ({ add: mockToastAdd }),
-      }
+  it('creates an orbit with default notifications and no relay', async () => {
+    await submitOrbit()
+    expect(createOrbitMock).toHaveBeenCalledWith(ORGANIZATION_ID, {
+      name: 'Test Orbit',
+      members: [],
+      bucket_secret_id: 'bucket-1',
+      relay_id: null,
+      notify: true,
     })
-
-    await flushPromises()
-    const nameInput = wrapper.find('input[name="name"]')
-    await nameInput.setValue('Test Orbit')
-    const form = wrapper.find('form')
-    await form.trigger('submit')
-    await flushPromises()
-    expect(form.exists()).toBe(true)
+    expect(wrapper.emitted('created')).toEqual([[{}]])
+    expect(wrapper.emitted('update:visible')).toEqual([[false]])
   })
 
-  it('lists enabled relays by label with managed ones marked', async () => {
-    await flushPromises()
-    const options = wrapper.findAll('select#relay option').map((option) => option.text())
-    expect(options).toEqual(['', 'lab', 'eu (managed)'])
+  it('marks required fields on submission and prevents creation', async () => {
+    expect(wrapper.get('label[for="name"]').classes()).toContain('required')
+    await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
+    expect(wrapper.get('#name').attributes('aria-invalid')).toBe('true')
+    expect(wrapper.get('#bucket').attributes('aria-invalid')).toBe('true')
+    expect(createOrbitMock).not.toHaveBeenCalled()
   })
 
-  it('may be left without a relay', async () => {
+  it('assigns a role to the selected member and respects the notification checkbox', async () => {
+    const memberId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
+    expect(wrapper.find('.members').exists()).toBe(false)
+    select('members').vm.$emit('update:modelValue', [memberId])
     await flushPromises()
-    await wrapper.find('input[name="name"]').setValue('Test Orbit')
-    await wrapper.find('form').trigger('submit')
-    await flushPromises()
+    expect(wrapper.get('.member-name').text()).toBe('Test User')
+    const role = wrapper.get('.members').getComponent(LuiSelect)
+    expect(role.props('modelValue')).toBe('member')
+    role.vm.$emit('update:modelValue', 'admin')
+    await wrapper.get('#notify').trigger('click')
+    await submitOrbit()
     expect(createOrbitMock).toHaveBeenCalledWith(
       ORGANIZATION_ID,
-      expect.objectContaining({ relay_id: null }),
+      expect.objectContaining({ members: [{ user_id: memberId, role: 'admin' }], notify: false }),
     )
   })
 
+  it('keeps entered data after an API error', async () => {
+    createOrbitMock.mockRejectedValueOnce(new Error('API Error'))
+    await submitOrbit()
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' }))
+    expect(wrapper.emitted('update:visible')).toBeUndefined()
+    expect(wrapper.get<HTMLInputElement>('#name').element.value).toBe('Test Orbit')
+  })
+
+  it('lists enabled relays by label with managed ones marked', () => {
+    expect(select('relay').props('options')).toEqual([
+      { value: 'lab', label: 'lab' },
+      { value: 'eu', label: 'eu (managed)' },
+    ])
+  })
+
   it('creates the orbit with the chosen relay', async () => {
-    await flushPromises()
-    await wrapper.find('input[name="name"]').setValue('Test Orbit')
-    await wrapper.find('select#relay').setValue('eu')
-    await wrapper.find('form').trigger('submit')
-    await flushPromises()
+    select('relay').vm.$emit('update:modelValue', 'eu')
+    await submitOrbit()
     expect(createOrbitMock).toHaveBeenCalledWith(
       ORGANIZATION_ID,
       expect.objectContaining({ relay_id: 'eu' }),
     )
   })
 
-  it('loads relays when opened', async () => {
+  it('resets the form and loads relays when reopened', async () => {
+    await wrapper.get('#name').setValue('New orbit')
+    select('members').vm.$emit('update:modelValue', ['member'])
     await wrapper.setProps({ visible: false })
     await wrapper.setProps({ visible: true })
     expect(relaysStore.getRelays).toHaveBeenCalledWith(ORGANIZATION_ID)
+    expect(wrapper.get<HTMLInputElement>('#name').element.value).toBe('')
+    expect(wrapper.find('.members').exists()).toBe(false)
   })
 
   it('points to the relays tab when no relay can be used', async () => {
     wrapper.unmount()
     relaysStore.relays = [makeRelay('old', RelayKindEnum.own, RelayStatusEnum.draining)]
     wrapper = mountCreator()
+    expect(select('relay').props('options')).toHaveLength(0)
+    await select('relay').get('button[aria-label="Show options"]').trigger('click')
     await flushPromises()
-    expect(wrapper.findAll('select#relay option')).toHaveLength(1)
-    expect(wrapper.text()).toContain('Add a relay')
-    expect(wrapper.find('a[data-route="organization-relays"]').exists()).toBe(true)
+    expect(document.querySelector('a[href="organization-relays"]')?.textContent).toContain(
+      'Add a relay',
+    )
   })
 
   it('shows no relays hint while a relay can be used', async () => {
+    await select('relay').get('button[aria-label="Show options"]').trigger('click')
     await flushPromises()
-    expect(wrapper.text()).not.toContain('Add a relay')
+    expect(document.body.textContent).not.toContain('Add a relay')
   })
 })

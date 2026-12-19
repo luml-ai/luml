@@ -1,12 +1,12 @@
 <template>
-  <Button severity="secondary" variant="outlined" @click="$emit('add')">
+  <LuiButton severity="secondary" variant="outlined" @click="$emit('add')">
     <Plus :size="14" />
     <span>Add annotation</span>
-  </Button>
+  </LuiButton>
 </template>
 
 <script setup lang="ts">
-import { Button } from 'primevue'
+import { LuiButton } from '@luml/lui'
 import { Plus } from '@lucide/vue'
 
 interface Emits {

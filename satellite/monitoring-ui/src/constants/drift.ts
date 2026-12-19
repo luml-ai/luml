@@ -8,7 +8,7 @@ export const PSI_SCALE_MAX = PSI_CRITICAL_THRESHOLD
 
 export const DRIFT_CHART_ASPECT_RATIO = '585 / 225'
 
-export const STATUS_TAG_TOKENS = { padding: '2px 4px', borderRadius: '4px' }
+export const STATUS_TAG_STYLE = { padding: '2px 4px', borderRadius: '4px' }
 
 export const PCA_AXIS_TICKS = 5
 

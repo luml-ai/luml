@@ -1,31 +1,28 @@
 <template>
   <div>
     <template v-if="!store.isDirectoryLoading && store.currentDirectory">
-      <Button
+      <LuiButton
         v-if="store.isNotebookListing"
         label="New notebook"
         size="small"
         severity="secondary"
-        outlined
+        variant="outlined"
         @click="flowDialog?.open()"
       >
         <template #icon><Plus :size="14" /></template>
-      </Button>
-      <SplitButton
+      </LuiButton>
+      <LuiSplitButton
         v-else
         label="New notebook"
         size="small"
         severity="secondary"
-        outlined
+        variant="outlined"
+        class="[--p-button-icon-only-width:2rem]"
         :model="entries"
-        :pt="SPLIT_BUTTON_PT"
         @click="flowDialog?.open()"
       >
         <template #icon><Plus :size="14" /></template>
-        <template #menuitemicon="{ item }">
-          <component :is="(item as CreateMenuItem).glyph" :size="14" />
-        </template>
-      </SplitButton>
+      </LuiSplitButton>
     </template>
     <CreateNewFlow ref="flowDialog" :existing-names="existingFlowNames" />
     <CreateEntryDialog
@@ -39,22 +36,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, useTemplateRef, watch, type Component } from 'vue'
-import { Button, SplitButton, useToast, type SplitButtonPassThroughOptions } from 'primevue'
-import type { MenuItem } from 'primevue/menuitem'
+import { computed, ref, useTemplateRef, watch } from 'vue'
+import { LuiButton, LuiSplitButton, useToast, type MenuItem } from '@luml/lui'
 import { FilePlus, FolderPlus, Plus } from '@lucide/vue'
 import CreateNewFlow from '@/components/workspace/CreateNewFlow.vue'
 import CreateEntryDialog from '@/components/workspace/folder/CreateEntryDialog.vue'
 import { operationError } from '@/components/workspace/folder/operations'
 import { useWorkspaceStore } from '@/store/workspace'
 import { errorToast } from '@/toasts'
-
-type CreateMenuItem = MenuItem & { glyph: Component }
-
-// Without the kit's 12.5rem minimum the popup takes the button's width, so both edges line up.
-const SPLIT_BUTTON_PT: SplitButtonPassThroughOptions = {
-  pcMenu: { root: { class: 'workspace-create-menu' } },
-}
 
 const emit = defineEmits<{ 'created-file': [path: string] }>()
 const store = useWorkspaceStore()
@@ -66,9 +55,9 @@ const existingFlowNames = computed(() =>
     .filter((item) => item.type === 'flow')
     .map((item) => item.entryName ?? item.name),
 )
-const entries: CreateMenuItem[] = [
-  { label: 'New folder', glyph: FolderPlus, command: () => (createType.value = 'folder') },
-  { label: 'New file', glyph: FilePlus, command: () => (createType.value = 'file') },
+const entries: MenuItem[] = [
+  { label: 'New folder', icon: FolderPlus, command: () => (createType.value = 'folder') },
+  { label: 'New file', icon: FilePlus, command: () => (createType.value = 'file') },
 ]
 
 watch(
@@ -88,10 +77,3 @@ async function created(path: string) {
   if (file && directory === store.currentDirectory) emit('created-file', path)
 }
 </script>
-
-<style>
-/* The popup is teleported, so this cannot be scoped; the kit then widens it to the button. */
-.p-tieredmenu.workspace-create-menu {
-  min-width: 0;
-}
-</style>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue'
-import { Tabs, TabList, Tab, TabPanels, TabPanel } from 'primevue'
+import { computed, reactive, ref, watch } from 'vue'
+import { LuiTabs } from '@luml/lui'
 import type { AgentTask } from '@/lib/api/prisma/prisma.interfaces'
 import TerminalPanel from './TerminalPanel.vue'
 
@@ -12,6 +12,9 @@ const emit = defineEmits<{
   'update:idleSessions': [sessions: string[]]
 }>()
 
+const tabs = computed(() =>
+  props.tasks.map((task) => ({ label: task.name, value: task.session_id ?? '' })),
+)
 const activeTab = ref<string>('')
 const idleSessions = reactive(new Set<string>())
 
@@ -37,24 +40,17 @@ watch(
 
 <template>
   <div v-if="tasks.length > 0" class="terminal-tabs">
-    <Tabs v-model:value="activeTab">
-      <TabList>
-        <Tab v-for="task in tasks" :key="task.session_id" :value="task.session_id ?? ''">
-          {{ task.name }}
-        </Tab>
-      </TabList>
-      <TabPanels>
-        <TabPanel v-for="task in tasks" :key="task.session_id" :value="task.session_id ?? ''">
-          <TerminalPanel
-            v-if="task.session_id"
-            :session-id="task.session_id"
-            :active="activeTab === task.session_id"
-            :task-name="task.name"
-            @idle-change="(idle: boolean) => onIdleChange(task.session_id!, idle)"
-          />
-        </TabPanel>
-      </TabPanels>
-    </Tabs>
+    <LuiTabs v-model="activeTab" :items="tabs" aria-label="Terminals">
+      <template #default="{ item, active }">
+        <TerminalPanel
+          v-if="item.value"
+          :session-id="item.value"
+          :active="active"
+          :task-name="item.label"
+          @idle-change="(idle: boolean) => onIdleChange(item.value, idle)"
+        />
+      </template>
+    </LuiTabs>
   </div>
   <div v-else class="no-terminals">
     <p>No active terminals</p>
@@ -71,29 +67,14 @@ watch(
   border-radius: 0 0 8px 0;
 }
 
-.terminal-tabs :deep(.p-tabs) {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.terminal-tabs :deep(.p-tabpanels) {
+.terminal-tabs > div,
+.terminal-tabs :deep([role='tabpanel']:not([hidden])) {
   flex: 1;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   padding: 0;
 }
-
-.terminal-tabs :deep(.p-tabpanel) {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  padding: 0;
-}
-
 .no-terminals {
   flex: 1;
   display: flex;

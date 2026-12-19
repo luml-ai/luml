@@ -1,17 +1,12 @@
 <template>
-  <div v-html="html" class="markdown-body"></div>
+  <LuiMarkdown :source="block.text" />
 </template>
 
 <script setup lang="ts">
 import type { CellMarkdownBlockProps } from './preview.interface'
-import { computed } from 'vue'
-import { marked } from 'marked'
-import DOMPurify from 'dompurify'
-import 'github-markdown-css/github-markdown.css'
+import { LuiMarkdown } from '@luml/lui'
 
-const props = defineProps<CellMarkdownBlockProps>()
-
-const html = computed(() => DOMPurify.sanitize(marked.parse(props.block.text) as string))
+defineProps<CellMarkdownBlockProps>()
 </script>
 
 <style scoped>

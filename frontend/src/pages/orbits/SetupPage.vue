@@ -18,12 +18,12 @@
               <p class="text">Log in or create an account to start using this feature.</p>
             </div>
             <div class="actions">
-              <d-button
+              <LuiButton
                 label="Log in"
                 severity="secondary"
                 @click="$router.push({ name: 'sign-in', query: { redirect: $route.fullPath } })"
               />
-              <d-button
+              <LuiButton
                 label="Sign up"
                 @click="$router.push({ name: 'sign-up', query: { redirect: $route.fullPath } })"
               />
@@ -38,7 +38,7 @@
               </p>
             </div>
             <div class="actions">
-              <d-button label="Create orbit" @click="isCreateOrbitMode = true" />
+              <LuiButton label="Create orbit" @click="isCreateOrbitMode = true" />
             </div>
           </template>
 
@@ -78,6 +78,7 @@
 </template>
 
 <script setup lang="ts">
+import { LuiButton } from '@luml/lui'
 import { computed, ref, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ChartSpline, Folders, Rocket, Satellite } from '@lucide/vue'
@@ -349,7 +350,7 @@ function onOrbitCreated(orbit: Orbit) {
   margin-top: auto;
 }
 
-.actions .p-button {
+.actions > button {
   flex: 1;
 }
 

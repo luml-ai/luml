@@ -1,16 +1,16 @@
 <template>
-  <d-button severity="secondary" @click="onProviderButtonClick">
+  <LuiButton severity="secondary" @click="onProviderButtonClick">
     <span>Providers</span>
     <brain :size="14" />
-  </d-button>
-  <d-dialog v-model:visible="visible" modal style="width: 100%; max-width: 500px" dismissable-mask>
+  </LuiButton>
+  <LuiDialog v-model:visible="visible" modal style="width: 100%; max-width: 500px" dismissable-mask>
     <template #header>
       <h2 class="dialog-title">Model provider</h2>
     </template>
     <div class="providers">
       <provider-item v-for="provider in providers" :key="provider.name" :provider="provider" />
     </div>
-  </d-dialog>
+  </LuiDialog>
   <provider-settings
     v-if="openedProvider"
     v-model="isProviderSettingsOpened"
@@ -21,6 +21,7 @@
 </template>
 
 <script setup lang="ts">
+import { LuiButton, LuiDialog } from '@luml/lui'
 import {
   type ProvidersEnum,
   type BaseProviderInfo,

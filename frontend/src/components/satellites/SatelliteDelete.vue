@@ -1,38 +1,32 @@
 <template>
-  <Dialog
-    v-model:visible="visible"
-    modal
-    :draggable="false"
-    header="Unpair this satellite?"
-    :style="{ width: '350px' }"
-  >
+  <LuiDialog v-model:visible="visible" header="Unpair this satellite?" :style="{ width: '350px' }">
     <div>
       <p class="text">This action will unpair the satellite {{ name }} from your orbit.</p>
       <div class="checkbox-wrapper">
-        <Checkbox v-model="accept" inputId="deleteAccept" binary />
+        <LuiCheckbox v-model="accept" id="deleteAccept" />
         <label for="deleteAccept">Yes, unpair this satellite</label>
       </div>
     </div>
     <template #footer>
-      <Button @click="visible = false" :disabled="loading">Cancel</Button>
-      <Button
+      <LuiButton @click="visible = false" :disabled="loading">Cancel</LuiButton>
+      <LuiButton
         severity="warn"
-        outlined
+        variant="outlined"
         :disabled="!accept"
         :loading="loading"
         @click="deleteSatellite"
       >
         Unpair
-      </Button>
+      </LuiButton>
     </template>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
 import { ref } from 'vue'
-import { Dialog, Button, Checkbox, useToast } from 'primevue'
+import { LuiDialog, LuiButton, LuiCheckbox, useToast } from '@luml/lui'
 import { useSatellitesStore } from '@/stores/satellites'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 
 type Props = {

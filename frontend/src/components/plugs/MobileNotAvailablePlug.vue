@@ -6,13 +6,14 @@
       This feature requires desktop access. Please use a computer with a larger screen to view this
       content.
     </h2>
-    <d-button asChild v-slot="slotProps">
-      <RouterLink :to="{ name: 'home' }" :class="slotProps.class">Back to main</RouterLink>
-    </d-button>
+    <RouterLink :to="{ name: 'home' }" custom v-slot="{ href, navigate }">
+      <LuiButton :href="href" label="Back to main" @click="navigate" />
+    </RouterLink>
   </div>
 </template>
 
 <script setup lang="ts">
+import { LuiButton } from '@luml/lui'
 import { MonitorCheck } from '@lucide/vue'
 </script>
 

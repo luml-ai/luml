@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
-import PrimeVue from 'primevue/config'
 import ExperimentStatusNotices from '../ExperimentStatusNotices.vue'
 import type { ExperimentSnapshotStatus } from '@/metric-buckets/types'
 
@@ -23,7 +22,6 @@ function mountNotices(statuses: ExperimentSnapshotStatus[]) {
       statuses,
       modelsInfo: { a: { name: 'Run A', color: '#000' }, b: { name: 'Run B', color: '#111' } },
     },
-    global: { plugins: [[PrimeVue, { unstyled: true }]] },
   })
 }
 
@@ -60,6 +58,11 @@ describe('ExperimentStatusNotices', () => {
       'Run A: The experiment could not be read. Its data is not shown.',
       'Run B: The request timed out. Its data is not shown.',
       'An experiment: Some metric points are not shown because their steps are not integers.',
+    ])
+    expect(notices.map((notice) => notice.attributes('data-severity'))).toEqual([
+      'error',
+      'error',
+      'warn',
     ])
     expect(notices.map((notice) => notice.attributes('data-code'))).toEqual([
       'read-failed',

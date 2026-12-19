@@ -19,18 +19,10 @@ vi.mock('@/store/experiment', () => ({
     fetchExperiment: harness.fetchExperiment,
   }),
 }))
-vi.mock('primevue', async () => {
-  const { defineComponent, h } = await import('vue')
-  return {
-    useToast: () => ({ add: harness.toastAdd }),
-    Button: defineComponent({
-      emits: ['click'],
-      setup(_, { emit }) {
-        return () => h('button', { onClick: () => emit('click') })
-      },
-    }),
-  }
-})
+vi.mock('@luml/lui', async (original) => ({
+  ...(await original<typeof import('@luml/lui')>()),
+  useToast: () => ({ add: harness.toastAdd }),
+}))
 vi.mock('@luml/experiments', () => ({
   useDynamicMetricsStore: () => ({ refresh: harness.refreshMetrics }),
   useTraceStore: () => ({ refresh: vi.fn() }),

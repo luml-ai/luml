@@ -9,18 +9,18 @@ import SessionTokenModal from '../SessionTokenModal.vue'
 vi.mock('@/api/client', () => ({ api: { get: vi.fn() } }))
 
 const stubs = {
-  Dialog: {
+  LuiDialog: {
     props: ['visible'],
     template: '<div v-if="visible"><slot /><slot name="footer" /></div>',
   },
-  InputText: {
+  LuiInput: {
     props: ['modelValue'],
     emits: ['update:modelValue'],
     template:
       '<input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
   },
-  Button: { props: ['label'], template: '<button type="button">{{ label }}</button>' },
-  Message: { template: '<p class="error"><slot /></p>' },
+  LuiButton: { props: ['label'], template: '<button type="button">{{ label }}</button>' },
+  LuiMessage: { template: '<p class="error"><slot /></p>' },
 }
 
 function unauthorized() {

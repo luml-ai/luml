@@ -9,7 +9,7 @@ const taskDescriptionTextarea = (page: Page) =>
   page.getByRole('textbox', { name: /provide a short task description/i })
 
 const openModelSelect = async (page: Page, type: 'teacher-model' | 'student-model') => {
-  await page.locator(`.${type} .p-select`).click()
+  await page.locator(`.${type}`).getByRole('combobox').click()
 }
 
 const pickModelOption = async (page: Page, modelName: string) => {
@@ -35,6 +35,20 @@ test.describe('Prompt Fusion — Free-form (UI & validation)', () => {
     })
 
     await expect(page.getByRole('button', { name: /optimization/i })).toBeDisabled()
+  })
+
+  test('returns to model providers after saving a session key', async ({ page }) => {
+    await page.goto(PAGE_URL)
+    await page.getByRole('button', { name: 'Providers' }).click()
+    await page.getByRole('button', { name: 'Set up OpenAI' }).click()
+    const settings = page.getByRole('dialog', { name: /setup openai/i })
+    await settings.getByRole('textbox', { name: 'API Key' }).fill('test-session-key')
+    await settings.getByRole('checkbox').uncheck()
+    await settings.getByRole('button', { name: 'Save' }).click()
+    const providers = page.getByRole('dialog', { name: 'Model provider' })
+    await expect(providers.getByText('connected', { exact: true })).toBeVisible()
+    await providers.getByRole('button', { name: 'Close' }).click()
+    await expect(page.getByRole('button', { name: 'Optimization' })).toBeEnabled()
   })
 
   test('renders pipeline editor with default Input/Output nodes', async ({ page }) => {
@@ -68,13 +82,8 @@ test.describe('Prompt Fusion — Free-form (UI & validation)', () => {
     await openModelSelect(page, 'student-model')
     await pickModelOption(page, 'gpt-4o-mini')
 
-    
-    await expect(
-      page.locator('.teacher-model .p-select-label'),
-    ).toHaveText('gpt-4o')
-    await expect(
-      page.locator('.student-model .p-select-label'),
-    ).toHaveText('gpt-4o-mini')
+    await expect(page.getByRole('combobox', { name: 'teacher model' })).toHaveValue('gpt-4o')
+    await expect(page.getByRole('combobox', { name: 'student model' })).toHaveValue('gpt-4o-mini')
   })
 
   test('shows error when running optimization with empty pipeline', async ({ page }) => {
@@ -96,7 +105,7 @@ test.describe('Prompt Fusion — Free-form (UI & validation)', () => {
     await page.getByRole('button', { name: /run optimization/i }).click()
 
     await expect(
-      page.getByText(/pipeline.*not connected|pipeline has no nodes/i),
+      page.locator('[data-severity="error"]').getByText(/pipeline.*not connected|pipeline has no nodes/i),
     ).toBeVisible({ timeout: 5000 })
   })
 
@@ -119,7 +128,7 @@ test.describe('Prompt Fusion — Free-form (UI & validation)', () => {
 
     await page.getByRole('button', { name: /run optimization/i }).click()
 
-    await expect(page.getByText(/task description is required/i)).toBeVisible({
+    await expect(page.locator('[data-severity="error"]').getByText(/task description is required/i)).toBeVisible({
       timeout: 5000,
     })
   })
@@ -132,7 +141,7 @@ test.describe('Prompt Fusion — Free-form (UI & validation)', () => {
       timeout: 15000,
     })
 
-    const playButton = page.locator('.content > button').last()
+    const playButton = page.getByRole('button', { name: 'Run the model' })
 
     await expect(playButton).toBeDisabled()
   })

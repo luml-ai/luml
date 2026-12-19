@@ -11,14 +11,14 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/stores/notebooks', () => ({
   useNotebooksStore: () => ({ createBackup: mocks.createBackup }),
 }))
-vi.mock('primevue', () => ({
-  Button: { template: '<button><slot name="icon" /></button>' },
-  Menu: {
+vi.mock('@luml/lui', () => ({
+  LuiButton: { template: '<button><slot name="icon" /></button>' },
+  LuiMenu: {
     props: ['model'],
     template:
       '<div><button v-for="item in model" :key="item.label" :data-item="item.label" @click="item.command()">{{ item.label }}</button></div>',
   },
-  Dialog: { props: ['visible'], template: '<div v-if="visible"><slot /></div>' },
+  LuiDialog: { props: ['visible'], template: '<div v-if="visible"><slot /></div>' },
   useConfirm: () => ({ require: mocks.confirmRequire }),
   useToast: () => ({ add: mocks.toastAdd }),
 }))

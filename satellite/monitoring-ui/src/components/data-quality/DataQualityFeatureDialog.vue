@@ -1,13 +1,5 @@
 <template>
-  <Dialog
-    v-model:visible="visible"
-    modal
-    block-scroll
-    dismissable-mask
-    :draggable="false"
-    :style="dialogStyle"
-    :pt="dialogPt"
-  >
+  <LuiDialog v-model:visible="visible" class="monitoring-dialog" flush dismissable-mask>
     <template #header>
       <AlertDialogHeader
         v-if="row"
@@ -16,7 +8,7 @@
         :severity="row.status"
       />
     </template>
-    <div v-if="row" class="content">
+    <div v-if="row" class="monitoring-dialog-content content">
       <div class="cards">
         <AlertStatsCard title="Checks in this window" :rows="checkRows" />
         <template v-if="row.invalid">
@@ -48,15 +40,14 @@
         second window.
       </p>
     </div>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Dialog } from 'primevue'
+import { LuiDialog } from '@luml/lui'
 import { api } from '@/api'
 import type { DataQualityFeatureRow } from '@/api/monitoring/interfaces'
-import { ALERT_DIALOG_GAP } from '@/constants/alerts'
 import { useMonitoringData } from '@/composables/useMonitoringData'
 import {
   getDataQualityCheckRows,
@@ -78,19 +69,6 @@ interface Props {
 const props = defineProps<Props>()
 
 const visible = defineModel<boolean>('visible', { required: true })
-
-const dialogStyle = {
-  width: `calc(100vw - ${2 * ALERT_DIALOG_GAP}px)`,
-  height: `calc(100vh - ${2 * ALERT_DIALOG_GAP}px)`,
-  maxWidth: 'none',
-  maxHeight: 'none',
-}
-
-const dialogPt = {
-  mask: { style: { '--px-mask-background': 'transparent' } },
-  header: { class: 'alert-dialog-header' },
-  content: { class: 'alert-dialog-content' },
-}
 
 const inspectedFeature = computed(() => (visible.value ? (props.row?.feature ?? null) : null))
 
@@ -129,6 +107,7 @@ const noEvidenceNote = computed(() =>
 
 <style scoped>
 .content {
+  border-top: 1px solid var(--p-content-border-color);
   display: flex;
   flex-direction: column;
   gap: 16px;

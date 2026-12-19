@@ -1,35 +1,32 @@
 <template>
-  <UiRightDialog
-    v-model:visible="visible"
-    :icon="PencilIcon"
-    :title="dialogTitle"
-    max-width="420px"
-  >
+  <LuiDrawer v-model:visible="visible" :icon="PencilIcon" :title="dialogTitle" max-width="420px">
     <AnnotationForm
       v-if="data"
+      :id="formId"
       :data="data"
       :is-edit="true"
       :existing-names="existingNames"
       @submit="onSubmit"
     />
     <template #footer>
-      <Button severity="secondary" variant="outlined" @click="onCancel"> Cancel </Button>
-      <Button type="submit" form="annotation-edit-form" severity="primary" :loading="loading"
-        >Apply changes</Button
+      <LuiButton class="cancel" severity="secondary" variant="outlined" @click="onCancel">
+        Cancel
+      </LuiButton>
+      <LuiButton type="submit" :form="formId" severity="primary" :loading="loading"
+        >Apply changes</LuiButton
       >
     </template>
-  </UiRightDialog>
+  </LuiDrawer>
 </template>
 
 <script setup lang="ts">
 import type { Annotation, UpdateAnnotationPayload } from './annotations.interface'
 import { PencilIcon } from '@lucide/vue'
-import { Button, useToast } from 'primevue'
+import { LuiButton, LuiDrawer, useToast } from '@luml/lui'
 import { useAnnotationsStore } from '@/store/annotations'
-import { computed, ref } from 'vue'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { computed, ref, useId } from 'vue'
+import { simpleErrorToast, simpleSuccessToast } from '@/lib/data/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
-import UiRightDialog from '../ui/UiRightDialog.vue'
 import AnnotationForm from './form/AnnotationForm.vue'
 
 interface Props {
@@ -46,6 +43,7 @@ const annotationsStore = useAnnotationsStore()
 
 const toast = useToast()
 
+const formId = useId()
 const visible = defineModel<boolean>('visible', { default: false })
 
 const loading = ref(false)
@@ -54,7 +52,7 @@ const dialogTitle = computed(() => {
   return `EDIT ${props.data?.name}`
 })
 
-async function onSubmit(data: UpdateAnnotationPayload) {
+async function onSubmit(data: UpdateAnnotationPayload): Promise<void> {
   if (loading.value) return
   loading.value = true
   try {
@@ -89,9 +87,13 @@ async function onSubmit(data: UpdateAnnotationPayload) {
   }
 }
 
-function onCancel() {
+function onCancel(): void {
   visible.value = false
 }
 </script>
 
-<style scoped></style>
+<style scoped>
+.cancel {
+  margin-right: auto;
+}
+</style>

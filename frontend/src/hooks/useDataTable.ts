@@ -1,8 +1,8 @@
 import { DataTableArquero, type SelectTableEvent } from '@/lib/data-table/DataTableArquero'
 import type { FilterItem } from '@/lib/data-table/interfaces'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useToast } from 'primevue'
-import { incorrectGroupWarning, incorrectTargetWarning } from '@/lib/primevue/data/toasts'
+import { useToast } from '@luml/lui'
+import { incorrectGroupWarning, incorrectTargetWarning } from '@/constants/toasts'
 
 type InitialTableData = {
   fileSize: number

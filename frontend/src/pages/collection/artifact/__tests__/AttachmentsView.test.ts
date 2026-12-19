@@ -1,34 +1,30 @@
 import { Blob as NodeBlob } from 'node:buffer'
 import { mount } from '@vue/test-utils'
-import PrimeVue from 'primevue/config'
-import ToastService from 'primevue/toastservice'
-import Tooltip from 'primevue/tooltip'
+import { LuiServices } from '@luml/lui'
+import { vTooltip } from '@luml/lui'
 import { afterEach, expect, it, vi } from 'vitest'
 import AttachmentsView from '../AttachmentsView.vue'
 import {
   checkAttachmentSelection,
   largeParquet,
   pythonSource,
+  stubVirtualViewport,
 } from '../../../../../../extras/js/tests/attachmentSelection'
 
 const store = vi.hoisted(() => ({ current: {} }))
 vi.mock('@/stores/artifacts', () => ({ useArtifactsStore: () => store.current }))
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
 
 it(
   'opens a range-backed table and highlighted Python from the LUML attachment tree',
   { timeout: 20000 },
   async () => {
+    stubVirtualViewport()
     vi.stubGlobal('Blob', NodeBlob)
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      },
-    )
     vi.stubGlobal('matchMedia', () => ({
       matches: false,
       addEventListener() {},
@@ -62,8 +58,8 @@ it(
     }
     const tab = mount(AttachmentsView, {
       global: {
-        plugins: [PrimeVue, ToastService],
-        directives: { tooltip: Tooltip },
+        plugins: [LuiServices],
+        directives: { tooltip: vTooltip },
       },
     })
     try {

@@ -1,6 +1,6 @@
 <template>
   <div v-if="hasContent" class="worker-status">
-    <Message v-if="recordingOff" severity="error" role="alert" data-testid="recording-status">
+    <LuiMessage v-if="recordingOff" severity="error" role="alert" data-testid="recording-status">
       <template #icon>
         <CircleAlert :size="16" />
       </template>
@@ -8,8 +8,8 @@
         <span class="status-title">Recording is off</span>
         <span class="status-detail">{{ recordingDetail }}</span>
       </div>
-    </Message>
-    <Message v-if="failureSummary" severity="warn" data-testid="worker-failures">
+    </LuiMessage>
+    <LuiMessage v-if="failureSummary" severity="warn" data-testid="worker-failures">
       <template #icon>
         <TriangleAlert :size="16" />
       </template>
@@ -17,8 +17,8 @@
         <span class="status-title">Monitoring worker is failing</span>
         <span class="status-detail">{{ failureSummary }}</span>
       </div>
-    </Message>
-    <Message v-if="stallSummary" severity="warn" data-testid="worker-stalled">
+    </LuiMessage>
+    <LuiMessage v-if="stallSummary" severity="warn" data-testid="worker-stalled">
       <template #icon>
         <Clock :size="16" />
       </template>
@@ -26,7 +26,7 @@
         <span class="status-title">Monitoring worker is behind</span>
         <span class="status-detail">{{ stallSummary }}</span>
       </div>
-    </Message>
+    </LuiMessage>
     <div v-if="facts || recoveredSummary" class="worker-facts" data-testid="worker-health">
       <span class="facts-label">Monitoring worker</span>
       <span v-if="facts">{{ facts }}</span>
@@ -38,8 +38,8 @@
 </template>
 
 <script setup lang="ts">
+import { LuiMessage } from '@luml/lui'
 import { computed } from 'vue'
-import Message from 'primevue/message'
 import { CircleAlert, Clock, TriangleAlert } from '@lucide/vue'
 import type { WorkerHealthResponse } from '@/api/monitoring/interfaces'
 import {

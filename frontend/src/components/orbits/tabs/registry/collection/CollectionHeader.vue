@@ -6,10 +6,10 @@
         <UiId :id="id" variant="button"></UiId>
       </h3>
       <div class="buttons">
-        <Button @click="$emit('add')">
+        <LuiButton @click="$emit('add')">
           <Plus :size="14" />
           <span>Add artifact</span>
-        </Button>
+        </LuiButton>
       </div>
     </div>
     <div v-if="description" class="description">
@@ -17,15 +17,15 @@
       <button type="button" class="description-button" @click="showDescription">
         <Info :size="11" />
       </button>
-      <Dialog v-model:visible="dialogVisible" modal header="Description" :draggable="false">
+      <LuiDialog v-model:visible="dialogVisible" modal header="Description" :draggable="false">
         <div class="description-dialog-content">{{ description }}</div>
-      </Dialog>
+      </LuiDialog>
     </div>
   </header>
 </template>
 
 <script setup lang="ts">
-import { Button, Dialog } from 'primevue'
+import { LuiButton, LuiDialog } from '@luml/lui'
 import { Info, Plus } from '@lucide/vue'
 import { ref } from 'vue'
 import UiId from '@/components/ui/UiId.vue'

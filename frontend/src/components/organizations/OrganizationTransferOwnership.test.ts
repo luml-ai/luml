@@ -1,3 +1,4 @@
+import { LuiSelect } from '@luml/lui'
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, expect, it, vi } from 'vitest'
@@ -14,8 +15,8 @@ const harness = vi.hoisted(() => ({
   cancel: vi.fn(),
 }))
 
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: harness.toastAdd }),
 }))
 vi.mock('@/lib/api', () => ({
@@ -51,8 +52,8 @@ function mountComponent() {
   return shallowMount(OrganizationTransferOwnership, {
     global: {
       stubs: {
-        Button: { template: '<button><slot /></button>' },
-        Dialog: { template: '<div><slot /><slot name="footer" /></div>' },
+        LuiButton: { template: '<button><slot /></button>' },
+        LuiDialog: { template: '<div><slot /><slot name="footer" /></div>' },
       },
     },
   })
@@ -73,8 +74,8 @@ it('offers every member except the current owner', async () => {
   ])
   const wrapper = mountComponent()
 
-  const options = wrapper.findComponent({ name: 'Select' }).vm.$attrs.options as Member[]
-  expect(options.map((option) => option.id)).toEqual(['m-alice', 'm-bob'])
+  const options = wrapper.getComponent(LuiSelect).props('options')
+  expect(options.map((option) => option.value)).toEqual(['m-alice', 'm-bob'])
   wrapper.unmount()
 })
 
@@ -83,7 +84,7 @@ it('asks to invite a member when nobody can take over', async () => {
   const wrapper = mountComponent()
 
   expect(wrapper.text()).toContain('Invite a member')
-  expect(wrapper.findComponent({ name: 'Select' }).exists()).toBe(false)
+  expect(wrapper.findComponent(LuiSelect).exists()).toBe(false)
   expect(wrapper.findAll('button')[2].attributes('disabled')).toBeDefined()
   wrapper.unmount()
 })
@@ -101,7 +102,7 @@ it('requests acceptance while retaining the existing owner', async () => {
   })
   const wrapper = mountComponent()
 
-  await wrapper.findComponent({ name: 'Select' }).vm.$emit('update:modelValue', 'm-bob')
+  await wrapper.findComponent(LuiSelect).vm.$emit('update:modelValue', 'm-bob')
   await wrapper.findAll('button')[2].trigger('click')
   await flushPromises()
 
@@ -120,7 +121,7 @@ it('keeps the organization unchanged when the transfer fails', async () => {
   harness.transfer.mockRejectedValue(new Error('Forbidden'))
   const wrapper = mountComponent()
 
-  await wrapper.findComponent({ name: 'Select' }).vm.$emit('update:modelValue', 'm-bob')
+  await wrapper.findComponent(LuiSelect).vm.$emit('update:modelValue', 'm-bob')
   await wrapper.findAll('button')[2].trigger('click')
   await flushPromises()
 

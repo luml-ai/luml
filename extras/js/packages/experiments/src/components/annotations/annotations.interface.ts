@@ -51,5 +51,5 @@ export interface AnnotationFormInterface {
   name: string
   dataType: AnnotationValueType
   value: number | boolean | string
-  rationale: string
+  rationale: string | null
 }

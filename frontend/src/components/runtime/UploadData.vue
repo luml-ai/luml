@@ -18,23 +18,23 @@
         <div class="sample-title">
           <span>Don't have a model yet? Train one in “Express tasks”</span>
         </div>
-        <d-button label="Express tasks" @click="$router.push({ name: 'express-tasks' })" />
+        <LuiButton label="Express tasks" @click="$router.push({ name: 'express-tasks' })" />
       </div>
     </div>
     <div class="navigation">
-      <d-button :disabled="!isContinueAvailable" @click="$emit('continue')">
+      <LuiButton :disabled="!isContinueAvailable" @click="$emit('continue')">
         Continue <ArrowRight width="14" height="14" />
-      </d-button>
+      </LuiButton>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { LuiButton, useToast } from '@luml/lui'
 import { computed, ref } from 'vue'
 import FileInput from '../ui/FileInput.vue'
 import { ArrowRight } from '@lucide/vue'
-import { predictErrorToast } from '@/lib/primevue/data/toasts'
-import { useToast } from 'primevue'
+import { predictErrorToast } from '@/constants/toasts'
 
 const toast = useToast()
 

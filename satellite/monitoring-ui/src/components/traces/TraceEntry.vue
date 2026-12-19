@@ -3,7 +3,7 @@
     <header class="header">
       <h4 class="title">{{ title }}</h4>
       <span v-if="stats" class="stats">{{ stats }}</span>
-      <Button
+      <LuiButton
         v-if="stats"
         v-tooltip.top="'Open full screen'"
         class="expand"
@@ -16,47 +16,40 @@
         <template #icon>
           <Maximize2 :size="14" />
         </template>
-      </Button>
+      </LuiButton>
     </header>
     <div class="value" :class="{ code: !!stats }">
       <pre class="text">{{ text }}</pre>
       <MCopyButton class="copy" :text="text" :label="title" :icon-size="14" />
     </div>
-    <Dialog
+    <LuiDialog
       v-if="stats"
       v-model:visible="isExpanded"
-      modal
-      block-scroll
+      class="monitoring-dialog"
+      flush
       dismissable-mask
-      :close-on-escape="false"
-      :draggable="false"
-      :style="dialogStyle"
       :aria-labelledby="titleId"
-      :pt="{ mask: { class: maskClass, style: { '--px-mask-background': 'transparent' } } }"
-      @after-hide="restoreScrollLock"
     >
       <template #header>
         <div class="fullscreen-header">
-          <h3 :id="titleId" class="fullscreen-title">{{ title }}</h3>
+          <span :id="titleId" class="fullscreen-title">{{ title }}</span>
           <span class="stats">{{ stats }}</span>
           <MCopyButton :text="text" :label="title" :icon-size="14" />
         </div>
       </template>
-      <template #closeicon>
+      <template #close-icon>
         <Minimize2 :size="14" />
       </template>
-      <pre class="text fullscreen-text">{{ text }}</pre>
-    </Dialog>
+      <pre class="monitoring-dialog-content text fullscreen-text">{{ text }}</pre>
+    </LuiDialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, shallowRef, useId } from 'vue'
-import { Button, Dialog } from 'primevue'
+import { LuiButton, LuiDialog } from '@luml/lui'
 import { Maximize2, Minimize2 } from '@lucide/vue'
 import { formatTraceValue, getTraceValueStats } from '@/utils/traces'
-import { TRACE_DIALOG_GAP } from '@/constants/traces'
-import { useNestedDialog } from '@/composables/useNestedDialog'
 import MCopyButton from '@/components/MCopyButton.vue'
 
 interface Props {
@@ -69,15 +62,6 @@ const props = defineProps<Props>()
 const isExpanded = shallowRef(false)
 
 const titleId = useId()
-
-const { maskClass, restoreScrollLock } = useNestedDialog(isExpanded)
-
-const dialogStyle = {
-  width: `calc(100vw - ${2 * TRACE_DIALOG_GAP}px)`,
-  height: `calc(100vh - ${2 * TRACE_DIALOG_GAP}px)`,
-  maxWidth: 'none',
-  maxHeight: 'none',
-}
 
 const text = computed(() => formatTraceValue(props.value))
 

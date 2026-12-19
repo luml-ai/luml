@@ -2,7 +2,7 @@
   <UiPageLoader v-if="artifactsStore.attachmentsStatus === 'loading' || loading" />
   <div v-else-if="artifactsStore.attachmentsStatus === 'error' || error" class="attachments-error">
     <p>{{ error ?? artifactsStore.attachmentsError }}</p>
-    <Button label="Try again" severity="secondary" @click="retry" />
+    <LuiButton label="Try again" severity="secondary" @click="retry" />
   </div>
   <p v-else-if="artifactsStore.attachmentsStatus === 'empty'">This artifact has no attachments.</p>
   <ModelAttachments v-else-if="provider" :provider="provider" class="attachments" />
@@ -11,7 +11,7 @@
 <script setup lang="ts">
 import { ModelAttachments } from '@luml/attachments'
 import { useArtifactsStore } from '@/stores/artifacts'
-import { Button } from 'primevue'
+import { LuiButton } from '@luml/lui'
 import UiPageLoader from '@/components/ui/UiPageLoader.vue'
 import { useTarAttachmentsProvider } from '@/hooks/useTarAttachmentsProvider'
 import { FnnxService } from '@/lib/fnnx/FnnxService'

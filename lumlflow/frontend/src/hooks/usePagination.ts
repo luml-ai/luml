@@ -1,5 +1,5 @@
 import type { PaginatedResponse } from '@/api/api.interface'
-import type { VirtualScrollerLazyEvent } from 'primevue'
+import type { VirtualListRange } from '@luml/lui'
 import { ref } from 'vue'
 
 const DEFAULT_LIMIT = 20
@@ -70,7 +70,7 @@ export const usePagination = <T, P extends object>(
     }
   }
 
-  async function onLazyLoad(event: VirtualScrollerLazyEvent) {
+  async function onLazyLoad(event: VirtualListRange) {
     if (isLoading.value) return
     const { last } = event
     const pageIndex = cursors.value.length

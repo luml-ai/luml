@@ -8,12 +8,12 @@
     </template>
     <template #header-right>
       <div class="header-right">
-        <ProgressSpinner v-if="loading" class="header-spinner" stroke-width="6" />
-        <Button severity="secondary" variant="text" @click="scaled = true">
+        <LuiProgressSpinner v-if="loading" class="header-spinner" stroke-width="6" />
+        <LuiButton severity="secondary" variant="text" @click="scaled = true">
           <template #icon>
             <Maximize2 :size="14" />
           </template>
-        </Button>
+        </LuiButton>
       </div>
     </template>
     <UiScalable v-model="scaled" :title="title">
@@ -28,7 +28,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { Maximize2 } from '@lucide/vue'
-import { Button, ProgressSpinner } from 'primevue'
+import { LuiButton, LuiProgressSpinner } from '@luml/lui'
 import UiCard from '../ui/UiCard.vue'
 import UiScalable from '../ui/UiScalable.vue'
 import PlotStatusIcons from './PlotStatusIcons.vue'

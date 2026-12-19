@@ -14,6 +14,14 @@ test('package exports prioritize TypeScript declarations', () => {
   assert.equal(Object.keys(packageJson.exports['.'])[0], 'types')
 })
 
+test('consumers supply one shared lui instance', () => {
+  assert.ok(packageJson.peerDependencies['@luml/lui'])
+  assert.equal(packageJson.dependencies['@luml/lui'], undefined)
+  for (const dependency of Object.keys({ ...externals, ...packageJson.devDependencies })) {
+    assert.doesNotMatch(dependency, /^@?primevue(\/|$)/)
+  }
+})
+
 if (packageJson.name === '@luml/experiments') {
   test('axios is declared as a runtime dependency', () => {
     assert.ok(packageJson.dependencies?.axios || packageJson.peerDependencies?.axios)
@@ -23,7 +31,6 @@ if (packageJson.name === '@luml/experiments') {
 const bundledForBrowser = {
   '@luml/attachments': [
     ...Object.keys(externals).filter((peer) => peer.startsWith('@codemirror/')),
-    '@lezer/highlight',
     '@lucide/vue',
     'jsonc-parser',
     'js-yaml',
@@ -31,7 +38,7 @@ const bundledForBrowser = {
     'hyparquet-compressors',
     ...Object.keys(packageJson.dependencies),
   ],
-  '@luml/experiments': ['@lucide/vue'],
+  '@luml/experiments': ['@lucide/vue', 'zod'],
 }[packageJson.name]
 
 for (const format of ['es', 'umd']) {
@@ -98,7 +105,8 @@ test('UMD builds use the browser globals exposed by peer packages', async () => 
   })
   const browserGlobals = {
     vue: 'Vue',
-    primevue: 'PrimeVue',
+    '@luml/lui': 'Lui',
+    'vee-validate': 'VeeValidate',
     pinia: 'Pinia',
     arquero: 'aq',
     dompurify: 'DOMPurify',

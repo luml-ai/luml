@@ -21,8 +21,7 @@ import { join } from 'node:path'
 
 export { expect }
 
-/** PrimeVue's error toast, in the toast host of the platform and of Flow. */
-export const ERROR_TOAST = 'p-toast-message-error'
+export const ERROR_TOAST_SELECTOR = '.lui-toast[data-severity="error"]'
 
 /**
  * Errors the views show in the page: a chart's read error icon, an error notice of an experiment
@@ -30,7 +29,7 @@ export const ERROR_TOAST = 'p-toast-message-error'
  */
 export const ERROR_STATES = [
   '[data-testid="chart-error"]',
-  '[data-testid="experiment-status-notice"].p-message-error',
+  '[data-testid="experiment-status-notice"][data-severity="error"]',
   '.state-content.error',
   '.table-preview > .error',
 ].join(', ')
@@ -281,7 +280,7 @@ export class ErrorGuard {
       },
     )
     await context.addInitScript(
-      ({ binding, toastClass, errorStates }) => {
+      ({ binding, toastSelector, errorStates }) => {
         const report = (window as unknown as Record<string, unknown>)[binding] as (
           document: string,
           index: number,
@@ -293,8 +292,6 @@ export class ErrorGuard {
         const kinds: string[] = []
         const texts: string[] = []
         const reports = new Set<Promise<void>>()
-        // Live, so a scan costs nothing while no error toast is shown.
-        const toasts = document.getElementsByClassName(toastClass)
         const textOf = (element: Element) => {
           // The chart's error icon has no text (its message is a tooltip): named by its chart.
           // The full-screen view is a dialog outside the chart's card, so it has no key.
@@ -323,11 +320,7 @@ export class ErrorGuard {
           read(element, index)
         }
         const scan = () => {
-          for (const toast of toasts) {
-            // Vue's TransitionGroup adds and removes an empty, hidden clone of each toast that
-            // moves when another one comes or goes.
-            if (!toast.classList.contains('p-toast-message-move')) note(toast, 'toast')
-          }
+          for (const toast of document.querySelectorAll(toastSelector)) note(toast, 'toast')
           for (const element of document.querySelectorAll(errorStates)) note(element, 'error state')
         }
         // At the end of the test: an error's text may come after the error itself, and the
@@ -376,16 +369,15 @@ export class ErrorGuard {
           return send.call(this, body)
         }
         Object.assign(window, { [`${binding}Sent`]: () => sent })
-        // Classes too: a toast may become an error toast by its class alone.
         new MutationObserver(scan).observe(document, {
           childList: true,
           subtree: true,
           characterData: true,
           attributes: true,
-          attributeFilter: ['class'],
+          attributeFilter: ['class', 'data-severity'],
         })
       },
-      { binding: BINDING, toastClass: ERROR_TOAST, errorStates: ERROR_STATES },
+      { binding: BINDING, toastSelector: ERROR_TOAST_SELECTOR, errorStates: ERROR_STATES },
     )
     context.on('console', (message) => this.onConsole(message))
     context.on('weberror', (error) =>

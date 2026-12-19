@@ -1,6 +1,6 @@
-import { shallowMount, flushPromises } from '@vue/test-utils'
+import { mount } from '@vue/test-utils'
 import { reactive } from 'vue'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import OrbitCreator from './OrbitCreator.vue'
 
 const stores = vi.hoisted(() => ({ orbits: { orbitsList: [] as { id: string; name: string }[] } }))
@@ -9,39 +9,29 @@ vi.mock('@/stores/organization', () => ({ useOrganizationStore: () => ({}) }))
 vi.mock('@/stores/buckets', () => ({ useBucketsStore: () => ({ buckets: [] }) }))
 vi.mock('@/stores/relays', () => ({ useRelaysStore: () => ({ relays: [] }) }))
 vi.mock('@/stores/user', () => ({ useUserStore: () => ({}) }))
-vi.mock('primevue', async (original) => ({
-  ...(await original<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (original) => ({
+  ...(await original<typeof import('@luml/lui')>()),
   useToast: () => ({ add: vi.fn() }),
 }))
-beforeEach(() => {
-  stores.orbits.orbitsList = []
+afterEach(() => {
+  vi.useRealTimers()
 })
+
 it('validates names against orbit lists loaded after the creator mounts', async () => {
-  const wrapper = shallowMount(OrbitCreator, {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const wrapper = mount(OrbitCreator, {
     props: { organizationId: 'org', visible: true },
-    global: { renderStubDefaultSlot: true },
+    global: { stubs: { LuiDialog: { template: '<div><slot /></div>' }, RouterLink: true } },
   })
-  const resolverBeforeLoad = (
-    wrapper.vm as unknown as {
-      resolver: (args: object) => Promise<{ errors: Record<string, unknown[]> }>
-    }
-  ).resolver
+  const name = wrapper.get('#name')
+  await name.setValue('Existing Orbit')
+  await wrapper.get('form').trigger('submit')
+  await vi.runAllTimersAsync()
+  expect(name.attributes('aria-invalid')).toBe('false')
   reactive(stores.orbits).orbitsList = [{ id: 'o1', name: 'Existing Orbit' }]
-  await flushPromises()
-  const resolver = (
-    wrapper.vm as unknown as {
-      resolver: (args: object) => Promise<{ errors: Record<string, unknown[]> }>
-    }
-  ).resolver
-  const result = await resolver({
-    values: { name: 'Existing Orbit', members: [], bucket_secret_id: 'bucket' },
-  })
-  expect(result.errors.name).toEqual([
-    expect.objectContaining({ message: 'An Orbit with this name already exists' }),
-  ])
-  const valid = await resolverBeforeLoad({
-    values: { name: 'Another Orbit', members: [], bucket_secret_id: 'bucket' },
-  })
-  expect(valid.errors).toEqual({})
+  await wrapper.get('form').trigger('submit')
+  await vi.runAllTimersAsync()
+  expect(name.attributes('aria-invalid')).toBe('true')
+  expect(wrapper.text()).toContain('An Orbit with this name already exists')
   wrapper.unmount()
 })

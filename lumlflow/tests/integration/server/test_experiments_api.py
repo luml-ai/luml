@@ -94,3 +94,31 @@ class TestMetricKeyWithSlash:
         assert response.status_code == 200
         data = response.json()
         assert data["key"] == "accuracy"
+
+
+def test_compare_evals_by_first_model_score(
+    tracker: ExperimentTracker, client: TestClient
+) -> None:
+    from lumlflow.api.experiments_evals import experiments_handler
+
+    experiments_handler.tracker = tracker
+    models: list[str] = []
+    for model, values in [("first", [1, 2]), ("other", [9, 0])]:
+        models.append(tracker.start_experiment(name=model))
+        for key, value in zip(["a", "b"], values, strict=True):
+            tracker.log_eval_sample(
+                eval_id=key, dataset_id="ds", inputs={}, scores={"accuracy": value}
+            )
+    response = client.get(
+        "/api/experiments/evals/compare",
+        params={
+            "experiment_ids": models,
+            "dataset_id": "ds",
+            "score": "accuracy",
+            "order": "desc",
+            "limit": 1,
+        },
+    )
+    assert response.status_code == 200
+    assert [row["id"] for row in response.json()["items"]] == ["b", "b"]
+    assert response.json()["cursor"] == "b"

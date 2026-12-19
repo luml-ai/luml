@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SecretsEditor from './SecretsEditor.vue'
-import PrimeVue from 'primevue/config'
+import { LuiTagsInput } from '@luml/lui'
 import type { OrbitSecret } from '@/lib/api/orbit-secrets/interfaces'
 import { SECRET_MASK } from './secretMask'
 
@@ -33,8 +33,8 @@ vi.mock('@/stores/orbits', () => ({
   }),
 }))
 
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: mocks.toastAdd }),
   useConfirm: () => ({ require: (options: { accept: () => void }) => options.accept() }),
 }))
@@ -50,34 +50,27 @@ const secret: OrbitSecret = {
 
 function mountEditor(
   props: { visible?: boolean; secret?: OrbitSecret | null; deleteAvailable?: boolean } = {},
-  realForm = false,
 ) {
   return mount(SecretsEditor, {
     props: { visible: true, secret, deleteAvailable: true, ...props },
     global: {
-      plugins: [PrimeVue],
       stubs: {
         UiDialogRight: {
           props: ['footerActions'],
           template:
             '<div><slot /><button v-if="footerActions.leftButton" data-testid="delete" @click="footerActions.leftButton.props.onClick()" /><button data-testid="save" :disabled="footerActions.rightButton.props.disabled" /></div>',
         },
-        Form: realForm ? false : { name: 'Form', template: '<form><slot /></form>' },
-        InputText: realForm
-          ? false
-          : { name: 'InputText', props: ['modelValue'], template: '<input />' },
-        Password: realForm
-          ? false
-          : { name: 'Password', props: ['modelValue'], template: '<input />' },
-        AutoComplete: realForm
-          ? false
-          : { name: 'AutoComplete', props: ['modelValue'], template: '<input />' },
       },
     },
   })
 }
 
+afterEach(() => {
+  vi.useRealTimers()
+})
+
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   vi.resetAllMocks()
   mocks.orbit = { id: 'orbit-1', organization_id: 'org-1' }
   mocks.getSecretById.mockResolvedValue({ ...secret, value: 'test-value-a' })
@@ -140,23 +133,22 @@ function pendingDetails() {
 }
 
 function expectEmptyForm(wrapper: ReturnType<typeof mountEditor>) {
-  expect(wrapper.getComponent({ name: 'InputText' }).props('modelValue')).toBe('')
-  expect(wrapper.getComponent({ name: 'Password' }).props('modelValue')).toBe('')
-  expect(wrapper.getComponent({ name: 'AutoComplete' }).props('modelValue')).toEqual([])
+  expect(wrapper.get<HTMLInputElement>('#name').element.value).toBe('')
+  expect(wrapper.get<HTMLInputElement>('#value').element.value).toBe('')
+  expect(wrapper.getComponent(LuiTagsInput).props('modelValue')).toEqual([])
   expect(wrapper.get('[data-testid="save"]').attributes('disabled')).toBeDefined()
 }
 
-async function submit(wrapper: ReturnType<typeof mountEditor>, valid = true) {
-  wrapper.getComponent({ name: 'Form' }).vm.$emit('submit', { valid })
-  await flushPromises()
+async function submit(wrapper: ReturnType<typeof mountEditor>): Promise<void> {
+  await wrapper.get('form').trigger('submit')
+  await vi.runAllTimersAsync()
 }
 
 describe('SecretsEditor detail loading', () => {
   it('saves loaded details through the real form without requiring a field edit', async () => {
-    const wrapper = mountEditor({}, true)
+    const wrapper = mountEditor()
     await flushPromises()
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
+    await submit(wrapper)
     expect(mocks.updateSecret).toHaveBeenCalledExactlyOnceWith('org-1', 'orbit-1', {
       id: secret.id,
       name: secret.name,
@@ -168,8 +160,7 @@ describe('SecretsEditor detail loading', () => {
     mocks.getSecretById.mockResolvedValue({ ...otherSecret, value: 'test-value-b' })
     await wrapper.setProps({ visible: true, secret: otherSecret })
     await flushPromises()
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
+    await submit(wrapper)
     expect(mocks.updateSecret).toHaveBeenCalledTimes(2)
     expect(mocks.updateSecret).toHaveBeenLastCalledWith('org-1', 'orbit-1', {
       id: otherSecret.id,
@@ -193,8 +184,11 @@ describe('SecretsEditor detail loading', () => {
     details.resolve({ ...secret, value: 'test-value-a', tags: ['tag-a'] })
     await flushPromises()
     expect(wrapper.get('[data-testid="save"]').attributes('disabled')).toBeUndefined()
-    await submit(wrapper, false)
+    await wrapper.get('#name').setValue('x'.repeat(256))
+    await submit(wrapper)
+    expect(wrapper.get('#name').attributes('aria-invalid')).toBe('true')
     expect(mocks.updateSecret).not.toHaveBeenCalled()
+    await wrapper.get('#name').setValue(secret.name)
     await submit(wrapper)
     expect(mocks.updateSecret).toHaveBeenCalledExactlyOnceWith('org-1', 'orbit-1', {
       id: secret.id,
@@ -353,6 +347,26 @@ describe('SecretsEditor key field', () => {
     await flushPromises()
 
     expect(wrapper.get('#value').attributes('placeholder')).toBe(SECRET_MASK)
+    await submit(wrapper)
+    expect(mocks.updateSecret).toHaveBeenCalledWith('org-1', 'orbit-1', {
+      id: secret.id,
+      name: secret.name,
+      tags: [],
+    })
+  })
+
+  it('masks the key again when switching to another secret', async () => {
+    mocks.getSecretById.mockResolvedValueOnce({ ...secret, value: 'test-value-a' })
+    const wrapper = mountEditor()
+    await flushPromises()
+    expect(wrapper.get('#value').attributes('type')).toBe('password')
+    await wrapper.get('button[aria-label="Show password"]').trigger('click')
+    expect(wrapper.get('#value').attributes('type')).toBe('text')
+    mocks.getSecretById.mockResolvedValueOnce({ ...otherSecret, value: 'test-value-b' })
+    await wrapper.setProps({ secret: otherSecret })
+    await flushPromises()
+    expect(wrapper.get('#value').attributes('type')).toBe('password')
+    expect(wrapper.get<HTMLInputElement>('#value').element.value).toBe('test-value-b')
   })
 })
 

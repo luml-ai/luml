@@ -1,7 +1,5 @@
-import { Form, type FormInstance } from '@primevue/forms'
+import { LuiSelect } from '@luml/lui'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { InputText } from 'primevue'
-import PrimeVue from 'primevue/config'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ArtifactTypeEnum } from '@/lib/api/artifacts/interfaces'
 import type { TrackEntry } from '@/lib/api/orbit-tracks/interfaces'
@@ -9,7 +7,9 @@ import LinkArtifactToTrack from './LinkArtifactToTrack.vue'
 import StageWarning from './StageWarning.vue'
 
 enableAutoUnmount(afterEach)
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 const mocks = vi.hoisted(() => ({
   addEntry: vi.fn(),
@@ -38,7 +38,7 @@ vi.mock('@/stores/artifact-links/artifact-links', () => ({
   useArtifactLinksStore: () => mocks,
 }))
 
-vi.mock('primevue', async (importOriginal) => ({
+vi.mock('@luml/lui', async (importOriginal) => ({
   ...((await importOriginal()) as Record<string, unknown>),
   useToast: () => ({ add: mocks.toastAdd }),
 }))
@@ -62,13 +62,13 @@ function mountLinkDialog() {
   return mount(LinkArtifactToTrack, {
     props: { artifactId: 'artifact-1', artifactType: ArtifactTypeEnum.model, existingTracks: [] },
     global: {
-      plugins: [[PrimeVue, { unstyled: true }]],
       directives: { tooltip: {} },
       stubs: {
-        Dialog: { template: '<div><slot /><slot name="footer" /></div>' },
+        LuiDialog: { template: '<div><slot /><slot name="footer" /></div>' },
         TracksSelect: {
-          components: { InputText },
-          template: '<InputText name="track_id" />',
+          props: ['modelValue'],
+          template:
+            '<input name="track_id" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
         },
       },
     },
@@ -77,21 +77,18 @@ function mountLinkDialog() {
 
 async function selectTrackAndStage(wrapper: ReturnType<typeof mountLinkDialog>, stageId?: string) {
   await wrapper.get('input[name="track_id"]').setValue('track-1')
+  await vi.runAllTimersAsync()
   await flushPromises()
   if (stageId) {
-    const form = wrapper.getComponent(Form).vm as unknown as FormInstance
-    form.setFieldValue('stage_id', stageId)
+    wrapper.getComponent(LuiSelect).vm.$emit('update:modelValue', stageId)
+    await vi.runAllTimersAsync()
     await flushPromises()
   }
 }
 
 describe('LinkArtifactToTrack occupied stages', () => {
   beforeEach(() => {
-    vi.stubGlobal('matchMedia', () => ({
-      matches: false,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    }))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     mocks.addEntry.mockReset().mockResolvedValue(undefined)
     mocks.getEntryByStage.mockReset().mockRejectedValue(new Error('Stage is empty'))
   })
@@ -115,13 +112,14 @@ describe('LinkArtifactToTrack occupied stages', () => {
     mocks.getEntryByStage.mockResolvedValueOnce(occupiedEntry)
     const wrapper = mountLinkDialog()
     await selectTrackAndStage(wrapper, 'production')
-    const form = wrapper.getComponent(Form).vm as unknown as FormInstance
-    form.setFieldValue('stage_id', 'staging')
+    wrapper.getComponent(LuiSelect).vm.$emit('update:modelValue', 'staging')
+    await vi.runAllTimersAsync()
     await flushPromises()
 
     expect(wrapper.findComponent(StageWarning).exists()).toBe(false)
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
     await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
     await flushPromises()
 
     expect(mocks.addEntry).toHaveBeenCalledExactlyOnceWith('track-1', {
@@ -135,13 +133,15 @@ describe('LinkArtifactToTrack occupied stages', () => {
     mocks.getEntryByStage.mockResolvedValue(occupiedEntry)
     const wrapper = mountLinkDialog()
     await selectTrackAndStage(wrapper, 'production')
-    const form = wrapper.getComponent(Form).vm as unknown as FormInstance
-    form.setFieldValue('stage_id', undefined)
+    await wrapper.get('button[aria-label="Clear selection"]').trigger('click')
+    await vi.runAllTimersAsync()
     await flushPromises()
 
+    expect(wrapper.getComponent(LuiSelect).props('modelValue')).toBeUndefined()
     expect(wrapper.findComponent(StageWarning).exists()).toBe(false)
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
     await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
     await flushPromises()
 
     expect(mocks.addEntry).toHaveBeenCalledExactlyOnceWith('track-1', {
@@ -149,9 +149,26 @@ describe('LinkArtifactToTrack occupied stages', () => {
     })
   })
 
+  it('leaves the stage unset initially and when switching tracks', async () => {
+    const wrapper = mountLinkDialog()
+    const stage = wrapper.getComponent(LuiSelect)
+    expect(stage.props('modelValue')).toBeUndefined()
+    await selectTrackAndStage(wrapper, 'production')
+    await wrapper.get('input[name="track_id"]').setValue('track-2')
+    await vi.runAllTimersAsync()
+    await flushPromises()
+
+    expect(stage.props('modelValue')).toBeUndefined()
+    await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
+    await flushPromises()
+    expect(mocks.addEntry).toHaveBeenCalledExactlyOnceWith('track-2', { artifact_id: 'artifact-1' })
+  })
+
   it('keeps an invalid form disabled', async () => {
     const wrapper = mountLinkDialog()
     await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
     await flushPromises()
 
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
@@ -163,10 +180,10 @@ describe('LinkArtifactToTrack occupied stages', () => {
     const wrapper = mountLinkDialog()
     await selectTrackAndStage(wrapper, 'production')
     await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
     await flushPromises()
 
-    const form = wrapper.getComponent(Form).vm as unknown as FormInstance
-    expect(form.getFieldState('stage_id')?.value).toBe('production')
+    expect(wrapper.getComponent(LuiSelect).props('modelValue')).toBe('production')
     expect(wrapper.emitted('tracks-changed')).toBeUndefined()
     expect(mocks.toastAdd).toHaveBeenCalledWith(
       expect.objectContaining({ severity: 'error', detail: 'Link failed' }),
@@ -201,14 +218,16 @@ describe('LinkArtifactToTrack occupied stages', () => {
       })
       const wrapper = mountLinkDialog()
       await selectTrackAndStage(wrapper, 'production')
-      const form = wrapper.getComponent(Form).vm as unknown as FormInstance
-      form.setFieldValue('stage_id', 'staging')
+      wrapper.getComponent(LuiSelect).vm.$emit('update:modelValue', 'staging')
+      await vi.runAllTimersAsync()
       await flushPromises()
       if (settle === 'resolve') resolveOld(occupiedEntry)
       else rejectOld(new Error('No entry'))
+      await vi.runAllTimersAsync()
       await flushPromises()
       expect(wrapper.getComponent(StageWarning).props('artifact').id).toBe('latest')
-      form.setFieldValue('stage_id', undefined)
+      wrapper.getComponent(LuiSelect).vm.$emit('update:modelValue', undefined)
+      await vi.runAllTimersAsync()
       await flushPromises()
       expect(wrapper.findComponent(StageWarning).exists()).toBe(false)
     },

@@ -12,7 +12,7 @@ const harness = vi.hoisted(() => ({
   disconnect: vi.fn(),
 }))
 
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
+vi.mock('@luml/lui', () => ({ useToast: () => ({ add: vi.fn() }) }))
 vi.mock('@/lib/api', () => ({
   api: {
     dataAgent: {

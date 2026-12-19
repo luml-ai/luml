@@ -5,11 +5,10 @@ import { defineComponent, h } from 'vue'
 
 import type { CellSummary } from '@/api/slices/workspace/workspace.interface'
 
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: vi.fn() }),
 }))
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
 
 import NotebookBaseView from '@/components/notebooks/NotebookBaseView.vue'
 import { useFlowStore } from '@/store/flow'

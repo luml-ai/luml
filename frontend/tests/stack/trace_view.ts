@@ -49,7 +49,7 @@ export function durationText(ns: number): string {
   return ns < 1e9 ? `${Math.round(ns / 1e6)}ms` : `${(ns / 1e9).toFixed(2)}s`
 }
 
-/** The line under a large value's preview (largeValue.ts), for an ASCII value. */
+/** The line under a large value's preview, for an ASCII value. */
 export function previewLine(chars: number): string {
   const mib = 1024 * 1024
   const size = chars >= mib ? `${(chars / mib).toFixed(1)} MB` : `${(chars / 1024).toFixed(1)} KB`
@@ -57,7 +57,7 @@ export function previewLine(chars: number): string {
 }
 
 export function traceRows(page: Page): Locator {
-  return page.locator('.traces-table tbody tr')
+  return page.locator('.traces-table tbody tr.data')
 }
 
 export async function rowCells(row: Locator): Promise<string[]> {
@@ -92,7 +92,7 @@ export async function expectTracesSortedAndPaged(page: Page, data: TraceData) {
   // shortest first a regular trace sits at its index, and longest first after the big one.
   const regular = Object.entries(data.traces).sort(([, a], [, b]) => a.index - b.index)
   const longestFirstPosition = (index: number) => data.trace_count - 1 - index
-  const duration = page.getByRole('columnheader', { name: 'execution time' })
+  const duration = page.getByRole('columnheader', { name: 'execution time' }).getByRole('button')
   await duration.click()
   for (const [id, expected] of regular.slice(0, 3)) {
     await expectTraceRow(traceRows(page).nth(expected.index), id, expected, expected.eval_id)
@@ -112,7 +112,7 @@ export async function expectTracesSortedAndPaged(page: Page, data: TraceData) {
   const row = traceRows(page).filter({
     has: page.getByRole('button', { name: paged, exact: true }),
   })
-  const scroller = page.locator('.traces-table .p-virtualscroller')
+  const scroller = page.locator('.traces-table .viewport')
   // Scrolled to the trace's place: while the list is shorter the browser stops at its end,
   // which asks for the next page. Scrolling to the end each time could pass the trace's rows
   // before they are drawn, as the pages after it come in between two checks. The row height is
@@ -123,7 +123,7 @@ export async function expectTracesSortedAndPaged(page: Page, data: TraceData) {
       async () => {
         await scroller.evaluate((element, position) => {
           const header = element.querySelector('thead')?.offsetHeight ?? 0
-          const rowHeight = element.querySelector('tbody tr')!.getBoundingClientRect().height
+          const rowHeight = element.querySelector('tbody tr.data')!.getBoundingClientRect().height
           element.scrollTo(0, header + position * rowHeight - element.clientHeight / 2)
         }, position)
         return row.count()
@@ -131,15 +131,14 @@ export async function expectTracesSortedAndPaged(page: Page, data: TraceData) {
       { message: `${paged} on the second page`, timeout: 30_000 },
     )
     .toBe(1)
-  // PrimeVue numbers the rows of a virtual scroller by their place in the whole list.
-  await expect(row).toHaveAttribute('data-p-index', String(position))
+  await expect(row).toHaveAttribute('data-index', String(position))
   const expected = data.traces[paged]!
   await expectTraceRow(row, paged, expected, expected.eval_id)
 }
 
 /** Sorted longest first, so the big trace is the first row without a search (which reads). */
 export async function sortLongestFirst(page: Page, data: TraceData) {
-  const duration = page.getByRole('columnheader', { name: 'execution time' })
+  const duration = page.getByRole('columnheader', { name: 'execution time' }).getByRole('button')
   const firstId = traceRows(page).first().locator('td').first()
   await duration.click()
   await expect(firstId).toHaveText('trace-0000')
@@ -180,7 +179,7 @@ export async function expectNextPageAfterHeldReload(
   data: TraceData,
   reload: HeldReload,
 ) {
-  const duration = page.getByRole('columnheader', { name: 'execution time' })
+  const duration = page.getByRole('columnheader', { name: 'execution time' }).getByRole('button')
   const firstId = traceRows(page).first().locator('td').first()
   await duration.click()
   await expect(firstId).toHaveText('trace-0000')
@@ -189,13 +188,13 @@ export async function expectNextPageAfterHeldReload(
   await expect.poll(reload.isHeld, { message: 'the reload read is held' }).toBe(true)
   await expect(firstId).toHaveText(data.big.trace_id)
   const lastOfPage = TRACES_PAGE_SIZE - 1
-  await expect(traceRows(page).last()).toHaveAttribute('data-p-index', String(lastOfPage))
-  await scrollToEndOnce(page.locator('.traces-table .p-virtualscroller'))
+  await scrollToEndOnce(page.locator('.traces-table .viewport'))
+  await expect(traceRows(page).last()).toHaveAttribute('data-index', String(lastOfPage))
   await reload.release()
   // Longest first: the big trace, then the regular ones from the last index down.
   const firstOfNextPage = TRACES_PAGE_SIZE
   const index = data.trace_count - 1 - firstOfNextPage
-  const next = page.locator(`.traces-table tbody tr[data-p-index="${firstOfNextPage}"]`)
+  const next = page.locator(`.traces-table tbody tr[data-index="${firstOfNextPage}"]`)
   await expect(next.locator('td').first(), 'the second page, with no more scrolling').toHaveText(
     `trace-${String(index).padStart(4, '0')}`,
   )
@@ -238,7 +237,8 @@ export function spanRow(dialog: Locator, name: string): Locator {
 /** One attribute of the selected span, by its key. */
 export function spanAttribute(dialog: Locator, key: string): Locator {
   return dialog
-    .locator('.body .item')
+    .getByRole('tabpanel', { name: 'Attributes' })
+    .locator('.lui-value-view')
     .filter({ has: dialog.page().getByRole('heading', { name: key, exact: true }) })
 }
 
@@ -249,8 +249,7 @@ export async function expectLargeValue(item: Locator, chars: number, start?: str
   })
   await expect(item.getByRole('button', { name: 'Show all' })).toBeVisible()
   await expect(item.getByRole('button', { name: 'Download' })).toBeVisible()
-  if (start)
-    await expect(item.locator('.content > div').first()).toHaveText(new RegExp(`^${start} `))
+  if (start) await expect(item.locator('.preview')).toHaveText(new RegExp(`^${start} `))
 }
 
 /** The span tree shows the trace's first rows and keeps only the rows in view in the DOM. */
@@ -292,7 +291,7 @@ export async function expectAverageScores(page: Page, averages: Record<string, n
 }
 
 export function evalRows(page: Page): Locator {
-  return page.locator('.evals-table tbody tr')
+  return page.locator('.evals-table tbody tr.data')
 }
 
 /** Narrows the evals table to one eval by its search box; resolves to its rows. */
@@ -312,10 +311,10 @@ export function scoreTexts(scores: Record<string, unknown>): string[] {
 export async function traceFilterFields(page: Page): Promise<string[]> {
   const toolbar = page.locator('.toolbar').filter({ has: page.getByPlaceholder('Search traces') })
   await toolbar.getByRole('button', { name: 'Filters' }).click()
-  const popover = page.locator('.table-filter-popover')
+  const popover = page.getByRole('dialog', { name: 'Filters' })
   await popover.getByRole('button', { name: 'Add filter' }).click()
-  await popover.getByRole('combobox', { name: 'Choose field' }).last().click()
-  const options = popover.getByRole('option')
+  await popover.getByRole('combobox', { name: 'Field' }).last().click()
+  const options = page.getByRole('option')
   await expect(options.first()).toBeVisible()
   const fields = await options.allInnerTexts()
   await page.keyboard.press('Escape')

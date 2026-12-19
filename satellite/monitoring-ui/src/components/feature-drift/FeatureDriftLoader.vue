@@ -1,40 +1,40 @@
 <template>
   <div class="loader">
-    <Card class="card">
+    <MPanel class="card">
       <template #content>
         <template v-for="index in ALERTS_COUNT" :key="index">
-          <Divider v-if="index > 1" :dt="{ horizontal: { margin: '8px 0' } }" />
+          <hr v-if="index > 1" class="divider" />
           <div class="alert">
             <div class="alert-title">
-              <Skeleton shape="circle" size="14px" />
-              <Skeleton width="140px" height="14px" />
+              <LuiSkeleton shape="circle" size="14px" />
+              <LuiSkeleton width="140px" height="14px" />
             </div>
-            <Skeleton width="220px" height="12px" />
+            <LuiSkeleton width="220px" height="12px" />
           </div>
         </template>
       </template>
-    </Card>
+    </MPanel>
     <div class="panel">
       <div class="ranking">
-        <Skeleton width="140px" height="14px" />
+        <LuiSkeleton width="140px" height="14px" />
         <div class="list">
           <div v-for="index in FEATURES_COUNT" :key="index" class="row">
-            <Skeleton width="72px" height="22px" />
-            <Skeleton width="100px" height="18px" />
+            <LuiSkeleton width="72px" height="22px" />
+            <LuiSkeleton width="100px" height="18px" />
           </div>
         </div>
       </div>
       <div class="details">
         <div class="details-header">
-          <Skeleton width="72px" height="22px" />
+          <LuiSkeleton width="72px" height="22px" />
           <div class="details-actions">
-            <Skeleton width="100px" height="18px" />
-            <Skeleton width="150px" height="38px" />
+            <LuiSkeleton width="100px" height="18px" />
+            <LuiSkeleton width="150px" height="38px" />
           </div>
         </div>
         <div v-for="index in CHARTS_COUNT" :key="index" class="chart">
-          <Skeleton width="200px" height="14px" />
-          <Skeleton class="chart-skeleton" height="auto" />
+          <LuiSkeleton width="200px" height="14px" />
+          <LuiSkeleton class="chart-skeleton" height="auto" />
         </div>
       </div>
     </div>
@@ -42,7 +42,8 @@
 </template>
 
 <script setup lang="ts">
-import { Card, Divider, Skeleton } from 'primevue'
+import MPanel from '@/components/MPanel.vue'
+import { LuiSkeleton } from '@luml/lui'
 import { DRIFT_CHART_ASPECT_RATIO } from '@/constants/drift'
 
 const ALERTS_COUNT = 2
@@ -55,10 +56,6 @@ const CHARTS_COUNT = 2
   display: flex;
   flex-direction: column;
   gap: 20px;
-}
-
-.card {
-  border: 1px solid var(--p-content-border-color);
 }
 
 .alert {

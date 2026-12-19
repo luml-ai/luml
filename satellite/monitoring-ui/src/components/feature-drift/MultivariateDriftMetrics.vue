@@ -3,7 +3,7 @@
     <h3 class="title">How drift is measured</h3>
     <div class="list">
       <template v-for="(metric, index) in metrics" :key="metric.label">
-        <Divider v-if="index > 0" :dt="{ horizontal: { margin: '8px 0' } }" />
+        <hr v-if="index > 0" class="divider" />
         <div class="metric">
           <span class="value">{{ metric.value }}</span>
           <span class="label">{{ metric.label }}</span>
@@ -14,7 +14,6 @@
 </template>
 
 <script setup lang="ts">
-import Divider from 'primevue/divider'
 import type { MultivariateMetric } from '@/types/drift'
 
 interface Props {

@@ -1,18 +1,53 @@
-.p-tablist {
-  background-color: transparent !important;
+[data-theme] body {
+  --p-tabs-tablist-background: transparent;
+  --p-tabs-tab-border-width: 0px;
+  --p-tabs-tab-active-background: linear-gradient(
+    to top,
+    var(--p-tabs-active-bar-background) var(--p-tabs-active-bar-height),
+    transparent var(--p-tabs-active-bar-height)
+  );
+  --p-togglebutton-figma-padding-x: 4px;
+  --p-togglebutton-figma-padding-y: 4px;
+  --p-togglebutton-figma-content-padding-x: 12px;
+  --p-togglebutton-figma-content-padding-y: 4px;
 }
 
-.p-tablist-tab-list {
-  border-top: none !important;
-  border-left: none !important;
-  border-right: none !important;
+.lui-mask {
+  --p-mask-background: transparent;
 }
 
-.p-tab {
-  border: none !important;
+[role='dialog'].monitoring-dialog {
+  width: calc(100vw - 30px);
+  height: calc(100vh - 30px);
+  max-width: none;
+  max-height: none;
+  --p-dialog-title-font-weight: 400;
+  --p-dialog-title-font-size: 16px;
 }
 
-.p-popover::before,
-.p-popover::after {
-  display: none;
+.monitoring-dialog-content {
+  padding: 0 20px 20px;
+}
+
+.filter-popover {
+  --p-popover-content-padding: 24px;
+}
+
+.lui-message:not(.simple) {
+  padding: 8px 12px;
+  border: none;
+  outline: var(--p-message-border-width) solid var(--message-border);
+}
+
+.divider {
+  border: none;
+  height: 0;
+  margin: 8px 0;
+  overflow: visible;
+}
+
+.divider::before {
+  content: '';
+  display: block;
+  border-top: 1px solid var(--p-divider-border-color);
 }

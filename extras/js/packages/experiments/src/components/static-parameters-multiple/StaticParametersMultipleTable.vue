@@ -1,80 +1,34 @@
 <template>
-  <DataTable
-    :value="data"
-    size="small"
-    scrollable
-    :scrollHeight="scrollHeight"
-    :tableStyle="sortedColumns.length < MIN_COLUMNS_FOR_FIXED_LAYOUT ? 'table-layout: fixed;' : ''"
+  <LuiTable
+    name="Compare parameters"
+    :rows="data"
+    :columns="columns"
+    :style="{ maxHeight: scrollHeight }"
   >
-    <Column
-      v-for="column in sortedColumns"
-      :key="column.id"
-      :field="column.id"
-      :header="column.header"
-      :pt="{ bodyCell: 'cell' }"
-    >
-      <template #body="slotProps">
-        <div
-          class="cell-content"
-          :style="sortedColumns.length < MIN_COLUMNS_FOR_FIXED_LAYOUT ? '' : 'width: 180px;'"
-        >
-          <span v-tooltip.top="getParameterText(slotProps.data[column.id])">
-            {{ getParameterText(slotProps.data[column.id]) }}
-          </span>
-        </div>
-      </template>
-    </Column>
-  </DataTable>
+    <template #cell="{ text }">
+      <span v-tooltip.top="text">{{ text }}</span>
+    </template>
+  </LuiTable>
 </template>
 
 <script setup lang="ts">
 import type { ModelsInfo } from '../../interfaces/interfaces'
-import { DataTable, Column } from 'primevue'
+import { LuiTable, vTooltip, type TableColumn, type TableRow } from '@luml/lui'
 import { computed } from 'vue'
 
-const MIN_COLUMNS_FOR_FIXED_LAYOUT = 4
-
-type Props = {
-  data: Record<string, any>[]
+const props = defineProps<{
+  data: TableRow[]
   scrollHeight: string
   modelsInfo: ModelsInfo
-}
+}>()
 
-const props = defineProps<Props>()
-
-const columns = computed(() => {
-  if (!props.data[0]) return []
-  const columns = Object.keys(props.data[0])
-  return columns.map((column) => ({ id: column, header: getColumnHeader(column) }))
+const columns = computed<TableColumn[]>(() => {
+  const keys = Object.keys(props.modelsInfo)
+  return ['Parameters', ...keys].map((key) => ({
+    key,
+    label: key === 'Parameters' ? key : (props.modelsInfo[key]?.name ?? '-'),
+    text: true,
+    format: (value) => (Array.isArray(value) ? value.join(', ') : String(value ?? '')),
+  }))
 })
-
-const sortedColumns = computed(() => {
-  return [...columns.value].sort((a) => {
-    if (a.id === 'Parameters') return -1
-    return 1
-  })
-})
-
-const getParameterText = computed(() => (parameter: any) => {
-  const string =
-    typeof parameter === 'object' && parameter.length ? parameter.join(', ') : parameter
-  return string
-})
-
-function getColumnHeader(column: string) {
-  if (column === 'Parameters') return 'Parameters'
-  return props.modelsInfo[column]?.name || '-'
-}
 </script>
-
-<style scoped>
-:deep(.cell) {
-  background-color: var(--p-card-background);
-}
-
-.cell-content {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-</style>

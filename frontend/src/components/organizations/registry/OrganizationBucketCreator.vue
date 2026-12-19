@@ -1,16 +1,16 @@
 <template>
   <div>
-    <Button @click="visible = true">
+    <LuiButton @click="visible = true">
       <Plus :size="14" />
       <span>New bucket</span>
-    </Button>
+    </LuiButton>
     <OrganizationBucketDialog v-model:visible="visible" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref } from 'vue'
-import { Button } from 'primevue'
+import { LuiButton } from '@luml/lui'
 import { Plus } from '@lucide/vue'
 import OrganizationBucketDialog from './OrganizationBucketDialog.vue'
 

@@ -3,9 +3,11 @@
     <div class="app-header">
       <h1 class="app-title">Luml Attachments Demo</h1>
       <input type="file" @change="handleFileChange" />
-      <Button label="Toggle Theme" @click="toggleTheme" />
+      <LuiButton label="Toggle Theme" @click="toggleTheme" />
     </div>
     <ModelAttachments v-if="provider" :provider="provider" class="attachments" />
+    <LuiToast />
+    <LuiConfirmDialog />
   </div>
 </template>
 
@@ -14,7 +16,7 @@ import type { ModelAttachmentsProvider } from '@/interfaces/interfaces'
 import { ref } from 'vue'
 import { FnnxService } from './lib/fnnx/FnnxService'
 import { FileProvider } from './models/FileProvider'
-import { Button } from 'primevue'
+import { LuiButton, LuiConfirmDialog, LuiToast } from '@luml/lui'
 import ModelAttachments from '@/ModelAttachments.vue'
 
 const provider = ref<ModelAttachmentsProvider | null>(null)
