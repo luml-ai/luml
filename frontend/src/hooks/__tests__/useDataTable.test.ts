@@ -90,6 +90,47 @@ describe('useDataTable state isolation', () => {
     expect(second.getGroup.value).toEqual(['second_column'])
   })
 
+  it('keeps hidden group values aligned with filtered training rows', async () => {
+    const table = mountTable()
+    const csv = 'id,site,x,unused,y\n1,a,2,4,0\n2,b,3,5,1'
+    await table.onSelectFile({ name: 'data.csv', size: csv.length, text: async () => csv } as File)
+    await vi.waitFor(() => expect(table.getTarget.value).toBe('y'))
+    table.changeGroup('id')
+    table.changeGroup('site')
+    table.setTarget('id')
+    table.changeGroup('y')
+    expect(table.getTarget.value).toBe('y')
+    expect(table.getGroup.value).toEqual(['id', 'site'])
+    table.setSelectedColumns(['site', 'x', 'y'])
+    table.setFilters([{ id: 1, column: 'x', filterType: FilterType.GreaterThan, parameter: '2' }])
+
+    expect(table.viewValues.value).toEqual([{ site: 'b', x: 3, y: 1 }])
+    expect(table.getDataForTraining()).toEqual({ id: [2], site: ['b'], x: [3], y: [1] })
+  })
+
+  it('keeps adjacent large integer groups distinct after filtering and hiding columns', async () => {
+    const table = mountTable()
+    const csv = [
+      'site,x,unused,y',
+      '9007199254740992,1,a,2',
+      '"9007199254740993",2,b,4',
+      '9007199254740992,3,c,6',
+      '-9007199254740993,4,d,8',
+      '9007199254740991,5,e,10',
+    ].join('\n')
+    await table.onSelectFile({ name: 'ids.csv', size: csv.length, text: async () => csv } as File)
+    await vi.waitFor(() => expect(table.getTarget.value).toBe('y'))
+    table.changeGroup('site')
+    table.setSelectedColumns(['x', 'y'])
+    table.setFilters([{ id: 1, column: 'x', filterType: FilterType.GreaterThan, parameter: '1' }])
+
+    expect(table.getDataForTraining()).toEqual({
+      site: ['9007199254740993', '9007199254740992', '-9007199254740993', 9007199254740991],
+      x: [2, 3, 4, 5],
+      y: [4, 6, 8, 10],
+    })
+  })
+
   it('keeps mutable defaults separate on creation and after a reset', () => {
     const first = mountTable()
     const second = mountTable()

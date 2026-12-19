@@ -62,6 +62,20 @@ const route = {
   payload: { route: '/prompt_optimization/predict', data: {} },
 }
 
+it('forwards training options from legacy tabular requests', async () => {
+  const { self, invoke } = startWorker()
+  const payload = {
+    task: 'tabular_regression',
+    data: { x: [1], site: ['a'], y: [2] },
+    target: 'y',
+    groups: ['site'],
+    preset: 'best',
+    time_limit: 30,
+  }
+  await self.onmessage({ data: { id: 1, message: 'tabular_train', payload } })
+  expect(invoke).toHaveBeenCalledWith('/tabular/train', payload)
+})
+
 describe('Pyodide worker initialization failures', () => {
   it.each(['script', 'runtime'])(
     'replies to every caller when the CDN %s fails',

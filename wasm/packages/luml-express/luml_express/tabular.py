@@ -1,16 +1,24 @@
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Self
 
 import numpy as np
+import numpy.typing as npt
 import onnx
 import pandas as pd
-from falcon import AutoML, Predictor
+from falcon import Predictor
 from falcon.addons.sklearn.preprocessing.missing_values import MISSING_STRING_TOKENS
 from falcon.constants import DEFAULT_PRODUCER_NAME
-from falcon.presets import get_run_config
-from falcon.tabular.splitting import resolve_evaluation_strategy
+from falcon.predictor import _TrainingData
+from falcon.tabular.ingestion import ingest_data_with_row_selection
+from falcon.tabular.pipelines import SimpleTabularPipeline
+from falcon.tabular.splitting import (
+    holdout_indices,
+    resolve_evaluation_strategy,
+    resolve_groups,
+)
+from falcon.tabular.training import CandidateLearner
 from falcon.types import ColumnTypes, DatasetSchema
 from fnnx.extras.builder import OnnxBuilder
 from fnnx.extras.pydantic_models.manifest import NDJSON
@@ -98,6 +106,87 @@ def _encode_numeric_categories(
         graph.node.insert(0, encoder)
 
 
+class _RegressionLearner(CandidateLearner):
+    def fit(
+        self,
+        X: npt.NDArray[np.float32],
+        y: npt.NDArray[np.object_],
+        schema: DatasetSchema,
+        *,
+        groups: npt.ArrayLike | None = None,
+    ) -> None:
+        # Falcon chooses the inner strategy on the remaining rows after holdout.
+        # Unshuffled GroupKFold breaks equal-size ties differently on WASM.
+        needs_splits = self.config.eval_strategy == "cv" or self.config.ensemble_enabled
+        if (
+            groups is not None
+            and needs_splits
+            and resolve_evaluation_strategy(len(X)) == "cv"
+        ):
+            n_groups = len(np.unique(groups))
+            if n_groups < 2:
+                raise ValueError(
+                    "At least two distinct groups are required to split the data"
+                )
+            splitter = GroupKFold(
+                n_splits=min(self.config.oof_folds, n_groups),
+                shuffle=True,
+                random_state=self.config.random_state,
+            )
+            self.evaluation_splits = tuple(splitter.split(X, y, groups))
+
+        # Ridge fits in the input dtype. Float32 reductions differ across BLAS
+        # implementations even when the folds and encoded values are identical.
+        features = X.astype(np.float64) if self.config.ensemble_enabled else X
+        super().fit(features, y, schema, groups=groups)
+
+
+def _fit_regression(
+    predictor: Predictor,
+    data: pd.DataFrame,
+    target: str,
+    group_by: npt.NDArray[np.intp] | None,
+) -> None:
+    # Predictor.fit fixes the learner class, so use Falcon's pipeline directly.
+    config = predictor.config
+    X, y, schema, rows, count = ingest_data_with_row_selection(
+        data, predictor.task, target=target
+    )
+    groups = resolve_groups(
+        X,
+        schema.column_names,
+        group_by,
+        source_row_indices=rows,
+        source_row_count=count,
+    )
+    if config.eval_strategy == "holdout":
+        fit, test = holdout_indices(
+            X, y, predictor.task, groups, random_state=config.random_state
+        )
+    else:
+        fit, test = np.arange(len(X), dtype=np.int64), None
+
+    fit_schema = replace(schema, dimensions=(len(fit), schema.n_features))
+    pipeline = SimpleTabularPipeline(
+        task=predictor.task,
+        dataset_size=fit_schema.dimensions,
+        schema=fit_schema,
+        learner=_RegressionLearner,
+        impute_missing=config.impute_missing,
+        learner_kwargs={"config": config},
+    )
+    pipeline.fit(X[fit], y[fit], fit_schema, groups=groups[fit])
+    learner = pipeline.steps[1]
+    assert isinstance(learner, _RegressionLearner)
+    predictor._pipeline = pipeline
+    predictor._learner = learner
+    predictor._training_data = _TrainingData(X, y, schema, groups)
+    predictor._fit_indices = fit
+    predictor._eval_indices = test
+    predictor._target = target
+    predictor._collect_fit_metrics(test is None)
+
+
 @dataclass
 class TabularModel:
     predictor: Predictor
@@ -106,32 +195,63 @@ class TabularModel:
     test_metrics: dict[str, float]
 
     @classmethod
-    def fit(cls, data: pd.DataFrame, target: str, task: str) -> Self:
-        """Fit a tabular_classification or tabular_regression model."""
+    def fit(
+        cls,
+        data: pd.DataFrame,
+        target: str,
+        task: str,
+        *,
+        preset: str = "balanced",
+        time_limit: float | None = None,
+        groups: list[str] | None = None,
+    ) -> Self:
+        """Fit a tabular_classification or tabular_regression model.
+
+        The best preset requires an approximate time_limit in seconds. Fast and
+        balanced run without a limit. Rows matching on all groups stay together
+        in each split, and the group columns are excluded from features.
+        """
         supported = (TABULAR_CLASSIFICATION, TABULAR_REGRESSION)
         if task not in supported:
             raise ValueError(f"Invalid task {task}. Supported tasks are {supported}")
+        if preset not in ("fast", "balanced", "best"):
+            raise ValueError("Invalid preset. Choose fast, balanced or best")
+        if preset == "best" and time_limit is None:
+            raise ValueError("The best preset requires a time_limit in seconds")
+        if preset != "best" and time_limit is not None:
+            raise ValueError("Only the best preset accepts a time_limit")
         if not data.columns.is_unique:
             raise ValueError("Training columns must have unique names")
         if target not in data:
             raise ValueError(f"Training data is missing target column {target!r}")
-        strategy = resolve_evaluation_strategy(int(data[target].count()))
-        if task == TABULAR_REGRESSION and strategy == "cv":
-            # Unshuffled GroupKFold breaks equal-size ties differently on WASM.
-            config = get_run_config(task, "fast")
-            strategy = GroupKFold(
-                n_splits=config.oof_folds,
-                shuffle=True,
-                random_state=config.random_state,
-            )
-        predictor = AutoML(
+        if groups is not None and (
+            not isinstance(groups, list)
+            or not all(isinstance(name, str) for name in groups)
+        ):
+            raise ValueError("groups must be a list of column names")
+        group_by = None
+        if groups:
+            if len(set(groups)) != len(groups):
+                raise ValueError("Group columns must be unique")
+            for name in groups:
+                if name == target:
+                    raise ValueError("The target cannot be a group column")
+                if name not in data:
+                    raise ValueError(f"Training data is missing group column {name!r}")
+            group_by = pd.MultiIndex.from_frame(data[groups]).factorize()[0]
+            data = data.drop(columns=groups)
+
+        predictor = Predictor(
             task=task,
-            train_data=_normalize_numbers(data),
-            target=target,
-            save_model=False,
-            preset="fast",
-            eval_strategy=strategy,
+            preset=preset,
+            time_limit=time_limit,
+            eval_strategy=resolve_evaluation_strategy(int(data[target].count())),
         )
+        data = _normalize_numbers(data)
+        if task == TABULAR_REGRESSION:
+            _fit_regression(predictor, data, target, group_by)
+        else:
+            predictor.fit(data, target=target, group_by=group_by)
         metrics = predictor._performance_metrics
         evaluation = "eval" if predictor._eval_indices is not None else "eval_cv"
         return cls(

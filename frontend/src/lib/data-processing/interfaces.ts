@@ -27,10 +27,14 @@ export enum Tasks {
   FORECASTING = 'forecasting',
 }
 
+export type TabularPreset = 'fast' | 'balanced' | 'best'
+
 export interface TaskPayload {
   data: object
   target: string
   groups?: string[]
+  preset?: TabularPreset
+  time_limit?: number
   task: Tasks.TABULAR_CLASSIFICATION | Tasks.TABULAR_REGRESSION
 }
 

@@ -43,6 +43,38 @@
         </div>
       </StepPanel>
       <StepPanel v-slot="{ activateCallback }" :value="2">
+        <div ref="trainingOptions" class="training-options">
+          <div class="field">
+            <span id="preset-label">Training preset</span>
+            <SelectButton
+              v-model="preset"
+              :options="presets"
+              option-label="label"
+              option-value="value"
+              :allow-empty="false"
+              aria-labelledby="preset-label"
+            />
+          </div>
+          <label v-if="preset === 'best'" class="field">
+            Approximate time limit (seconds)
+            <d-input-text
+              v-model="timeLimit"
+              type="number"
+              min="0"
+              step="any"
+              placeholder="Enter a positive number"
+              required
+            />
+          </label>
+          <p v-if="!getPredictionFields.length" class="error">
+            Select at least one feature besides the target and group columns.
+          </p>
+          <p v-else class="hint">
+            <strong v-if="getGroup.length">Grouped by {{ getGroup.join(', ') }}.</strong>
+            <template v-else>Use column menus to group related rows.</template>
+            Rows with matching group values stay together. Group columns are excluded from features.
+          </p>
+        </div>
         <table-view
           v-if="currentStep === 2 && columnsCount && rowsCount && viewValues"
           :columns-count="columnsCount"
@@ -55,6 +87,7 @@
           :export-callback="downloadCSV"
           :filters="getFilters"
           :columnTypes="columnTypes"
+          :height-offset="optionsHeight + (isMobile ? 44 : 0)"
           show-column-header-menu
           @set-target="setTarget"
           @change-group="changeGroup"
@@ -63,7 +96,7 @@
         />
         <div class="navigation">
           <d-button label="Back" severity="secondary" @click="activateCallback(1)" />
-          <d-button @click="startTraining">
+          <d-button :disabled="!canTrain" @click="startTraining">
             <span style="font-weight: 500">Continue</span>
             <arrow-right width="14" height="14" />
           </d-button>
@@ -92,11 +125,13 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Tasks } from '@/lib/data-processing/interfaces'
+import { useElementSize, useMediaQuery } from '@vueuse/core'
+import { Tasks, type TabularPreset } from '@/lib/data-processing/interfaces'
 import { useDataTable } from '@/hooks/useDataTable'
 import { useModelTraining } from '@/hooks/useModelTraining'
 import { classificationResources, regressionResources } from '@/constants/constants'
 import { ArrowRight } from '@lucide/vue'
+import SelectButton from 'primevue/selectbutton'
 import Stepper from 'primevue/stepper'
 import StepList from 'primevue/steplist'
 import StepPanels from 'primevue/steppanels'
@@ -171,6 +206,17 @@ const {
 } = useModelTraining('tabular')
 
 const currentStep = ref(1)
+const isMobile = useMediaQuery('(max-width: 768px)')
+const trainingOptions = ref<HTMLElement | null>(null)
+const { height: optionsHeight } = useElementSize(trainingOptions, undefined, { box: 'border-box' })
+const presets: { label: string; value: TabularPreset }[] = [
+  { label: 'Fast', value: 'fast' },
+  { label: 'Balanced', value: 'balanced' },
+  { label: 'Best', value: 'best' },
+]
+const preset = ref<TabularPreset>('balanced')
+const timeLimit = ref('')
+const seconds = computed(() => (preset.value === 'best' ? Number(timeLimit.value) : undefined))
 const sampleFileName = computed(() =>
   props.task === Tasks.TABULAR_CLASSIFICATION ? 'iris.csv' : 'insurance.csv',
 )
@@ -186,14 +232,24 @@ const isStepAvailable = computed(() => (id: number) => {
 })
 const getPredictionFields = computed(() => {
   const columns = selectedColumns.value.length ? selectedColumns.value : getAllColumnNames.value
-  return columns.filter((column) => column !== getTarget.value)
+  return columns.filter((column) => column !== getTarget.value && !getGroup.value.includes(column))
 })
+const canTrain = computed(
+  () =>
+    getPredictionFields.value.length > 0 &&
+    (seconds.value === undefined || (Number.isFinite(seconds.value) && seconds.value > 0)),
+)
 
 async function startTraining() {
-  const data = getDataForTraining()
-  const target = getTarget.value
-  const task = props.task
-  await startModelTraining({ data, target, task })
+  if (!canTrain.value) return
+  await startModelTraining({
+    data: getDataForTraining(),
+    target: getTarget.value,
+    task: props.task,
+    groups: getGroup.value,
+    preset: preset.value,
+    time_limit: seconds.value,
+  })
 
   if (isTrainingSuccess.value) {
     currentStep.value = 3
@@ -216,6 +272,34 @@ watch(
 
 .steppanels {
   padding: 0;
+}
+
+.training-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 0;
+  font-size: 14px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-weight: 500;
+}
+
+.hint,
+.error {
+  flex: 1 1 240px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  color: var(--p-text-muted-color);
+}
+
+.error {
+  color: var(--p-message-error-color);
 }
 
 .navigation {

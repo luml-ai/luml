@@ -5,6 +5,7 @@ from typing import Any
 
 import numpy as np
 import onnx
+import pandas as pd
 import pytest
 from luml.utils.packaging import REFERENCE_PROFILE_FILENAME
 
@@ -63,7 +64,8 @@ def test_tabular_training_and_export(
     try:
         model = Store.get(model_id)
         assert isinstance(model, TabularModel)
-        assert model.predictor.preset == "fast"
+        assert model.predictor.preset == "balanced"
+        assert model.predictor.config.time_limit is None
         assert result["predicted_data_type"] == preview
         rows = result["predicted_data"]
         assert len(rows[target]) == min(size, 100)
@@ -117,3 +119,98 @@ def test_tabular_training_and_export(
 def test_invalid_tabular_task_is_rejected() -> None:
     with pytest.raises(ValueError, match="Invalid task"):
         tabular_train("forecasting", {}, "target")
+
+
+@pytest.mark.parametrize(
+    ("task", "preset", "time_limit"),
+    [(TABULAR_CLASSIFICATION, "fast", None), (TABULAR_REGRESSION, "best", 0.1)],
+)
+def test_composite_groups_survive_missing_targets_and_stay_out_of_features(
+    task: str, preset: str, time_limit: float | None
+) -> None:
+    data, target = _dataset(task == TABULAR_CLASSIFICATION, 80)
+    data["site"] = ["a", "a|b", "a", None] * 20
+    data["patient"] = ["b|c", "c", "c", "c"] * 20
+    data[target][3] = None
+    result = tabular_train(
+        task,
+        data,
+        target,
+        groups=["site", "patient"],
+        preset=preset,
+        time_limit=time_limit,
+    )
+    model = Store.get(result["model_id"])
+    deallocate(result["model_id"])
+    assert isinstance(model, TabularModel)
+    assert model.predictor.preset == preset
+    assert model.predictor.config.time_limit == time_limit
+    _, learner, training = model.predictor._require_fitted()
+    keys = list(zip(data["site"], data["patient"], strict=True))
+    del keys[3]
+    assert len(set(training.groups)) == len(set(keys)) == 4
+    assert learner.evaluation_splits is not None
+    for train, test in learner.evaluation_splits:
+        assert {keys[i] for i in train}.isdisjoint(keys[i] for i in test)
+    features = {"age", "bmi", "sex"}
+    assert set(result["predicted_data"]) == features | {target, "<=PREDICTED=>"}
+    assert {item["feature_name"] for item in model.importances} == features
+    assert set(training.schema.column_names) == features
+    members = _artifact_members(result["model"])
+    profile = json.loads(members[REFERENCE_PROFILE_FILENAME])
+    assert set(profile["feature_summaries"]["categorical_features"]) == {"sex"}
+
+
+def test_holdout_respects_group_columns() -> None:
+    data, target = _dataset(False, 2500)
+    data["site"] = [i % 20 for i in range(2500)]
+    model = TabularModel.fit(
+        pd.DataFrame(data), target, TABULAR_REGRESSION, preset="fast", groups=["site"]
+    )
+    train, test = model.predictor._fit_indices, model.predictor._eval_indices
+    assert train is not None and test is not None
+    sites = np.array(data["site"])
+    assert set(sites[train]).isdisjoint(sites[test])
+
+
+def test_empty_groups_preserve_falcon_grouping_of_duplicate_rows() -> None:
+    data = pd.DataFrame({"x": [1, 2, 3] * 20, "y": range(60)})
+    model = TabularModel.fit(data, "y", TABULAR_REGRESSION, groups=[])
+    _, learner, training = model.predictor._require_fitted()
+    assert len(set(training.groups)) == 3
+    assert learner.evaluation_splits is not None
+    for train, test in learner.evaluation_splits:
+        assert set(data.x.iloc[train]).isdisjoint(data.x.iloc[test])
+
+
+def test_single_group_after_dropping_missing_targets_cannot_be_split() -> None:
+    data = pd.DataFrame({"x": range(4), "site": [1, 1, 1, 2], "y": [2, 4, 6, None]})
+    with pytest.raises(ValueError, match="two distinct groups"):
+        TabularModel.fit(data, "y", TABULAR_REGRESSION, groups=["site"])
+
+
+@pytest.mark.parametrize(
+    ("options", "error"),
+    [
+        ({"preset": "unknown"}, "preset"),
+        ({"preset": "best"}, "time_limit"),
+        ({"preset": "best", "time_limit": 0}, "time_limit"),
+        ({"preset": "best", "time_limit": -1}, "time_limit"),
+        ({"preset": "best", "time_limit": float("inf")}, "time_limit"),
+        ({"preset": "best", "time_limit": float("nan")}, "time_limit"),
+        ({"preset": "best", "time_limit": True}, "time_limit"),
+        ({"preset": "best", "time_limit": "15"}, "time_limit"),
+        ({"preset": "fast", "time_limit": 10}, "time_limit"),
+        ({"time_limit": 10}, "time_limit"),
+        ({"groups": "age"}, "groups"),
+        ({"groups": ["age", 1]}, "groups"),
+        ({"groups": ["age", "age"]}, "unique"),
+        ({"groups": ["unknown"]}, "unknown"),
+        ({"groups": ["target"]}, "target"),
+        ({"groups": ["age", "bmi", "sex"]}, "feature"),
+    ],
+)
+def test_invalid_training_options(options: dict[str, Any], error: str) -> None:
+    data, target = _dataset(False, 60)
+    with pytest.raises(ValueError, match=error):
+        TabularModel.fit(pd.DataFrame(data), target, TABULAR_REGRESSION, **options)

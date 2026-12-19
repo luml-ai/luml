@@ -74,13 +74,6 @@ async function invokeRoute(route, data) {
 
 // LEGACY ROUTES HANDLED DIRECTLY IN THE WORKER
 
-async function tabularTrain(task, data, target) {
-
-    // TODO: groups
-    const payload = { "data": data, "target": target, "task": task };
-    return await invokeRoute("/tabular/train", payload)
-}
-
 async function tabularPredict(model_id, data) {
     const payload = { "model_id": model_id, "data": data };
     return await invokeRoute("/tabular/predict", payload);
@@ -103,7 +96,7 @@ self.onmessage = async (event) => {
                 self.postMessage({ message: m.message, id: m.id, payload: true });
                 break;
             case "tabular_train":
-                const tabularResult = await tabularTrain(m.payload.task, m.payload.data, m.payload.target, m.payload.groups);
+                const tabularResult = await invokeRoute("/tabular/train", m.payload);
                 self.postMessage({ message: m.message, id: m.id, payload: tabularResult });
                 break;
             case "tabular_predict":

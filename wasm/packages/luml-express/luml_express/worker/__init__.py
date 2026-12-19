@@ -19,8 +19,10 @@ else:
 type Response = dict[str, Any]
 
 
-def tabular_train(task: str, data: dict[str, list[Any]], target: str) -> Response:
-    model = TabularModel.fit(pd.DataFrame(data), target, task)
+def tabular_train(
+    task: str, data: dict[str, list[Any]], target: str, **options: Any
+) -> Response:
+    model = TabularModel.fit(pd.DataFrame(data), target, task, **options)
     artifact = model.save()
     _, _, training = model.predictor._require_fitted()
     holdout = model.predictor._eval_indices

@@ -5,9 +5,11 @@ import subprocess
 import sys
 import tarfile
 import zipfile
+from itertools import count
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -120,7 +122,9 @@ def test_integral_decimal_categories_and_labels_match_integers(tmp_path: Path) -
 def test_classification_card_reports_balanced_accuracy() -> None:
     x = np.arange(60)
     data = pd.DataFrame({"x": x, "code": x % 2, "y": np.where(x < 15, "low", "high")})
-    model = TabularModel.fit(data, target="y", task="tabular_classification")
+    model = TabularModel.fit(
+        data, target="y", task="tabular_classification", preset="fast"
+    )
     assert model.test_metrics["BACC"] != model.test_metrics["ACC"]
     _, _, card = _contents(model.save())
     accuracy = card.split("Balanced accuracy")[1].split("</tr>")[0]
@@ -202,6 +206,46 @@ def test_worker_matches_python(tmp_path: Path) -> None:
                 data["day"].unique()
             )
             assert profile["pca_profile"]["pca"]["n_components"] == 1
+
+    grouped = TabularModel.fit(
+        pd.read_csv(tmp_path / "grouped.csv"),
+        target="y",
+        task="tabular_classification",
+        preset="fast",
+        groups=["day", "code"],
+    )
+    assert _contents((tmp_path / "grouped.luml").read_bytes()) == _contents(
+        grouped.save()
+    )
+
+    for name in ("holdout", "identifiers"):
+        model = TabularModel.fit(
+            pd.read_csv(tmp_path / f"{name}.csv"),
+            target="y",
+            task="tabular_regression",
+            groups=["site"],
+        )
+        assert _contents((tmp_path / f"{name}.luml").read_bytes()) == _contents(
+            model.save()
+        ), name
+
+    for limit, candidates in ((5, 1), (50, 4)):
+        with (
+            patch("falcon.tabular.training.monotonic", return_value=0),
+            patch("falcon.tabular.candidates.monotonic", side_effect=count()),
+        ):
+            model = TabularModel.fit(
+                pd.read_csv(tmp_path / "best.csv"),
+                target="y",
+                task="tabular_regression",
+                groups=["site"],
+                preset="best",
+                time_limit=limit,
+            )
+        assert len(model.predictor.leaderboard()) == candidates
+        assert _contents((tmp_path / f"best-{limit}.luml").read_bytes()) == _contents(
+            model.save()
+        ), limit
 
     for name, target, known in (
         ("forecasting", "y", []),

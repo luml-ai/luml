@@ -90,7 +90,7 @@ Model cards
   SDK cards follow the app theme, show before per-task cards, and have SVG chart helpers; the SDK embeds profiles in memory and passes the Pyodide check in CI.
 - [x] feat: move tabular and forecasting express tasks into luml-express
   The worker trains tabular and forecasting models through `luml-express`, installed with the SDK from repo-built wheels; new artifacts carry the monitoring tags, the full profile and a native card.
-- [ ] feat: add presets and groups to express tabular training
+- [x] feat: add presets and groups to express tabular training
   Users pick a preset and mark group columns in the UI and in Python, and training uses them.
 - [ ] feat: move prompt optimization into luml-express
   Prompt optimization trains in the UI and from Python through `luml-express` with the current providers; new artifacts store the graph as data; `dfs_webworker` and `promptopt` are gone.

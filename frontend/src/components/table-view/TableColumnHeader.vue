@@ -22,7 +22,8 @@
           color="var(--p-message-error-color)"
         />
         <Blocks
-          v-if="group && group.includes(column)"
+          v-if="isGroup"
+          v-tooltip.top="'Group column'"
           width="16"
           height="16"
           color="var(--p-primary-color)"
@@ -44,8 +45,9 @@
       </div>
     </div>
     <d-button
-      v-if="showMenu"
+      v-if="showMenu && column !== target"
       severity="secondary"
+      :aria-label="`Column options for ${column}`"
       rounded
       variant="text"
       aria-haspopup="true"
@@ -98,19 +100,19 @@ const props = defineProps<Props>()
 const emit = defineEmits<Emits>()
 
 const menu = ref()
+const isGroup = computed(() => props.group?.includes(props.column))
 const menuItems = computed<MenuItem[]>(() => {
   const items: MenuItem[] = [
     {
-      label: 'Set as group',
+      label: isGroup.value ? 'Remove from groups' : 'Set as group',
       iconComponent: Blocks,
-      disabled: true,
       command() {
         emit('changeGroup', props.column)
       },
     },
   ]
 
-  if (props.column !== props.target) {
+  if (!isGroup.value) {
     items.push({
       label: 'Set as target',
       iconComponent: Target,

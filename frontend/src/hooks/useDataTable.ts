@@ -180,7 +180,7 @@ export const useDataTable = (validator: ValidatorFunction) => {
     viewValues.value = dataTable.getObjects()
   }
   function getDataForTraining() {
-    return dataTable.getDataForTraining()
+    return dataTable.getDataForTraining(group.value)
   }
   function resetState() {
     startedTableData.value = initialState.startedTableData

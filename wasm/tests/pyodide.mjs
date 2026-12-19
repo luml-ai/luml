@@ -4,7 +4,11 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { loadPyodide } from 'pyodide'
-import { parseCSV, tabularDateReplacer } from '../../frontend/src/lib/data-table/csv.ts'
+import {
+  parseCSV,
+  tabularDateReplacer,
+  withExactGroupValues,
+} from '../../frontend/src/lib/data-table/csv.ts'
 
 process.chdir(fileURLToPath(new URL('../../frontend/public/', import.meta.url)))
 const worker = { fetch }
@@ -27,9 +31,9 @@ assert version("luml-sdk") == "0.7.0"
 assert version("fnnx").startswith("0.2.")
 `)
 
-function readUpload(name, csv) {
+function readUpload(name, csv, groups = []) {
   if (process.argv[2]) writeFileSync(join(process.argv[2], name + '.csv'), csv)
-  const table = parseCSV(csv)
+  const table = withExactGroupValues(parseCSV(csv), groups)
   return Object.fromEntries(table.columnNames().map((column) => [column, table.array(column)]))
 }
 
@@ -89,6 +93,68 @@ for (const [task, target, csv] of [
   assert.equal(predictions.length, Object.values(data)[0].length)
   if (process.argv[2]) {
     writeFileSync(join(process.argv[2], task + '.json'), JSON.stringify(predictions))
+  }
+}
+
+const grouped = await invoke(
+  '/tabular/train',
+  {
+    task: 'tabular_classification',
+    data: readUpload('grouped', classification.join('\n')),
+    target: 'y',
+    preset: 'fast',
+    groups: ['day', 'code'],
+  },
+  'grouped',
+)
+assert.deepEqual(Object.keys(grouped.predicted_data).sort(), ['<=PREDICTED=>', 'x', 'y', 'z'])
+
+const regression = { task: 'tabular_regression', target: 'y', groups: ['site'] }
+const holdout = Array.from({ length: 2500 }, (_, i) => {
+  const x = i % 50
+  return `${x},${x},${2 * x}`
+})
+const balanced = await invoke(
+  '/tabular/train',
+  { ...regression, data: readUpload('holdout', ['site,x,y', ...holdout].join('\n')) },
+  'holdout',
+)
+assert.equal(balanced.predicted_data_type, 'test')
+
+const identifiers = Array.from({ length: 80 }, (_, i) => {
+  const site = 9007199254740992n + BigInt(i % 4)
+  return `${site},${i},${2 * i}`
+})
+const idData = readUpload('identifiers', ['site,x,y', ...identifiers].join('\n'), regression.groups)
+await invoke(
+  '/tabular/train',
+  { ...regression, data: idData },
+  'identifiers',
+)
+
+const rows = Array.from({ length: 100 }, (_, i) => `${i % 5},${i},${2 * i}`)
+const bestData = readUpload('best', ['site,x,y', ...rows].join('\n'))
+for (const [limit, candidates] of [[5, 1], [50, 4]]) {
+  worker.pyodide.runPython(`
+from itertools import count
+from unittest.mock import patch
+from luml_express.worker import Store
+
+patch("falcon.tabular.training.monotonic", return_value=0).start()
+patch("falcon.tabular.candidates.monotonic", side_effect=count()).start()
+`)
+  try {
+    const best = await invoke(
+      '/tabular/train',
+      { ...regression, data: bestData, preset: 'best', time_limit: limit },
+      `best-${limit}`,
+    )
+    assert.equal(
+      worker.pyodide.runPython(`len(Store.get("${best.model_id}").predictor.leaderboard())`),
+      candidates,
+    )
+  } finally {
+    worker.pyodide.runPython('patch.stopall()')
   }
 }
 
