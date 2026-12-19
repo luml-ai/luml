@@ -83,7 +83,7 @@ wasm-promptopt:
 
 wasm-webworker:
   - changed-files:
-      - any-glob-to-any-file: "wasm/packages/dfs_webworker/**"
+      - any-glob-to-any-file: ["wasm/packages/dfs_webworker/**", "wasm/packages/luml-express/**"]
 
 documentation:
   - changed-files:

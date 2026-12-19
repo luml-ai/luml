@@ -8,7 +8,7 @@ from dfs_webworker import invoke
 from dfs_webworker.prompt_optimization import StoredGraph
 from dfs_webworker.prompt_optimization.jsdata import Provider, ProviderSettings
 from dfs_webworker.prompt_optimization.utils import init_llm
-from dfs_webworker.store import Store
+from luml_express.worker.store import Store
 from dfs_webworker.types import FakeJsProxy
 from promptopt.dataclasses import Field
 from promptopt.graph import Graph, InputNode, OutputNode, Processor
@@ -171,6 +171,7 @@ def test_malformed_response_exhausts_retries_without_losing_valid_rows():
     finally:
         Store.delete(model_id)
 
+    assert result is not None
     assert result["status"] == "success"
     assert result["predictions"] == [
         {"result": "first"},

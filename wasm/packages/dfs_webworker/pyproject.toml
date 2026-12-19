@@ -12,7 +12,7 @@ authors = [
   { name="Oleh Kostromin", email="oleh@dataforce.solutions1" },
 ]
 description = ""
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 classifiers = [
     "Programming Language :: Python :: 3",
     "Operating System :: OS Independent",
@@ -30,27 +30,17 @@ filterwarnings = [
     "ignore::RuntimeWarning",
 ]
 
-[tool.ty.environment]
-# The forecast bundle imports its copy of forecasting.py as a top-level module.
-extra-paths = ["dfs_webworker"]
-
 [tool.uv.sources]
+luml-express = { path = "../luml-express", editable = true }
 promptopt = { path = "../promptopt" }
 
 [dependency-groups]
 dev = [
-    "falcon-ml==1.0.1",
-    "fnnx[extras]==0.2.0",
     "httpx2>=2.10.0,<=2.16.0",
-    "numpy>=1.26",
-    "onnx==1.22.0",
+    "luml-express[worker]",
     "optuna==4.2.1",
-    "pandas>=2.0",
-    "pandas-stubs>=2.2,<3",
     "promptopt",
     "pytest>=8.0",
     "ruff==0.15.18",
-    "scikit-learn>=1.4",
-    "statsmodels>=0.14.4,<0.15",
     "ty==0.0.104",
 ]

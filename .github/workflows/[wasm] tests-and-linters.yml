@@ -8,6 +8,9 @@ on:
     branches: [main]
     paths:
       - 'frontend/public/webworker.js'
+      - 'frontend/public/data/*.csv'
+      - 'frontend/src/lib/data-table/csv.ts'
+      - 'frontend/src/hooks/useModelTraining.ts'
       - 'frontend/public/*.whl'
       - 'sdk/python/sdk/**'
       - 'wasm/packages/**'
@@ -19,6 +22,9 @@ on:
     branches: [main, staging, production]
     paths:
       - 'frontend/public/webworker.js'
+      - 'frontend/public/data/*.csv'
+      - 'frontend/src/lib/data-table/csv.ts'
+      - 'frontend/src/hooks/useModelTraining.ts'
       - 'frontend/public/*.whl'
       - 'sdk/python/sdk/**'
       - 'wasm/packages/**'
@@ -30,6 +36,24 @@ on:
   workflow_dispatch:
 
 jobs:
+  python:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: wasm/packages/luml-express
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          python-version: '3.12'
+      - run: uv sync --frozen
+      - run: uv run --frozen ruff check .
+      - run: uv run --frozen ty check
+      - run: uv run --frozen pytest
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+
   smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -37,17 +61,21 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
         with:
-          python-version: '3.13'
+          python-version: '3.12'
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
       - name: Build the worker wheels
-        run: uv run --no-project --with build bash wasm/build.sh
-      - name: Install Pyodide
-        run: npm install --prefix wasm --no-save --no-package-lock --ignore-scripts pyodide@0.29.5
-      - name: Check native cards and reference profiles with the repo SDK
+        run: uv run --no-project bash wasm/build.sh
+      - name: Install Pyodide and the frontend CSV parser
         run: |
-          uv build --wheel --out-dir wasm/dist sdk/python/sdk
-          node wasm/tests/sdk.mjs wasm/dist/luml_sdk-*.whl
-      - name: Train and predict with the Express worker
-        run: node wasm/tests/pyodide.mjs
+          npm ci --workspace @luml/frontend --omit=dev --ignore-scripts
+          npm install --prefix wasm --no-save --no-package-lock --ignore-scripts pyodide@0.29.5
+      - name: Check native cards and reference profiles with the repo SDK
+        run: node wasm/tests/sdk.mjs frontend/public/luml_sdk-*.whl
+      - name: Train and predict with the worker and compare artifacts with Python
+        working-directory: wasm/packages/luml-express
+        run: uv run --frozen pytest -m pyodide
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'

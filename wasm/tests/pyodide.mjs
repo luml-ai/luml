@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { loadPyodide } from 'pyodide'
+import { parseCSV, tabularDateReplacer } from '../../frontend/src/lib/data-table/csv.ts'
 
 process.chdir(fileURLToPath(new URL('../../frontend/public/', import.meta.url)))
 const worker = { fetch }
@@ -17,13 +19,28 @@ runInNewContext(readFileSync('webworker.js', 'utf8'), {
 })
 assert.equal(await worker.pyodideReadyPromise, true)
 assert.equal(worker.pyodide.version, '0.29.5')
+worker.pyodide.runPython(`
+from importlib.metadata import version
 
-async function invoke(route, data) {
+assert version("luml-express") == "0.1.0"
+assert version("luml-sdk") == "0.7.0"
+assert version("fnnx").startswith("0.2.")
+`)
+
+function readUpload(name, csv) {
+  if (process.argv[2]) writeFileSync(join(process.argv[2], name + '.csv'), csv)
+  const table = parseCSV(csv)
+  return Object.fromEntries(table.columnNames().map((column) => [column, table.array(column)]))
+}
+
+async function invoke(route, data, name = data.task ?? 'forecasting') {
   let response
   worker.postMessage = (message) => {
     response = message
   }
-  await worker.onmessage({ data: { message: 'invokeRoute', payload: { route, data } } })
+  const replacer = route.startsWith('/tabular/') ? tabularDateReplacer : undefined
+  const payload = JSON.parse(JSON.stringify(data, replacer))
+  await worker.onmessage({ data: { message: 'invokeRoute', payload: { route, data: payload } } })
   assert.ifError(response.error)
   const result = response.payload
   assert.equal(result.status, 'success', result.traceback)
@@ -31,37 +48,90 @@ async function invoke(route, data) {
     const artifact = Buffer.from(Object.values(result.model))
     assert.ok(artifact.includes('manifest.json'))
     assert.ok(!artifact.includes('pyfnx_utils') && !artifact.includes('pyfnx-utils'))
+    if (route === '/tabular/train' || route === '/forecasting/train') {
+      assert.ok(artifact.includes('model_card.zip'))
+      if (route === '/tabular/train') assert.ok(artifact.includes('reference_profile.json'))
+      if (process.argv[2]) {
+        writeFileSync(join(process.argv[2], name + '.luml'), artifact)
+      }
+    }
   }
   return result
 }
 
-const x = Array.from({ length: 60 }, (_, i) => i)
-for (const task of ['tabular_classification', 'tabular_regression']) {
-  const y = x.map((i) => (task === 'tabular_classification' ? Number(i >= 30) : i * 2))
-  const trained = await invoke('/tabular/train', { task, data: { x, y }, target: 'y' })
+const classification = ['x,z,day,code,y']
+for (let i = 1; i <= 30; i++) {
+  // The two numerical features have correlation 0.8 on complete rows.
+  for (const [x, z] of [
+    [i, 4 * i],
+    [-i, -4 * i],
+    [0, 3 * i],
+    [0, -3 * i],
+  ]) {
+    const code = i % 2
+    const day = i % 3
+    classification.push(`${x},${z},2020-01-0${day + 1},${code}.0,${Number(day === code)}.0`)
+  }
+}
+classification.push(',0,2020-01-01,0.0,1.0', '1,2,2020-01-02,1.0,')
+for (const [task, target, csv] of [
+  ['tabular_classification', 'y', classification.join('\n')],
+  ['tabular_regression', 'charges', readFileSync('data/insurance.csv', 'utf8')],
+]) {
+  const data = readUpload(task, csv)
+  const trained = await invoke('/tabular/train', { task, data, target })
   assert.ok(Number.isFinite(trained.test_metrics.SC_SCORE))
+  delete data[target]
   const { predictions } = await invoke('/tabular/predict', {
     model_id: trained.model_id,
-    data: { x: [1, 59] },
+    data,
   })
-  assert.equal(predictions.length, 2)
+  assert.equal(predictions.length, Object.values(data)[0].length)
+  if (process.argv[2]) {
+    writeFileSync(join(process.argv[2], task + '.json'), JSON.stringify(predictions))
+  }
 }
 
-const date = x.slice(0, 24).map((i) => new Date(Date.UTC(2020, i, 1)).toISOString().slice(0, 10))
-const y = date.map((_, i) => i + (i % 3))
+const monthly = Array.from({ length: 48 }, (_, i) => {
+  const date = new Date(Date.UTC(2020, i, 1)).toISOString().slice(0, 10)
+  return `${date},${i + (i % 3)}`
+})
+const data = readUpload('forecasting', ['date,y', ...monthly].join('\n'))
 const forecast = await invoke('/forecasting/train', {
-  data: { date, y },
+  data,
   date_col: 'date',
   target_col: 'y',
   frequency: 'month',
 })
 const predicted = await invoke('/forecasting/predict', {
   model_id: forecast.model_id,
-  history: date.map((date, i) => ({ date, y: y[i] })),
+  history: data.date.map((date, i) => ({ date, y: data.y[i] })).slice(-20),
   horizon: 2,
 })
 assert.equal(predicted.forecast.length, 2)
-assert.ok(Number.isFinite(predicted.forecast[0].predicted_y))
+assert.ok(Math.abs(predicted.forecast[0].predicted_y - 48) < 1e-6)
+
+const retail = readUpload('retail', readFileSync('data/retail_sales.csv', 'utf8'))
+const known = await invoke(
+  '/forecasting/train',
+  {
+    data: retail,
+    date_col: 'date',
+    target_col: 'sales',
+    frequency: 'month',
+    aux_cols: ['marketing_spend'],
+    known_future_cols: ['marketing_spend'],
+    preview_horizon: null,
+  },
+  'retail',
+)
+const nextMonth = await invoke('/forecasting/predict', {
+  model_id: known.model_id,
+  history: retail,
+  horizon: 1,
+  future: [{ date: '2024-01-01', marketing_spend: 329 }],
+})
+assert.ok(Number.isFinite(nextMonth.forecast[0].predicted_sales))
 
 globalThis.fetch = async (url) => {
   assert.equal(String(url), 'https://api.openai.com/v1/chat/completions')

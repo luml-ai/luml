@@ -60,6 +60,7 @@ PACKAGE_GATES = {
     "luml-prisma/v*": {"prisma-tests": "[prisma] tests-and-linters.yml"},
     "luml-mlflow/v*": {"luml-mlflow-tests": "[luml-mlflow] tests-and-linters.yml"},
     "luml-relay/v*": {"relay-tests": "[relay] tests-and-linters.yml"},
+    "luml-express/v*": {"luml-express-tests": "[wasm] tests-and-linters.yml"},
 }
 CHART_GATES = {
     "tests": "[satellite-kubernetes] tests-and-linters.yml",
@@ -359,6 +360,7 @@ class ReleaseGateTests(unittest.TestCase):
                                     entry,
                                 )
                         else:
+                            assert images is not None
                             self.assertEqual(len(images), 1)
 
     def test_satellite_images_build_as_a_matrix_from_the_resolved_revision(self):

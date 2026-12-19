@@ -7,23 +7,27 @@ never imported in the dev tree, so the ``forecasting`` import resolves only at
 serve time.
 """
 
-from fnnx.variants.pyfunc import PyFunc  # type: ignore[import-untyped]
-from forecasting import ForecastingPipeline  # type: ignore[import-not-found]
+from typing import Any
+
+from fnnx.variants.pyfunc import PyFunc
+from forecasting import ForecastingPipeline
 
 
 class ForecastingPyFunc(PyFunc):
+    pipeline: ForecastingPipeline
+
     def warmup(self) -> None:
         spec = self.fnnx_context.get_value("pipeline")
         if not isinstance(spec, dict):
             raise ValueError("Forecasting pipeline spec must be a dictionary")
         self.pipeline = ForecastingPipeline.from_dict(spec)
 
-    def compute(self, inputs: dict, dynamic_attributes: dict) -> dict:
+    def compute(self, inputs: dict[str, Any], dynamic_attributes: dict[str, Any]) -> dict[str, Any]:
         payload = inputs["in"]
         forecast = self.pipeline.predict(
             payload["history"], payload["horizon"], payload.get("future")
         )
         return {"out": {"forecast": forecast}}
 
-    async def compute_async(self, inputs: dict, dynamic_attributes: dict) -> dict:
+    async def compute_async(self, inputs: dict[str, Any], dynamic_attributes: dict[str, Any]) -> dict[str, Any]:
         return self.compute(inputs, dynamic_attributes)

@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 import synth
 
-from dfs_webworker.forecasting import (
+from luml_express.forecasting import (
     ForecastingPipeline,
     _aggregate_to_grid,
     _clean_training_frame,
@@ -49,7 +49,7 @@ def _manual_pipeline(aggregation: str = "mean") -> ForecastingPipeline:
 # --------------------------------------------------------------------------- #
 # _aggregate_to_grid
 # --------------------------------------------------------------------------- #
-def test_aggregate_to_grid_mean_and_sum():
+def test_aggregate_to_grid_mean_and_sum() -> None:
     df = _frame(
         ["2020-01-05", "2020-01-20", "2020-02-10"],
         [10.0, 30.0, 7.0],
@@ -61,19 +61,19 @@ def test_aggregate_to_grid_mean_and_sum():
     assert total["y"].tolist() == [40.0, 7.0]
 
 
-def test_aggregate_to_grid_keeps_earliest_date_per_period():
+def test_aggregate_to_grid_keeps_earliest_date_per_period() -> None:
     df = _frame(["2020-01-05", "2020-01-20"], [1.0, 2.0])
     out = _aggregate_to_grid(df, "date", ["y"], "month", "sum")
     assert out["date"].tolist() == [pd.Timestamp("2020-01-05")]
 
 
-def test_aggregate_to_grid_is_noop_on_clean_grid():
+def test_aggregate_to_grid_is_noop_on_clean_grid() -> None:
     df = _frame(["2020-01-01", "2020-02-01", "2020-03-01"], [1.0, 2.0, 3.0])
     out = _aggregate_to_grid(df, "date", ["y"], "month", "sum")
     pd.testing.assert_frame_equal(out, df)
 
 
-def test_unsupported_aggregation_is_rejected():
+def test_unsupported_aggregation_is_rejected() -> None:
     with pytest.raises(ValueError, match="median"):
         _validate_aggregation("median")
 
@@ -81,7 +81,7 @@ def test_unsupported_aggregation_is_rejected():
 # --------------------------------------------------------------------------- #
 # training-frame and predict-time aggregation
 # --------------------------------------------------------------------------- #
-def test_clean_training_frame_applies_sum_aggregation():
+def test_clean_training_frame_applies_sum_aggregation() -> None:
     df = _clean_training_frame(
         {
             "date": ["2020-01-05", "2020-01-20", "2020-02-10"],
@@ -96,7 +96,7 @@ def test_clean_training_frame_applies_sum_aggregation():
     assert df["y"].tolist() == [40.0, 7.0]
 
 
-def test_validate_history_honors_pipeline_aggregation():
+def test_validate_history_honors_pipeline_aggregation() -> None:
     rows = [
         {"date": "2020-01-05", "y": 10.0},
         {"date": "2020-01-20", "y": 30.0},
@@ -106,7 +106,7 @@ def test_validate_history_honors_pipeline_aggregation():
     assert _manual_pipeline("sum")._validate_history(rows)["y"].tolist() == [40.0, 7.0]
 
 
-def test_fit_with_sum_aggregation_trains_on_summed_series():
+def test_fit_with_sum_aggregation_trains_on_summed_series() -> None:
     n = 24
     months = synth.dates(n, "MS")
     y = synth.trend(n, seed=0, slope=2.0)
@@ -128,13 +128,13 @@ def test_fit_with_sum_aggregation_trains_on_summed_series():
 # --------------------------------------------------------------------------- #
 # spec roundtrip
 # --------------------------------------------------------------------------- #
-def test_aggregation_survives_spec_roundtrip():
+def test_aggregation_survives_spec_roundtrip() -> None:
     spec = _manual_pipeline("sum").to_dict()
     assert spec["aggregation"] == "sum"
     assert ForecastingPipeline.from_dict(spec).aggregation == "sum"
 
 
-def test_missing_aggregation_defaults_to_mean():
+def test_missing_aggregation_defaults_to_mean() -> None:
     spec = _manual_pipeline("sum").to_dict()
     del spec["aggregation"]
     assert ForecastingPipeline.from_dict(spec).aggregation == "mean"

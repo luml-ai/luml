@@ -6,16 +6,17 @@ from typing import Any
 import numpy as np
 import onnx
 import pytest
+from luml.utils.packaging import REFERENCE_PROFILE_FILENAME
 
-from dfs_webworker.constants import (
+from luml_express.constants import (
     PRODUCER,
-    REFERENCE_PROFILE_FILENAME,
     REFERENCE_PROFILE_TAG,
     TABULAR_CLASSIFICATION,
     TABULAR_REGRESSION,
 )
-from dfs_webworker.store import Store
-from dfs_webworker.tabular import tabular_deallocate, tabular_predict, tabular_train
+from luml_express.tabular import TabularModel
+from luml_express.worker import deallocate, tabular_predict, tabular_train
+from luml_express.worker.store import Store
 
 
 def _dataset(classification: bool, n: int) -> tuple[dict[str, list[Any]], str]:
@@ -60,7 +61,9 @@ def test_tabular_training_and_export(
 
     model_id = result["model_id"]
     try:
-        assert Store.get(model_id).preset == "fast"
+        model = Store.get(model_id)
+        assert isinstance(model, TabularModel)
+        assert model.predictor.preset == "fast"
         assert result["predicted_data_type"] == preview
         rows = result["predicted_data"]
         assert len(rows[target]) == min(size, 100)
@@ -69,7 +72,7 @@ def test_tabular_training_and_export(
             tabular_predict(model_id, features)["predictions"] == rows["<=PREDICTED=>"]
         )
     finally:
-        tabular_deallocate(model_id)
+        deallocate(model_id)
     with pytest.raises(KeyError):
         tabular_predict(model_id, data)
 
@@ -79,7 +82,8 @@ def test_tabular_training_and_export(
     assert REFERENCE_PROFILE_TAG in tags
     assert f"falcon.beastbyte.ai::{task}:v1" in tags
     assert f"{PRODUCER}::{task}:v1" in tags
-    onnx.checker.check_model(members["ops_artifacts/onnx_main/model.onnx"])
+    operation = json.loads(members["variant_config.json"])["nodes"][0]["op_instance_id"]
+    onnx.checker.check_model(members[f"ops_artifacts/{operation}/model.onnx"])
 
     metadata = json.loads(members["meta.json"])[0]
     assert f"falcon.beastbyte.ai::{task}_metrics:v1" in metadata["producer_tags"]

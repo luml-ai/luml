@@ -8,31 +8,33 @@ worker error is reported, not swallowed).
 """
 
 import asyncio
+from types import SimpleNamespace
+from typing import Any
 
 import numpy as np
 import pytest
 import synth
 
-from dfs_webworker import invoke
-from dfs_webworker.forecasting import (
-    ForecastingPipeline,
-    forecasting_predict,
-    forecasting_train,
-)
-from dfs_webworker.store import Store
-from dfs_webworker.types import FakeJsProxy
+from luml_express.forecasting import ForecastingPipeline
+from luml_express.worker import forecasting_predict, forecasting_train, invoke
+from luml_express.worker.store import Store
+
+type Trained = tuple[dict[str, Any], list[str], np.ndarray]
+type TrainedWithFuture = tuple[dict[str, Any], list[str], dict[str, np.ndarray]]
 
 
-def _invoke(route: str, payload: dict) -> dict:
-    return asyncio.run(invoke(route, FakeJsProxy(payload)))
+def _invoke(route: str, payload: dict[str, Any]) -> dict[str, Any]:
+    result = asyncio.run(invoke(route, SimpleNamespace(to_py=lambda: payload)))
+    assert result is not None
+    return result
 
 
-def _univariate_data(n: int = 40, seed: int = 1):
+def _univariate_data(n: int = 40, seed: int = 1) -> tuple[list[str], np.ndarray]:
     return synth.dates(n, "MS"), synth.trend(n, seed=seed, slope=2.0)
 
 
 @pytest.fixture(scope="module")
-def trained():
+def trained() -> Trained:
     d, y = _univariate_data()
     result = forecasting_train(
         {"date": d, "y": y}, "date", "y", frequency="month", preview_horizon=6
@@ -41,7 +43,7 @@ def trained():
 
 
 @pytest.fixture(scope="module")
-def trained_known_future():
+def trained_known_future() -> TrainedWithFuture:
     n = 48
     d = synth.dates(n, "MS")
     rng = np.random.default_rng(2)
@@ -62,7 +64,7 @@ def trained_known_future():
 # --------------------------------------------------------------------------- #
 # train
 # --------------------------------------------------------------------------- #
-def test_train_returns_expected_payload_shape(trained):
+def test_train_returns_expected_payload_shape(trained: Trained) -> None:
     result, _, _ = trained
     assert result["status"] == "success"
     assert set(result) >= {
@@ -90,18 +92,18 @@ def test_train_returns_expected_payload_shape(trained):
     assert chart["series"]["y"]["actuals"]
 
 
-def test_train_stores_live_pipeline(trained):
+def test_train_stores_live_pipeline(trained: Trained) -> None:
     result, _, _ = trained
     assert isinstance(Store.get(result["model_id"]), ForecastingPipeline)
 
 
-def test_train_chart_carries_future_preview_when_requested(trained):
+def test_train_chart_carries_future_preview_when_requested(trained: Trained) -> None:
     result, _, _ = trained
     # preview_horizon=6 was passed -> the training chart gets a future segment
     assert result["chart"]["series"]["y"]["future"]
 
 
-def test_train_rejects_preview_horizon_with_known_future():
+def test_train_rejects_preview_horizon_with_known_future() -> None:
     n = 48
     d = synth.dates(n, "MS")
     rng = np.random.default_rng(2)
@@ -133,7 +135,7 @@ def test_train_rejects_preview_horizon_with_known_future():
 # --------------------------------------------------------------------------- #
 # predict by model id
 # --------------------------------------------------------------------------- #
-def test_predict_fresh_history_reflects_level_without_refit(trained):
+def test_predict_fresh_history_reflects_level_without_refit(trained: Trained) -> None:
     result, d, y = trained
     model_id = result["model_id"]
     order = result["model_config"]["series"]["y"]["order"]
@@ -154,7 +156,7 @@ def test_predict_fresh_history_reflects_level_without_refit(trained):
         assert abs((b["predicted_y"] - a["predicted_y"]) - 500.0) < 1e-3
 
 
-def test_predict_dates_follow_last_history_date(trained):
+def test_predict_dates_follow_last_history_date(trained: Trained) -> None:
     result, d, y = trained
     out = forecasting_predict(result["model_id"], synth.records(d, y=y), 4)["forecast"]
     dates = [r["date"] for r in out]
@@ -163,7 +165,7 @@ def test_predict_dates_follow_last_history_date(trained):
     assert dates == sorted(dates) and len(set(dates)) == 4
 
 
-def test_predict_known_future_via_route(trained_known_future):
+def test_predict_known_future_via_route(trained_known_future: TrainedWithFuture) -> None:
     result, d, cols = trained_known_future
     history = synth.records(
         d, sales=cols["sales"], visitors=cols["visitors"], promo=cols["promo"]
@@ -182,7 +184,7 @@ def test_predict_known_future_via_route(trained_known_future):
     assert "promo" not in out[0] and "predicted_promo" not in out[0]
 
 
-def test_predict_rejects_wrong_model_type():
+def test_predict_rejects_wrong_model_type() -> None:
     model_id = Store.save({"not": "a pipeline"})
     try:
         with pytest.raises(ValueError, match="not a forecasting model"):
@@ -194,7 +196,7 @@ def test_predict_rejects_wrong_model_type():
 # --------------------------------------------------------------------------- #
 # deallocate + invoke dispatch
 # --------------------------------------------------------------------------- #
-def test_deallocate_removes_model_via_invoke():
+def test_deallocate_removes_model_via_invoke() -> None:
     d, y = _univariate_data(n=36, seed=3)
     model_id = forecasting_train({"date": d, "y": y}, "date", "y", frequency="month")[
         "model_id"
@@ -206,7 +208,7 @@ def test_deallocate_removes_model_via_invoke():
     assert model_id not in Store._store
 
 
-def test_invoke_dispatches_predict(trained):
+def test_invoke_dispatches_predict(trained: Trained) -> None:
     result, d, y = trained
     res = _invoke(
         "/forecasting/predict",
@@ -219,7 +221,7 @@ def test_invoke_dispatches_predict(trained):
 # --------------------------------------------------------------------------- #
 # error payloads (Scenario: worker error is reported, not swallowed)
 # --------------------------------------------------------------------------- #
-def test_invoke_wraps_training_error_payload():
+def test_invoke_wraps_training_error_payload() -> None:
     d, y = _univariate_data()
     res = _invoke(
         "/forecasting/train",
@@ -236,7 +238,7 @@ def test_invoke_wraps_training_error_payload():
     assert res["traceback"]
 
 
-def test_invoke_wraps_predict_validation_error_payload(trained_known_future):
+def test_invoke_wraps_predict_validation_error_payload(trained_known_future: TrainedWithFuture) -> None:
     result, d, cols = trained_known_future
     history = synth.records(
         d, sales=cols["sales"], visitors=cols["visitors"], promo=cols["promo"]

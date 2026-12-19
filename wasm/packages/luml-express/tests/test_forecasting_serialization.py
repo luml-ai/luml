@@ -1,17 +1,12 @@
-"""Serialization roundtrip tests: train -> serialize -> load via fnnx -> predict.
-
-Covers the "Serialization roundtrip without refitting" scenario plus the env,
-tag, meta, dtype, and predict-validation contracts of the FNNX bundle. The
-fnnx runtime loads bundles without pydantic, so bundle metadata is read back by
-inspecting the tar directly (the pydantic-based ``fnnx.extras.reader.Reader`` is
-unavailable in this env).
-"""
-
 import importlib
 import json
 import sys
 import tarfile
+from collections.abc import Generator
 from contextlib import contextmanager
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -19,28 +14,26 @@ import pytest
 import synth
 from fnnx.runtime import Runtime
 
-from dfs_webworker.constants import (
+from luml_express.constants import (
     FORECASTING_CHART_TAG,
     FORECASTING_METRICS_TAG,
     FORECASTING_PRODUCER,
     FORECASTING_TAG,
     REGISTRY_METRICS_TAG,
 )
-from dfs_webworker.forecasting import ForecastingPipeline
-from dfs_webworker.forecasting_serialization import serialize
+from luml_express.forecasting import ForecastingPipeline
+
+type Records = list[dict[str, Any]]
+type Fitted = tuple[ForecastingPipeline, Records]
 
 
-def _serialize(pipe: ForecastingPipeline) -> bytes:
-    return serialize(pipe, pipe.test_metrics, pipe.model_config(), pipe.chart)
-
-
-def _runtime(blob: bytes, tmp_path) -> Runtime:
+def _runtime(blob: bytes, tmp_path: Path) -> Runtime:
     path = tmp_path / "model.pyfnx"
     path.write_bytes(blob)
     return Runtime(str(path))
 
 
-def _member(blob: bytes, tmp_path, name: str):
+def _member(blob: bytes, tmp_path: Path, name: str) -> Any:
     path = tmp_path / "read.pyfnx"
     path.write_bytes(blob)
     with tarfile.open(path) as tar:
@@ -49,14 +42,14 @@ def _member(blob: bytes, tmp_path, name: str):
         return json.load(member)
 
 
-def _members(blob: bytes, tmp_path) -> list[str]:
+def _members(blob: bytes, tmp_path: Path) -> list[str]:
     path = tmp_path / "read.pyfnx"
     path.write_bytes(blob)
     with tarfile.open(path) as tar:
         return tar.getnames()
 
 
-def _future_records(history: list[dict], horizon: int, cols: list[str]) -> list[dict]:
+def _future_records(history: Records, horizon: int, cols: list[str]) -> Records:
     last = pd.Timestamp(history[-1]["date"])
     dates = pd.date_range(last, periods=horizon + 1, freq="MS")[1:]
     return [
@@ -65,7 +58,7 @@ def _future_records(history: list[dict], horizon: int, cols: list[str]) -> list[
     ]
 
 
-def _assert_forecast_close(a: list[dict], b: list[dict], tol: float = 1e-6) -> None:
+def _assert_forecast_close(a: Records, b: Records, tol: float = 1e-6) -> None:
     assert len(a) == len(b)
     for ra, rb in zip(a, b):
         assert set(ra) == set(rb)
@@ -80,7 +73,7 @@ def _assert_forecast_close(a: list[dict], b: list[dict], tol: float = 1e-6) -> N
 # fitted pipelines (module-scoped: fitting is the expensive part)
 # --------------------------------------------------------------------------- #
 @pytest.fixture(scope="module")
-def univariate():
+def univariate() -> Fitted:
     d = synth.dates(40, "MS")
     y = synth.trend(40, seed=1, slope=2.0)
     pipe = ForecastingPipeline.fit({"date": d, "y": y}, "date", "y", frequency="month")
@@ -88,7 +81,7 @@ def univariate():
 
 
 @pytest.fixture(scope="module")
-def two_stage():
+def two_stage() -> Fitted:
     n = 48
     d = synth.dates(n, "MS")
     rng = np.random.default_rng(0)
@@ -107,7 +100,7 @@ def two_stage():
 
 
 @pytest.fixture(scope="module")
-def known_future():
+def known_future() -> Fitted:
     n = 48
     d = synth.dates(n, "MS")
     rng = np.random.default_rng(2)
@@ -129,9 +122,9 @@ def known_future():
 # --------------------------------------------------------------------------- #
 # roundtrip: predictions match the in-memory pipeline
 # --------------------------------------------------------------------------- #
-def test_roundtrip_matches_in_memory_univariate(univariate, tmp_path):
+def test_roundtrip_matches_in_memory_univariate(univariate: Fitted, tmp_path: Path) -> None:
     pipe, history = univariate
-    runtime = _runtime(_serialize(pipe), tmp_path)
+    runtime = _runtime(pipe.save(), tmp_path)
     result = runtime.compute({"in": {"history": history, "horizon": 6}}, {})
     forecast = result["out"]["forecast"]
 
@@ -145,9 +138,9 @@ def test_roundtrip_matches_in_memory_univariate(univariate, tmp_path):
     _assert_forecast_close(forecast, pipe.predict(history, 6))
 
 
-def test_roundtrip_matches_in_memory_two_stage(two_stage, tmp_path):
+def test_roundtrip_matches_in_memory_two_stage(two_stage: Fitted, tmp_path: Path) -> None:
     pipe, history = two_stage
-    runtime = _runtime(_serialize(pipe), tmp_path)
+    runtime = _runtime(pipe.save(), tmp_path)
     result = runtime.compute({"in": {"history": history, "horizon": 5}}, {})
     forecast = result["out"]["forecast"]
 
@@ -163,11 +156,11 @@ def test_roundtrip_matches_in_memory_two_stage(two_stage, tmp_path):
     _assert_forecast_close(forecast, pipe.predict(history, 5))
 
 
-def test_roundtrip_matches_in_memory_known_future(known_future, tmp_path):
+def test_roundtrip_matches_in_memory_known_future(known_future: Fitted, tmp_path: Path) -> None:
     pipe, history = known_future
     horizon = 4
     future = _future_records(history, horizon, ["promo"])
-    runtime = _runtime(_serialize(pipe), tmp_path)
+    runtime = _runtime(pipe.save(), tmp_path)
     result = runtime.compute(
         {"in": {"history": history, "horizon": horizon, "future": future}}, {}
     )
@@ -184,19 +177,19 @@ def test_roundtrip_matches_in_memory_known_future(known_future, tmp_path):
     _assert_forecast_close(forecast, pipe.predict(history, horizon, future))
 
 
-def test_prediction_is_deterministic_across_calls(univariate, tmp_path):
+def test_prediction_is_deterministic_across_calls(univariate: Fitted, tmp_path: Path) -> None:
     pipe, history = univariate
-    runtime = _runtime(_serialize(pipe), tmp_path)
+    runtime = _runtime(pipe.save(), tmp_path)
     first = runtime.compute({"in": {"history": history, "horizon": 6}}, {})
     second = runtime.compute({"in": {"history": history, "horizon": 6}}, {})
     assert first["out"]["forecast"] == second["out"]["forecast"]
 
 
 @contextmanager
-def _dfs_webworker_unimportable():
-    """Simulate the fnnx serve environment, where dfs_webworker is absent.
+def _luml_express_unimportable() -> Generator[None, None, None]:
+    """Simulate the fnnx serve environment, where luml_express is absent.
 
-    Every cached dfs_webworker module is dropped (plus any previously loaded
+    Every cached luml_express module is dropped (plus any previously loaded
     bundled ``forecasting`` module, so the import inside the bundle re-runs)
     and the package is poisoned: ``sys.modules[name] = None`` makes any import
     attempt raise ImportError immediately.
@@ -205,27 +198,27 @@ def _dfs_webworker_unimportable():
         name: sys.modules.pop(name)
         for name in list(sys.modules)
         if name == "forecasting"
-        or name == "dfs_webworker"
-        or name.startswith("dfs_webworker.")
+        or name == "luml_express"
+        or name.startswith("luml_express.")
     }
-    sys.modules["dfs_webworker"] = None  # ty: ignore[invalid-assignment]
+    sys.modules["luml_express"] = None  # ty: ignore[invalid-assignment]
     try:
         yield
     finally:
-        del sys.modules["dfs_webworker"]
+        del sys.modules["luml_express"]
         sys.modules.pop("forecasting", None)
         sys.modules.update(saved)
 
 
-def test_bundle_runs_standalone_without_dfs_webworker(univariate, tmp_path):
-    # The bundled forecasting module must not import dfs_webworker at module
+def test_bundle_runs_standalone_without_luml_express(univariate: Fitted, tmp_path: Path) -> None:
+    # The bundled forecasting module must not import luml_express at module
     # level: in-process tests would never catch such a regression because the
     # package is importable here, so it is explicitly made unimportable.
     pipe, history = univariate
-    blob = _serialize(pipe)
-    with _dfs_webworker_unimportable():
+    blob = pipe.save()
+    with _luml_express_unimportable():
         with pytest.raises(ImportError):
-            importlib.import_module("dfs_webworker.store")
+            importlib.import_module("luml_express.worker.store")
         runtime = _runtime(blob, tmp_path)
         result = runtime.compute({"in": {"history": history, "horizon": 4}}, {})
     forecast = result["out"]["forecast"]
@@ -236,9 +229,9 @@ def test_bundle_runs_standalone_without_dfs_webworker(univariate, tmp_path):
 # --------------------------------------------------------------------------- #
 # bundle shape: no pickle, JSON spec only
 # --------------------------------------------------------------------------- #
-def test_bundle_carries_json_spec_and_no_pickle(univariate, tmp_path):
+def test_bundle_carries_json_spec_and_no_pickle(univariate: Fitted, tmp_path: Path) -> None:
     pipe, _ = univariate
-    blob = _serialize(pipe)
+    blob = pipe.save()
 
     names = _members(blob, tmp_path)
     assert not [n for n in names if n.endswith((".pkl", ".pickle", ".joblib"))]
@@ -252,9 +245,9 @@ def test_bundle_carries_json_spec_and_no_pickle(univariate, tmp_path):
 # --------------------------------------------------------------------------- #
 # runtime env pins
 # --------------------------------------------------------------------------- #
-def test_env_pins_statsmodels_stack_without_sklearn(univariate, tmp_path):
+def test_env_pins_statsmodels_stack_without_sklearn(univariate: Fitted, tmp_path: Path) -> None:
     pipe, _ = univariate
-    env = _member(_serialize(pipe), tmp_path, "env.json")
+    env = _member(pipe.save(), tmp_path, "env.json")
     packages = [
         dep["package"].split("==")[0].split("[")[0]
         for dep in env["python3::conda_pip"]["dependencies"]
@@ -270,16 +263,16 @@ def test_env_pins_statsmodels_stack_without_sklearn(univariate, tmp_path):
 # --------------------------------------------------------------------------- #
 # manifest + meta tags and payloads
 # --------------------------------------------------------------------------- #
-def test_manifest_carries_forecasting_producer_tag(univariate, tmp_path):
+def test_manifest_carries_forecasting_producer_tag(univariate: Fitted, tmp_path: Path) -> None:
     pipe, _ = univariate
-    manifest = _member(_serialize(pipe), tmp_path, "manifest.json")
+    manifest = _member(pipe.save(), tmp_path, "manifest.json")
     assert manifest["producer_name"] == FORECASTING_PRODUCER
     assert FORECASTING_TAG in manifest["producer_tags"]
 
 
-def test_meta_entries_tags_and_payloads(two_stage, tmp_path):
+def test_meta_entries_tags_and_payloads(two_stage: Fitted, tmp_path: Path) -> None:
     pipe, _ = two_stage
-    meta = _member(_serialize(pipe), tmp_path, "meta.json")
+    meta = _member(pipe.save(), tmp_path, "meta.json")
     by_tag = {entry["producer_tags"][0]: entry["payload"] for entry in meta}
     assert set(by_tag) == {
         FORECASTING_METRICS_TAG,
@@ -301,7 +294,7 @@ def test_meta_entries_tags_and_payloads(two_stage, tmp_path):
         assert "future" not in series
 
 
-def test_chart_future_segment_is_stripped(univariate, tmp_path):
+def test_chart_future_segment_is_stripped(univariate: Fitted, tmp_path: Path) -> None:
     pipe, _ = univariate
     chart = {
         "split_date": "2021-01-01",
@@ -313,7 +306,7 @@ def test_chart_future_segment_is_stripped(univariate, tmp_path):
             }
         },
     }
-    blob = serialize(pipe, pipe.test_metrics, pipe.model_config(), chart)
+    blob = replace(pipe, chart=chart).save()
     meta = _member(blob, tmp_path, "meta.json")
     payload = next(
         e["payload"] for e in meta if e["producer_tags"][0] == FORECASTING_CHART_TAG
@@ -322,9 +315,9 @@ def test_chart_future_segment_is_stripped(univariate, tmp_path):
     assert set(payload["series"]["y"]) == {"actuals", "test_fit"}
 
 
-def test_model_config_records_known_future_designation(known_future, tmp_path):
+def test_model_config_records_known_future_designation(known_future: Fitted, tmp_path: Path) -> None:
     pipe, _ = known_future
-    meta = _member(_serialize(pipe), tmp_path, "meta.json")
+    meta = _member(pipe.save(), tmp_path, "meta.json")
     model_config = next(
         e["payload"]["model_config"]
         for e in meta
@@ -340,16 +333,16 @@ def test_model_config_records_known_future_designation(known_future, tmp_path):
 # --------------------------------------------------------------------------- #
 # input dtype carries `future` only for known-future models
 # --------------------------------------------------------------------------- #
-def test_input_dtype_omits_future_without_known_future(univariate, tmp_path):
+def test_input_dtype_omits_future_without_known_future(univariate: Fitted, tmp_path: Path) -> None:
     pipe, _ = univariate
-    dtypes = _member(_serialize(pipe), tmp_path, "dtypes.json")
+    dtypes = _member(pipe.save(), tmp_path, "dtypes.json")
     props = dtypes["ext::in"]["properties"]
     assert set(props) == {"history", "horizon"}
 
 
-def test_input_dtype_includes_future_for_known_future(known_future, tmp_path):
+def test_input_dtype_includes_future_for_known_future(known_future: Fitted, tmp_path: Path) -> None:
     pipe, _ = known_future
-    dtypes = _member(_serialize(pipe), tmp_path, "dtypes.json")
+    dtypes = _member(pipe.save(), tmp_path, "dtypes.json")
     props = dtypes["ext::in"]["properties"]
     assert "future" in props
 
@@ -357,9 +350,9 @@ def test_input_dtype_includes_future_for_known_future(known_future, tmp_path):
 # --------------------------------------------------------------------------- #
 # predict-time validation errors propagate through the pyfunc
 # --------------------------------------------------------------------------- #
-def test_too_little_history_error_propagates(known_future, tmp_path):
+def test_too_little_history_error_propagates(known_future: Fitted, tmp_path: Path) -> None:
     pipe, history = known_future
-    runtime = _runtime(_serialize(pipe), tmp_path)
+    runtime = _runtime(pipe.save(), tmp_path)
     future = _future_records(history, 4, ["promo"])
     with pytest.raises(ValueError, match="at least"):
         runtime.compute(
@@ -367,16 +360,16 @@ def test_too_little_history_error_propagates(known_future, tmp_path):
         )
 
 
-def test_missing_future_error_propagates(known_future, tmp_path):
+def test_missing_future_error_propagates(known_future: Fitted, tmp_path: Path) -> None:
     pipe, history = known_future
-    runtime = _runtime(_serialize(pipe), tmp_path)
+    runtime = _runtime(pipe.save(), tmp_path)
     with pytest.raises(ValueError, match="requires future values"):
         runtime.compute({"in": {"history": history, "horizon": 4}}, {})
 
 
-def test_unexpected_future_error_propagates(univariate, tmp_path):
+def test_unexpected_future_error_propagates(univariate: Fitted, tmp_path: Path) -> None:
     pipe, history = univariate
-    runtime = _runtime(_serialize(pipe), tmp_path)
+    runtime = _runtime(pipe.save(), tmp_path)
     stray = [{"date": history[-1]["date"], "promo": 1.0}]
     with pytest.raises(ValueError, match="no known-future columns"):
         runtime.compute(
@@ -384,9 +377,9 @@ def test_unexpected_future_error_propagates(univariate, tmp_path):
         )
 
 
-def test_history_gap_error_propagates(univariate, tmp_path):
+def test_history_gap_error_propagates(univariate: Fitted, tmp_path: Path) -> None:
     pipe, history = univariate
-    runtime = _runtime(_serialize(pipe), tmp_path)
+    runtime = _runtime(pipe.save(), tmp_path)
     gapped = history[:20] + history[22:]  # drop two consecutive months
     with pytest.raises(ValueError, match="gap"):
         runtime.compute({"in": {"history": gapped, "horizon": 3}}, {})

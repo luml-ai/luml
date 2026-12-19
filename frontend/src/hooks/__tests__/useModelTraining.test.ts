@@ -2,23 +2,55 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { train, deallocate, addToast } = vi.hoisted(() => ({
+const { train, predict, deallocate, addToast } = vi.hoisted(() => ({
   train: vi.fn(),
+  predict: vi.fn(),
   deallocate: vi.fn(),
   addToast: vi.fn(),
 }))
 
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: addToast }) }))
 vi.mock('@/lib/data-processing/DataProcessingWorker', () => ({
-  DataProcessingWorker: { startTraining: train, deallocateModels: deallocate },
+  DataProcessingWorker: {
+    startTraining: train,
+    startPredict: predict,
+    deallocateModels: deallocate,
+  },
 }))
 
 import { useModelTraining } from '../useModelTraining'
 import { Tasks, WEBWORKER_ROUTES_ENUM } from '@/lib/data-processing/interfaces'
+import { DataTableArquero } from '@/lib/data-table/DataTableArquero'
 
 beforeEach(() => {
   train.mockResolvedValue({ status: 'success', model_id: 'trained', model: { 0: 1 } })
   deallocate.mockResolvedValue([])
+})
+
+it('preserves CSV days and midnight timestamps for tabular training and prediction', async () => {
+  const table = new DataTableArquero()
+  const csv = 'day,time,y\n2020-01-01,2020-01-01T00:00:00.000Z,1'
+  await table.createFormCSV({ name: 'dates.csv', size: csv.length, text: async () => csv } as File)
+  let hook!: ReturnType<typeof useModelTraining>
+  const wrapper = mount(
+    defineComponent({
+      setup() {
+        hook = useModelTraining('tabular')
+        return () => null
+      },
+    }),
+  )
+  const data = table.getDataForTraining()
+  await hook.startTraining({ data, target: 'y', task: Tasks.TABULAR_CLASSIFICATION })
+  await hook.startPredict({ data, model_id: 'trained' })
+  for (const call of [train, predict]) {
+    expect(call.mock.lastCall?.[0].data).toEqual({
+      day: ['2020-01-01'],
+      time: ['2020-01-01T00:00:00.000Z'],
+      y: [1],
+    })
+  }
+  wrapper.unmount()
 })
 
 describe('training model cleanup', () => {

@@ -21,6 +21,8 @@ async function initPyWorker() {
         [
             "micropip", "ssl", "scikit-learn", "statsmodels", "protobuf", "ml-dtypes",
             "pydantic", "pyyaml", "sqlalchemy", "tqdm",
+            "./luml_sdk-0.7.0-py3-none-any.whl",
+            "./luml_express-0.1.0-py3-none-any.whl",
             "./dfs_webworker-0.1.0-py3-none-any.whl",
             "./promptopt-0.1.0-py3-none-any.whl",
         ],
@@ -36,6 +38,8 @@ async function initPyWorker() {
         "onnx==1.22.0",
         "falcon-ml==1.0.1",
         "fnnx[extras]==0.2.0",
+        "cloudpickle>=3.1.2,<4",
+        "sqlparse>=0.4.4,<1",
         "httpx2==2.16.0",
         "optuna==4.2.1",
     ]);
@@ -49,9 +53,11 @@ self.pyodideReadyPromise = initPyWorker().catch((error) => ({
 }));
 
 async function invokeRoute(route, data) {
-    const dfw = self.pyodide.pyimport("dfs_webworker");
+    const worker = self.pyodide.pyimport(
+        route.startsWith("/prompt_optimization/") ? "dfs_webworker" : "luml_express.worker"
+    );
     try {
-        const response = await dfw.invoke(route, data);
+        const response = await worker.invoke(route, data);
         // store deletion returns none on success
         const res = response == null ? null : response.toJs();
         return JSON.parse(JSON.stringify(res));

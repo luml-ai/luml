@@ -9,6 +9,7 @@ import {
   type TrainingData,
 } from './../lib/data-processing/interfaces'
 import { DataProcessingWorker } from '@/lib/data-processing/DataProcessingWorker'
+import { tabularDateReplacer } from '@/lib/data-table/csv'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useToast } from 'primevue/usetoast'
 import { predictErrorToast, trainingErrorToast } from '@/lib/primevue/data/toasts'
@@ -16,6 +17,7 @@ import { downloadFileFromBlob, getMetrics, toPercent } from '@/helpers/helpers'
 
 export const useModelTraining = (service: 'tabular' | 'prompt_optimization') => {
   const toast = useToast()
+  const replacer = service === 'tabular' ? tabularDateReplacer : undefined
 
   const isLoading = ref(false)
   const isTrainingSuccess = ref(false)
@@ -58,7 +60,7 @@ export const useModelTraining = (service: 'tabular' | 'prompt_optimization') => 
     isLoading.value = true
     try {
       const result = await DataProcessingWorker.startTraining<TrainingData<ClassificationMetrics>>(
-        JSON.parse(JSON.stringify(data)),
+        JSON.parse(JSON.stringify(data, replacer)),
         WEBWORKER_ROUTES_ENUM.TABULAR_TRAIN,
       )
 
@@ -84,7 +86,7 @@ export const useModelTraining = (service: 'tabular' | 'prompt_optimization') => 
         : WEBWORKER_ROUTES_ENUM.PROMPT_OPTIMIZATION_PREDICT
     try {
       return await DataProcessingWorker.startPredict<PredictResponse>(
-        JSON.parse(JSON.stringify(request)),
+        JSON.parse(JSON.stringify(request, replacer)),
         route,
       )
     } catch (error) {

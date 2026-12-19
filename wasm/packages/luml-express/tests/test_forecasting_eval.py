@@ -1,7 +1,7 @@
 import numpy as np
 import synth
 
-from dfs_webworker.forecasting import (
+from luml_express.forecasting import (
     ForecastingPipeline,
     _aggregate_metrics,
     _mape,
@@ -9,7 +9,7 @@ from dfs_webworker.forecasting import (
 )
 
 
-def test_mape_ignores_zero_actuals():
+def test_mape_ignores_zero_actuals() -> None:
     y = np.array([0.0, 10.0, 0.0, 20.0])
     yhat = np.array([1.0, 11.0, 2.0, 18.0])
     # only the two non-zero actuals contribute: (|11-10|/10 + |18-20|/20)/2 * 100
@@ -18,13 +18,13 @@ def test_mape_ignores_zero_actuals():
     assert mape is not None and abs(mape - expected) < 1e-9
 
 
-def test_mape_all_zero_is_none():
+def test_mape_all_zero_is_none() -> None:
     y = np.zeros(5)
     yhat = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
     assert _mape(y, yhat) is None
 
 
-def test_metrics_mape_none_for_all_zero_series():
+def test_metrics_mape_none_for_all_zero_series() -> None:
     y = np.zeros(4)
     yhat = np.array([1.0, 2.0, 3.0, 4.0])
     m = _metrics(y, yhat)
@@ -32,7 +32,7 @@ def test_metrics_mape_none_for_all_zero_series():
     assert m["MAE"] is not None and m["RMSE"] is not None and m["R2"] is not None
 
 
-def test_aggregate_skips_none_mape_folds():
+def test_aggregate_skips_none_mape_folds() -> None:
     folds: list[dict[str, float | None]] = [
         {"MAE": 1.0, "RMSE": 1.0, "MAPE": None, "R2": 0.5},
         {"MAE": 3.0, "RMSE": 3.0, "MAPE": 20.0, "R2": 0.7},
@@ -43,7 +43,7 @@ def test_aggregate_skips_none_mape_folds():
     assert agg["R2"] == 0.6
 
 
-def test_aggregate_all_none_mape_stays_none():
+def test_aggregate_all_none_mape_stays_none() -> None:
     folds = [
         {"MAE": 1.0, "RMSE": 1.0, "MAPE": None, "R2": 0.5},
         {"MAE": 3.0, "RMSE": 3.0, "MAPE": None, "R2": 0.7},
@@ -53,7 +53,7 @@ def test_aggregate_all_none_mape_stays_none():
     assert agg["MAE"] == 2.0
 
 
-def test_mape_with_zeros_integration_does_not_crash():
+def test_mape_with_zeros_integration_does_not_crash() -> None:
     n = 40
     d = synth.dates(n, "MS")
     base = synth.trend(n, seed=4, level=5.0, slope=0.0, noise=1.0)
@@ -67,7 +67,7 @@ def test_mape_with_zeros_integration_does_not_crash():
     assert score is not None and 0.0 <= score <= 1.0
 
 
-def test_cv_split_is_chronological():
+def test_cv_split_is_chronological() -> None:
     n = 48
     d = synth.dates(n, "MS")
     sales = synth.seasonal(n, seed=0, slope=2.0)
@@ -85,7 +85,7 @@ def test_cv_split_is_chronological():
     assert all(p["date"] >= split for p in test_fit)  # fit is out-of-sample
 
 
-def test_cv_uses_actual_holdout_values_for_known_future():
+def test_cv_uses_actual_holdout_values_for_known_future() -> None:
     # promo is an impactful but unforecastable binary signal. When it is
     # known-future, CV must feed the target its ACTUAL holdout values (so the
     # target tracks the ±30 swings and scores well); when it is auto-forecast,
@@ -122,7 +122,7 @@ def test_cv_uses_actual_holdout_values_for_known_future():
     assert "promo" in auto_forecast.series_test_metrics
 
 
-def test_sc_score_equals_clamped_test_r2():
+def test_sc_score_equals_clamped_test_r2() -> None:
     n = 48
     d = synth.dates(n, "MS")
     sales = synth.seasonal(n, seed=0, slope=2.0)
@@ -134,7 +134,7 @@ def test_sc_score_equals_clamped_test_r2():
     assert pipe.test_metrics["SC_SCORE"] == min(1.0, max(0.0, r2))
 
 
-def test_chart_downsamples_actuals():
+def test_chart_downsamples_actuals() -> None:
     n = 700
     d = synth.dates(n, "D")
     y = synth.trend(n, seed=7, slope=0.1, noise=1.0)
@@ -144,7 +144,7 @@ def test_chart_downsamples_actuals():
     assert len(pipe.chart["series"]["y"]["actuals"]) <= 500
 
 
-def test_preview_future_segment_added_when_no_known_future():
+def test_preview_future_segment_added_when_no_known_future() -> None:
     n = 48
     d = synth.dates(n, "MS")
     sales = synth.seasonal(n, seed=0, slope=2.0)
@@ -156,7 +156,7 @@ def test_preview_future_segment_added_when_no_known_future():
     assert all("lower" in p and "upper" in p for p in future)
 
 
-def test_preview_rejected_with_known_future_columns():
+def test_preview_rejected_with_known_future_columns() -> None:
     n = 48
     d = synth.dates(n, "MS")
     rng = np.random.default_rng(0)

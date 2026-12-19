@@ -10,12 +10,11 @@ python flatten.py ./packages/promptopt/promptopt/graph.py tmp_merged.py ./packag
 mv tmp_merged.py ./packages/dfs_webworker/dfs_webworker/prompt_optimization/serialization/__fnnx_autogen_content.py
 python inject_pyfunc.py
 
-cd ./packages/dfs_webworker
-python -m build
-cp dist/*.whl ../../../frontend/public/
+for package in packages/dfs_webworker packages/promptopt; do
+    uv build --no-build-logs "$package"
+    cp "$package"/dist/*.whl ../frontend/public/
+done
 
-cd ../promptopt
-python -m build
-cp dist/*.whl ../../../frontend/public/
-
-cd ../..
+for package in ../sdk/python/sdk packages/luml-express; do
+    uv build --wheel --out-dir ../frontend/public --no-create-gitignore "$package"
+done

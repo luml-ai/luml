@@ -27,6 +27,7 @@ PACKAGES = {
     "wasm/jupyter": {"wasm-jupyter"},
     "wasm/packages/promptopt": {"wasm-promptopt"},
     "wasm/packages/dfs_webworker": {"wasm-webworker"},
+    "wasm/packages/luml-express": {"wasm-webworker"},
 }
 MANIFESTS = ("pyproject.toml", "package.json", "Chart.yaml")
 

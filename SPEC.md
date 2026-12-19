@@ -88,7 +88,7 @@ Model cards
 - [x] fix: enable monitoring for existing express tabular deployments
 - [x] feat: theme-aware native model cards
   SDK cards follow the app theme, show before per-task cards, and have SVG chart helpers; the SDK embeds profiles in memory and passes the Pyodide check in CI.
-- [ ] feat: move tabular and forecasting express tasks into luml-express
+- [x] feat: move tabular and forecasting express tasks into luml-express
   The worker trains tabular and forecasting models through `luml-express`, installed with the SDK from repo-built wheels; new artifacts carry the monitoring tags, the full profile and a native card.
 - [ ] feat: add presets and groups to express tabular training
   Users pick a preset and mark group columns in the UI and in Python, and training uses them.

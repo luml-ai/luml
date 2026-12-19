@@ -13,20 +13,17 @@ from __future__ import annotations
 import math
 import warnings
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
 from statsmodels.tsa.seasonal import STL
-from statsmodels.tsa.statespace.sarimax import SARIMAX
+from statsmodels.tsa.statespace.sarimax import SARIMAX, SARIMAXResultsWrapper
 from statsmodels.tsa.stattools import kpss
 
-# NB: dfs_webworker.store / .utils are imported lazily inside the worker routes
-# below. They must not be imported at module level: this module is bundled on its
-# own into exported .luml models and run by the fnnx runtime, where the
-# dfs_webworker package is absent — a top-level import would break standalone
-# inference (only ForecastingPipeline is used there, never Store/success).
-
+type OrderState = tuple[int, int, int, int, int, int]
+type ForecastRecord = dict[str, str | float]
 Frequency = str
 
 _PERIOD_CODE: dict[Frequency, str] = {
@@ -311,7 +308,7 @@ class SeriesModel:
     k_exog: int
     min_history: int
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "name": self.name,
             "order": list(self.order),
@@ -324,7 +321,7 @@ class SeriesModel:
         }
 
     @classmethod
-    def from_dict(cls, spec: dict) -> "SeriesModel":
+    def from_dict(cls, spec: dict[str, Any]) -> "SeriesModel":
         return cls(
             name=spec["name"],
             order=tuple(spec["order"]),
@@ -336,7 +333,7 @@ class SeriesModel:
             min_history=int(spec["min_history"]),
         )
 
-    def config_report(self) -> dict:
+    def config_report(self) -> dict[str, Any]:
         return {
             "order": list(self.order),
             "seasonal_order": list(self.seasonal_order),
@@ -375,11 +372,22 @@ def _fit(
     seasonal_order: tuple[int, int, int, int],
     trend: str,
     exog: np.ndarray | None = None,
-):
+) -> SARIMAXResultsWrapper:
     model = _build_sarimax(endog, order, seasonal_order, trend, exog)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return model.fit(disp=False, maxiter=FIT_MAXITER, method="lbfgs")
+        if (
+            order == (0, 0, 0)
+            and seasonal_order[:3] == (0, 1, 0)
+            and _constant_seasonal_change(endog, seasonal_order[3], exog)
+        ):
+            # The initial least-squares fit is exact. Keep a positive variance
+            # above the Kalman filter's roundoff so it still uses fresh history.
+            params = model.start_params.round(12)
+            params[-1] = 1e-8
+            return model.filter(params)
+        # BFGS avoids the platform-sensitive finite differences of the default solver.
+        return model.fit(disp=False, maxiter=FIT_MAXITER, method="bfgs")
 
 
 # --------------------------------------------------------------------------- #
@@ -410,6 +418,12 @@ def _seasonal_diff(y: np.ndarray, s: int) -> np.ndarray:
     return y[s:] - y[:-s]
 
 
+def _constant_seasonal_change(y: np.ndarray, s: int, exog: np.ndarray | None) -> bool:
+    values = y if exog is None else np.column_stack((y, exog))
+    spread = np.ptp(_seasonal_diff(values, s), axis=0)
+    return bool(np.all(spread <= 1e-12 * np.max(np.abs(values), axis=0)))
+
+
 def _detect_trend_diff(y: np.ndarray, s: int, seasonal_d: int) -> int:
     series = _seasonal_diff(y, s) if seasonal_d else y
     d = 0
@@ -428,7 +442,7 @@ def _detect_trend_diff(y: np.ndarray, s: int, seasonal_d: int) -> int:
     return d
 
 
-def _starting_orders(d: int, seasonal_d: int, seasonal: bool) -> list[tuple]:
+def _starting_orders(d: int, seasonal_d: int, seasonal: bool) -> list[OrderState]:
     seas_hi = 1 if seasonal else 0
     p2, q2 = min(2, MAX_P), min(2, MAX_Q)
     p1, q1 = min(1, MAX_P), min(1, MAX_Q)
@@ -440,9 +454,9 @@ def _starting_orders(d: int, seasonal_d: int, seasonal: bool) -> list[tuple]:
     ]
 
 
-def _neighbors(state: tuple, s: int, seasonal: bool) -> list[tuple]:
+def _neighbors(state: OrderState, s: int, seasonal: bool) -> list[OrderState]:
     p, d, q, seas_p, seasonal_d, seas_q = state
-    moves: list[tuple] = []
+    moves: list[OrderState] = []
     for dp in (-1, 1):
         moves.append((p + dp, d, q, seas_p, seasonal_d, seas_q))
         moves.append((p, d, q + dp, seas_p, seasonal_d, seas_q))
@@ -459,18 +473,20 @@ def _neighbors(state: tuple, s: int, seasonal: bool) -> list[tuple]:
 
 def _search_orders(
     y: np.ndarray, s: int, seasonal_d: int, d: int, exog: np.ndarray | None
-):
+) -> tuple[
+    SARIMAXResultsWrapper, tuple[int, int, int], tuple[int, int, int, int], str
+] | None:
     seasonal = s > 0
     trend = _trend_term(d, seasonal_d)
-    tried: set[tuple] = set()
-    best_state: tuple | None = None
+    tried: set[OrderState] = set()
+    best_state: OrderState | None = None
     best_res = None
     # BIC penalises extra parameters more heavily than AICc (log(n)·k vs 2k),
     # so the search prefers simpler models that generalise better out of sample.
     best_bic = math.inf
     fits = 0
 
-    def evaluate(state: tuple):
+    def evaluate(state: OrderState) -> None:
         nonlocal fits, best_state, best_res, best_bic
         if state in tried or fits >= MAX_CANDIDATE_FITS:
             return
@@ -515,15 +531,19 @@ def _search_orders(
 
 def _auto_fit_series(
     name: str, y: np.ndarray, frequency: Frequency, exog: np.ndarray | None = None
-) -> tuple[SeriesModel, object]:
+) -> tuple[SeriesModel, SARIMAXResultsWrapper]:
     n = len(y)
     period = _SEASONAL_PERIOD[frequency]
     seasonal = period > 0 and n >= 2 * period + 1
     s = period if seasonal else 0
     seasonal_d = _detect_seasonal_diff(y, s) if seasonal else 0
-    d = _detect_trend_diff(y, s, seasonal_d)
-
-    searched = _search_orders(y, s, seasonal_d, d, exog)
+    if seasonal_d and _constant_seasonal_change(y, s, exog):
+        # A constant seasonal increment leaves no residual signal for AR/MA terms.
+        # Optimizing their likelihood at zero variance is platform dependent.
+        d, searched = 0, None
+    else:
+        d = _detect_trend_diff(y, s, seasonal_d)
+        searched = _search_orders(y, s, seasonal_d, d, exog)
     if searched is not None:
         res, order, seasonal_order, trend = searched
     else:
@@ -571,7 +591,7 @@ def _make_folds(
     return folds
 
 
-def _downsample(points: list[dict], max_points: int = CHART_MAX_POINTS) -> list[dict]:
+def _downsample(points: list[ForecastRecord], max_points: int = CHART_MAX_POINTS) -> list[ForecastRecord]:
     if len(points) <= max_points:
         return points
     idx = np.unique(np.linspace(0, len(points) - 1, max_points).round().astype(int))
@@ -596,7 +616,7 @@ class ForecastingPipeline:
     test_metrics: dict[str, float | None] = field(default_factory=dict)
     series_test_metrics: dict[str, dict[str, float | None]] = field(default_factory=dict)
     split_date: str | None = None
-    chart: dict = field(default_factory=dict)
+    chart: dict[str, Any] = field(default_factory=dict)
 
     # ---- construction ---------------------------------------------------- #
     @property
@@ -644,7 +664,7 @@ class ForecastingPipeline:
         auto_cols = [c for c in aux_cols if c not in known_future_cols]
 
         aux_models: dict[str, SeriesModel] = {}
-        aux_results: dict[str, object] = {}
+        aux_results: dict[str, SARIMAXResultsWrapper] = {}
         for col in auto_cols:
             model, res = _auto_fit_series(col, df[col].to_numpy(dtype=float), frequency)
             aux_models[col] = model
@@ -671,7 +691,15 @@ class ForecastingPipeline:
         return pipeline
 
     # ---- serialization --------------------------------------------------- #
-    def to_dict(self) -> dict:
+    def save(self, path: str | Path | None = None) -> bytes:
+        """Return the deployable artifact and optionally write it to disk."""
+        # The bundled inference module must load without luml-express or the SDK.
+        from luml_express._artifacts import save_artifact
+        from luml_express.forecasting_serialization import serialize
+
+        return save_artifact(serialize(self), path)
+
+    def to_dict(self) -> dict[str, Any]:
         return {
             "version": 1,
             "date_col": self.date_col,
@@ -686,7 +714,7 @@ class ForecastingPipeline:
         }
 
     @classmethod
-    def from_dict(cls, spec: dict) -> "ForecastingPipeline":
+    def from_dict(cls, spec: dict[str, Any]) -> "ForecastingPipeline":
         version = spec.get("version", 1)
         if version != 1:
             raise ValueError(
@@ -707,7 +735,7 @@ class ForecastingPipeline:
             aggregation=spec.get("aggregation", DEFAULT_AGGREGATION),
         )
 
-    def model_config(self) -> dict:
+    def model_config(self) -> dict[str, Any]:
         series = {self.target_col: self.target_model.config_report()}
         for col, model in self.aux_models.items():
             series[col] = model.config_report()
@@ -725,8 +753,8 @@ class ForecastingPipeline:
 
     # ---- prediction ------------------------------------------------------ #
     def predict(
-        self, history: object, horizon: int, future: object | None = None
-    ) -> list[dict]:
+        self, history: object, horizon: int | float, future: object | None = None
+    ) -> list[ForecastRecord]:
         horizon = _as_horizon(horizon)
 
         df = self._validate_history(history)
@@ -767,7 +795,7 @@ class ForecastingPipeline:
         mean = np.asarray(forecast.predicted_mean, dtype=float)
         conf = np.asarray(forecast.conf_int(alpha=CONF_ALPHA), dtype=float)
 
-        records: list[dict] = []
+        records: list[ForecastRecord] = []
         for i, date in enumerate(forecast_dates):
             record = {
                 self.date_col: _fmt_date(date),
@@ -887,8 +915,8 @@ class ForecastingPipeline:
     def _evaluate(
         self,
         df: pd.DataFrame,
-        target_res: object,
-        aux_results: dict[str, object],
+        target_res: SARIMAXResultsWrapper,
+        aux_results: dict[str, SARIMAXResultsWrapper],
         preview_horizon: int | None,
     ) -> None:
         target = df[self.target_col].to_numpy(dtype=float)
@@ -936,7 +964,7 @@ class ForecastingPipeline:
 
     def _cross_validate(
         self, df: pd.DataFrame, target: np.ndarray, exog: np.ndarray | None
-    ) -> dict:
+    ) -> dict[str, Any]:
         n = len(target)
         min_train = max(
             self.min_history, MIN_TRAIN_ROWS // 2 + 2, self._seasonal_train_floor()
@@ -944,11 +972,11 @@ class ForecastingPipeline:
         period = _SEASONAL_PERIOD[self.frequency]
         horizon = period if period > 0 else NONSEASONAL_CV_HORIZON
         folds = _make_folds(n, min_train, horizon)
-        series_folds: dict[str, list[dict]] = {self.target_col: []}
+        series_folds: dict[str, list[dict[str, float | None]]] = {self.target_col: []}
         for col in self.auto_forecast_cols:
             series_folds[col] = []
 
-        last_fit: dict | None = None
+        last_fit: dict[str, Any] | None = None
         for train_end, h in folds:
             fold = self._run_fold(df, target, exog, train_end, h, series_folds)
             if fold is not None:
@@ -975,8 +1003,8 @@ class ForecastingPipeline:
         exog: np.ndarray | None,
         train_end: int,
         h: int,
-        series_folds: dict[str, list[dict]],
-    ) -> dict | None:
+        series_folds: dict[str, list[dict[str, float | None]]],
+    ) -> dict[str, Any] | None:
         try:
             target_res = _fit(
                 target[:train_end],
@@ -1037,13 +1065,13 @@ class ForecastingPipeline:
         }
 
     def _build_chart(
-        self, df: pd.DataFrame, cv: dict, preview_horizon: int | None
-    ) -> dict:
+        self, df: pd.DataFrame, cv: dict[str, Any], preview_horizon: int | None
+    ) -> dict[str, Any]:
         dates = df[self.date_col]
         iso_dates = [_fmt_date(d) for d in dates]
-        series: dict[str, dict] = {}
+        series: dict[str, dict[str, Any]] = {}
 
-        def actuals(col: str) -> list[dict]:
+        def actuals(col: str) -> list[ForecastRecord]:
             values = df[col].to_numpy(dtype=float)
             return _downsample(
                 [{"date": iso_dates[i], "value": float(values[i])} for i in range(len(values))]
@@ -1084,7 +1112,7 @@ class ForecastingPipeline:
         return {"split_date": cv["split_date"], "series": series}
 
     def _add_future_preview(
-        self, df: pd.DataFrame, series: dict[str, dict], horizon: int
+        self, df: pd.DataFrame, series: dict[str, dict[str, Any]], horizon: int
     ) -> None:
         records = self.predict(df, horizon)
         for record in records:
@@ -1105,7 +1133,7 @@ class ForecastingPipeline:
 
 
 def _in_sample_metrics(
-    res: Any, y: np.ndarray, model: SeriesModel
+    res: SARIMAXResultsWrapper, y: np.ndarray, model: SeriesModel
 ) -> dict[str, float | None]:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -1192,72 +1220,3 @@ def _clean_training_frame(
     df = _aggregate_to_grid(df, date_col, [target_col, *aux_cols], frequency, aggregation)
     _validate_grid(df[date_col], frequency)
     return df
-
-
-# --------------------------------------------------------------------------- #
-# worker routes
-# --------------------------------------------------------------------------- #
-def forecasting_train(
-    data: object,
-    date_col: str,
-    target_col: str,
-    aux_cols: list[str] | None = None,
-    known_future_cols: list[str] | None = None,
-    frequency: Frequency = "month",
-    preview_horizon: int | None = None,
-    aggregation: Aggregation = DEFAULT_AGGREGATION,
-) -> dict:
-    # Local imports: keep dfs_webworker off the module top level so the bundled
-    # copy stays importable standalone (see note near the imports). serialize is
-    # also local to break the forecasting <-> forecasting_serialization cycle.
-    from dfs_webworker.forecasting_serialization import serialize
-    from dfs_webworker.store import Store
-    from dfs_webworker.utils import success
-
-    pipeline = ForecastingPipeline.fit(
-        data,
-        date_col=date_col,
-        target_col=target_col,
-        aux_cols=aux_cols,
-        known_future_cols=known_future_cols,
-        frequency=frequency,
-        preview_horizon=preview_horizon,
-        aggregation=aggregation,
-    )
-    model_config = pipeline.model_config()
-    model_bytes = serialize(
-        pipeline, pipeline.test_metrics, model_config, pipeline.chart
-    )
-    model_id = Store.save(pipeline)
-    return success(
-        model_id=model_id,
-        train_metrics=pipeline.train_metrics,
-        test_metrics=pipeline.test_metrics,
-        model_config=model_config,
-        chart=pipeline.chart,
-        model=model_bytes,
-    )
-
-
-def forecasting_predict(
-    model_id: str,
-    history: object,
-    horizon: int,
-    future: object | None = None,
-) -> dict:
-    from dfs_webworker.store import Store
-    from dfs_webworker.utils import success
-
-    pipeline = Store.get(model_id)
-    if not isinstance(pipeline, ForecastingPipeline):
-        raise ValueError(f"Model {model_id} is not a forecasting model")
-    forecast = pipeline.predict(history, horizon, future)
-    return success(forecast=forecast)
-
-
-def forecasting_deallocate(model_id: str) -> dict:
-    from dfs_webworker.store import Store
-    from dfs_webworker.utils import success
-
-    Store.delete(model_id)
-    return success()

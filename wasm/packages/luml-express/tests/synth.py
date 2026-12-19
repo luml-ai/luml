@@ -30,7 +30,7 @@ def trend(
     return level + slope * t + rng.normal(0, noise, n)
 
 
-def records(date_list: list[str], **cols: np.ndarray) -> list[dict]:
+def records(date_list: list[str], **cols: np.ndarray) -> list[dict[str, str | float]]:
     return [
         {"date": date_list[i], **{k: float(v[i]) for k, v in cols.items()}}
         for i in range(len(date_list))
