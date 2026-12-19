@@ -188,6 +188,7 @@ def test_anthropic_generates_multiple_instructions(
         assert json["system"] == "Instructions"
         assert json["messages"] == [{"role": "user", "content": "Request"}]
         assert "n" not in json and "output_config" not in json
+        assert "temperature" not in json
         calls.append(url)
         blocks = [
             {"type": "thinking", "thinking": "ignored"},
@@ -296,3 +297,58 @@ def test_provider_limits_retries_to_transient_errors(
     assert error.value.response.status_code == status
     assert delays == ([1, 2] if status in {429, 502} else [])
     assert calls == len(delays) + 1
+
+
+@pytest.mark.parametrize(
+    "model", ["gpt-6-luna", "gpt-5.4-mini", "o3", "openai/o4-mini"]
+)
+def test_reasoning_model_proposals_and_judging(
+    model: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[dict[str, Any]] = []
+
+    async def post(
+        self: httpx2.AsyncClient, url: str, *, json: dict[str, Any], **kwargs: Any
+    ) -> httpx2.Response:
+        calls.append(json)
+        assert "temperature" not in json and "n" not in json
+        text = '{"score":4}' if "response_format" in json else f"Proposal {len(calls)}"
+        message = {"content": text, "reasoning_content": "ignored"}
+        return httpx2.Response(
+            200,
+            json={"choices": [{"message": message}]},
+            request=httpx2.Request("POST", url),
+        )
+
+    monkeypatch.setattr(httpx2.AsyncClient, "post", post)
+    llm = OpenAIProvider(
+        "key", model, base_url="https://gateway.test" if "/" in model else None
+    )
+    messages = [{"role": "system", "content": "Propose"}]
+    assert asyncio.run(llm.batch_generate(messages, 0.7, 2)) == [
+        "Proposal 1",
+        "Proposal 2",
+    ]
+    assert messages[0]["role"] == "system"
+    assert asyncio.run(LLMJudge("accuracy").score([{}], [{}], llm=llm)) == 4
+    assert calls[-1]["response_format"]["json_schema"]["strict"]
+
+
+@pytest.mark.parametrize("provider", [OpenAIProvider, AnthropicProvider])
+def test_incomplete_reasoning_response_is_not_an_instruction(
+    provider: type[OpenAIProvider] | type[AnthropicProvider],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def post(
+        self: httpx2.AsyncClient, url: str, **kwargs: Any
+    ) -> httpx2.Response:
+        data = {
+            "choices": [{"finish_reason": "length", "message": {"content": "partial"}}],
+            "content": [{"type": "text", "text": "partial"}],
+            "stop_reason": "max_tokens",
+        }
+        return httpx2.Response(200, json=data, request=httpx2.Request("POST", url))
+
+    monkeypatch.setattr(httpx2.AsyncClient, "post", post)
+    with pytest.raises(InvalidLLMResponseError, match="token"):
+        asyncio.run(provider("key").batch_generate([]))

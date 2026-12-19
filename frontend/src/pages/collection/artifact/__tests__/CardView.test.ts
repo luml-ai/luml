@@ -5,6 +5,7 @@ import { enableAutoUnmount, flushPromises, shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import CardView from '../CardView.vue'
+import UiZoom from '@/components/ui/UiZoom.vue'
 import { useArtifactsStore } from '@/stores/artifacts'
 import { useThemeStore } from '@/stores/theme'
 import { ModelDownloader } from '@/lib/bucket-service'
@@ -38,8 +39,13 @@ describe('CardView', () => {
     localStorage.clear()
   })
 
-  it.each([Tags.tabular_classification_v1, Tags.tabular_regression_v1, Tags.forecasting_v1])(
-    'opens the native card before %s metadata and switches theme without a reload',
+  it.each([
+    Tags.tabular_classification_v1,
+    Tags.tabular_regression_v1,
+    Tags.forecasting_v1,
+    Tags.prompt_optimization_v1,
+  ])(
+    'opens the embedded card before %s metadata and switches theme without a reload',
     async (tag) => {
       const store = useArtifactsStore()
       store.currentArtifact = artifact(tag, true)
@@ -86,6 +92,44 @@ describe('CardView', () => {
       expect(createObjectURL).toHaveBeenCalledOnce()
     },
   )
+
+  it('adds controls to earlier Express graphs and hides outer zoom only for the active frame', async () => {
+    const store = useArtifactsStore()
+    store.currentArtifact = artifact(Tags.prompt_optimization_v1, true)
+    const legacy =
+      '<title>Prompt optimization</title></head><body><div class="graph" style="width:640px"></div></body>'
+    const zip = new JSZip().file('index.html', '<html><head>' + legacy + '</html>')
+    vi.spyOn(ModelDownloader.prototype, 'getFileFromBucket').mockResolvedValue(
+      await zip.generateAsync({ type: 'arraybuffer' }),
+    )
+    const createObjectURL = vi.fn<(blob: Blob) => string>().mockReturnValue('blob:graph')
+    vi.stubGlobal('Blob', Blob)
+    vi.stubGlobal('URL', { createObjectURL })
+    const view = shallowMount(CardView, {
+      global: { stubs: { CollectionModelCardHtml: false } },
+    })
+    await vi.waitFor(() => expect(view.find('iframe').exists()).toBe(true))
+    const html = await createObjectURL.mock.calls[0]?.[0].text()
+    expect(html).toContain('id="graph-tools"')
+    const frame = view.get('iframe')
+    const source = window.document.createElement('iframe')
+    document.body.appendChild(source)
+    try {
+      Object.defineProperty(frame.element, 'contentWindow', { value: source.contentWindow })
+      const data = { type: 'luml:graph-ready' }
+      window.dispatchEvent(new MessageEvent('message', { source: window, data }))
+      await nextTick()
+      expect(view.findComponent(UiZoom).exists()).toBe(true)
+      window.dispatchEvent(new MessageEvent('message', { source: source.contentWindow, data }))
+      await nextTick()
+      expect(view.findComponent(UiZoom).exists()).toBe(false)
+      store.setCurrentModelHtmlBlobUrl('blob:other')
+      await nextTick()
+      expect(view.findComponent(UiZoom).exists()).toBe(true)
+    } finally {
+      source.remove()
+    }
+  })
 
   it.each([
     [

@@ -1,17 +1,15 @@
-import io
-import json
-import tarfile
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
+from luml.utils.packaging import read_reference_profile
 
 from luml_express.tabular import TabularModel
 from luml_express.worker import Store, tabular_train
 
 
-def test_multiclass_profile_uses_falcon_schema_and_label_order() -> None:
+def test_multiclass_profile_uses_falcon_schema_and_label_order(tmp_path: Path) -> None:
     x = np.arange(90)
     labels = np.array(["zebra", "ant", "fox"])
     data = pd.DataFrame(
@@ -20,14 +18,11 @@ def test_multiclass_profile_uses_falcon_schema_and_label_order() -> None:
     )
     data.loc[0, "label"] = None
     model = TabularModel.fit(data, target="label", task="tabular_classification")
-    with tarfile.open(fileobj=io.BytesIO(model.save())) as archive:
-        manifest = archive.extractfile("manifest.json")
-        profile = archive.extractfile("reference_profile.json")
-        assert manifest is not None and profile is not None
-        schema = json.load(manifest)["schema"]
-        reference = json.load(profile)
-
-    assert schema["target"] == {"name": "label", "kind": "classification"}
+    path = tmp_path / "multiclass.luml"
+    model.save(path)
+    reference = read_reference_profile(str(path))
+    assert reference is not None
+    assert reference["task_type"] == "classification"
     features = reference["feature_summaries"]
     assert features["categorical_features"]["category"]["position"] == 2
     assert list(features["numerical_features"]) == ["x", "value"]

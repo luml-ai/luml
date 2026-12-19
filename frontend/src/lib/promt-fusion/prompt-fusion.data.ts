@@ -6,10 +6,9 @@ import {
   type ProviderSetting,
   type ProviderWithModels,
 } from './prompt-fusion.interfaces'
-import OpenAi from '@/assets/img/providers/open-ai.svg'
+import OpenAi from '@/assets/img/providers/gpt-model.svg'
 import Anthropic from '@/assets/img/providers/anthropic.svg'
 import Custom from '@/assets/img/providers/custom.svg'
-import GptModel from '@/assets/img/providers/gpt-model.svg'
 import { loadSavedProviderSettings, type SavedProviderSettings } from './provider-settings.storage'
 
 export const apiFormats = [
@@ -110,33 +109,35 @@ export const applySavedProviders = (
   }
 }
 
-const openAiModels = [
-  ProviderModelsEnum.gpt4o,
-  ProviderModelsEnum.gpt4o_mini,
-  ProviderModelsEnum.gpt4_1,
-  ProviderModelsEnum.gpt4_1_mini,
-  ProviderModelsEnum.gpt4_1_nano,
-].map((id) => ({ id, label: id, icon: GptModel }))
-
-const anthropicModels = [
-  ProviderModelsEnum.haiku,
-  ProviderModelsEnum.sonnet,
-  ProviderModelsEnum.opus,
-].map((id) => ({ id, label: id, icon: Anthropic }))
+const modelLabels: Record<Exclude<ProviderModelsEnum, ProviderModelsEnum.custom>, string> = {
+  [ProviderModelsEnum.astra]: 'GPT-6.3 Astra',
+  [ProviderModelsEnum.sol]: 'GPT-6.2 Sol',
+  [ProviderModelsEnum.terra]: 'GPT-6.1 Terra',
+  [ProviderModelsEnum.luna]: 'GPT-6 Luna',
+  [ProviderModelsEnum.gpt5_5]: 'GPT-5.5',
+  [ProviderModelsEnum.gpt5_4_mini]: 'GPT-5.4 mini',
+  [ProviderModelsEnum.gpt5_4_nano]: 'GPT-5.4 nano',
+  [ProviderModelsEnum.opus]: 'Claude Opus 5.5',
+  [ProviderModelsEnum.sonnet]: 'Claude Sonnet 5.5',
+  [ProviderModelsEnum.haiku]: 'Claude Haiku 5.5',
+  [ProviderModelsEnum.sonnet4_6]: 'Claude Sonnet 4.6',
+  [ProviderModelsEnum.haiku4_5]: 'Claude Haiku 4.5',
+}
 
 export function getProviderModels(provider: BaseProviderInfo): ProviderWithModels {
   const group = { label: provider.name, providerId: provider.id }
-  switch (provider.id) {
-    case ProvidersEnum.openAi:
-      return { ...group, items: openAiModels }
-    case ProvidersEnum.anthropic:
-      return { ...group, items: anthropicModels }
-    case ProvidersEnum.custom: {
-      const model = provider.settings.find((setting) => setting.id === 'model')?.value
-      return {
-        ...group,
-        items: [{ id: ProviderModelsEnum.custom, label: `Custom · ${model}`, icon: Custom }],
-      }
+  const icon = provider.image
+  if (provider.id === ProvidersEnum.custom) {
+    const model = provider.settings.find((setting) => setting.id === 'model')?.value
+    return {
+      ...group,
+      items: [{ id: ProviderModelsEnum.custom, label: `Custom · ${model}`, icon }],
     }
   }
+  const prefix = provider.id === ProvidersEnum.openAi ? 'gpt-' : 'claude-'
+  const items = Object.values(ProviderModelsEnum)
+    .filter((id) => id !== ProviderModelsEnum.custom)
+    .filter((id) => id.startsWith(prefix))
+    .map((id) => ({ id, label: modelLabels[id], icon }))
+  return { ...group, items }
 }

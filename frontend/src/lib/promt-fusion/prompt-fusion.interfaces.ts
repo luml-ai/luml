@@ -21,14 +21,18 @@ export enum ProvidersEnum {
 }
 
 export enum ProviderModelsEnum {
-  gpt4o = 'gpt-4o',
-  gpt4o_mini = 'gpt-4o-mini',
-  gpt4_1 = 'gpt-4.1',
-  gpt4_1_mini = 'gpt-4.1-mini',
-  gpt4_1_nano = 'gpt-4.1-nano',
-  haiku = 'claude-haiku-4-5-20251001',
-  sonnet = 'claude-sonnet-4-6',
-  opus = 'claude-opus-4-6',
+  astra = 'gpt-6.3-astra',
+  sol = 'gpt-6.2-sol',
+  terra = 'gpt-6.1-terra',
+  luna = 'gpt-6-luna',
+  gpt5_5 = 'gpt-5.5',
+  gpt5_4_mini = 'gpt-5.4-mini',
+  gpt5_4_nano = 'gpt-5.4-nano',
+  opus = 'claude-opus-5-5',
+  sonnet = 'claude-sonnet-5-5',
+  haiku = 'claude-haiku-5-5',
+  sonnet4_6 = 'claude-sonnet-4-6',
+  haiku4_5 = 'claude-haiku-4-5',
   custom = 'custom',
 }
 

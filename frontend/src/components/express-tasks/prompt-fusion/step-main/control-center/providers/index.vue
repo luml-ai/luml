@@ -5,7 +5,7 @@
   </d-button>
   <d-dialog v-model:visible="visible" modal style="width: 100%; max-width: 500px" dismissable-mask>
     <template #header>
-      <h2 class="dialog-title">Model provider</h2>
+      <h2 class="dialog-title">Model providers</h2>
     </template>
     <div class="providers">
       <provider-item v-for="provider in providers" :key="provider.name" :provider="provider" />
@@ -16,6 +16,7 @@
     v-model="isProviderSettingsOpened"
     :settings="openedProvider.settings"
     :provider-name="openedProvider.name"
+    :provider-icon="openedProvider.image"
     @save="saveSettings"
   />
 </template>
@@ -107,15 +108,11 @@ onBeforeUnmount(() => {
 .dialog-title {
   font-size: 20px;
   font-weight: 600;
-  text-transform: uppercase;
 }
 .providers {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 6px 0 4px;
-  padding-right: 10px;
-  max-height: 263px;
-  overflow-y: auto;
+  gap: 10px;
+  padding: 4px 0;
 }
 </style>

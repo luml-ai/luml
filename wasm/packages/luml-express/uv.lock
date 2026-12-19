@@ -220,6 +220,7 @@ prompt-opt = [
 prompt-optimization = [
     { name = "fnnx", extra = ["extras"] },
     { name = "httpx2" },
+    { name = "luml-sdk" },
     { name = "optuna" },
     { name = "pandas" },
     { name = "scipy" },
@@ -229,6 +230,7 @@ tabular = [
     { name = "luml-sdk" },
     { name = "numpy" },
     { name = "onnx" },
+    { name = "optuna" },
     { name = "pandas" },
     { name = "scikit-learn" },
     { name = "scipy" },
@@ -266,11 +268,13 @@ requires-dist = [
     { name = "luml-express", extras = ["forecasting", "prompt-optimization", "tabular"], marker = "extra == 'worker'" },
     { name = "luml-express", extras = ["prompt-opt"], marker = "extra == 'prompt-optimization'" },
     { name = "luml-sdk", marker = "extra == 'forecasting'", editable = "../../../sdk/python/sdk" },
+    { name = "luml-sdk", marker = "extra == 'prompt-optimization'", editable = "../../../sdk/python/sdk" },
     { name = "luml-sdk", marker = "extra == 'tabular'", editable = "../../../sdk/python/sdk" },
     { name = "numpy", marker = "extra == 'forecasting'", specifier = "==2.2.5" },
     { name = "numpy", marker = "extra == 'tabular'", specifier = "==2.2.5" },
     { name = "onnx", marker = "extra == 'tabular'", specifier = "==1.22.0" },
     { name = "optuna", marker = "extra == 'prompt-optimization'", specifier = "==4.2.1" },
+    { name = "optuna", marker = "extra == 'tabular'", specifier = "==4.2.1" },
     { name = "pandas", marker = "extra == 'forecasting'", specifier = "==2.3.3" },
     { name = "pandas", marker = "extra == 'prompt-optimization'", specifier = "==2.3.3" },
     { name = "pandas", marker = "extra == 'tabular'", specifier = "==2.3.3" },
@@ -298,7 +302,7 @@ version = "0.7.0"
 source = { editable = "../../../sdk/python/sdk" }
 dependencies = [
     { name = "cloudpickle" },
-    { name = "fnnx", extra = ["extras"] },
+    { name = "fnnx" },
     { name = "numpy" },
     { name = "pydantic" },
     { name = "sqlparse" },
@@ -308,7 +312,7 @@ dependencies = [
 requires-dist = [
     { name = "cloudpickle", specifier = ">=3.1.2,<4.0.0" },
     { name = "datasets", marker = "extra == 'datasets-hf'", specifier = ">=2.14.0,<6.0.0" },
-    { name = "fnnx", extras = ["extras"], specifier = ">=0.2.0,<0.3.0" },
+    { name = "fnnx", specifier = ">=0.2.0,<0.3.0" },
     { name = "luml-api", marker = "extra == 'flow'", editable = "../../../sdk/python/api" },
     { name = "luml-relay", extras = ["luml"], marker = "extra == 'flow'", editable = "../../../relay" },
     { name = "numpy", specifier = ">=2.0.0,<3.0.0" },
@@ -329,6 +333,7 @@ dev = [
     { name = "catboost", specifier = ">=1.2.10" },
     { name = "cloudpickle", specifier = ">=3.1.2" },
     { name = "datasets", specifier = ">=2.14.0,<6.0.0" },
+    { name = "fnnx", specifier = ">=0.0.11" },
     { name = "langchain-core", specifier = ">=1.2.7" },
     { name = "langchain-openai", specifier = ">=1.1.7" },
     { name = "langgraph", specifier = ">=1.0.7" },
@@ -356,10 +361,13 @@ dev = [
     { name = "types-passlib", specifier = "==1.7.7.20250408" },
     { name = "xgboost", specifier = ">=3.2.0" },
 ]
+dspy = [{ name = "dspy", specifier = ">=3.5.0,<4.0.0" }]
 function = [
     { name = "pandas", specifier = ">=2.0.0,<3.0.0" },
     { name = "scikit-learn", specifier = ">=1.8.0" },
 ]
+pydantic-ai = [{ name = "pydantic-ai-slim", extras = ["openai"], specifier = ">=1.107.12,<2.0.0" }]
+torch = [{ name = "torch", specifier = ">=2.5.1" }]
 
 [[package]]
 name = "mako"

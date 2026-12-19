@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import math
+import re
 import sys
 import time
 from abc import ABC, abstractmethod
@@ -183,7 +184,7 @@ class _HTTPProvider(LLM):
                         f"{base}/{endpoint}",
                         json=payload,
                         headers=headers,
-                        timeout=60.0,
+                        timeout=180.0,
                     )
                 response.raise_for_status()
                 break
@@ -233,8 +234,12 @@ class _HTTPProvider(LLM):
 
 class OpenAIProvider(_HTTPProvider):
     api_format: str = "openai"
-    default_model: str = "gpt-4o-mini"
+    default_model: str = "gpt-6-luna"
     default_base_url: str = "https://api.openai.com"
+
+    @staticmethod
+    def _reasoning_model(model: str) -> bool:
+        return bool(re.match(r"(gpt-[56]|o[134])([.-]|$)", model.rsplit("/", 1)[-1]))
 
     async def chat(
         self,
@@ -247,13 +252,21 @@ class OpenAIProvider(_HTTPProvider):
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
-        payload = {
+        payload: dict[str, Any] = {
             "model": model,
             "messages": messages,
-            "temperature": temperature,
             "stream": False,
             **kwargs,
         }
+        if self._reasoning_model(model):
+            payload["messages"] = [
+                {**message, "role": "developer"}
+                if message["role"] == "system"
+                else message
+                for message in messages
+            ]
+        else:
+            payload["temperature"] = temperature
         if response_format:
             payload["response_format"] = response_format
         response = await self._post("chat/completions", payload, headers)
@@ -262,7 +275,13 @@ class OpenAIProvider(_HTTPProvider):
             raise InvalidLLMResponseError("Expected OpenAI chat completion choices.")
         for choice in choices:
             match choice:
-                case {"message": {"content": str()}}:
+                case {"finish_reason": "length"}:
+                    raise InvalidLLMResponseError(
+                        "OpenAI reached its output token limit."
+                    )
+                case {"message": {"refusal": str()}}:
+                    raise InvalidLLMResponseError("OpenAI declined the request.")
+                case {"message": {"content": str(text)}} if text.strip():
                     continue
             raise InvalidLLMResponseError("Expected OpenAI message text.")
         return response
@@ -291,6 +310,13 @@ class OpenAIProvider(_HTTPProvider):
         temperature: float = 0,
         n_responses: int = 1,
     ) -> list[str]:
+        if self._reasoning_model(self.model):
+            # Reasoning models may only produce a single completion per request.
+            responses = await gather(
+                *(self.chat(self.model, messages) for _ in range(n_responses))
+            )
+            return [out["choices"][0]["message"]["content"] for out in responses]
+
         out = await self.chat(
             model=self.model,
             messages=messages,
@@ -303,7 +329,7 @@ class OpenAIProvider(_HTTPProvider):
 
 class AnthropicProvider(_HTTPProvider):
     api_format: str = "anthropic"
-    default_model: str = "claude-sonnet-4-6"
+    default_model: str = "claude-sonnet-5-5"
     default_base_url: str = "https://api.anthropic.com"
 
     async def _message(
@@ -325,8 +351,11 @@ class AnthropicProvider(_HTTPProvider):
             "model": self.model,
             "messages": [m for m in messages if m["role"] != "system"],
             "max_tokens": 4096,
-            "temperature": temperature,
         }
+        if re.search(r"claude-(?:\w+-5|opus-4-[78])(?:-|$)", self.model):
+            payload["max_tokens"] = 16384
+        else:
+            payload["temperature"] = temperature
         system = [m["content"] for m in messages if m["role"] == "system"]
         if system:
             payload["system"] = "\n\n".join(system)
@@ -339,6 +368,10 @@ class AnthropicProvider(_HTTPProvider):
             }
 
         response = await self._post("messages", payload, headers)
+        if response.get("stop_reason") == "max_tokens":
+            raise InvalidLLMResponseError("Anthropic reached its output token limit.")
+        if response.get("stop_reason") == "refusal":
+            raise InvalidLLMResponseError("Anthropic declined the request.")
         blocks = response.get("content")
         if not isinstance(blocks, list):
             raise InvalidLLMResponseError("Expected Anthropic message content.")
@@ -347,7 +380,7 @@ class AnthropicProvider(_HTTPProvider):
             match block:
                 case {"type": "text", "text": str(text)}:
                     parts.append(text)
-        if not parts:
+        if not "".join(parts).strip():
             raise InvalidLLMResponseError("Expected Anthropic message text.")
         return "".join(parts)
 

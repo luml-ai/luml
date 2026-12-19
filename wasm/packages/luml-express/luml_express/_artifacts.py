@@ -1,45 +1,35 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TYPE_CHECKING
+from typing import Any
 
-import pandas as pd
 from fnnx.extras.builder import OnnxBuilder, PyfuncBuilder
-
-if TYPE_CHECKING:
-    from luml import ModelCardBuilder
-
-
-def performance_card(
-    labels: dict[str, str],
-    test: Mapping[str, float | None],
-    train: Mapping[str, float | None] | None = None,
-) -> ModelCardBuilder:
-    from luml import ModelCardBuilder
-
-    card = ModelCardBuilder("Model performance")
-    card.write_heading("Model performance")
-    card.write_heading(f"Total score {(test['SC_SCORE'] or 0):.0%}", 2)
-    metrics = {"Test": test}
-    if train is not None:
-        metrics["Train"] = train
-    table = pd.DataFrame(metrics).loc[list(labels)].rename(index=labels)
-    card.write(table.map(lambda value: "—" if pd.isna(value) else f"{value:.4g}"))
-    return card
+from luml import ModelCardBuilder
+from luml.artifacts._base import append_members
+from luml.artifacts.model import ModelReference
+from luml.utils.packaging import append_reference_profile
 
 
 def build_artifact(
-    builder: OnnxBuilder | PyfuncBuilder, card: ModelCardBuilder | None = None
+    builder: OnnxBuilder | PyfuncBuilder,
+    card: ModelCardBuilder,
+    *,
+    metrics: dict[str, Any] | None = None,
+    reference_profile: dict[str, Any] | None = None,
 ) -> bytes:
     with TemporaryDirectory() as directory:
         path = Path(directory) / "model.luml"
         builder.save(str(path))
-        if card is not None:
-            from luml.artifacts.model import ModelReference
-
-            ModelReference(str(path)).add_model_card(card)
+        if metrics is not None:
+            # OnnxBuilder writes an empty meta.json and has no metadata callback.
+            append_members(
+                str(path), {"meta-falcon.json": json.dumps([metrics]).encode()}
+            )
+        if reference_profile is not None:
+            append_reference_profile(str(path), reference_profile)
+        ModelReference(str(path)).add_model_card(card)
         return path.read_bytes()
 
 

@@ -10,6 +10,7 @@ import pandas as pd
 import pytest
 import synth
 from luml._skills import read_skill_file
+from luml.utils.packaging import read_reference_profile
 
 from luml_express.prompt_optimization import AnthropicProvider, OpenAIProvider
 
@@ -43,8 +44,7 @@ def test_tabular_example_logs_a_monitored_model(
     exec(_example("TabularModel.fit"), namespace)
 
     assert len(namespace["labels"]) == 5
-    with tarfile.open(namespace["stored"].path) as archive:
-        assert "reference_profile.json" in archive.getnames()
+    assert read_reference_profile(namespace["stored"].path) is not None
 
 
 def test_forecasting_example_predicts_the_next_three_months(

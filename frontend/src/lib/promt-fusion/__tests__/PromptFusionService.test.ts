@@ -18,7 +18,7 @@ import { WEBWORKER_ROUTES_ENUM } from '@/lib/data-processing/interfaces'
 afterEach(() => vi.useRealTimers())
 
 describe('prompt optimization providers', () => {
-  const custom = { apiBase: 'https://gateway.test/v1', apiFormat: 'openai', model: 'gpt-4o' }
+  const custom = { apiBase: 'https://gateway.test/v1', apiFormat: 'openai', model: 'gpt-6-luna' }
   const flow = {
     nodes: [],
     edges: [],
@@ -33,6 +33,36 @@ describe('prompt optimization providers', () => {
     vi.clearAllMocks()
   })
 
+  it('uses the same icons in settings and model choices', () => {
+    const providers = getProviders({
+      openAi: { apiKey: 'key' },
+      anthropic: { apiKey: 'key' },
+      custom,
+    })
+    promptFusionService.restoreSavedProviders(providers)
+    for (const provider of providers) {
+      const group = promptFusionService.availableModels.find((p) => p.providerId === provider.id)
+      expect(group?.items.length).toBeGreaterThan(0)
+      for (const item of group!.items) expect(item.icon).toBe(provider.image)
+    }
+  })
+
+  it('clears only disconnected models and discards the old optimization payload', () => {
+    promptFusionService.restoreSavedProviders(
+      getProviders({ openAi: { apiKey: 'key' }, anthropic: { apiKey: 'key' } }),
+    )
+    promptFusionService.updateTeacherModel(ProviderModelsEnum.sonnet)
+    promptFusionService.updateStudentModel(ProviderModelsEnum.luna)
+    promptFusionService.prepareData(flow)
+    const openAi = getProviders().find((provider) => provider.id === ProvidersEnum.openAi)!
+    promptFusionService.updateProviderSettings(openAi.id, openAi.settings)
+
+    expect(promptFusionService.studentModel).toBeNull()
+    expect(promptFusionService.teacherModel).toBe(ProviderModelsEnum.sonnet)
+    expect(promptFusionService.payload).toBeNull()
+    expect(() => promptFusionService.prepareData(flow)).toThrow('Select a student model')
+  })
+
   it('keeps a Custom model distinct from a built-in model with the same name', () => {
     const providers = getProviders({
       openAi: { apiKey: 'fixed-key', apiBase: 'https://ignored.test' },
@@ -40,17 +70,17 @@ describe('prompt optimization providers', () => {
     })
     expect(providers.map((p) => p.name)).toEqual(['OpenAI', 'Anthropic', 'Custom'])
     promptFusionService.restoreSavedProviders(providers)
-    promptFusionService.updateTeacherModel(ProviderModelsEnum.gpt4o)
+    promptFusionService.updateTeacherModel(ProviderModelsEnum.luna)
     promptFusionService.updateStudentModel(ProviderModelsEnum.custom)
     promptFusionService.prepareData(flow)
     expect(promptFusionService.payload?.settings.teacher).toEqual({
       providerId: 'openAi',
-      modelId: 'gpt-4o',
+      modelId: 'gpt-6-luna',
       providerSettings: { apiKey: 'fixed-key' },
     })
     expect(promptFusionService.payload?.settings.student).toEqual({
       providerId: 'custom',
-      modelId: 'gpt-4o',
+      modelId: 'gpt-6-luna',
       providerSettings: { apiFormat: 'openai', apiBase: custom.apiBase, apiKey: '' },
     })
   })
@@ -73,7 +103,7 @@ describe('prompt optimization providers', () => {
     })
     expect(promptFusionService.payload?.settings.student).toEqual({
       providerId: 'anthropic',
-      modelId: 'claude-sonnet-4-6',
+      modelId: 'claude-sonnet-5-5',
       providerSettings: { apiKey: 'fixed-key' },
     })
     const edited = getProviders({ custom: { ...custom, model: 'new-model' } })

@@ -1,21 +1,25 @@
 import io
 import json
 import tarfile
+from dataclasses import replace
+from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import onnx
+import optuna
 import pandas as pd
 import pytest
-from luml.utils.packaging import REFERENCE_PROFILE_FILENAME
+from fnnx.extras.reader import Reader
+from luml.utils.packaging import REFERENCE_PROFILE_TAG, read_reference_profile
 
 from luml_express.constants import (
     PRODUCER,
-    REFERENCE_PROFILE_TAG,
     TABULAR_CLASSIFICATION,
     TABULAR_REGRESSION,
 )
-from luml_express.tabular import TabularModel
+from luml_express.tabular import TabularModel, _BEST_SEARCH, _TunedPortfolio
 from luml_express.worker import deallocate, tabular_predict, tabular_train
 from luml_express.worker.store import Store
 
@@ -54,7 +58,7 @@ def _artifact_members(model: bytes) -> dict[str, bytes]:
     ],
 )
 def test_tabular_training_and_export(
-    task: str, size: int, evaluation: str, preview: str
+    tmp_path: Path, task: str, size: int, evaluation: str, preview: str
 ) -> None:
     classification = task == TABULAR_CLASSIFICATION
     data, target = _dataset(classification, size)
@@ -81,15 +85,22 @@ def test_tabular_training_and_export(
     members = _artifact_members(result["model"])
     manifest = json.loads(members["manifest.json"])
     tags = manifest["producer_tags"]
-    assert REFERENCE_PROFILE_TAG in tags
+    assert "schema" not in manifest
+    assert all("::" in tag for tag in tags)
+    assert REFERENCE_PROFILE_TAG not in tags
     assert f"falcon.beastbyte.ai::{task}:v1" in tags
     assert f"{PRODUCER}::{task}:v1" in tags
     operation = json.loads(members["variant_config.json"])["nodes"][0]["op_instance_id"]
     onnx.checker.check_model(members[f"ops_artifacts/{operation}/model.onnx"])
 
-    metadata = json.loads(members["meta.json"])[0]
-    assert f"falcon.beastbyte.ai::{task}_metrics:v1" in metadata["producer_tags"]
-    metrics = metadata["payload"]["metrics"]
+    path = tmp_path / "model.luml"
+    path.write_bytes(result["model"])
+    entries = Reader(str(path)).metadata
+    assert len(entries) == 3
+    by_tag = {tag: entry for entry in entries for tag in entry.producer_tags}
+    assert REFERENCE_PROFILE_TAG in by_tag
+    assert "dataforce.studio::model_card:v1" in by_tag
+    metrics = by_tag[f"falcon.beastbyte.ai::{task}_metrics:v1"].payload["metrics"]
     assert metrics["performance"]["train"] == result["train_metrics"]
     assert metrics["performance"][evaluation] == result["test_metrics"]
     assert "SC_SCORE" in result["test_metrics"]
@@ -99,7 +110,8 @@ def test_tabular_training_and_export(
     )
     assert {item["feature_name"] for item in result["importances"]} == set(features)
 
-    profile = json.loads(members[REFERENCE_PROFILE_FILENAME])  # plain JSON
+    profile = read_reference_profile(str(path))
+    assert profile is not None
     assert profile["profile_status"] == "ready"
     assert profile["task_type"] == (
         "classification" if classification else "regression"
@@ -114,6 +126,55 @@ def test_tabular_training_and_export(
     else:
         assert "numerical_outputs" in outputs
     assert profile["pca_profile"]["pca"]["feature_names"] == ["age", "bmi"]
+
+
+@pytest.mark.parametrize("task", [TABULAR_CLASSIFICATION, TABULAR_REGRESSION])
+def test_best_tunes_before_ensembling(task: str) -> None:
+    data, target = _dataset(task == TABULAR_CLASSIFICATION, 80)
+    data["site"] = [index % 4 for index in range(80)]
+    study = optuna.create_study(
+        direction="maximize", sampler=optuna.samplers.TPESampler(seed=42)
+    )
+    with (
+        patch("luml_express.tabular._BEST_SEARCH", replace(_BEST_SEARCH, n_trials=2)),
+        patch("optuna.create_study", return_value=study),
+        patch.object(study, "optimize", wraps=study.optimize) as search,
+        patch("falcon.tabular.training.monotonic", return_value=0),
+    ):
+        model = TabularModel.fit(
+            pd.DataFrame(data),
+            target,
+            task,
+            preset="best",
+            time_limit=600,
+            groups=["site"],
+        )
+
+    search.assert_called_once()
+    assert search.call_args.kwargs["timeout"] == 420
+    assert len(study.trials[0].intermediate_values) == 4
+    assert study.trials[0].params != study.trials[1].params
+    assert model.predictor.config.oof_folds == 10
+    candidates = model.predictor.leaderboard()["candidate"].tolist()
+    assert (
+        candidates[0] == f"hpo_hist_gradient_boosting_trial_{study.best_trial.number}"
+    )
+    assert "linear_default" in candidates
+    assert "hist_gradient_boosting_default" not in candidates
+    assert "schema" not in json.loads(_artifact_members(model.save())["manifest.json"])
+
+
+def test_empty_study_keeps_the_portfolio_but_search_errors_propagate() -> None:
+    data = np.arange(30, dtype=float)
+    source = _TunedPortfolio()
+    with patch.object(optuna.Study, "optimize") as search:
+        candidates = source.get_candidates(
+            TABULAR_REGRESSION, X=data[:, None], y=data, time_limit=0.01
+        )
+        assert any(c.name == "hist_gradient_boosting_default" for c in candidates)
+        search.side_effect = RuntimeError("Search failed")
+        with pytest.raises(RuntimeError, match="Search failed"):
+            source.get_candidates(TABULAR_REGRESSION, X=data[:, None], y=data)
 
 
 def test_invalid_tabular_task_is_rejected() -> None:
@@ -153,7 +214,7 @@ def test_worker_preserves_integer_headers_and_oversized_categories() -> None:
     [(TABULAR_CLASSIFICATION, "fast", None), (TABULAR_REGRESSION, "best", 0.1)],
 )
 def test_composite_groups_survive_missing_targets_and_stay_out_of_features(
-    task: str, preset: str, time_limit: float | None
+    tmp_path: Path, task: str, preset: str, time_limit: float | None
 ) -> None:
     data, target = _dataset(task == TABULAR_CLASSIFICATION, 80)
     data["site"] = ["a", "a|b", "a", None] * 20
@@ -183,8 +244,10 @@ def test_composite_groups_survive_missing_targets_and_stay_out_of_features(
     assert set(result["predicted_data"]) == features | {target, "<=PREDICTED=>"}
     assert {item["feature_name"] for item in model.importances} == features
     assert set(training.schema.column_names) == features
-    members = _artifact_members(result["model"])
-    profile = json.loads(members[REFERENCE_PROFILE_FILENAME])
+    path = tmp_path / "grouped.luml"
+    path.write_bytes(result["model"])
+    profile = read_reference_profile(str(path))
+    assert profile is not None
     assert set(profile["feature_summaries"]["categorical_features"]) == {"sex"}
 
 

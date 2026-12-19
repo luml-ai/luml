@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tarfile
 import zipfile
+from dataclasses import replace
 from itertools import count
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,9 +19,15 @@ import pytest
 import synth
 from falcon.runtime import Runtime
 from fnnx.runtime import Runtime as FnnxRuntime
+from luml.utils.packaging import (
+    REFERENCE_PROFILE_TAG,
+    ordered_meta_files,
+    read_reference_profile,
+    reference_profile_member,
+)
 
 from luml_express.forecasting import ForecastingPipeline
-from luml_express.tabular import TabularModel
+from luml_express.tabular import TabularModel, _BEST_SEARCH
 from luml_express.worker import Store, invoke
 
 
@@ -33,9 +40,23 @@ def _contents(artifact: bytes) -> tuple[list[str], dict[str, Any] | None, str]:
                 assert stream is not None
                 assert member.name not in files
                 files[member.name] = stream.read()
-    tags = json.loads(files["manifest.json"])["producer_tags"]
+    manifest = json.loads(files["manifest.json"])
+    assert "schema" not in manifest
+    tags = manifest["producer_tags"]
     assert b"pyfnx" not in files["env.json"]
-    profile = json.loads(files.get("reference_profile.json", b"null"))
+    assert "reference_profile.json" not in files
+    assert "reference_profile:v1" not in tags and REFERENCE_PROFILE_TAG not in tags
+    entries = [
+        entry
+        for name in ordered_meta_files(files)
+        for entry in json.loads(files[name])
+        if REFERENCE_PROFILE_TAG in entry["producer_tags"]
+    ]
+    profile = None
+    if entries:
+        (entry,) = entries
+        assert entry["producer"] == "luml.ai" and entry["payload"] == {}
+        profile = json.loads(files[reference_profile_member(entry["id"])])
     (card,) = [
         content
         for name, content in files.items()
@@ -69,6 +90,7 @@ def test_tabular_artifact_matches_worker(tmp_path: Path, classification: bool) -
     artifact = model.save(path)
     assert path.read_bytes() == artifact
     tags, profile, card = _contents(artifact)
+    assert read_reference_profile(str(path)) == profile
     worker = _worker_artifact("/tabular/train", data, target="y", task=task)
     assert _contents(worker) == (tags, profile, card)
 
@@ -79,7 +101,8 @@ def test_tabular_artifact_matches_worker(tmp_path: Path, classification: bool) -
     features = profile["feature_summaries"]
     assert list(features["numerical_features"]) == ["<x>"]
     assert features["categorical_features"]["code"]["categories"] == ["0", "1"]
-    assert "Test" in card and "Train" in card
+    assert "Eval" in card and "Training" in card
+    assert 'class="gauge"' in card and card.count('class="metric"') == 4
     assert "Top 2 features" in card and "&lt;x&gt;" in card and "<x>" not in card
 
     runtime = Runtime(str(path))
@@ -129,8 +152,8 @@ def test_classification_card_reports_balanced_accuracy() -> None:
     )
     assert model.test_metrics["BACC"] != model.test_metrics["ACC"]
     _, _, card = _contents(model.save())
-    accuracy = card.split("Balanced accuracy")[1].split("</tr>")[0]
-    assert f"<td>{model.test_metrics['BACC']:.4g}</td>" in accuracy
+    accuracy = card.split("Balanced accuracy")[1].split("</article>")[0]
+    assert f"<b>{model.test_metrics['BACC']:.4g}</b>" in accuracy
 
 
 def test_forecasting_artifact_matches_worker(tmp_path: Path) -> None:
@@ -146,6 +169,8 @@ def test_forecasting_artifact_matches_worker(tmp_path: Path) -> None:
     assert _contents(worker) == (tags, profile, card)
     assert tags == ["dataforce.studio::forecasting:v1"]
     assert profile is None
+    assert card.count('class="metric"') == 4 and 'class="gauge"' not in card
+    assert '<span class="tag">target</span>' in card and "<dl>" in card
     for label in (
         "Mean Absolute % Error",
         "Model configuration",
@@ -202,7 +227,7 @@ def test_worker_matches_python(tmp_path: Path) -> None:
         reply = prompt.compute({"in": {"text": "predict"}}, {"api_key": "rotated"})
         assert reply == {"out": {"result": "ok"}}
         assert post.call_args.kwargs["headers"]["Authorization"] == "Bearer rotated"
-        assert post.call_args.kwargs["json"]["model"] == "test"
+        assert post.call_args.kwargs["json"]["model"] == "gpt-6-luna"
 
     for task, target in (
         ("tabular_classification", "y"),
@@ -257,6 +282,9 @@ def test_worker_matches_python(tmp_path: Path) -> None:
 
     for limit, candidates in ((5, 1), (50, 4)):
         with (
+            patch(
+                "luml_express.tabular._BEST_SEARCH", replace(_BEST_SEARCH, n_trials=1)
+            ),
             patch("falcon.tabular.training.monotonic", return_value=0),
             patch("falcon.tabular.candidates.monotonic", side_effect=count()),
         ):
@@ -283,3 +311,18 @@ def test_worker_matches_python(tmp_path: Path) -> None:
         )
         browser = (tmp_path / f"{name}.luml").read_bytes()
         assert _contents(browser) == _contents(pipeline.save()), name
+
+
+def test_performance_card_handles_missing_metrics_and_no_importances() -> None:
+    from luml_express._cards import tabular_card
+
+    card = tabular_card(
+        {"R2": "R² Score"},
+        {"SC_SCORE": -0.5, "R2": None},
+        {"R2": float("nan")},
+        [],
+    ).build()
+    assert "<b>-50%</b>" in card
+    assert 'stroke-dasharray="0 100"' in card
+    assert card.count("<b>—</b>") == 2
+    assert "<aside>" not in card

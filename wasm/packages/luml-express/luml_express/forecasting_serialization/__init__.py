@@ -2,17 +2,18 @@ from __future__ import annotations
 
 import json
 import os
+from html import escape
 from importlib import metadata as importlib_metadata
 from typing import Any
 
-import pandas as pd
 from fnnx.extras.builder import File, PyfuncBuilder, PyFuncSpec
 from fnnx.extras.pydantic_models.manifest import JSON
 from fnnx.extras.pydantic_models.meta import MetaEntry
 from luml import ModelCardBuilder
 
 import luml_express.forecasting as forecasting_module
-from luml_express._artifacts import build_artifact, performance_card
+from luml_express._artifacts import build_artifact
+from luml_express._cards import CARD_CSS, performance_panel
 from luml_express.constants import (
     FORECASTING_CHART_TAG,
     FORECASTING_METRICS_TAG,
@@ -92,7 +93,8 @@ def _write_meta(
 def _forecast_card(
     metrics: dict[str, float | None], config: dict[str, Any], chart: dict[str, Any]
 ) -> ModelCardBuilder:
-    card = performance_card(
+    card = ModelCardBuilder("Model performance", custom_css=CARD_CSS)
+    panel = performance_panel(
         {
             "MAE": "Mean Absolute Error",
             "RMSE": "Root Mean Squared Error",
@@ -101,6 +103,7 @@ def _forecast_card(
         },
         metrics,
     )
+    card.write_html(f'<main class="forecast">{panel}<aside><section>')
     card.write_heading("Model configuration", 2)
     summary = {
         "Frequency": config["frequency"],
@@ -109,21 +112,23 @@ def _forecast_card(
         "Minimum history": f"{config['min_history']} rows",
         "Known-future columns": ", ".join(config["known_future_cols"]) or "None",
     }
-    card.write(pd.DataFrame({"Value": summary}))
-    orders = []
+    card.write_html("<dl>")
+    for label, value in summary.items():
+        card.write_html(f"<div><dt>{label}</dt><dd>{escape(str(value))}</dd></div>")
+    card.write_html(
+        '</dl><div class="table"><table><thead><tr><th>Series</th>'
+        "<th>Order (p, d, q)</th><th>Seasonal (P, D, Q)</th><th>Trend</th>"
+        "</tr></thead><tbody>"
+    )
     for name, spec in config["series"].items():
         seasonal = spec["seasonal_order"]
-        orders.append(
-            {
-                "Series": f"{name} (target)" if name == config["target_col"] else name,
-                "Order (p, d, q)": str(tuple(spec["order"])),
-                "Seasonal (P, D, Q)": f"{tuple(seasonal[:3])}·{seasonal[3]}"
-                if seasonal[3]
-                else "None",
-                "Trend": spec["trend"] or "—",
-            }
+        period = f"{tuple(seasonal[:3])}·{seasonal[3]}" if seasonal[3] else "None"
+        tag = '<span class="tag">target</span>' if name == config["target_col"] else ""
+        card.write_html(
+            f"<tr><td>{escape(name)}{tag}</td><td>{escape(str(tuple(spec['order'])))}</td>"
+            f"<td>{escape(period)}</td><td>{escape(spec['trend'] or '—')}</td></tr>"
         )
-    card.write(pd.DataFrame(orders).set_index("Series"))
+    card.write_html("</tbody></table></div></section><section>")
     card.write_heading("Forecast", 2)
     split = chart["split_date"]
     for column, series in chart["series"].items():
@@ -149,7 +154,7 @@ def _forecast_card(
             if any(field in point for point in fit.values()):
                 lines[label] = [fit.get(date, {}).get(field) for date in dates]
         card.write_heading(column, 3).write_line_chart(dates, lines)
-    return card
+    return card.write_html("</section></aside></main>")
 
 
 def serialize(pipeline: ForecastingPipeline) -> bytes:

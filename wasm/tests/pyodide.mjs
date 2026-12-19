@@ -53,9 +53,10 @@ async function invoke(route, data, name = data.task ?? 'forecasting') {
     const artifact = Buffer.from(result.model)
     assert.ok(artifact.includes('manifest.json'))
     assert.ok(!artifact.includes('pyfnx_utils') && !artifact.includes('pyfnx-utils'))
-    if (route === '/tabular/train' || route === '/forecasting/train') {
-      assert.ok(artifact.includes('model_card.zip'))
-      if (route === '/tabular/train') assert.ok(artifact.includes('reference_profile.json'))
+    assert.ok(artifact.includes('model_card.zip'))
+    if (route === '/tabular/train') {
+      assert.ok(artifact.includes('luml.ai::reference_profile:v1'))
+      assert.ok(artifact.includes('/reference_profile.json'))
     } else if (route === '/prompt_optimization/train') {
       assert.ok(artifact.includes('luml-express[prompt-opt]=='))
       assert.ok(!artifact.includes('training-api-key'))
@@ -157,9 +158,14 @@ const rows = Array.from({ length: 100 }, (_, i) => `${i % 5},${i},${2 * i}`)
 const bestData = readUpload('best', ['site,x,y', ...rows].join('\n'))
 for (const [limit, candidates] of [[5, 1], [50, 4]]) {
   worker.pyodide.runPython(`
+from dataclasses import replace
 from itertools import count
 from unittest.mock import patch
+from luml_express.tabular import _BEST_SEARCH
 from luml_express.worker import Store
+
+# Compare the same trial on both platforms independently of wall-clock speed.
+patch("luml_express.tabular._BEST_SEARCH", replace(_BEST_SEARCH, n_trials=1)).start()
 
 patch("falcon.tabular.training.monotonic", return_value=0).start()
 patch("falcon.tabular.candidates.monotonic", side_effect=count()).start()
@@ -170,10 +176,11 @@ patch("falcon.tabular.candidates.monotonic", side_effect=count()).start()
       { ...regression, data: bestData, preset: 'best', time_limit: limit },
       `best-${limit}`,
     )
-    assert.equal(
-      worker.pyodide.runPython(`len(Store.get("${best.model_id}").predictor.leaderboard())`),
-      candidates,
-    )
+    worker.pyodide.runPython(`
+board = Store.get("${best.model_id}").predictor.leaderboard()
+assert len(board) == ${candidates}
+assert board.iloc[0]["candidate"] == "hpo_hist_gradient_boosting_trial_0"
+`)
   } finally {
     worker.pyodide.runPython('patch.stopall()')
   }
@@ -220,13 +227,17 @@ const nextMonth = await invoke('/forecasting/predict', {
 })
 assert.ok(Number.isFinite(nextMonth.forecast[0].predicted_sales))
 
-globalThis.fetch = async (url) => {
+globalThis.fetch = async (url, { body }) => {
   assert.equal(String(url), 'https://api.openai.com/v1/chat/completions')
+  const payload = JSON.parse(new TextDecoder().decode(body))
+  assert.equal(payload.model, 'gpt-6-luna')
+  assert.ok(!('temperature' in payload) && !('n' in payload))
+  if (payload.response_format) assert.equal(payload.messages[0].role, 'developer')
   return Response.json({ choices: [{ message: { content: '{"result":"ok"}' } }] })
 }
 const provider = {
   providerId: 'openAi',
-  modelId: 'test',
+  modelId: 'gpt-6-luna',
   providerSettings: { apiKey: 'training-api-key' },
 }
 const input = { id: 'a', value: 'text', variant: 'input' }
@@ -290,7 +301,7 @@ const custom = {
   modelId: 'student',
   providerSettings: { apiFormat: 'anthropic', apiBase: 'https://gateway.test/v1' },
 }
-promptData.task_spec.settings.teacher = { ...provider, providerId: 'anthropic' }
+promptData.task_spec.settings.teacher = { ...provider, providerId: 'anthropic', modelId: 'claude-sonnet-5-5' }
 promptData.task_spec.settings.student = custom
 globalThis.fetch = async (url, { headers, body }) => {
   const payload = JSON.parse(new TextDecoder().decode(body))
@@ -302,6 +313,7 @@ globalThis.fetch = async (url, { headers, body }) => {
   } else {
     assert.equal(String(url), 'https://api.anthropic.com/v1/messages')
     assert.equal(headers['x-api-key'], 'training-api-key')
+    assert.ok(!('temperature' in payload))
   }
   return Response.json({ content: [{ type: 'text', text: '{"result":"ok"}' }] })
 }

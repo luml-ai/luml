@@ -46,6 +46,7 @@ import type { MetaEntry } from '@fnnx-ai/common/dist/interfaces'
 import type { PromptOptimizationModelMetadataPayload } from '@/lib/data-processing/interfaces'
 import { ModelDownloader } from '@/lib/bucket-service'
 import JSZip from 'jszip'
+import graphViewer from '../../../../../wasm/packages/luml-express/luml_express/prompt_optimization/graph_viewer.html?raw'
 import { redactSecrets } from '@luml/experiments'
 import CollectionModelCardTabular from '@/components/orbits/tabs/registry/collection/artifact/card/CollectionModelCardTabular.vue'
 import CollectionModelCardPromptOptimization from '@/components/orbits/tabs/registry/collection/artifact/card/CollectionModelCardPromptOptimization.vue'
@@ -109,6 +110,14 @@ async function setHtmlData(model: ModelArtifact, htmlArchiveName: string) {
       `<head>
         <meta charset="UTF-8">`,
     )
+  }
+  // Earlier Express exports contain the same graph markup without the viewer.
+  if (
+    fileString.includes('<title>Prompt optimization</title>') &&
+    fileString.includes('<div class="graph" style="width:') &&
+    !fileString.includes('id="graph-tools"')
+  ) {
+    fileString = fileString.replace('</body>', () => graphViewer + '</body>')
   }
   const blob = new Blob([fileString], { type: 'text/html' })
   const blobUrl = URL.createObjectURL(blob)

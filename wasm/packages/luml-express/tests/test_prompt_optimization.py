@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tarfile
+import zipfile
 from importlib.metadata import version
 from pathlib import Path
 from types import SimpleNamespace
@@ -52,14 +53,29 @@ def contents(artifact: bytes) -> dict[str, Any]:
                 stream = archive.extractfile(member)
                 assert stream is not None
                 files[member.name] = stream.read()
+    # The SDK generates new metadata and attachment IDs on every export.
+    (meta_name,) = [name for name in files if name.startswith("meta-")]
+    (entry,) = json.loads(files.pop(meta_name))
+    assert entry["producer_tags"] == ["dataforce.studio::model_card:v1"]
+    card = files[f"meta_artifacts/{entry['id']}/model_card.zip"]
+    with zipfile.ZipFile(io.BytesIO(card)) as bundle:
+        html = bundle.read("index.html").decode()
+    assert 'data-luml-theme="auto"' in html
+    assert "Prompt optimization" in html and "<script src=" not in html
+    assert "teacher-key" not in html and "student-key" not in html
+    layout = json.loads(files["meta.json"])[0]["payload"]
+    assert html.count('class="node"') == len(layout["nodes"])
+    assert html.count('class="edge"') == len(layout["edges"])
     assert [name for name in files if name.endswith(".py")] == [
         "variant_artifacts/__pyfunc__.py"
     ]
     assert b"class Graph:" not in files["variant_artifacts/__pyfunc__.py"]
     assert not any(name.endswith((".pkl", ".pickle")) for name in files)
-    return {
+    result = {
         name: json.loads(data) for name, data in files.items() if name.endswith(".json")
     }
+    result["index.html"] = html
+    return result
 
 
 @pytest.fixture
@@ -138,6 +154,7 @@ def test_trained_graph_and_rotating_secret(
     assert b"teacher-key" not in artifact and b"student-key" not in artifact
     files = contents(artifact)
     manifest = files["manifest.json"]
+    assert "schema" not in manifest
     assert manifest["env_vars"] == []
     assert manifest["producer_tags"] == ["dataforce.studio::prompt_optimization:v1"]
     (secret,) = manifest["dynamic_attributes"]
@@ -720,3 +737,39 @@ def test_search_rejects_an_insufficient_budget_before_billing(
             )
         )
     assert not requests
+
+
+def test_embedded_graph_preserves_positions_and_escapes_labels() -> None:
+    from luml_express.prompt_optimization._card import graph_card
+    from luml_express.prompt_optimization.serialization import _graph_layout
+
+    layout = _graph_layout(processor_graph())
+    node = layout["nodes"][0]
+    node["position"] = {"x": -50, "y": -100}
+    node["data"]["label"] = "<input>"
+    node["data"]["fields"][0]["value"] = '<b>"text"</b>'
+    node["data"]["hint"] = "private hint"
+    html = graph_card(layout).build()
+
+    assert "&lt;input&gt;" in html and "<input>" not in html
+    assert "&lt;b&gt;&quot;text&quot;&lt;/b&gt;" in html
+    assert "private hint" not in html
+    assert 'style="left:412px;top:232px"' in html
+    assert 'class="edge" d="M272 86' in html
+    assert 'data-source="0" data-target="1"' in html
+    assert html.count('id="graph-tools"') == 1
+    assert 'aria-label="Fit graph"' in html and 'aria-label="Reset layout"' in html
+    assert "pointermove" in html and "<script src=" not in html
+
+
+def test_embedded_graph_keeps_connections_visible_between_stacked_nodes() -> None:
+    from luml_express.prompt_optimization._card import graph_card
+    from luml_express.prompt_optimization.serialization import _graph_layout
+
+    layout = _graph_layout(processor_graph())
+    layout["nodes"][1]["position"] = {"x": 50, "y": 300}
+    html = graph_card(layout).build()
+
+    # The input ends at y=112 and the processor starts at y=232.
+    assert "H16" in html and "V172" in html
+    assert html.count('class="edge"') == 2

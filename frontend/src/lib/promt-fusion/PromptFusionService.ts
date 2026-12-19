@@ -107,6 +107,7 @@ class PromptFusionServiceClass extends Observable<Events> {
   updateProviderSettings(provider: ProvidersEnum, settings: ProviderSetting[]) {
     const currentProvider = this.providers.find((prov) => prov.id === provider)
     if (!currentProvider) return
+    this.payload = null
     currentProvider.settings = settings
     currentProvider.status = getProviderStatus(settings)
     this.changeAvailableModels()
@@ -129,6 +130,11 @@ class PromptFusionServiceClass extends Observable<Events> {
 
   changeAvailableModels() {
     this.availableModels = this.getConnectedProviders().map(getProviderModels)
+    const available = new Set(
+      this.availableModels.flatMap(({ items }) => items.map(({ id }) => id)),
+    )
+    if (this.teacherModel && !available.has(this.teacherModel)) this.updateTeacherModel(null)
+    if (this.studentModel && !available.has(this.studentModel)) this.updateStudentModel(null)
     this.emit('CHANGE_AVAILABLE_MODELS', this.availableModels)
   }
 

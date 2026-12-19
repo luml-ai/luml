@@ -1,0 +1,328 @@
+<style>
+  body.interactive-graph {
+    display: block;
+    overflow: clip;
+    height: 100vh;
+    touch-action: none;
+    user-select: none;
+    cursor: grab;
+  }
+  .interactive-graph .graph {
+    position: absolute;
+    top: 0;
+    left: 0;
+    margin: 0;
+    zoom: 1;
+    transform-origin: 0 0;
+    outline: none;
+  }
+  .graph > svg {
+    overflow: visible;
+    pointer-events: none;
+  }
+  .interactive-graph:active {
+    cursor: grabbing;
+  }
+  .node:hover,
+  .node:focus {
+    box-shadow:
+      inset 0 0 0 1.5px var(--primary),
+      var(--shadow);
+  }
+  .node:focus {
+    outline: none;
+    z-index: 1;
+  }
+  .edge.active {
+    stroke: var(--primary);
+  }
+  #graph-tools[hidden] {
+    display: none;
+  }
+  #graph-tools {
+    position: fixed;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 5px;
+    background: var(--card-background);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    box-shadow:
+      0 2px 8px #0f172a12,
+      var(--shadow);
+    cursor: default;
+  }
+  #graph-tools button,
+  #graph-tools label {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 30px;
+    min-width: 30px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--card-text);
+    cursor: pointer;
+  }
+  #graph-tools button:hover,
+  #graph-tools label:focus-within {
+    background: var(--card-surface);
+    color: var(--primary);
+  }
+  #graph-tools button:focus-visible {
+    outline: 2px solid var(--primary);
+  }
+  #graph-tools label {
+    font-size: 13px;
+    padding: 0 6px 0 2px;
+    cursor: text;
+  }
+  #graph-tools input {
+    width: 3.5ch;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: inherit;
+    text-align: center;
+    font: inherit;
+    user-select: text;
+  }
+  #graph-tools svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  #graph-tools span {
+    height: 20px;
+    margin: 0 4px;
+    border-left: 1px solid var(--border);
+  }
+</style>
+<nav id="graph-tools" aria-label="Graph controls" hidden>
+  <button aria-label="Zoom out" title="Zoom out (−)">
+    <svg viewBox="0 0 24 24"><path d="M5 12h14" /></svg>
+  </button>
+  <label><input aria-label="Zoom percentage" inputmode="numeric" maxlength="3" />%</label>
+  <button aria-label="Zoom in" title="Zoom in (+)">
+    <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14" /></svg>
+  </button>
+  <span></span>
+  <button aria-label="Fit graph" title="Fit graph (0)">
+    <svg viewBox="0 0 24 24"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5" /></svg>
+  </button>
+  <button aria-label="Reset layout" title="Restore original positions">
+    <svg viewBox="0 0 24 24"><path d="M3 4v6h6M3.3 10a9 9 0 1 1 1.9 8" /></svg>
+  </button>
+</nav>
+<script>
+  ;(() => {
+    const graph = document.querySelector('.graph')
+    const tools = document.getElementById('graph-tools')
+    const percent = tools.querySelector('input')
+    const [minus, plus, fitButton, reset] = tools.querySelectorAll('button')
+    const nodes = [...graph.querySelectorAll('.node')]
+    if (!nodes.length) return
+
+    const original = nodes.map((node) => ({ left: node.offsetLeft, top: node.offsetTop }))
+    const edges = [...graph.querySelectorAll('.edge')]
+      .map((path) => {
+        const start = path.nextElementSibling
+        const end = start.nextElementSibling
+        // Older exports only identified a connection by its two port positions.
+        function endpoint(circle, index, right) {
+          const x = circle.cx.baseVal.value
+          const y = circle.cy.baseVal.value
+          const node =
+            nodes[index] ||
+            nodes.find(
+              (item) =>
+                item.offsetLeft + (right ? item.offsetWidth : 0) === x &&
+                y >= item.offsetTop &&
+                y <= item.offsetTop + item.offsetHeight,
+            )
+          return node && { node, circle, offset: y - node.offsetTop }
+        }
+        const from = endpoint(start, path.dataset.source, true)
+        const to = endpoint(end, path.dataset.target, false)
+        return { path, from, to }
+      })
+      .filter((edge) => edge.from && edge.to)
+
+    function reroute({ path, from, to }) {
+      const x = from.node.offsetLeft + from.node.offsetWidth
+      const y = from.node.offsetTop + from.offset
+      const endX = to.node.offsetLeft
+      const endY = to.node.offsetTop + to.offset
+      from.circle.setAttribute('cx', x)
+      from.circle.setAttribute('cy', y)
+      to.circle.setAttribute('cx', endX)
+      to.circle.setAttribute('cy', endY)
+      const mid = (x + endX) / 2
+      let route = `C${mid} ${y} ${mid} ${endY} ${endX} ${endY}`
+      if (endX <= x) {
+        const [upper, lower] = [from.node, to.node].sort((a, b) => a.offsetTop - b.offsetTop)
+        const bottom = upper.offsetTop + upper.offsetHeight
+        const lane = bottom < lower.offsetTop ? (bottom + lower.offsetTop) / 2 : upper.offsetTop - 16
+        route = `H${x + 16} V${lane} H${endX - 16} V${endY} H${endX}`
+      }
+      path.setAttribute('d', `M${x} ${y} ${route}`)
+    }
+
+    let scale = 1,
+      left = 0,
+      top = 0
+    const centerY = () => (innerHeight - tools.offsetHeight - 14) / 2
+    function render() {
+      graph.style.transform = `translate(${left}px, ${top}px) scale(${scale})`
+      const grid = Math.max(8, 16 * scale)
+      document.body.style.backgroundSize = grid + 'px ' + grid + 'px'
+      document.body.style.backgroundPosition = left + 'px ' + top + 'px'
+      percent.value = Math.round(scale * 100)
+    }
+    function fit() {
+      const x = Math.min(...nodes.map((node) => node.offsetLeft))
+      const y = Math.min(...nodes.map((node) => node.offsetTop))
+      const width = Math.max(...nodes.map((node) => node.offsetLeft + node.offsetWidth)) - x
+      const height = Math.max(...nodes.map((node) => node.offsetTop + node.offsetHeight)) - y
+      scale = Math.max(0.01, Math.min(1, (innerWidth - 48) / width, (2 * centerY() - 48) / height))
+      left = innerWidth / 2 - (x + width / 2) * scale
+      top = centerY() - (y + height / 2) * scale
+      render()
+    }
+    function zoom(value, x = innerWidth / 2, y = centerY()) {
+      const next = Math.max(0.01, Math.min(4, value))
+      left = x - ((x - left) * next) / scale
+      top = y - ((y - top) * next) / scale
+      scale = next
+      render()
+    }
+    function move(node, dx, dy) {
+      if (node) {
+        node.style.left = parseFloat(node.style.left) + dx / scale + 'px'
+        node.style.top = parseFloat(node.style.top) + dy / scale + 'px'
+        edges.forEach((edge) => {
+          if (edge.from.node === node || edge.to.node === node) reroute(edge)
+        })
+      } else {
+        left += dx
+        top += dy
+        render()
+      }
+    }
+
+    minus.onclick = () => zoom(scale / 1.25)
+    plus.onclick = () => zoom(scale * 1.25)
+    fitButton.onclick = fit
+    reset.onclick = () => {
+      nodes.forEach((node, i) => {
+        node.style.left = original[i].left + 'px'
+        node.style.top = original[i].top + 'px'
+      })
+      edges.forEach(reroute)
+      fit()
+    }
+    percent.onfocus = () => percent.select()
+    percent.onchange = () => {
+      const value = Number(percent.value)
+      zoom(value > 0 ? value / 100 : scale)
+    }
+    percent.onkeydown = (event) => {
+      if (event.key === 'Enter') percent.blur()
+      if (event.key === 'Escape') {
+        render()
+        percent.blur()
+      }
+    }
+    window.addEventListener(
+      'wheel',
+      (event) => {
+        event.preventDefault()
+        const delta = event.deltaY * (event.deltaMode ? 16 : 1)
+        zoom(scale * Math.exp(-delta * 0.002), event.clientX, event.clientY)
+      },
+      { passive: false },
+    )
+
+    const pointers = new Map()
+    let dragged = null
+    document.body.onpointerdown = (event) => {
+      if (tools.contains(event.target) || event.button !== 0 || pointers.size >= 2) return
+      pointers.set(event.pointerId, event)
+      document.body.setPointerCapture(event.pointerId)
+      dragged = pointers.size === 1 ? event.target.closest('.node') : null
+      const focus = dragged || graph
+      focus.focus({ preventScroll: true })
+    }
+    document.body.onpointermove = (event) => {
+      const last = pointers.get(event.pointerId)
+      if (!last) return
+      pointers.set(event.pointerId, event)
+      const dx = event.clientX - last.clientX
+      const dy = event.clientY - last.clientY
+      if (pointers.size === 2) {
+        const other = [...pointers.values()].find((point) => point !== event)
+        const distance = (point) =>
+          Math.hypot(point.clientX - other.clientX, point.clientY - other.clientY)
+        zoom((scale * distance(event)) / Math.max(distance(last), 1), other.clientX, other.clientY)
+      } else {
+        move(dragged, dx, dy)
+      }
+    }
+    function endDrag(event) {
+      pointers.delete(event.pointerId)
+      if (!pointers.size) dragged = null
+    }
+    document.body.onpointerup = endDrag
+    document.body.onpointercancel = endDrag
+    document.body.onlostpointercapture = endDrag
+
+    graph.tabIndex = 0
+    graph.setAttribute('role', 'group')
+    graph.setAttribute(
+      'aria-label',
+      'Prompt graph. Drag to pan, scroll to zoom, or use the arrow keys to move the canvas or a focused node.',
+    )
+    nodes.forEach((node) => {
+      node.tabIndex = 0
+      node.setAttribute('aria-label', node.querySelector('strong').textContent)
+      node.onfocus = node.onblur = () => {
+        edges.forEach(({ path, from, to }) => {
+          path.classList.toggle(
+            'active',
+            node === document.activeElement && (from.node === node || to.node === node),
+          )
+        })
+      }
+    })
+    document.onkeydown = (event) => {
+      if (event.target === percent || event.ctrlKey || event.metaKey || event.altKey) return
+      const step = event.shiftKey ? 40 : 10
+      const arrows = {
+        ArrowLeft: [-step, 0],
+        ArrowRight: [step, 0],
+        ArrowUp: [0, -step],
+        ArrowDown: [0, step],
+      }
+      if (event.key in arrows) move(event.target.closest('.node'), ...arrows[event.key])
+      else if (event.key === '+' || event.key === '=') plus.click()
+      else if (event.key === '-') minus.click()
+      else if (event.key === '0') fit()
+      else return
+      event.preventDefault()
+    }
+    document.body.classList.add('interactive-graph')
+    tools.hidden = false
+    fit()
+    window.addEventListener('resize', fit)
+    if (parent !== window) parent.postMessage({ type: 'luml:graph-ready' }, '*')
+  })()
+</script>

@@ -1,6 +1,7 @@
 <template>
-  <div class="iframe-wrapper">
+  <div class="iframe-wrapper" :class="{ interactive: graphReady }">
     <iframe
+      title="Model card"
       ref="frame"
       :src="url"
       :style="{ zoom: zoom / 100 }"
@@ -9,6 +10,7 @@
       @load="pushTheme"
     ></iframe>
     <UiZoom
+      v-if="!graphReady"
       :model-value="zoom.toString()"
       @zoom-out="zoomOut"
       @zoom-in="zoomIn"
@@ -20,6 +22,7 @@
 
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { useEventListener } from '@vueuse/core'
 import UiZoom from '@/components/ui/UiZoom.vue'
 import { useThemeStore } from '@/stores/theme'
 
@@ -27,11 +30,31 @@ type Props = {
   url: string
 }
 
-defineProps<Props>()
+const props = defineProps<Props>()
 
 const zoom = ref(100)
 const frame = ref<HTMLIFrameElement | null>(null)
 const themeStore = useThemeStore()
+const graphReady = ref(false)
+
+watch(
+  () => props.url,
+  () => {
+    graphReady.value = false
+    zoom.value = 100
+  },
+)
+
+useEventListener(window, 'message', (event) => {
+  if (
+    event.source &&
+    event.source === frame.value?.contentWindow &&
+    event.data?.type === 'luml:graph-ready'
+  ) {
+    graphReady.value = true
+    zoom.value = 100
+  }
+})
 
 function pushTheme(): void {
   // The sandbox gives the frame an opaque origin.
@@ -71,6 +94,9 @@ function zoomChange(value: number) {
   box-shadow: var(--card-shadow);
   overflow: auto;
   position: relative;
+}
+.interactive {
+  min-height: 320px;
 }
 .iframe {
   background-color: #fff;

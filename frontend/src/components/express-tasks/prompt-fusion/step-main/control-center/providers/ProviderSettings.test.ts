@@ -15,6 +15,7 @@ function mountSettings() {
   return mount(ProviderSettings, {
     props: {
       providerName: 'OpenAI',
+      providerIcon: 'openai.svg',
       modelValue: true,
       settings: [
         {

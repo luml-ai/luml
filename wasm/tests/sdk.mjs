@@ -13,29 +13,26 @@ pyodide.FS.writeFile(path, readFileSync(wheel))
 await pyodide.pyimport('micropip').install('emfs:' + path)
 
 const html = pyodide.runPython(`
-import io
-import json
 import tarfile
 from importlib.metadata import version
 
 from luml import ModelCardBuilder
+from luml.artifacts._base import DiskReference
 from luml.artifacts._helpers import add_bytes_to_tar
-from luml.utils.packaging import TABULAR_MONITORING_TAG, embed_reference_profile_bytes
+from luml.utils.packaging import TABULAR_MONITORING_TAG, append_reference_profile, read_reference_profile
 from luml.utils.reference_profile import build_reference_profile
 
 assert version("fnnx").startswith("0.2.")
 profile = build_reference_profile([[1], [2]], "regression", lambda x: [2, 4])
 assert profile["output_summary"]["summary"]["mean"] == 3
-source = io.BytesIO()
-with tarfile.open(fileobj=source, mode="w") as archive:
+path = "model.luml"
+with tarfile.open(path, "w") as archive:
     add_bytes_to_tar(archive, "manifest.json", b'{"producer_tags":[]}')
-artifact = embed_reference_profile_bytes(
-    source.getvalue(), profile, additional_producer_tags=[TABULAR_MONITORING_TAG]
-)
-with tarfile.open(fileobj=io.BytesIO(artifact)) as archive:
-    assert json.load(archive.extractfile("reference_profile.json")) == profile
-    manifest = json.load(archive.extractfile("manifest.json"))
-    assert manifest["producer_tags"] == [TABULAR_MONITORING_TAG]
+append_reference_profile(path, profile, additional_producer_tags=[TABULAR_MONITORING_TAG])
+assert read_reference_profile(path) == profile
+reference = DiskReference(path)
+assert "reference_profile.json" not in reference.list_files()
+assert reference.get_manifest()["producer_tags"] == [TABULAR_MONITORING_TAG]
 
 card = ModelCardBuilder().write_bar_chart({"x": 1})
 card.write_line_chart(["a", "b"], {"y": [2, 4]}).build()

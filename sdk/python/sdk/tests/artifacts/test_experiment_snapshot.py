@@ -20,7 +20,7 @@ from typing import Any
 
 import pytest
 
-from luml import ExperimentReference
+from luml import ExperimentReference, __version__
 from luml.artifacts._base import DiskFile
 from luml.artifacts.model import ModelReference
 from luml.experiments.backends import _snapshot
@@ -250,6 +250,9 @@ def test_embedded_snapshot_is_generation_2_and_round_trips(
     assert read_json_member(dummy_model_file, meta) == [
         {
             "id": f"dataforce.studio~c~~c~experiment_snapshot~c~v2~~et~~{snapshot_id}",
+            "producer": "luml.ai",
+            "producer_version": __version__,
+            "producer_tags": ["dataforce.studio::experiment_snapshot:v2"],
             "tags": ["dataforce.studio::experiment_snapshot:v2"],
             "payload": {},
         }

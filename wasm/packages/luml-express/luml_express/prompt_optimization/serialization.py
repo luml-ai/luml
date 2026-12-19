@@ -8,6 +8,7 @@ from fnnx.extras.pydantic_models.meta import MetaEntry
 
 from luml_express._artifacts import build_artifact
 
+from ._card import graph_card
 from ._pyfunc import GraphPyFunc
 from .dataclasses import Field
 from .graph import Graph
@@ -98,6 +99,7 @@ def serialize(
 ) -> bytes:
     if graph.input_node is None or graph.output_node is None:
         raise ValueError("Graph requires an input node and an output node")
+    layout = graph_layout if graph_layout is not None else _graph_layout(graph)
     entry = MetaEntry(
         id="prompt_optimization_fe_graph_def",
         producer=_PRODUCER,
@@ -105,7 +107,7 @@ def serialize(
         producer_tags=[f"{_PRODUCER}::graph_fe_def:v1"],
         provider=student.provider_name,
         model=student.model,
-        payload=graph_layout if graph_layout is not None else _graph_layout(graph),
+        payload=layout,
     )
     builder = PyfuncBuilder(
         pyfunc=GraphPyFunc,
@@ -153,4 +155,4 @@ def serialize(
     )
     builder.add_fnnx_runtime_dependency()
     builder.add_runtime_dependency(f"luml-express[prompt-opt]=={_VERSION}")
-    return build_artifact(builder)
+    return build_artifact(builder, graph_card(layout))

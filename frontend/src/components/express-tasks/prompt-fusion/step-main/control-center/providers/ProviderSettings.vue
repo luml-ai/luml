@@ -7,7 +7,10 @@
     @update:visible="(value: boolean) => $emit('update:modelValue', value)"
   >
     <template #header>
-      <h2 class="dialog-title">setup {{ providerName }}</h2>
+      <h2 class="dialog-title">
+        <img :src="providerIcon" width="24" height="24" alt="" />
+        Set up {{ providerName }}
+      </h2>
     </template>
     <div class="items">
       <div v-for="setting in settingsState" :key="setting.id" class="item">
@@ -60,6 +63,7 @@ import {
 
 type Props = {
   providerName: string
+  providerIcon: string
   modelValue: boolean
   settings: ProviderSetting[]
 }
@@ -90,7 +94,9 @@ watch(saveApiKey, (val) => setApiKeysStorageEnabled(val), { immediate: true })
 .dialog-title {
   font-size: 20px;
   font-weight: 600;
-  text-transform: uppercase;
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 .items {
   display: flex;

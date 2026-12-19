@@ -43,37 +43,16 @@
         </div>
       </StepPanel>
       <StepPanel v-slot="{ activateCallback }" :value="2">
-        <div ref="trainingOptions" class="training-options">
-          <div class="field">
-            <span id="preset-label">Training preset</span>
-            <SelectButton
-              v-model="preset"
-              :options="presets"
-              option-label="label"
-              option-value="value"
-              :allow-empty="false"
-              aria-labelledby="preset-label"
-            />
-          </div>
-          <label v-if="preset === 'best'" class="field">
-            Approximate time limit (seconds)
-            <d-input-text
-              v-model="timeLimit"
-              type="number"
-              min="0"
-              step="any"
-              placeholder="Enter a positive number"
-              required
-            />
-          </label>
-          <p v-if="!getPredictionFields.length" class="error">
-            Select at least one feature besides the target and group columns.
-          </p>
-          <p v-else class="hint">
-            <strong v-if="getGroup.length">Grouped by {{ getGroup.join(', ') }}.</strong>
-            <template v-else>Use column menus to group related rows.</template>
-            Rows with matching group values stay together. Group columns are excluded from features.
-          </p>
+        <div ref="trainingOptions">
+          <TrainingOptions
+            v-model:preset="preset"
+            v-model:time-limit="timeLimit"
+            :groups="getGroup"
+            :columns="getAllColumnNames"
+            :target="getTarget"
+            @change-group="changeGroup"
+            :has-features="getPredictionFields.length > 0"
+          />
         </div>
         <table-view
           v-if="currentStep === 2 && columnsCount && rowsCount && viewValues"
@@ -131,7 +110,7 @@ import { useDataTable } from '@/hooks/useDataTable'
 import { useModelTraining } from '@/hooks/useModelTraining'
 import { classificationResources, regressionResources } from '@/constants/constants'
 import { ArrowRight } from '@lucide/vue'
-import SelectButton from 'primevue/selectbutton'
+import TrainingOptions from './TrainingOptions.vue'
 import Stepper from 'primevue/stepper'
 import StepList from 'primevue/steplist'
 import StepPanels from 'primevue/steppanels'
@@ -209,11 +188,6 @@ const currentStep = ref(1)
 const isMobile = useMediaQuery('(max-width: 768px)')
 const trainingOptions = ref<HTMLElement | null>(null)
 const { height: optionsHeight } = useElementSize(trainingOptions, undefined, { box: 'border-box' })
-const presets: { label: string; value: TabularPreset }[] = [
-  { label: 'Fast', value: 'fast' },
-  { label: 'Balanced', value: 'balanced' },
-  { label: 'Best', value: 'best' },
-]
 const preset = ref<TabularPreset>('balanced')
 const timeLimit = ref('')
 const seconds = computed(() => (preset.value === 'best' ? Number(timeLimit.value) : undefined))
@@ -272,34 +246,6 @@ watch(
 
 .steppanels {
   padding: 0;
-}
-
-.training-options {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 16px;
-  padding: 16px 0;
-  font-size: 14px;
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-weight: 500;
-}
-
-.hint,
-.error {
-  flex: 1 1 240px;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-  color: var(--p-text-muted-color);
-}
-
-.error {
-  color: var(--p-message-error-color);
 }
 
 .navigation {

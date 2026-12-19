@@ -7,10 +7,12 @@ import numpy as np
 import numpy.typing as npt
 import onnx
 import pandas as pd
-from falcon import Predictor
+from falcon import Predictor, RunConfig
 from falcon.addons.sklearn.preprocessing.missing_values import MISSING_STRING_TOKENS
+from falcon.config import HPOSource, PortfolioSource
 from falcon.constants import DEFAULT_PRODUCER_NAME
 from falcon.predictor import _TrainingData
+from falcon.tabular.candidates import EstimatorSpec
 from falcon.tabular.ingestion import ingest_data_with_row_selection
 from falcon.tabular.pipelines import SimpleTabularPipeline
 from falcon.tabular.splitting import (
@@ -23,14 +25,14 @@ from falcon.types import ColumnTypes, DatasetSchema
 from fnnx.extras.builder import OnnxBuilder
 from fnnx.extras.pydantic_models.manifest import NDJSON
 from luml.artifacts.model import TABULAR_KIND_TAG
-from luml.utils.packaging import TABULAR_MONITORING_TAG, embed_reference_profile_bytes
+from luml.utils.packaging import TABULAR_MONITORING_TAG
 from luml.utils.reference_profile import build_reference_profile
 from sklearn.model_selection import GroupKFold
 
-from luml_express._artifacts import build_artifact, performance_card, save_artifact
+from luml_express._artifacts import build_artifact, save_artifact
+from luml_express._cards import tabular_card
 from luml_express.constants import (
     PRODUCER,
-    REFERENCE_PROFILE_TAG,
     TABULAR_CLASSIFICATION,
     TABULAR_REGRESSION,
 )
@@ -47,6 +49,32 @@ _REGRESSION_METRICS = {
     "MAE": "Mean Absolute Error",
     "R2": "R² Score",
 }
+
+
+_BEST_SEARCH = HPOSource(
+    family="hist_gradient_boosting", n_trials=60, time_budget_fraction=0.7
+)
+
+
+class _TunedPortfolio:
+    def get_candidates(self, task: str, **options: Any) -> tuple[EstimatorSpec, ...]:
+        portfolio = PortfolioSource().get_candidates(task, **options)
+        try:
+            (winner,) = _BEST_SEARCH.get_candidates(task, **options)
+        except RuntimeError as error:
+            # Optuna can time out before trial zero starts on very short budgets.
+            if (
+                str(error)
+                != f"HPO produced no successful `{_BEST_SEARCH.family}` trials"
+            ):
+                raise
+            return portfolio
+
+        # Trial zero already evaluated the default. Fit the winner first even
+        # when the remaining budget only allows a single candidate.
+        return (winner,) + tuple(
+            spec for spec in portfolio if spec.name != "hist_gradient_boosting_default"
+        )
 
 
 def _normalize_numbers(data: pd.DataFrame) -> pd.DataFrame:
@@ -207,9 +235,9 @@ class TabularModel:
     ) -> Self:
         """Fit a tabular_classification or tabular_regression model.
 
-        The best preset requires an approximate time_limit in seconds. Fast and
-        balanced run without a limit. Rows matching on all groups stay together
-        in each split, and the group columns are excluded from features.
+        Best tunes gradient boosting with Optuna within an approximate time_limit
+        in seconds. Fast and balanced run without a limit. Rows matching on all
+        groups stay together in each split. Group columns are excluded from features.
         """
         supported = (TABULAR_CLASSIFICATION, TABULAR_REGRESSION)
         if task not in supported:
@@ -244,6 +272,9 @@ class TabularModel:
         predictor = Predictor(
             task=task,
             preset=preset,
+            config=RunConfig(candidate_sources=(_TunedPortfolio(),))
+            if preset == "best"
+            else None,
             time_limit=time_limit,
             eval_strategy=resolve_evaluation_strategy(int(data[target].count())),
         )
@@ -308,14 +339,9 @@ class TabularModel:
             if task == TABULAR_CLASSIFICATION
             else _REGRESSION_METRICS
         )
-        card = performance_card(labels, self.test_metrics, self.train_metrics)
-        top = {
-            str(item["feature_name"]): round(float(item["scaled_importance"]) * 100)
-            for item in self.importances[:5]
-        }
-        if top:
-            title = "Top 1 feature" if len(top) == 1 else f"Top {len(top)} features"
-            card.write_heading(f"{title} (%)", 2).write_bar_chart(top)
+        card = tabular_card(
+            labels, self.test_metrics, self.train_metrics, self.importances
+        )
 
         with TemporaryDirectory() as directory:
             onnx = Path(directory) / "model.onnx"
@@ -328,7 +354,6 @@ class TabularModel:
                     f"{DEFAULT_PRODUCER_NAME}::{task}:v1",
                     f"falcon.beastbyte.ai::{task}:v1",
                     f"{PRODUCER}::{task}:v1",
-                    REFERENCE_PROFILE_TAG,
                     TABULAR_KIND_TAG,
                     TABULAR_MONITORING_TAG,
                 ],
@@ -338,12 +363,10 @@ class TabularModel:
             for field in exported.outputs:
                 builder.add_output(NDJSON(content_type="NDJSON", **asdict(field)))
             builder.add_fnnx_runtime_dependency(core=True)
-            artifact = build_artifact(builder, card)
-
-        artifact = embed_reference_profile_bytes(
-            artifact,
-            self._reference_profile(),
-            schema=training.schema.to_dict(),
-            additional_metadata=[exported.metadata_container],
-        )
+            artifact = build_artifact(
+                builder,
+                card,
+                metrics=exported.metadata_container,
+                reference_profile=self._reference_profile(),
+            )
         return save_artifact(artifact, path)

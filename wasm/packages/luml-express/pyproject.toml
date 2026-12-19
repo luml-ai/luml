@@ -11,6 +11,7 @@ tabular = [
     "luml-sdk>=0.7.0,<0.8.0",
     "numpy==2.2.5",
     "onnx==1.22.0",
+    "optuna==4.2.1",
     "pandas==2.3.3",
     "scikit-learn==1.7.0",
     "scipy==1.14.1",
@@ -28,6 +29,7 @@ prompt-opt = [
 prompt-optimization = [
     "fnnx[extras]>=0.2.0,<0.3.0",
     "luml-express[prompt-opt]",
+    "luml-sdk>=0.7.0,<0.8.0",
     "optuna==4.2.1",
     "pandas==2.3.3",
     "scipy==1.14.1",
