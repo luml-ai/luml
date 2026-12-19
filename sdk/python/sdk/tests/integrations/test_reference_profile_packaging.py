@@ -117,6 +117,8 @@ def test_profile_is_an_fnnx_metadata_entry_with_an_auxiliary_file(
     ]
 
     assert "reference_profile.json" not in names
+    assert not [name for name in names if name.startswith("meta-")]
+    assert names.count("manifest.json") == 1
     assert len(entries) == 1
     entry = entries[0]
     assert entry.producer == "luml.ai"

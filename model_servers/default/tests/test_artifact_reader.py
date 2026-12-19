@@ -2,7 +2,9 @@ import json
 from pathlib import Path
 from typing import Any
 
-from handlers.model_handler import REFERENCE_PROFILE_TAG, read_reference_profile
+import pytest
+
+from handlers.model_handler import REFERENCE_PROFILE_TAG, ModelHandler, read_reference_profile
 
 
 def _write_entry(
@@ -66,3 +68,31 @@ def test_unsafe_entry_id_and_unreadable_metadata_are_ignored(tmp_path: Path) -> 
     _write_entry(artifact, "meta-a.json", "..", None)
 
     assert read_reference_profile(artifact) == {}
+
+
+def _handler(artifact: Path) -> ModelHandler:
+    handler = ModelHandler.__new__(ModelHandler)
+    handler.extracted_path = str(artifact)
+    return handler
+
+
+def test_manifest_has_patches_applied_in_name_order(tmp_path: Path) -> None:
+    (tmp_path / "manifest.json").write_text(json.dumps({"producer_tags": ["a"]}))
+    (tmp_path / "manifest-b.patch.json").write_text(
+        json.dumps([{"op": "add", "path": "/producer_tags/-", "value": "c"}])
+    )
+    (tmp_path / "manifest-a.patch.json").write_text(
+        json.dumps([{"op": "add", "path": "/producer_tags/-", "value": "b"}])
+    )
+
+    assert _handler(tmp_path)._get_manifest() == {"producer_tags": ["a", "b", "c"]}
+
+
+def test_manifest_patch_with_a_forbidden_op_is_rejected(tmp_path: Path) -> None:
+    (tmp_path / "manifest.json").write_text(json.dumps({"producer_tags": ["a"]}))
+    (tmp_path / "manifest-a.patch.json").write_text(
+        json.dumps([{"op": "remove", "path": "/producer_tags/0"}])
+    )
+
+    with pytest.raises(ValueError, match="remove"):
+        _handler(tmp_path)._get_manifest()

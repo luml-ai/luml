@@ -5,6 +5,9 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from fnnx.extras.jsonpatcher import apply_patches
+
+from luml.artifacts._base import MANIFEST_PATCH_PATTERN
 from luml.artifacts._cache import (
     default_cache_dir_for_archive,
     extract_archive_cached,
@@ -321,6 +324,10 @@ class MaterializedDataset:
         raise NotImplementedError(msg)
 
     def info(self) -> dict[str, Any]:
-        manifest_path = self._cache_dir / "manifest.json"
-        with open(manifest_path) as f:
-            return json.loads(f.read())
+        manifest = json.loads((self._cache_dir / "manifest.json").read_text())
+        patches = [
+            json.loads(path.read_text())
+            for path in sorted(self._cache_dir.iterdir())
+            if MANIFEST_PATCH_PATTERN.match(path.name)
+        ]
+        return apply_patches(manifest, patches) if patches else manifest

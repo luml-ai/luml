@@ -2,7 +2,6 @@ import io
 import json
 import tarfile
 from pathlib import Path
-from typing import Any
 
 import numpy as np
 import pytest
@@ -10,6 +9,7 @@ from fnnx.extras.reader import Reader
 from numpy.typing import NDArray
 from sklearn.linear_model import LinearRegression
 
+from luml.artifacts._base import append_members
 from luml.artifacts.model import ModelReference
 from luml.integrations.sklearn import save_sklearn
 from luml.utils.packaging import (
@@ -65,17 +65,17 @@ def _replace_producer_tags(path: Path, tags: list[str]) -> None:
     path.write_bytes(output.getvalue())
 
 
-def _archive_state(
-    path: Path,
-) -> tuple[list[str], list[str], dict[str, Any]]:
+def _members(path: Path) -> list[tuple[str, bytes | None]]:
     with tarfile.open(path, "r") as archive:
-        names = archive.getnames()
-        manifest_file = archive.extractfile("manifest.json")
-        assert manifest_file is not None
-        manifest = json.load(manifest_file)
-    profile = read_reference_profile(str(path))
-    assert profile is not None
-    return names, manifest["producer_tags"], profile
+        return [
+            (
+                member.name,
+                extracted.read()
+                if member.isreg() and (extracted := archive.extractfile(member))
+                else None,
+            )
+            for member in archive.getmembers()
+        ]
 
 
 def _profile_entry_count(path: Path) -> int:
@@ -85,11 +85,7 @@ def _profile_entry_count(path: Path) -> int:
     )
 
 
-def _profile_file_count(names: list[str]) -> int:
-    return sum(name.endswith("/reference_profile.json") for name in names)
-
-
-def test_add_reference_profile_embeds_and_replaces_profile(tmp_path: Path) -> None:
+def test_add_reference_profile_appends_without_rewriting(tmp_path: Path) -> None:
     reference, features = _save_model(tmp_path)
     path = Path(reference.path)
     manifest = reference.get_manifest()
@@ -97,34 +93,50 @@ def test_add_reference_profile_embeds_and_replaces_profile(tmp_path: Path) -> No
         tag for tag in manifest["producer_tags"] if tag != TABULAR_KIND_TAG
     ]
     _replace_producer_tags(path, tags_without_kind)
+    before = _members(path)
 
-    first_profile = reference.add_reference_profile(features)
-    first_names, first_tags, embedded_first = _archive_state(path)
+    profile = reference.add_reference_profile(features)
 
-    assert embedded_first == first_profile
+    after = _members(path)
+    appended = [name for name, _ in after[len(before) :]]
+    assert after[: len(before)] == before
+    assert len(appended) == 3
+    assert {name.split("-")[0] for name in appended if "/" not in name} == {
+        "meta",
+        "manifest",
+    }
+    assert read_reference_profile(str(path)) == profile
     assert _profile_entry_count(path) == 1
-    assert _profile_file_count(first_names) == 1
-    assert first_tags.count(TABULAR_KIND_TAG) == 1
-    assert first_tags.count(TABULAR_MONITORING_TAG) == 1
-    assert reference.validate()
-
-    second_profile = reference.add_reference_profile(features + 5.0)
-    second_names, second_tags, embedded_second = _archive_state(path)
-
-    assert embedded_second == second_profile
-    assert embedded_second != embedded_first
-    assert _profile_entry_count(path) == 1
-    assert _profile_file_count(second_names) == 1
-    assert second_tags.count(TABULAR_KIND_TAG) == 1
-    assert second_tags.count(TABULAR_MONITORING_TAG) == 1
+    tags = reference.get_manifest()["producer_tags"]
+    assert tags.count(TABULAR_KIND_TAG) == 1
+    assert tags.count(TABULAR_MONITORING_TAG) == 1
     assert reference.validate()
 
 
-def _append_member(path: Path, name: str, payload: bytes) -> None:
-    with tarfile.open(path, "a") as archive:
-        info = tarfile.TarInfo(name=name)
-        info.size = len(payload)
-        archive.addfile(info, io.BytesIO(payload))
+def test_add_reference_profile_skips_the_patch_when_tags_are_present(
+    tmp_path: Path,
+) -> None:
+    reference, features = _save_model(tmp_path)
+    path = Path(reference.path)
+    _replace_producer_tags(
+        path, reference.get_manifest()["producer_tags"] + [TABULAR_MONITORING_TAG]
+    )
+
+    reference.add_reference_profile(features)
+
+    assert not [name for name, _ in _members(path) if name.startswith("manifest-")]
+
+
+def test_add_reference_profile_refuses_a_second_profile(tmp_path: Path) -> None:
+    reference, features = _save_model(tmp_path)
+    path = Path(reference.path)
+    reference.add_reference_profile(features)
+    before = path.read_bytes()
+
+    with pytest.raises(ValueError, match="already has a reference profile"):
+        reference.add_reference_profile(features + 5.0)
+
+    assert path.read_bytes() == before
 
 
 def test_add_reference_profile_keeps_other_metadata(tmp_path: Path) -> None:
@@ -141,10 +153,11 @@ def test_add_reference_profile_keeps_other_metadata(tmp_path: Path) -> None:
             }
         ]
     ).encode("utf-8")
-    _append_member(path, "meta-other.json", other_entry)
-    _append_member(path, "meta_artifacts/other/notes.txt", b"notes")
+    append_members(
+        str(path),
+        {"meta-other.json": other_entry, "meta_artifacts/other/notes.txt": b"notes"},
+    )
 
-    reference.add_reference_profile(features)
     reference.add_reference_profile(features)
 
     assert reference.extract_file("meta-other.json") == other_entry

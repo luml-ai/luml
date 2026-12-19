@@ -13,6 +13,7 @@ from typing import Any
 from urllib.parse import urlparse
 from uuid import uuid4
 
+from fnnx.artifact import load_effective_manifest
 from fnnx.envs.conda import CondaLikeEnvManager, install_micromamba
 
 from clients.agent_client import AgentClient
@@ -216,11 +217,9 @@ class ModelHandler:
 
     @log_success("Model manifest.json loaded successfully.")
     def _get_manifest(self) -> dict[str, Any]:
-        manifest_path = Path(self.extracted_path) / "manifest.json"
-        if manifest_path.exists():
-            with open(manifest_path) as f:
-                return json.load(f)
-        return {}
+        if not (Path(self.extracted_path) / "manifest.json").exists():
+            return {}
+        return load_effective_manifest(self.extracted_path)
 
     def _get_reference_profile(self) -> dict[str, Any]:
         return read_reference_profile(Path(self.extracted_path))

@@ -4,7 +4,6 @@ from typing import TYPE_CHECKING, Any, Literal
 from warnings import warn
 
 import numpy as np
-from fnnx.extras.builder import PyfuncBuilder
 from fnnx.extras.pydantic_models.manifest import NDJSON
 
 from luml._constants import FNNX_PRODUCER_NAME
@@ -14,7 +13,8 @@ from luml.utils.deps import add_local_modules, find_dependencies, has_dependency
 from luml.utils.imports import get_version
 from luml.utils.packaging import (
     TABULAR_MONITORING_TAG,
-    add_reference_profile,
+    PyfuncBuilder,
+    add_reference_profile_metadata,
     resolve_dtype,
 )
 from luml.utils.time import get_epoch
@@ -168,6 +168,42 @@ def _add_dependencies(
     add_local_modules(builder, extra_code_modules)
 
 
+def _build_reference_profile(
+    estimator: Any,  # noqa: ANN401
+    reference_data: Any,  # noqa: ANN401
+    horizons: list[str] | None,
+) -> dict[str, Any]:
+    from sklearn.base import is_classifier
+
+    from luml.utils.reference_profile import build_reference_profile
+
+    classifier = is_classifier(estimator)
+    task_type: TaskType
+    if horizons is not None:
+        task_type = "forecasting"
+    else:
+        task_type = "classification" if classifier else "regression"
+    predict_proba = (
+        estimator.predict_proba
+        if classifier and hasattr(estimator, "predict_proba")
+        else None
+    )
+    class_names = (
+        [str(name) for name in estimator.classes_]
+        if classifier and hasattr(estimator, "classes_")
+        else None
+    )
+    return build_reference_profile(
+        reference_data,
+        task_type,
+        estimator.predict,
+        predict_proba=predict_proba,
+        output_names=list(horizons) if horizons is not None else ["y"],
+        class_names=class_names,
+        horizons=list(horizons) if horizons is not None else None,
+    )
+
+
 def save_sklearn(  # noqa: C901
     estimator: "BaseEstimator",
     inputs: Any,  # noqa: ANN401
@@ -207,7 +243,7 @@ def save_sklearn(  # noqa: C901
         manifest_model_description: Model description for metadata.
         manifest_extra_producer_tags: Additional tags for model metadata.
         reference_data: Training features used to compute the monitoring reference
-            profile. When provided, a `reference_profile.json` is embedded and the
+            profile. When provided, the profile is stored as fnnx metadata and the
             `luml.ai::tabular_monitoring:v1` producer tag is stamped on the manifest.
             When omitted, packaging succeeds with no profile and no monitoring tag.
 
@@ -237,10 +273,7 @@ def save_sklearn(  # noqa: C901
     ```
     """
     import cloudpickle
-    from sklearn.base import (
-        BaseEstimator,
-        is_classifier,
-    )
+    from sklearn.base import BaseEstimator
 
     if not isinstance(estimator, BaseEstimator):
         raise TypeError(
@@ -291,35 +324,13 @@ def save_sklearn(  # noqa: C901
         estimator_path = tmp.name
     builder.add_file(estimator_path, "estimator.pkl")
 
+    if reference_data is not None:
+        add_reference_profile_metadata(
+            builder,
+            _build_reference_profile(estimator, reference_data, horizons),
+        )
+
     builder.save(path)
 
     os.remove(estimator_path)
-
-    if reference_data is not None:
-        classifier = is_classifier(estimator)
-        task_type: TaskType
-        if horizons is not None:
-            task_type = "forecasting"
-        else:
-            task_type = "classification" if classifier else "regression"
-        predict_proba = (
-            estimator.predict_proba
-            if classifier and hasattr(estimator, "predict_proba")
-            else None
-        )
-        class_names = (
-            [str(name) for name in estimator.classes_]  # ty: ignore[not-iterable]
-            if classifier and hasattr(estimator, "classes_")
-            else None
-        )
-        add_reference_profile(
-            path,
-            reference_data,
-            task_type,
-            estimator.predict,  # ty: ignore[missing-attribute]
-            predict_proba=predict_proba,  # ty: ignore[invalid-argument-type]
-            output_names=list(horizons) if horizons is not None else ["y"],
-            class_names=class_names,
-            horizons=list(horizons) if horizons is not None else None,
-        )
     return ModelReference(path)
