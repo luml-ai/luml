@@ -407,11 +407,7 @@ def test_cpu_failure_and_scriptmodule_refused(
     with pytest.raises(ValueError, match="run on CPU"):
         save_torch(CpuFailure(), torch.ones(2, 2), path=artifact_path)
     with pytest.raises(TypeError, match="ScriptModule"):
-        save_torch(
-            torch.jit.trace(nn.Linear(2, 2), torch.ones(2, 2)),
-            torch.ones(2, 2),
-            path=artifact_path,
-        )
+        save_torch(torch.jit.ScriptModule(), torch.ones(2, 2), path=artifact_path)
 
 
 def test_exported_mismatch_refused(

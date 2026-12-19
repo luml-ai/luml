@@ -1,6 +1,7 @@
 import asyncio
 import io
 import json
+import re
 import tarfile
 from pathlib import Path
 from unittest.mock import ANY, Mock
@@ -12,7 +13,7 @@ from luml.artifacts.dataset import save_hf_dataset, save_tabular_dataset
 from luml.artifacts.experiment import save_experiment
 from luml.artifacts.model import ModelReference
 from luml.integrations.sklearn.packaging._template import SKlearnPyFunc
-from luml.utils.packaging import embed_reference_profile
+from luml.utils.packaging import append_reference_profile
 from lumlflow.api.luml import artifact_handler, progress_store
 from lumlflow.flow.daemon.api import Api
 from lumlflow.flow.daemon.hub import Hub
@@ -133,17 +134,35 @@ async def test_inspect_sdk_model(
 ) -> None:
     path = tmp_path / "predictor.luml"
     PyfuncBuilder(SKlearnPyFunc, model_name="Weather").save(str(path))
-    embed_reference_profile(str(path), {"features": {"temp": {"mean": 14}}})
+    append_reference_profile(str(path), {"features": {"temp": {"mean": 14}}})
     assert ModelReference(str(path)).validate()
     reads = _record_member_reads(monkeypatch)
     result = await api.methods["file.inspect"]({"path": str(path)})
 
     assert result["kind"] == "model"
     assert result["manifest"]["name"] == "Weather"
-    assert {"variant_artifacts/__pyfunc__.py", "reference_profile.json"} <= {
-        entry["name"] for entry in result["files"]
-    }
-    assert set(reads) == {"manifest.json", "meta.json", "env.json"}
+    names = {entry["name"] for entry in result["files"]}
+    assert "variant_artifacts/__pyfunc__.py" in names
+    assert any(
+        name.startswith("meta_artifacts/") and name.endswith("/reference_profile.json")
+        for name in names
+    )
+    sidecars = {name for name in reads if re.fullmatch(r"meta-[^/]+\.json", name)}
+    assert len(sidecars) == 1
+    assert set(reads) - sidecars == {"manifest.json", "meta.json", "env.json"}
+
+
+async def test_inspect_shows_the_patched_manifest(api: Api, tmp_path: Path) -> None:
+    path = tmp_path / "predictor.luml"
+    PyfuncBuilder(SKlearnPyFunc, model_name="Weather").save(str(path))
+    append_reference_profile(
+        str(path), {"features": {}}, additional_producer_tags=["luml.ai::extra:v1"]
+    )
+
+    result = await api.methods["file.inspect"]({"path": str(path)})
+
+    assert result["kind"] == "model"
+    assert result["manifest"]["producer_tags"][-1] == "luml.ai::extra:v1"
 
 
 async def test_unreadable_package_is_unknown(api: Api, tmp_path: Path) -> None:

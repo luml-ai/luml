@@ -1,9 +1,15 @@
 import hashlib
 import json
 import os
+import re
 import tarfile
+from typing import Any
+
+from fnnx.extras.jsonpatcher import apply_patches
 
 from luml_api._types import ArtifactFileDetails
+
+_MANIFEST_PATCH_PATTERN = re.compile(r"^manifest-[^/]+\.patch\.json$")
 
 
 class ModelFileHandler:
@@ -43,12 +49,7 @@ class ModelFileHandler:
                 if member.isfile()
             }
 
-            manifest_file = tar.extractfile(tar.getmember("manifest.json"))
-            self._manifest = (
-                json.loads(manifest_file.read().decode("utf-8"))
-                if manifest_file
-                else {}
-            )
+            self._manifest = self._effective_manifest(tar)
 
             try:
                 meta_file = tar.extractfile(tar.getmember("meta.json"))
@@ -57,6 +58,21 @@ class ModelFileHandler:
                 )
             except Exception:
                 self._metadata = []
+
+    def _effective_manifest(self, tar: tarfile.TarFile) -> dict:
+        manifest = self._json_member(tar, "manifest.json")
+        if manifest is None:
+            return {}
+        patch_names = sorted(
+            name for name in self._file_index if _MANIFEST_PATCH_PATTERN.match(name)
+        )
+        patches = [self._json_member(tar, name) for name in patch_names]
+        return apply_patches(manifest, [patch for patch in patches if patch])
+
+    @staticmethod
+    def _json_member(tar: tarfile.TarFile, name: str) -> Any:  # noqa: ANN401
+        extracted = tar.extractfile(tar.getmember(name))
+        return json.loads(extracted.read().decode("utf-8")) if extracted else None
 
     def _compute_hash(self) -> str:
         hash_sha256 = hashlib.sha256()
