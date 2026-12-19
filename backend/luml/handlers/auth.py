@@ -23,8 +23,10 @@ from luml.clients.oauth_providers import (
 from luml.handlers.emails import EmailHandler
 from luml.infra.db import engine
 from luml.infra.exceptions import (
+    ApplicationError,
     AuthError,
     EmailDeliveryError,
+    NotFoundError,
     RefreshTokenReusedError,
 )
 from luml.infra.observability import traced
@@ -32,6 +34,7 @@ from luml.repositories.base import violates
 from luml.repositories.token_blacklist import TokenBlackListRepository
 from luml.repositories.users import UserRepository
 from luml.schemas.auth import OAuthLogin, Token
+from luml.schemas.terms import TermsAcceptanceMethod, TermsOut
 from luml.schemas.user import (
     AuthProvider,
     ChangeEmailIn,
@@ -230,6 +233,39 @@ class AuthHandler:
             raise AuthError("Email not verified", 400)
         return user
 
+    @staticmethod
+    def terms() -> TermsOut | None:
+        if (
+            config.TERMS_VERSION is None
+            or config.TERMS_URL is None
+            or config.PRIVACY_POLICY_URL is None
+        ):
+            return None
+        return TermsOut(
+            version=config.TERMS_VERSION,
+            terms_url=config.TERMS_URL,
+            privacy_policy_url=config.PRIVACY_POLICY_URL,
+        )
+
+    @staticmethod
+    def _accepted_terms_version(shown_version: str | None) -> str | None:
+        if config.TERMS_VERSION is None or shown_version != config.TERMS_VERSION:
+            return None
+        return config.TERMS_VERSION
+
+    async def handle_accept_terms(self, user_id: UUID, version: str) -> None:
+        if config.TERMS_VERSION is None:
+            raise NotFoundError("Terms of Service are not set up")
+        if version != config.TERMS_VERSION:
+            raise ApplicationError(
+                "The Terms of Service have changed. Read the current version "
+                "and accept again.",
+                409,
+            )
+        await self.__user_repository.accept_terms(
+            user_id, version, TermsAcceptanceMethod.PROMPT
+        )
+
     async def handle_signup(self, create_user_in: CreateUserIn) -> dict[str, str]:
         existing_user = await self.__user_repository.get_user(create_user_in.email)
         if existing_user:
@@ -255,7 +291,12 @@ class AuthHandler:
             )
 
             try:
-                user = await self.__user_repository.create_user(create_user=create_user)
+                user = await self.__user_repository.create_user(
+                    create_user=create_user,
+                    accepted_terms_version=self._accepted_terms_version(
+                        create_user_in.terms_version
+                    ),
+                )
             except IntegrityError as error:
                 if not violates(error, "users_email_key"):
                     raise
@@ -439,6 +480,16 @@ class AuthHandler:
             raise AuthError("Account is disabled", 400)
         return user
 
+    async def handle_get_profile(self, user_id: UUID) -> CurrentUserOut:
+        user = await self.handle_get_current_user(user_id)
+        user.terms_acceptance_required = (
+            config.TERMS_VERSION is not None
+            and not await self.__user_repository.has_accepted_terms(
+                user_id, config.TERMS_VERSION
+            )
+        )
+        return user
+
     async def handle_logout(self, access_token: str | None, refresh_token: str) -> None:
         try:
             payload = jwt.decode(
@@ -512,7 +563,9 @@ class AuthHandler:
             raise AuthError("OAuth provider is not configured for this handler", 500)
         return self.oauth_provider.login_url(state)
 
-    async def handle_oauth(self, code: str | None) -> OAuthLogin:
+    async def handle_oauth(
+        self, code: str | None, terms_version: str | None = None
+    ) -> OAuthLogin:
         if not code:
             raise AuthError("OAuth callback code is missing", 400)
 
@@ -553,7 +606,8 @@ class AuthHandler:
                     email_verified=True,
                     auth_method=self.oauth_provider.PROVIDER_TYPE,
                     hashed_password=None,
-                )
+                ),
+                accepted_terms_version=self._accepted_terms_version(terms_version),
             )
 
         return OAuthLogin(

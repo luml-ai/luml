@@ -25,6 +25,7 @@ vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ signIn, signUp }) }))
 vi.mock('@/stores/user', () => ({
   useUserStore: () => ({ resetPassword, changePassword }),
 }))
+vi.mock('@/stores/terms', () => ({ useTermsStore: () => ({ terms: null }) }))
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: vi.fn() }),
   useRoute: () => ({ query: {} }),

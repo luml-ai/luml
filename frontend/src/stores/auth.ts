@@ -30,8 +30,8 @@ export const useAuthStore = defineStore('auth', () => {
     AnalyticsService.identify(response.user_id, data.email)
   }
 
-  const loginWithGoogle = async (code: string, state: string) => {
-    const response = await api.googleLogin({ code, state })
+  const loginWithGoogle = async (code: string, state: string, termsVersion?: string) => {
+    const response = await api.googleLogin({ code, state, terms_version: termsVersion })
     authCheck = Promise.resolve()
     isAuth.value = true
     await usersStore.loadUser()
@@ -93,8 +93,8 @@ export const useAuthStore = defineStore('auth', () => {
     window.addEventListener('auth:logout', handleAuthLogout)
   }
 
-  const loginWithMicrosoft = async (code: string, state: string) => {
-    const response = await api.microsoftLogin({ code, state })
+  const loginWithMicrosoft = async (code: string, state: string, termsVersion?: string) => {
+    const response = await api.microsoftLogin({ code, state, terms_version: termsVersion })
     authCheck = Promise.resolve()
     isAuth.value = true
     await usersStore.loadUser()

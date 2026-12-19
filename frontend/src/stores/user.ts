@@ -28,6 +28,7 @@ export const useUserStore = defineStore('user', () => {
   const isUserLoggedWithSSO = computed(() => user.value?.auth_method !== 'EMAIL')
   const getUserId = computed(() => user.value?.id)
   const isUserApiKeyExist = computed(() => !!user.value?.has_api_key)
+  const isTermsAcceptanceRequired = computed(() => !!user.value?.terms_acceptance_required)
 
   const loadUser = async () => {
     const requestId = ++userRequestId
@@ -112,6 +113,7 @@ export const useUserStore = defineStore('user', () => {
     isUserLoggedWithSSO,
     getUserId,
     isUserApiKeyExist,
+    isTermsAcceptanceRequired,
     loadUser,
     changePassword,
     deleteAccount,

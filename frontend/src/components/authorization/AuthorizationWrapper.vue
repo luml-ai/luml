@@ -29,6 +29,21 @@
           </div>
         </template>
 
+        <p v-if="termsNotice" class="terms">
+          By {{ termsAction }}, you agree to our
+          <a :href="termsNotice.terms_url" target="_blank" rel="noopener noreferrer" class="link"
+            >Terms of Service</a
+          >. Our
+          <a
+            :href="termsNotice.privacy_policy_url"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="link"
+            >Privacy Policy</a
+          >
+          explains how we handle your data.
+        </p>
+
         <div class="footer">
           <slot name="footer"></slot>
         </div>
@@ -47,7 +62,8 @@ import MicrosoftIcon from '@/assets/img/authorization-services/microsoft.svg'
 // import GitHubIcon from '@/assets/img/authorization-services/github.svg'
 import { useAuthStore } from '@/stores/auth'
 import { useUserStore } from '@/stores/user'
-import { onBeforeMount, ref } from 'vue'
+import { useTermsStore } from '@/stores/terms'
+import { computed, onBeforeMount, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getErrorMessage } from '@/helpers/helpers'
 import {
@@ -55,31 +71,40 @@ import {
   getStoredAuthRedirect,
   storeAuthRedirect,
 } from '@/utils/authRedirect'
+import { storeShownTermsVersion, takeShownTermsVersion } from '@/utils/shownTerms'
 
 const authStore = useAuthStore()
 const userStore = useUserStore()
+const termsStore = useTermsStore()
 const router = useRouter()
 const route = useRoute()
 
-defineProps<TAuthorizationWrapperProps>()
+const props = defineProps<TAuthorizationWrapperProps>()
 
 const servicesError = ref('')
+const termsNotice = computed(() => (props.hideSso ? null : termsStore.terms))
+const termsAction = computed(() =>
+  props.signUpLabel
+    ? `clicking “${props.signUpLabel}” or continuing with Google or Microsoft`
+    : 'continuing with Google or Microsoft',
+)
 
 function startSsoLogin(provider: 'google' | 'microsoft') {
   storeAuthRedirect(route.query.redirect)
+  storeShownTermsVersion(termsNotice.value?.version)
   window.location.href = `${import.meta.env.VITE_API_URL}/v1/auth/${provider}/login`
 }
 
 const services: IAuthorizationService[] = [
   {
     id: 'google',
-    label: 'Sign in with Google',
+    label: 'Continue with Google',
     icon: GoogleIcon,
     action: () => startSsoLogin('google'),
   },
   {
     id: 'microsoft',
-    label: 'Sign in with Microsoft',
+    label: 'Continue with Microsoft',
     icon: MicrosoftIcon,
     action: () => startSsoLogin('microsoft'),
   },
@@ -92,6 +117,7 @@ const services: IAuthorizationService[] = [
 ]
 
 onBeforeMount(async () => {
+  termsStore.loadTerms()
   const urlParams = new URLSearchParams(window.location.search)
   const code = urlParams.get('code')
   const state = urlParams.get('state')
@@ -99,9 +125,9 @@ onBeforeMount(async () => {
   if (!code || !state) return
   try {
     if (provider === 'google') {
-      await authStore.loginWithGoogle(code, state)
+      await authStore.loginWithGoogle(code, state, takeShownTermsVersion())
     } else if (provider === 'microsoft') {
-      await authStore.loginWithMicrosoft(code, state)
+      await authStore.loginWithMicrosoft(code, state, takeShownTermsVersion())
     } else {
       return
     }
@@ -210,6 +236,13 @@ onBeforeMount(async () => {
   width: 24px;
   height: 24px;
   object-fit: contain;
+}
+
+.terms {
+  margin-bottom: 24px;
+  text-align: center;
+  line-height: 1.5;
+  color: var(--p-text-muted-color);
 }
 
 .footer {

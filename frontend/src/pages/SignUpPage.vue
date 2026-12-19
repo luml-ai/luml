@@ -1,5 +1,10 @@
 <template>
-  <authorization-wrapper title="Sign up" sub-title="Welcome to LUML" :image="MainImage">
+  <authorization-wrapper
+    title="Sign up"
+    sub-title="Welcome to LUML"
+    :image="MainImage"
+    sign-up-label="Sign up"
+  >
     <template #form>
       <d-form
         class="form"
@@ -109,6 +114,7 @@ import { computed, ref, watch } from 'vue'
 import type { FormSubmitEvent } from '@primevue/forms'
 
 import { useAuthStore } from '@/stores/auth'
+import { useTermsStore } from '@/stores/terms'
 import type { IPostSignupRequest } from '@/lib/api/api.interfaces'
 import { useRoute, useRouter } from 'vue-router'
 import { signUpInitialValues } from '@/utils/forms/initialValues'
@@ -118,6 +124,7 @@ import { getErrorMessage } from '@/helpers/helpers'
 import { getSafeAuthRedirect, storeAuthRedirect } from '@/utils/authRedirect'
 
 const authStore = useAuthStore()
+const termsStore = useTermsStore()
 const router = useRouter()
 const route = useRoute()
 
@@ -152,6 +159,7 @@ const onFormSubmit = async ({ valid, values }: FormSubmitEvent) => {
   }
 
   if (values.username) data.full_name = initialValues.value.username
+  if (termsStore.terms) data.terms_version = termsStore.terms.version
 
   try {
     await authStore.signUp(data)

@@ -2,7 +2,7 @@ import os
 from functools import lru_cache
 from typing import Annotated, Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -58,10 +58,28 @@ class Settings(BaseSettings):
     PLATFORM_ADMIN_GOOGLE_HOSTED_DOMAIN: str | None = None
     PLATFORM_ADMIN_TOKEN_EXPIRE: int = 3600
 
+    TERMS_VERSION: str | None = None
+    TERMS_URL: str | None = None
+    PRIVACY_POLICY_URL: str | None = None
+
     @field_validator("APP_URL", "API_URL")
     @classmethod
     def strip_trailing_slash(cls, url: str) -> str:
         return url.rstrip("/")
+
+    @field_validator("TERMS_VERSION", "TERMS_URL", "PRIVACY_POLICY_URL")
+    @classmethod
+    def blank_is_unset(cls, value: str | None) -> str | None:
+        return (value or "").strip() or None
+
+    @model_validator(mode="after")
+    def terms_settings_come_together(self) -> Settings:
+        terms = (self.TERMS_VERSION, self.TERMS_URL, self.PRIVACY_POLICY_URL)
+        if any(terms) and not all(terms):
+            raise ValueError(
+                "TERMS_VERSION, TERMS_URL and PRIVACY_POLICY_URL must be set together"
+            )
+        return self
 
     model_config = SettingsConfigDict(
         env_file=".env.test" if "PYTEST_VERSION" in os.environ else ".env",

@@ -116,6 +116,24 @@ describe('authentication session check', () => {
     expect(userStore.loadUser).toHaveBeenCalledOnce()
   })
 
+  it.each([
+    { provider: 'Google', request: apiMocks.googleLogin },
+    { provider: 'Microsoft', request: apiMocks.microsoftLogin },
+  ])('reports the Terms version shown before a $provider login', async ({ provider, request }) => {
+    userStore.loadUser.mockResolvedValue(undefined)
+    request.mockResolvedValue({ user_id: 1 })
+    const store = useAuthStore()
+
+    if (provider === 'Google') await store.loginWithGoogle('code', 'state', '2026-12-06')
+    else await store.loginWithMicrosoft('code', 'state', '2026-12-06')
+
+    expect(request).toHaveBeenCalledExactlyOnceWith({
+      code: 'code',
+      state: 'state',
+      terms_version: '2026-12-06',
+    })
+  })
+
   it.each(['email', 'Google', 'Microsoft'])(
     'allows %s login after an anonymous check',
     async (method) => {
