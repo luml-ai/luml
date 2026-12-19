@@ -20,7 +20,9 @@ ROOT = typer.main.get_command(app)
 
 
 def _skill_text() -> str:
-    return "\n".join(path.read_text() for path in sorted(SKILL_DIR.rglob("*.md")))
+    return "\n".join(
+        path.read_text(encoding="utf-8") for path in sorted(SKILL_DIR.rglob("*.md"))
+    )
 
 
 def _resolves(command: Any, words: list[str]) -> bool:
@@ -43,7 +45,7 @@ def test_every_named_command_exists() -> None:
 
 
 def test_agent_ids_match_the_harness_table() -> None:
-    agents = (SKILL_DIR / "references/agents.md").read_text()
+    agents = (SKILL_DIR / "references/agents.md").read_text(encoding="utf-8")
     (line,) = [line for line in agents.splitlines() if line.startswith("Agent ids:")]
     sentence = agents[agents.index(line) :].split(".")[0]
     listed = set(re.findall(r"`([a-z-]+)`", sentence))
