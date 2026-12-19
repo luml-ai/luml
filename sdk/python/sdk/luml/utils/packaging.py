@@ -7,15 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
-from fnnx.extras.builder import (
-    PYTHON_VERSION,
-    PyfuncBuilder as FnnxPyfuncBuilder,
-)
-from fnnx.extras.pydantic_models.envs import (
-    PipCondition,
-    PipDependency,
-    Python3_CondaPip,
-)
+from fnnx.extras.builder import PyfuncBuilder as FnnxPyfuncBuilder
 from fnnx.extras.pydantic_models.manifest import (
     JSON,
     NDJSON,
@@ -107,34 +99,31 @@ class PyfuncBuilder(FnnxPyfuncBuilder):
         for path, content in self._meta_files.items():
             file.create_file(path, content)
 
-    # remove when fnnx's builder supports dependency conditions and pip arguments
-    def add_runtime_dependency(self, dep: str | Dependency) -> None:
-        if not isinstance(dep, str | Dependency):
+    def add_runtime_dependency(
+        self,
+        dep: str | Dependency,
+        *,
+        extra_pip_args: str | None = None,
+        accelerator: list[str] | None = None,
+        os: list[str] | None = None,
+        platform: list[str] | None = None,
+    ) -> None:
+        if isinstance(dep, Dependency):
+            super().add_runtime_dependency(
+                dep.package,
+                extra_pip_args=dep.extra_pip_args,
+                accelerator=dep.accelerators,
+            )
+        elif isinstance(dep, str):
+            super().add_runtime_dependency(
+                dep,
+                extra_pip_args=extra_pip_args,
+                accelerator=accelerator,
+                os=os,
+                platform=platform,
+            )
+        else:
             raise TypeError("dependency must be a string or Dependency")
-        self._rt_dependencies.append(dep)
-
-    def _make_env(self) -> dict[str, Any]:
-        dependencies = []
-        for dep in self._rt_dependencies:
-            if isinstance(dep, Dependency):
-                dependencies.append(
-                    PipDependency(
-                        package=dep.package,
-                        condition=PipCondition(accelerator=dep.accelerators)
-                        if dep.accelerators is not None
-                        else None,
-                        extra_pip_args=dep.extra_pip_args,
-                    )
-                )
-            else:
-                dependencies.append(PipDependency(package=dep))
-        return {
-            "python3::conda_pip": Python3_CondaPip(
-                python_version=getattr(self, "_python_version", None) or PYTHON_VERSION,
-                build_dependencies=self._build_dependencies,
-                dependencies=dependencies,
-            ).model_dump()
-        }
 
 
 def strip_local_version(version: str) -> str:

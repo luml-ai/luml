@@ -146,11 +146,12 @@ def test_graph_object_from_script_in_subfolder(local_project: LocalProject) -> N
 
 
 def test_importing_the_integration_loads_no_heavy_packages(tmp_path: Path) -> None:
-    # the pip dependencies are read from sys.modules, so imports end up in env.json
+    # the pip dependencies are read from sys.modules, so imports end up in env.json;
+    # numpy is not checked: fnnx imports it with the pyfunc builder
     code = (
         "import sys\n"
         "import luml.integrations.langgraph.packaging\n"
-        "heavy = ('numpy', 'pandas', 'scipy', 'pyarrow')\n"
+        "heavy = ('pandas', 'scipy', 'pyarrow')\n"
         "print(sorted(name for name in heavy if name in sys.modules))\n"
     )
     result = subprocess.run(

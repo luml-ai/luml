@@ -5,7 +5,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from fnnx.extras.jsonpatcher import apply_patches
+from fnnx.jsonpatcher import apply_patches
 
 from luml.artifacts._base import MANIFEST_PATCH_PATTERN
 from luml.artifacts._cache import (
