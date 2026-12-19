@@ -11,7 +11,7 @@ from luml_express._artifacts import build_artifact
 from ._pyfunc import GraphPyFunc
 from .dataclasses import Field
 from .graph import Graph
-from .llm import OllamaProvider, OpenAIProvider
+from .llm import AnthropicProvider, OpenAIProvider
 from .nodes.gate import Gate
 from .nodes.io import InputNode, OutputNode
 from .nodes.processor import Processor
@@ -93,7 +93,7 @@ def _graph_layout(graph: Graph) -> dict[str, Any]:
 
 def serialize(
     graph: Graph,
-    student: OpenAIProvider | OllamaProvider,
+    student: OpenAIProvider | AnthropicProvider,
     graph_layout: dict[str, Any] | None,
 ) -> bytes:
     if graph.input_node is None or graph.output_node is None:
@@ -120,25 +120,32 @@ def serialize(
     builder.set_extra_values(
         {
             "graph": graph.to_dict(),
-            "api_format": student.provider_name,
+            "provider": student.provider_name,
+            "api_format": student.api_format,
             "model": student.model,
             "base_url": student.base_url,
         }
     )
 
-    key = "api_key" if isinstance(student, OpenAIProvider) else "base_url"
     builder.add_dynamic_attribute(
         Var(
-            name=key,
-            description="API key for the provider"
-            if key == "api_key"
-            else "Base URL for the provider",
+            name="api_key",
+            description="API key for the provider",
+            default_value="" if student.provider_name == "custom" else None,
             tags=[
-                f"{_PRODUCER}::provider_{key}:v1",
+                f"{_PRODUCER}::provider_api_key:v1",
                 "dataforce.studio::runtime_secret:v1",
             ],
         )
     )
+    if student.provider_name == "custom":
+        builder.add_env_var(
+            Var(
+                name="LUML_LLM_BASE_URL",
+                description="Base URL for the Custom provider",
+                default_value=student.base_url,
+            )
+        )
     builder.set_producer_info(
         name="app.dataforce.studio/prompt-fusion",
         version=_VERSION,

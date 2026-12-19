@@ -112,22 +112,22 @@ import type { Page } from '@playwright/test'
 
 export async function injectConnectedProviders(
   page: Page,
-  options: { openAiKey?: string; ollamaBase?: string } = {},
+  options: { openAiKey?: string; anthropicKey?: string } = {},
 ) {
-  const { openAiKey = 'fake-openai-key', ollamaBase = 'http://localhost:11434' } = options
+  const { openAiKey = 'fake-openai-key', anthropicKey = 'fake-anthropic-key' } = options
 
   await page.addInitScript(
-    ({ openAiKey, ollamaBase }) => {
+    ({ openAiKey, anthropicKey }) => {
       localStorage.setItem(
         'providersSettings',
         JSON.stringify({
           saveApiKeys: true,
           openAi: { apiKey: openAiKey },
-          ollama: { apiBase: ollamaBase },
+          anthropic: { apiKey: anthropicKey },
         }),
       )
     },
-    { openAiKey, ollamaBase },
+    { openAiKey, anthropicKey },
   )
 }
 export const TASKS = Tasks

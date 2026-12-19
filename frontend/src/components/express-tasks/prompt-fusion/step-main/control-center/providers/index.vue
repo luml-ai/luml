@@ -21,16 +21,16 @@
 </template>
 
 <script setup lang="ts">
-import {
-  type ProvidersEnum,
-  type BaseProviderInfo,
-  type ProviderSetting,
-  ProviderStatus,
+import type {
+  ProvidersEnum,
+  BaseProviderInfo,
+  ProviderSetting,
 } from '@/lib/promt-fusion/prompt-fusion.interfaces'
 import { onBeforeMount, onBeforeUnmount, ref, watch } from 'vue'
 import {
   applySavedProviders,
   getProviders,
+  getProviderStatus,
   loadProviders,
 } from '@/lib/promt-fusion/prompt-fusion.data'
 import { Brain } from '@lucide/vue'
@@ -47,11 +47,7 @@ const isProviderSettingsOpened = ref(false)
 
 function saveSettings(settings: ProviderSetting[]) {
   if (!openedProvider.value) return
-  const newStatus = settings.reduce((acc: ProviderStatus, setting) => {
-    if (setting.required && !setting.value) return ProviderStatus.disconnected
-    return acc
-  }, ProviderStatus.connected)
-  openedProvider.value.status = newStatus
+  openedProvider.value.status = getProviderStatus(settings)
   openedProvider.value.settings = settings
   promptFusionService.updateProviderSettings(openedProvider.value.id, settings)
   saveProviderSettings(openedProvider.value.id, settings)

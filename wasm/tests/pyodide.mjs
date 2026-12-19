@@ -37,7 +37,7 @@ function readUpload(name, csv, groups = []) {
   return Object.fromEntries(table.columnNames().map((column) => [column, table.array(column)]))
 }
 
-async function invoke(route, data, name = data.task ?? 'forecasting') {
+async function workerRequest(route, data) {
   let response
   worker.postMessage = (message) => {
     response = message
@@ -46,7 +46,11 @@ async function invoke(route, data, name = data.task ?? 'forecasting') {
   const payload = JSON.parse(JSON.stringify(data, replacer))
   await worker.onmessage({ data: { message: 'invokeRoute', payload: { route, data: payload } } })
   assert.ifError(response.error)
-  const result = response.payload
+  return response.payload
+}
+
+async function invoke(route, data, name = data.task ?? 'forecasting') {
+  const result = await workerRequest(route, data)
   assert.equal(result.status, 'success', result.traceback)
   if (route.endsWith('/train')) {
     const artifact = Buffer.from(Object.values(result.model))
@@ -245,3 +249,35 @@ const reply = await invoke('/prompt_optimization/predict', {
   data: { text: ['predict'] },
 })
 assert.equal(reply.predictions[0].result, 'ok')
+
+const custom = {
+  providerId: 'custom',
+  modelId: 'student',
+  providerSettings: { apiFormat: 'anthropic', apiBase: 'https://gateway.test/v1' },
+}
+promptData.task_spec.settings.teacher = { ...provider, providerId: 'anthropic' }
+promptData.task_spec.settings.student = custom
+globalThis.fetch = async (url, { headers, body }) => {
+  const payload = JSON.parse(new TextDecoder().decode(body))
+  assert.equal(headers['anthropic-dangerous-direct-browser-access'], 'true')
+  if (payload.model === 'student') {
+    assert.equal(String(url), 'https://gateway.test/v1/messages')
+    assert.equal(headers['x-api-key'], undefined)
+    assert.equal(payload.output_config.format.type, 'json_schema')
+  } else {
+    assert.equal(String(url), 'https://api.anthropic.com/v1/messages')
+    assert.equal(headers['x-api-key'], 'training-api-key')
+  }
+  return Response.json({ content: [{ type: 'text', text: '{"result":"ok"}' }] })
+}
+const trainedCustom = await invoke('/prompt_optimization/train', promptData, 'custom')
+const prediction = { model_id: trainedCustom.model_id, data: { text: ['test'] } }
+assert.equal((await invoke('/prompt_optimization/predict', prediction)).predictions[0].result, 'ok')
+
+globalThis.origin = 'https://app.test'
+globalThis.fetch = async () => {
+  throw new TypeError('Failed to fetch')
+}
+const failure = await workerRequest('/prompt_optimization/predict', prediction)
+assert.equal(failure.status, 'error')
+assert.match(failure.error_message, /allow the app origin https:\/\/app\.test.*CORS/)

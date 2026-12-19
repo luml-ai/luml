@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, Literal, Self
 
 from .dataclasses import Example, Field
 from .graph import Graph
-from .llm import OllamaProvider, OpenAIProvider
+from .llm import AnthropicProvider, OpenAIProvider
 from .nodes.gate import Gate
 from .nodes.io import InputNode, OutputNode
 from .nodes.processor import Processor
@@ -16,11 +16,11 @@ if TYPE_CHECKING:
     import pandas as pd
 
 __all__ = [
+    "AnthropicProvider",
     "Field",
     "Gate",
     "Graph",
     "InputNode",
-    "OllamaProvider",
     "OpenAIProvider",
     "OutputNode",
     "Processor",
@@ -33,7 +33,7 @@ _SMALL_SIZE_THRESHOLD = 64
 @dataclass
 class PromptOptimizationModel:
     graph: Graph
-    student: OpenAIProvider | OllamaProvider
+    student: OpenAIProvider | AnthropicProvider
 
     @classmethod
     async def fit(
@@ -41,8 +41,8 @@ class PromptOptimizationModel:
         data: pd.DataFrame | None,
         graph: Graph,
         *,
-        student: OpenAIProvider | OllamaProvider,
-        teacher: OpenAIProvider | OllamaProvider,
+        student: OpenAIProvider | AnthropicProvider,
+        teacher: OpenAIProvider | AnthropicProvider,
         task_description: str | None = None,
         evaluation_mode: Literal["None", "Exact match", "LLM-as-a-judge"] = "None",
         criteria_list: list[str] | None = None,

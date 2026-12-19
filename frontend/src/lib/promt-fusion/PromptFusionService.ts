@@ -10,6 +10,7 @@ import type {
   BaseProviderInfo,
   PayloadData,
   PayloadNode,
+  PayloadProviderData,
   PromptFusionPayload,
   ProviderModelsEnum,
   ProvidersEnum,
@@ -18,7 +19,12 @@ import type {
 } from './prompt-fusion.interfaces'
 import { Observable } from '@/utils/observable/Observable'
 import { EvaluationModesEnum, ProviderStatus } from './prompt-fusion.interfaces'
-import { allModels, getProviders } from './prompt-fusion.data'
+import {
+  applySavedProviders,
+  getProviderModels,
+  getProviders,
+  getProviderStatus,
+} from './prompt-fusion.data'
 import { parseProviderSettingsToObject } from '@/helpers/helpers'
 import { DataProcessingWorker } from '../data-processing/DataProcessingWorker'
 import {
@@ -102,19 +108,13 @@ class PromptFusionServiceClass extends Observable<Events> {
     const currentProvider = this.providers.find((prov) => prov.id === provider)
     if (!currentProvider) return
     currentProvider.settings = settings
-    currentProvider.status = settings.filter((setting) => setting.required && !setting.value).length
-      ? ProviderStatus.disconnected
-      : ProviderStatus.connected
+    currentProvider.status = getProviderStatus(settings)
     this.changeAvailableModels()
   }
 
   restoreSavedProviders(savedProviders: BaseProviderInfo[]) {
-    for (const saved of savedProviders) {
-      if (saved.status !== ProviderStatus.connected) continue
-      const current = this.providers.find((provider) => provider.id === saved.id)
-      if (!current || current.status === ProviderStatus.connected) continue
-      this.updateProviderSettings(saved.id, saved.settings)
-    }
+    applySavedProviders(this.providers, savedProviders)
+    this.changeAvailableModels()
   }
 
   closeProviderSettings() {
@@ -128,9 +128,7 @@ class PromptFusionServiceClass extends Observable<Events> {
   }
 
   changeAvailableModels() {
-    this.availableModels = allModels.filter((model) =>
-      this.getConnectedProviders().find((provider) => provider.id === model.providerId),
-    )
+    this.availableModels = this.getConnectedProviders().map(getProviderModels)
     this.emit('CHANGE_AVAILABLE_MODELS', this.availableModels)
   }
 
@@ -186,8 +184,8 @@ class PromptFusionServiceClass extends Observable<Events> {
     if (!this.nodesData) throw new Error('Failed to retrieve data')
     const optimizationSettings = {
       taskDescription: this.taskDescription,
-      teacher: this.getTeacherProviderData(),
-      student: this.getStudentProviderData(),
+      teacher: this.getProviderData(this.teacherModel, 'teacher'),
+      student: this.getProviderData(this.studentModel, 'student'),
       evaluationMode: this.evaluationMode,
       criteriaList: this.evaluationCriteriaList,
       inputs: this.inputs,
@@ -198,7 +196,7 @@ class PromptFusionServiceClass extends Observable<Events> {
       settings: optimizationSettings,
       trainingData: this.trainingData || {},
     }
-    this.payload = payload as PromptFusionPayload
+    this.payload = payload
   }
 
   endTraining() {
@@ -333,48 +331,20 @@ class PromptFusionServiceClass extends Observable<Events> {
     }))
   }
 
-  private getTeacherProviderData() {
-    if (!this.teacherModel) throw new Error('Select teacher model before')
-    const teacherProviderId = allModels.find((item) =>
-      item.items.find((model) => model.id === this.teacherModel),
-    )?.providerId
-    const teacherProvider = this.providers.find((p) => p.id === teacherProviderId)
-    if (teacherProvider?.status === ProviderStatus.disconnected) {
-      throw new Error(
-        `Provider "${teacherProvider.name}" is not connected. Please check your API key.`,
-      )
-    }
-    const teacherProviderSettings = teacherProviderId
-      ? this.getProviderSettings(teacherProviderId)
-      : null
-    const settingsObject = parseProviderSettingsToObject(teacherProviderSettings)
-    return {
-      providerId: teacherProviderId as string,
-      modelId: this.teacherModel,
-      providerSettings: settingsObject,
-    }
-  }
-
-  private getStudentProviderData() {
-    if (!this.studentModel) throw new Error('Select student model before')
-    const studentProviderId = allModels.find((item) =>
-      item.items.find((model) => model.id === this.studentModel),
-    )?.providerId
-    const studentProvider = this.providers.find((p) => p.id === studentProviderId)
-    if (studentProvider?.status === ProviderStatus.disconnected) {
-      throw new Error(
-        `Provider "${studentProvider.name}" is not connected. Please check your API key.`,
-      )
-    }
-    const studentProviderSettings = studentProviderId
-      ? this.getProviderSettings(studentProviderId)
-      : null
-    const settingsObject = parseProviderSettingsToObject(studentProviderSettings)
-    return {
-      providerId: studentProviderId as ProvidersEnum,
-      modelId: this.studentModel,
-      providerSettings: settingsObject,
-    }
+  private getProviderData(
+    selected: ProviderModelsEnum | null,
+    role: 'teacher' | 'student',
+  ): PayloadProviderData {
+    if (!selected) throw new Error(`Select a ${role} model first.`)
+    const group = this.availableModels.find(({ items }) =>
+      items.some((item) => item.id === selected),
+    )
+    if (!group) throw new Error(`Check the provider settings for the ${role} model.`)
+    const { providerId } = group
+    const { model, ...providerSettings } = parseProviderSettingsToObject(
+      this.getProviderSettings(providerId),
+    )
+    return { providerId, modelId: model ?? selected, providerSettings }
   }
 
   private setModelId(modelId: string) {

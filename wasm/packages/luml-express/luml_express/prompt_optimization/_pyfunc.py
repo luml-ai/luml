@@ -1,3 +1,4 @@
+import os
 from typing import Any
 
 from fnnx.variants.pyfunc import AsyncPyFunc
@@ -19,10 +20,16 @@ class GraphPyFunc(AsyncPyFunc):
         self, inputs: dict[str, Any], dynamic_attributes: dict[str, str]
     ) -> dict[str, Any]:
         config = self.fnnx_context
+        api_format = config.get_value("api_format")
+        provider = config.get_value("provider") or api_format
+        base_url = None
+        if provider == "custom":
+            base_url = os.getenv("LUML_LLM_BASE_URL") or config.get_value("base_url")
         student = init_llm(
-            config.get_value("api_format"),
+            provider,
             config.get_value("model"),
             api_key=dynamic_attributes.get("api_key", ""),
-            base_url=dynamic_attributes.get("base_url") or config.get_value("base_url"),
+            api_format=api_format,
+            base_url=base_url,
         )
         return {"out": await self.graph.run(inputs["in"], student)}

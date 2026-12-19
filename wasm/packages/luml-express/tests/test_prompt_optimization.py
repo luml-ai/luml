@@ -16,11 +16,11 @@ import pytest
 from fnnx.runtime import Runtime
 
 from luml_express.prompt_optimization import (
+    AnthropicProvider,
     Field,
     Gate,
     Graph,
     InputNode,
-    OllamaProvider,
     OpenAIProvider,
     OutputNode,
     Processor,
@@ -64,6 +64,7 @@ def contents(artifact: bytes) -> dict[str, Any]:
 
 @pytest.fixture
 def requests(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str, str | None]]:
+    monkeypatch.delenv("LUML_LLM_BASE_URL", raising=False)
     calls = []
 
     async def post(
@@ -74,12 +75,14 @@ def requests(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str, str | None
         headers: dict[str, str],
         **kwargs: Any,
     ) -> httpx2.Response:
-        calls.append((url, json["model"], headers.get("Authorization")))
+        auth = headers.get("Authorization") or headers.get("x-api-key")
+        calls.append((url, json["model"], auth))
         response_format = json.get("response_format")
         if response_format:
             fields = response_format["json_schema"]["schema"]["properties"]
         else:
-            fields = (json.get("format") or {}).get("properties", {})
+            output_format = json.get("output_config", {}).get("format", {})
+            fields = output_format.get("schema", {}).get("properties", {})
         if not fields:
             content = "Answer briefly"
         elif "score" in fields:
@@ -88,10 +91,20 @@ def requests(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str, str | None
             content = '{"classification":"pass"}'
         else:
             content = '{"result":"ok"}'
-        message = {"content": content}
-        response = {"message": message}
-        if url.endswith("/v1/chat/completions"):
-            response = {"choices": [response] * json.get("n", 1)}
+        if url.endswith("/messages"):
+            assert headers["anthropic-version"] == "2023-06-01"
+            assert "anthropic-dangerous-direct-browser-access" not in headers
+            assert "Authorization" not in headers
+            assert json["max_tokens"] > 0 and "n" not in json
+            assert all(m["role"] != "system" for m in json["messages"])
+            if "result" in fields:
+                assert json["system"]
+            response = {"content": [{"type": "text", "text": content}]}
+        else:
+            assert url.endswith("/chat/completions")
+            assert "x-api-key" not in headers
+            choice = {"message": {"content": content}}
+            response = {"choices": [choice] * json.get("n", 1)}
         return httpx2.Response(200, json=response, request=httpx2.Request("POST", url))
 
     monkeypatch.setattr(httpx2.AsyncClient, "post", post)
@@ -124,6 +137,7 @@ def test_trained_graph_and_rotating_secret(
     assert b"teacher-key" not in artifact and b"student-key" not in artifact
     files = contents(artifact)
     manifest = files["manifest.json"]
+    assert manifest["env_vars"] == []
     assert manifest["producer_tags"] == ["dataforce.studio::prompt_optimization:v1"]
     (secret,) = manifest["dynamic_attributes"]
     assert secret["name"] == "api_key" and "default_value" not in secret
@@ -185,6 +199,11 @@ def test_runtime_extra_alone_runs_saved_graph(
 ) -> None:
     path = tmp_path / "prompt.luml"
     fit_model().save(path)
+    custom_path = tmp_path / "custom.luml"
+    PromptOptimizationModel(
+        processor_graph(),
+        AnthropicProvider(model="test", base_url="https://example.test"),
+    ).save(custom_path)
     subprocess.run(
         [
             "uv",
@@ -192,6 +211,8 @@ def test_runtime_extra_alone_runs_saved_graph(
             "--frozen",
             "--no-dev",
             "--no-editable",
+            "--reinstall-package",
+            "luml-express",
             "--extra",
             "prompt-opt",
             "--python",
@@ -213,11 +234,16 @@ with patch("httpx2.AsyncClient.post") as post:
         json={"choices": [{"message": {"content": '{"result":"ok"}'}}]})
     result = runtime.compute({"in": {"text": "hi"}}, {"api_key": "test"})
     assert result == {"out": {"result": "ok"}}
+    post.return_value = Response(200, request=Request("POST", "https://example.test"),
+        json={"content": [{"type": "text", "text": '{"result":"ok"}'}]})
+    result = Runtime(sys.argv[2]).compute({"in": {"text": "hi"}}, {})
+    assert result == {"out": {"result": "ok"}}
 for name in ("falcon", "optuna", "pandas", "luml"):
     assert name not in sys.modules and find_spec(name) is None, name
 assert "luml_express.worker" not in sys.modules
 """,
             str(path),
+            str(custom_path),
         ],
         env={**os.environ, "UV_PROJECT_ENVIRONMENT": str(tmp_path / "runtime")},
         cwd=Path(__file__).resolve().parents[1],
@@ -225,26 +251,97 @@ assert "luml_express.worker" not in sys.modules
     )
 
 
-def test_ollama_zero_shot_roundtrip(
-    requests: list[tuple[str, str, str | None]], tmp_path: Path
+@pytest.mark.parametrize(
+    ("provider", "api_format", "route", "auth"),
+    [
+        (OpenAIProvider, "openai", "chat/completions", "Bearer rotated"),
+        (AnthropicProvider, "anthropic", "messages", "rotated"),
+    ],
+)
+def test_custom_roundtrip(
+    provider: type[OpenAIProvider] | type[AnthropicProvider],
+    api_format: str,
+    route: str,
+    auth: str,
+    requests: list[tuple[str, str, str | None]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    student = OllamaProvider(base_url="http://example.test", model="local")
+    student = provider(base_url="https://example.test/proxy/v1/", model="local")
     model = asyncio.run(
         PromptOptimizationModel.fit(
             None, processor_graph(), student=student, teacher=student
         )
     )
-    path = tmp_path / "ollama.luml"
-    config = contents(model.save(path))["variant_config.json"]["extra_values"]
-    assert config["api_format"] == "ollama"
-    assert config["base_url"] == "http://example.test"
-    assert requests == [("http://example.test/api/chat", "local", None)]
+    path = tmp_path / "custom.luml"
+    files = contents(model.save(path))
+    config = files["variant_config.json"]["extra_values"]
+    assert config["api_format"] == api_format
+    assert config["base_url"] == "https://example.test/proxy/v1"
+    assert files["meta.json"][0]["provider"] == "custom"
+    (secret,) = files["manifest.json"]["dynamic_attributes"]
+    assert secret["name"] == "api_key"
+    assert "dataforce.studio::runtime_secret:v1" in secret["tags"]
+    (env,) = files["manifest.json"]["env_vars"]
+    assert env["name"] == "LUML_LLM_BASE_URL"
+    assert env["default_value"] == config["base_url"]
+    assert "dataforce.studio::runtime_secret:v1" not in (env.get("tags") or [])
+    assert requests == [(f"https://example.test/proxy/v1/{route}", "local", None)]
     runtime = Runtime(str(path))
-    result = runtime.compute(
-        {"in": {"text": "hello"}}, {"base_url": "http://other.test"}
+    inputs = {"in": {"text": "hello"}}
+    overrides = {"base_url": "https://untrusted.test", "model": "other"}
+    assert runtime.compute(inputs, overrides) == {"out": {"result": "ok"}}
+    assert requests[-1] == requests[0]
+    monkeypatch.setenv("LUML_LLM_BASE_URL", "http://other.test:8080")
+    runtime.compute(inputs, {**overrides, "api_key": "rotated"})
+    assert requests[-1] == (f"http://other.test:8080/v1/{route}", "local", auth)
+    monkeypatch.setenv("LUML_LLM_BASE_URL", "https://gateway.test/api/v2/")
+    runtime.compute(inputs, {"api_key": "rotated"})
+    assert requests[-1] == (f"https://gateway.test/api/v2/{route}", "local", auth)
+    monkeypatch.setenv("LUML_LLM_BASE_URL", "https://user:pass@example.test")
+    with pytest.raises(ValueError, match="base URL"):
+        runtime.compute(inputs, {"api_key": "rotated"})
+    assert len(requests) == 4
+
+
+@pytest.mark.parametrize(
+    ("provider", "endpoint", "prefix"),
+    [
+        (OpenAIProvider, "https://api.openai.com/v1/chat/completions", "Bearer "),
+        (AnthropicProvider, "https://api.anthropic.com/v1/messages", ""),
+    ],
+)
+def test_fixed_provider_ignores_url_overrides(
+    provider: type[OpenAIProvider] | type[AnthropicProvider],
+    endpoint: str,
+    prefix: str,
+    requests: list[tuple[str, str, str | None]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("LUML_LLM_BASE_URL", "https://override.test")
+    client = provider(api_key="training-key", model="fixed")
+    model = asyncio.run(
+        PromptOptimizationModel.fit(
+            None, processor_graph(), student=client, teacher=client
+        )
     )
-    assert result == {"out": {"result": "ok"}}
-    assert requests[-1] == ("http://other.test/api/chat", "local", None)
+    assert requests == [(endpoint, "fixed", f"{prefix}training-key")]
+    path = tmp_path / "fixed.luml"
+    artifact = model.save(path)
+    assert b"training-key" not in artifact
+    manifest = contents(artifact)["manifest.json"]
+    assert not manifest["env_vars"]
+    (secret,) = manifest["dynamic_attributes"]
+    assert secret["name"] == "api_key" and "default_value" not in secret
+    assert "dataforce.studio::runtime_secret:v1" in secret["tags"]
+    runtime = Runtime(str(path))
+    inputs = {"in": {"text": "hello"}}
+    with pytest.raises(ValueError, match="API key"):
+        runtime.compute(inputs, {})
+    for key in ("first", "rotated"):
+        runtime.compute(inputs, {"api_key": key, "base_url": "https://other.test"})
+        assert requests[-1] == (endpoint, "fixed", f"{prefix}{key}")
 
 
 def test_training_with_judge_and_different_providers(
@@ -256,7 +353,7 @@ def test_training_with_judge_and_different_providers(
         PromptOptimizationModel.fit(
             data,
             graph,
-            student=OllamaProvider(model="local"),
+            student=AnthropicProvider(model="local", base_url="http://localhost:8000"),
             teacher=OpenAIProvider(api_key="teacher-key", model="judge"),
             evaluation_mode="LLM-as-a-judge",
             criteria_list=["Correctness"],
@@ -270,7 +367,7 @@ def test_training_with_judge_and_different_providers(
     assert Runtime(str(path)).compute({"in": {"text": "test"}}, {}) == {
         "out": {"result": "ok"}
     }
-    assert requests[-1] == ("http://localhost:11434/api/chat", "local", None)
+    assert requests[-1] == ("http://localhost:8000/v1/messages", "local", None)
 
 
 def test_gate_keeps_routes_and_card_handles(
@@ -306,7 +403,9 @@ def test_gate_keeps_routes_and_card_handles(
     assert result == {"out": {"result": "unchanged"}}
 
 
+@pytest.mark.parametrize("provider_id", ["openAi", "anthropic", "custom"])
 def test_worker_training_matches_python_and_keeps_layout(
+    provider_id: str,
     requests: list[tuple[str, str, str | None]],
 ) -> None:
     text = {"id": "a", "value": "text", "variant": "input"}
@@ -342,12 +441,30 @@ def test_worker_training_matches_python_and_keeps_layout(
             },
         ],
     }
-    provider = {"providerId": "openAi", "providerSettings": {"apiKey": "test-key"}}
+    settings = {"apiKey": "test-key"}
+    if provider_id == "custom":
+        settings.update(apiBase="https://gateway.test", apiFormat="openai")
+        student = OpenAIProvider(
+            model="student", api_key="test-key", base_url=settings["apiBase"]
+        )
+    else:
+        settings["apiBase"] = "https://ignored.test"
+        provider = OpenAIProvider if provider_id == "openAi" else AnthropicProvider
+        student = provider(model="student", api_key="test-key")
+    teacher = AnthropicProvider(model="teacher", api_key="teacher-key")
     task_spec = {
         "data": layout,
         "settings": {
-            "teacher": {**provider, "modelId": "teacher"},
-            "student": {**provider, "modelId": "student"},
+            "teacher": {
+                "providerId": "anthropic",
+                "modelId": "teacher",
+                "providerSettings": {"apiKey": "teacher-key"},
+            },
+            "student": {
+                "providerId": provider_id,
+                "modelId": "student",
+                "providerSettings": settings,
+            },
             "evaluationMode": "Exact match",
             "criteriaList": [],
             "taskDescription": "Reply ok",
@@ -366,10 +483,20 @@ def test_worker_training_matches_python_and_keeps_layout(
     assert reply is not None
     try:
         worker = contents(reply["model"])
-        native = contents(fit_model().save(graph_layout=layout))
-        assert worker == native
+        native = asyncio.run(
+            PromptOptimizationModel.fit(
+                pd.DataFrame(task_spec["trainingData"]),
+                processor_graph(),
+                teacher=teacher,
+                student=student,
+                task_description="Reply ok",
+                evaluation_mode="Exact match",
+            )
+        )
+        assert worker == contents(native.save(graph_layout=layout))
         assert worker["meta.json"][0]["payload"] == layout
         assert b"test-key" not in reply["model"]
+        assert b"teacher-key" not in reply["model"]
     finally:
         Store.delete(reply["model_id"])
 
@@ -395,19 +522,32 @@ def test_invalid_training_inputs_fail_before_provider_calls(
     assert not requests
 
 
-def test_invalid_openai_settings_are_rejected() -> None:
+@pytest.mark.parametrize("provider", [OpenAIProvider, AnthropicProvider])
+def test_invalid_provider_settings_are_rejected(
+    provider: type[OpenAIProvider] | type[AnthropicProvider],
+) -> None:
     with pytest.raises(ValueError, match="API key"):
-        OpenAIProvider(api_key=" ")
+        provider(api_key=" ")
     with pytest.raises(ValueError, match="model"):
-        OpenAIProvider(api_key="key", model="")
+        provider(api_key="key", model="")
+    with pytest.raises(ValueError, match="model"):
+        provider(base_url="https://example.test")
     with pytest.raises(ValueError, match="max_parallel_requests"):
-        OpenAIProvider(api_key="key", max_parallel_requests=0)
+        provider(api_key="key", max_parallel_requests=0)
 
 
 @pytest.mark.parametrize(
     "base_url",
-    ["file:///tmp", "https://user:pass@example.com", "https://example.com?token=abc"],
+    [
+        "",
+        "file:///tmp",
+        "https://user:pass@example.com",
+        "https://example.com?token=abc",
+        "https://example.com#fragment",
+        "https://bad host",
+        "https://example.com:bad",
+    ],
 )
-def test_ollama_rejects_non_http_or_credential_urls(base_url: str) -> None:
+def test_custom_rejects_invalid_or_credential_urls(base_url: str) -> None:
     with pytest.raises(ValueError, match="base URL"):
-        OllamaProvider(base_url=base_url)
+        AnthropicProvider(base_url=base_url, model="test")

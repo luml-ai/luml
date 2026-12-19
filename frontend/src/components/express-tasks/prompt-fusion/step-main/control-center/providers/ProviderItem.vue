@@ -11,6 +11,7 @@
       </div>
       <d-button
         severity="secondary"
+        :aria-label="`Set up ${provider.name}`"
         variant="text"
         rounded
         @click.stop="promptFusionService.openProviderSettings(provider.id)"

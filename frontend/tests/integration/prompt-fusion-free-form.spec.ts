@@ -49,6 +49,32 @@ test.describe('Prompt Fusion — Free-form (UI & validation)', () => {
     await expect(page.getByRole('button', { name: /optimization/i })).toBeEnabled()
   })
 
+  test('configures Anthropic and a keyless Custom model for optimization', async ({ page }) => {
+    await page.goto(PAGE_URL)
+    await page.getByRole('button', { name: 'Providers' }).click()
+    await page.getByRole('button', { name: 'Set up Anthropic' }).click()
+    await page.getByLabel('API Key', { exact: true }).fill('test-anthropic-key')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+
+    await page.getByRole('button', { name: 'Set up Custom' }).click()
+    await page.getByRole('combobox', { name: 'API format' }).click()
+    await page.getByRole('option', { name: 'Anthropic' }).click()
+    await page.getByLabel('Base URL').fill('https://gateway.test?key=secret')
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+    await page.getByLabel('Base URL').fill('https://gateway.test/v1')
+    await page.getByLabel('Model', { exact: true }).fill('my-model')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByText('connected', { exact: true })).toHaveCount(2)
+    await page.keyboard.press('Escape')
+
+    await page.getByRole('button', { name: 'Optimization', exact: true }).click()
+    await openModelSelect(page, 'teacher-model')
+    await pickModelOption(page, 'claude-sonnet-4-6')
+    await openModelSelect(page, 'student-model')
+    await pickModelOption(page, 'Custom · my-model')
+    await expect(page.locator('.student-model .p-select-label')).toHaveText('Custom · my-model')
+  })
+
   test('opens optimization sidebar and selects models', async ({ page }) => {
     await injectConnectedProviders(page)
     await page.goto(PAGE_URL)

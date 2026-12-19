@@ -94,7 +94,7 @@ Model cards
   Users pick a preset and mark group columns in the UI and in Python, and training uses them.
 - [x] feat: move prompt optimization into luml-express
   Prompt optimization trains in the UI and from Python through `luml-express` with the current providers; new artifacts store the graph as data; `dfs_webworker` and `promptopt` are gone.
-- [ ] feat: add anthropic and custom prompt optimization providers
+- [x] feat: add anthropic and custom prompt optimization providers
   OpenAI, Anthropic and Custom work in the UI, from Python and in deployed artifacts; Ollama is gone.
 - [ ] feat: improve the prompt optimizer search
   The optimizer works as described in the Prompt optimizer part of Design.

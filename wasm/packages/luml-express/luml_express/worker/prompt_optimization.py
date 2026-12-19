@@ -4,11 +4,11 @@ from typing import Any
 import pandas as pd
 
 from luml_express.prompt_optimization import (
+    AnthropicProvider,
     Field,
     Gate,
     Graph,
     InputNode,
-    OllamaProvider,
     OpenAIProvider,
     OutputNode,
     Processor,
@@ -20,12 +20,13 @@ from luml_express.worker.store import Store
 from luml_express.worker.utils import success
 
 
-def _provider(provider: dict[str, Any]) -> OpenAIProvider | OllamaProvider:
+def _provider(provider: dict[str, Any]) -> OpenAIProvider | AnthropicProvider:
     settings = provider["providerSettings"]
     return init_llm(
         provider["providerId"].lower(),
         provider["modelId"],
         api_key=settings.get("apiKey", ""),
+        api_format=settings.get("apiFormat"),
         base_url=settings.get("apiBase"),
     )
 

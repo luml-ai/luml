@@ -2,13 +2,14 @@ import asyncio
 import json
 from typing import Any
 
+import httpx2
 import pytest
 
 from luml_express.prompt_optimization.dataclasses import Field, Socket, StateDescriptor
 from luml_express.prompt_optimization.llm import (
     LLM,
+    AnthropicProvider,
     InvalidLLMResponseError,
-    OllamaProvider,
     OpenAIProvider,
 )
 from luml_express.prompt_optimization.nodes.gate import Gate
@@ -33,6 +34,26 @@ class SequenceLLM(LLM):
         n_responses: int = 1,
     ) -> list[str]:
         return ["instruction"] * n_responses
+
+
+@pytest.mark.parametrize("provider", [OpenAIProvider, AnthropicProvider])
+@pytest.mark.parametrize(
+    "body", ["not JSON", "[]", "{}", '{"content":[],"choices":[]}']
+)
+def test_custom_rejects_malformed_provider_responses(
+    provider: type[OpenAIProvider] | type[AnthropicProvider],
+    body: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def post(
+        self: httpx2.AsyncClient, url: str, **kwargs: Any
+    ) -> httpx2.Response:
+        return httpx2.Response(200, text=body, request=httpx2.Request("POST", url))
+
+    monkeypatch.setattr(httpx2.AsyncClient, "post", post)
+    client = provider(base_url="https://gateway.test", model="model")
+    with pytest.raises(InvalidLLMResponseError):
+        asyncio.run(client.batch_generate([{"role": "user", "content": "Hello"}]))
 
 
 @pytest.mark.parametrize("kind", ["processor", "gate"])
@@ -111,7 +132,7 @@ def test_llm_judge_accepts_scores_in_range(score: int) -> None:
     assert llm.calls == 1
 
 
-@pytest.mark.parametrize("provider_kind", ["openai", "ollama"])
+@pytest.mark.parametrize("provider_kind", ["openai", "anthropic"])
 @pytest.mark.parametrize("score", [100, 0, -5])
 def test_llm_judge_providers_constrain_and_retry_out_of_range_scores(
     provider_kind: str, score: int, monkeypatch: pytest.MonkeyPatch
@@ -119,20 +140,27 @@ def test_llm_judge_providers_constrain_and_retry_out_of_range_scores(
     if provider_kind == "openai":
         llm = OpenAIProvider(api_key="test-key")
     else:
-        llm = OllamaProvider()
+        llm = AnthropicProvider(api_key="test-key")
     responses = iter([json.dumps({"score": score}), '{"score": 4}'])
     schemas = []
 
-    async def chat(*, response_format: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+    async def post(
+        self: httpx2.AsyncClient, url: str, *, json: dict[str, Any], **kwargs: Any
+    ) -> httpx2.Response:
         if provider_kind == "openai":
+            response_format = json["response_format"]
             assert response_format["type"] == "json_schema"
             assert response_format["json_schema"]["strict"] is True
             schemas.append(response_format["json_schema"]["schema"])
-            return {"choices": [{"message": {"content": next(responses)}}]}
-        schemas.append(response_format)
-        return {"message": {"content": next(responses)}}
+            result = {"choices": [{"message": {"content": next(responses)}}]}
+        else:
+            response_format = json["output_config"]["format"]
+            assert response_format["type"] == "json_schema"
+            schemas.append(response_format["schema"])
+            result = {"content": [{"type": "text", "text": next(responses)}]}
+        return httpx2.Response(200, json=result, request=httpx2.Request("POST", url))
 
-    monkeypatch.setattr(llm, "chat", chat)
+    monkeypatch.setattr(httpx2.AsyncClient, "post", post)
 
     result = asyncio.run(LLMJudge("accuracy").score([{}], [{}], llm=llm))
 
@@ -143,6 +171,41 @@ def test_llm_judge_providers_constrain_and_retry_out_of_range_scores(
             "type": "integer",
             "enum": [1, 2, 3, 4, 5],
         }
+
+
+def test_anthropic_generates_multiple_instructions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    messages = [
+        {"role": "system", "content": "Instructions"},
+        {"role": "user", "content": "Request"},
+    ]
+    calls = []
+
+    async def post(
+        self: httpx2.AsyncClient, url: str, *, json: dict[str, Any], **kwargs: Any
+    ) -> httpx2.Response:
+        assert json["system"] == "Instructions"
+        assert json["messages"] == [{"role": "user", "content": "Request"}]
+        assert "n" not in json and "output_config" not in json
+        calls.append(url)
+        blocks = [
+            {"type": "thinking", "thinking": "ignored"},
+            {"type": "text", "text": "Answer "},
+            {"type": "text", "text": str(len(calls))},
+        ]
+        return httpx2.Response(
+            200, json={"content": blocks}, request=httpx2.Request("POST", url)
+        )
+
+    monkeypatch.setattr(httpx2.AsyncClient, "post", post)
+    llm = AnthropicProvider(api_key="test-key")
+    assert asyncio.run(llm.batch_generate(messages, n_responses=2)) == [
+        "Answer 1",
+        "Answer 2",
+    ]
+    assert calls == ["https://api.anthropic.com/v1/messages"] * 2
+    assert messages[0]["role"] == "system"
 
 
 @pytest.mark.parametrize("score", [100, 0, -5, True, 2.5, "4", None])

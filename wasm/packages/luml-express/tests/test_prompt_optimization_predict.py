@@ -39,6 +39,19 @@ def test_unknown_provider_is_rejected() -> None:
         init_llm("unknown", "model")
 
 
+@pytest.mark.parametrize("api_format", [None, "", "unsupported"])
+def test_custom_requires_a_supported_api_format(api_format: str | None) -> None:
+    with pytest.raises(ValueError, match="API format"):
+        init_llm(
+            "custom", "model", api_format=api_format, base_url="https://example.test"
+        )
+
+
+def test_custom_requires_a_base_url() -> None:
+    with pytest.raises(ValueError, match="base URL"):
+        init_llm("custom", "model", api_format="openai", api_key="key")
+
+
 @pytest.fixture
 def predict() -> Iterator[Predict]:
     graph = create_autospec(Graph, instance=True)

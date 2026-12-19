@@ -37,6 +37,7 @@ import { Play, CloudDownload } from '@lucide/vue'
 import ProvidersComponent from '@/components/express-tasks/prompt-fusion/step-main/control-center/providers/index.vue'
 import OptimizationComponent from '@/components/express-tasks/prompt-fusion/step-main/control-center/optimization/index.vue'
 import { promptFusionService } from '@/lib/promt-fusion/PromptFusionService'
+import type { ProviderWithModels } from '@/lib/promt-fusion/prompt-fusion.interfaces'
 import { AnalyticsService, AnalyticsTrackKeysEnum } from '@/lib/analytics/AnalyticsService'
 import ModelUpload from '@/components/model-upload/ModelUpload.vue'
 import { SplitButton } from 'primevue'
@@ -60,13 +61,12 @@ const EXPORT_ITEMS = [
 
 const organizationStore = useOrganizationStore()
 
-const optimizationDisabled = ref(true)
+const optimizationDisabled = ref(!promptFusionService.availableModels.length)
 const isPredictAvailable = ref(false)
 const modelUploadVisible = ref(false)
 
-function setOptimizationState() {
-  promptFusionService.changeAvailableModels()
-  optimizationDisabled.value = !promptFusionService.getConnectedProviders().length
+function setOptimizationState(models: ProviderWithModels[]) {
+  optimizationDisabled.value = !models.length
 }
 function onChangeModelId(modelId: string) {
   isPredictAvailable.value = !!modelId
@@ -77,12 +77,11 @@ function onDownloadClick() {
 }
 
 onBeforeMount(() => {
-  setOptimizationState()
-  promptFusionService.on('CLOSE_PROVIDER_SETTINGS', setOptimizationState)
+  promptFusionService.on('CHANGE_AVAILABLE_MODELS', setOptimizationState)
   promptFusionService.on('CHANGE_MODEL_ID', onChangeModelId)
 })
 onBeforeUnmount(() => {
-  promptFusionService.off('CLOSE_PROVIDER_SETTINGS', setOptimizationState)
+  promptFusionService.off('CHANGE_AVAILABLE_MODELS', setOptimizationState)
   promptFusionService.off('CHANGE_MODEL_ID', onChangeModelId)
 })
 </script>

@@ -14,12 +14,29 @@
         <label :for="setting.id" class="label" :class="{ required: setting.required }">{{
           setting.label
         }}</label>
-        <d-input-text
-          :id="setting.id"
+        <d-select
+          v-if="setting.id === 'apiFormat'"
+          :input-id="setting.id"
+          :aria-label="setting.label"
           v-model="setting.value"
+          :options="apiFormats"
+          option-label="label"
+          option-value="value"
           :placeholder="setting.placeholder"
           fluid
         />
+        <d-input-text
+          v-else
+          :id="setting.id"
+          v-model.trim="setting.value"
+          :type="setting.id === 'apiKey' ? 'password' : 'text'"
+          :placeholder="setting.placeholder"
+          :invalid="setting.id === 'apiBase' && invalidUrl"
+          fluid
+        />
+        <small v-if="setting.id === 'apiBase' && invalidUrl" role="alert">
+          Enter an HTTP or HTTPS base URL without credentials, a query, or a fragment.
+        </small>
       </div>
     </div>
     <div class="save-key">
@@ -27,14 +44,15 @@
       <label for="saveKey" class="label">Allow storing API key in browser's local storage</label>
     </div>
     <template #footer>
-      <d-button label="Save" @click="onSave" />
+      <d-button label="Save" :disabled="invalidUrl" @click="onSave" />
     </template>
   </d-dialog>
 </template>
 
 <script setup lang="ts">
 import type { ProviderSetting } from '@/lib/promt-fusion/prompt-fusion.interfaces'
-import { ref, watch } from 'vue'
+import { apiFormats, isValidBaseUrl } from '@/lib/promt-fusion/prompt-fusion.data'
+import { computed, ref, watch } from 'vue'
 import {
   isApiKeysStorageEnabled,
   setApiKeysStorageEnabled,
@@ -55,6 +73,11 @@ const emit = defineEmits<Emits>()
 
 const saveApiKey = ref(isApiKeysStorageEnabled())
 const settingsState = ref<ProviderSetting[]>(JSON.parse(JSON.stringify(props.settings)))
+const invalidUrl = computed(() =>
+  settingsState.value.some(
+    ({ id, value }) => id === 'apiBase' && !!value && !isValidBaseUrl(value),
+  ),
+)
 
 function onSave() {
   emit('save', JSON.parse(JSON.stringify(settingsState.value)))

@@ -1,5 +1,6 @@
 import asyncio
 import json
+import sys
 from abc import ABC, abstractmethod
 from typing import Any
 
@@ -30,16 +31,6 @@ class LLM(ABC):
     ) -> list[str]:
         pass
 
-    async def chat(
-        self,
-        model: str,
-        messages: list[dict[str, str]],
-        temperature: float = 1.0,
-        response_format: dict[str, Any] | None = None,
-        **kwargs: Any,
-    ) -> dict[str, Any]:
-        raise NotImplementedError()
-
 
 async def generate_validated(
     llm: LLM, messages: list[dict[str, str]], out_schema: JsonModel
@@ -61,25 +52,105 @@ async def generate_validated(
     ) from last_error
 
 
-class OpenAIProvider(LLM):
-    provider_name: str = "openai"
-    base_url: str = "https://api.openai.com"
+class _HTTPProvider(LLM):
+    api_format: str
+    default_model: str
+    default_base_url: str
+    base_url: str
+    model: str
+    api_key: str
+    _semaphore: asyncio.Semaphore
 
     def __init__(
         self,
-        api_key: str,
-        model: str = "gpt-4o-mini",
+        api_key: str = "",
+        model: str | None = None,
         max_parallel_requests: int = 16,
+        *,
+        base_url: str | None = None,
     ) -> None:
-        if not isinstance(api_key, str) or not api_key.strip():
-            raise ValueError("API key is required for OpenAI provider")
+        """Supply a base URL and model for a Custom endpoint with an optional key.
+
+        A bare host uses /v1. An explicit path is the API root.
+        """
+        if not isinstance(api_key, str) or "\r" in api_key or "\n" in api_key:
+            raise ValueError("Invalid API key")
+        if base_url is None:
+            if not api_key.strip():
+                raise ValueError(f"API key is required for {self.api_format}")
+            self.provider_name = self.api_format
+            self.base_url = self.default_base_url
+            if model is None:
+                model = self.default_model
+        else:
+            self.provider_name = "custom"
+            invalid_url = (
+                "Expected an HTTP(S) base URL without credentials, query or fragment"
+            )
+            try:
+                url = httpx2.URL(base_url)
+            except (httpx2.InvalidURL, TypeError):
+                raise ValueError(invalid_url) from None
+            if (
+                url.scheme not in {"http", "https"}
+                or not url.host
+                or url.userinfo
+                or any(c.isspace() or c in "?#\\" for c in base_url)
+            ):
+                raise ValueError(invalid_url)
+            self.base_url = base_url.rstrip("/")
         if not isinstance(model, str) or not model.strip():
             raise ValueError("A model is required")
         if max_parallel_requests < 1:
             raise ValueError("max_parallel_requests must be positive")
-        self.api_key = api_key
-        self.model = model
+        self.api_key = api_key.strip()
+        self.model = model.strip()
         self._semaphore = asyncio.Semaphore(max_parallel_requests)
+
+    async def _post(
+        self, endpoint: str, payload: dict[str, Any], headers: dict[str, str]
+    ) -> dict[str, Any]:
+        base = self.base_url
+        if httpx2.URL(base).path == "/":
+            base += "/v1"
+        async with self._semaphore, httpx2.AsyncClient() as client:
+            for attempt in range(3):
+                try:
+                    response = await client.post(
+                        f"{base}/{endpoint}",
+                        json=payload,
+                        headers=headers,
+                        timeout=60.0,
+                    )
+                    response.raise_for_status()
+                    break
+                except httpx2.ConnectError as error:
+                    if sys.platform != "emscripten" or self.provider_name != "custom":
+                        raise
+                    import js
+
+                    origin = getattr(js, "origin", "")
+                    raise RuntimeError(
+                        "Could not reach the Custom endpoint. Check the URL and allow "
+                        f"the app origin {origin} in your server's CORS settings."
+                    ) from error
+                except httpx2.HTTPStatusError:
+                    if attempt == 2:
+                        raise
+                    await asyncio.sleep(2**attempt)
+        try:
+            data = response.json()
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            raise InvalidLLMResponseError("Expected a JSON object from the provider.")
+        return data
+
+
+class OpenAIProvider(_HTTPProvider):
+    api_format: str = "openai"
+    default_model: str = "gpt-4o-mini"
+    default_base_url: str = "https://api.openai.com"
 
     async def chat(
         self,
@@ -89,37 +160,28 @@ class OpenAIProvider(LLM):
         response_format: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> dict[str, Any]:
-        url = f"{self.base_url}/v1/chat/completions"
-
-        headers = {
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {self.api_key}",
-        }
-
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
         payload = {
             "model": model,
             "messages": messages,
             "temperature": temperature,
-            "response_format": response_format,
             "stream": False,
             **kwargs,
         }
-
-        async with self._semaphore:
-            async with httpx2.AsyncClient() as client:
-                retries = 3
-                for attempt in range(retries):
-                    try:
-                        response = await client.post(
-                            url, json=payload, headers=headers, timeout=60.0
-                        )
-                        response.raise_for_status()
-                        return response.json()
-                    except httpx2.HTTPStatusError:
-                        if attempt >= retries - 1:
-                            raise
-                        await asyncio.sleep(delay=2**attempt)
-        raise RuntimeError("Failed to get a valid response after multiple attempts.")
+        if response_format:
+            payload["response_format"] = response_format
+        response = await self._post("chat/completions", payload, headers)
+        choices = response.get("choices")
+        if not isinstance(choices, list) or not choices:
+            raise InvalidLLMResponseError("Expected OpenAI chat completion choices.")
+        for choice in choices:
+            match choice:
+                case {"message": {"content": str()}}:
+                    continue
+            raise InvalidLLMResponseError("Expected OpenAI message text.")
+        return response
 
     async def generate(
         self, messages: list[dict[str, str]], out_schema: JsonModel
@@ -155,67 +217,60 @@ class OpenAIProvider(LLM):
         return [choice["message"]["content"] for choice in out["choices"]]
 
 
-class OllamaProvider(LLM):
-    provider_name: str = "ollama"
-    default_base_url: str = "http://localhost:11434"
+class AnthropicProvider(_HTTPProvider):
+    api_format: str = "anthropic"
+    default_model: str = "claude-sonnet-4-6"
+    default_base_url: str = "https://api.anthropic.com"
 
-    def __init__(
-        self, base_url: str = default_base_url, model: str = "llama3.2:1b"
-    ) -> None:
-        if not isinstance(model, str) or not model.strip():
-            raise ValueError("A model is required")
-        url = httpx2.URL(base_url)
-        if (
-            url.scheme not in {"http", "https"}
-            or not url.host
-            or url.userinfo
-            or url.query
-            or url.fragment
-        ):
-            raise ValueError(
-                "Expected an HTTP(S) base URL without credentials, query or fragment"
-            )
-        self.base_url = base_url.rstrip("/")
-        self.model = model
-
-    async def chat(
+    async def _message(
         self,
-        model: str,
         messages: list[dict[str, str]],
-        temperature: float = 0.0,
-        response_format: dict[str, Any] | None = None,
-        **kwargs: Any,
-    ) -> dict[str, Any]:
-        url = f"{self.base_url}/api/chat"
-
-        headers = {"Content-Type": "application/json", "Accept": "application/json"}
-
-        payload = {
-            "model": model,
-            "messages": messages,
-            "stream": False,
-            "format": response_format,
-            "options": {
-                "temperature": temperature,
-                **kwargs,
-            },
+        temperature: float,
+        out_schema: JsonModel | None = None,
+    ) -> str:
+        headers = {
+            "Content-Type": "application/json",
+            "anthropic-version": "2023-06-01",
         }
+        if self.api_key:
+            headers["x-api-key"] = self.api_key
+        if sys.platform == "emscripten":
+            headers["anthropic-dangerous-direct-browser-access"] = "true"
 
-        async with httpx2.AsyncClient(timeout=300.0) as client:
-            response = await client.post(url, json=payload, headers=headers)
-            response.raise_for_status()
-            return response.json()
+        payload: dict[str, Any] = {
+            "model": self.model,
+            "messages": [m for m in messages if m["role"] != "system"],
+            "max_tokens": 4096,
+            "temperature": temperature,
+        }
+        system = [m["content"] for m in messages if m["role"] == "system"]
+        if system:
+            payload["system"] = "\n\n".join(system)
+        if out_schema is not None:
+            payload["output_config"] = {
+                "format": {
+                    "type": "json_schema",
+                    "schema": out_schema.model_json_schema(),
+                }
+            }
+
+        response = await self._post("messages", payload, headers)
+        blocks = response.get("content")
+        if not isinstance(blocks, list):
+            raise InvalidLLMResponseError("Expected Anthropic message content.")
+        parts = []
+        for block in blocks:
+            match block:
+                case {"type": "text", "text": str(text)}:
+                    parts.append(text)
+        if not parts:
+            raise InvalidLLMResponseError("Expected Anthropic message text.")
+        return "".join(parts)
 
     async def generate(
         self, messages: list[dict[str, str]], out_schema: JsonModel
     ) -> str:
-        out = await self.chat(
-            model=self.model,
-            messages=messages,
-            response_format=out_schema.model_json_schema(),
-        )
-
-        return out["message"]["content"]
+        return await self._message(messages, 0.0, out_schema)
 
     async def batch_generate(
         self,
@@ -223,24 +278,29 @@ class OllamaProvider(LLM):
         temperature: float = 0.0,
         n_responses: int = 1,
     ) -> list[str]:
-        tasks = []
-        for _ in range(n_responses):
-            task = self.chat(
-                model=self.model, messages=messages, temperature=temperature
-            )
-            tasks.append(task)
-
-        responses = await asyncio.gather(*tasks)
-        return [resp["message"]["content"] for resp in responses]
+        return await asyncio.gather(
+            *(self._message(messages, temperature) for _ in range(n_responses))
+        )
 
 
 def init_llm(
-    api_format: str, model: str, *, api_key: str = "", base_url: str | None = None
-) -> OpenAIProvider | OllamaProvider:
+    provider: str,
+    model: str,
+    *,
+    api_key: str = "",
+    api_format: str | None = None,
+    base_url: str | None = None,
+) -> OpenAIProvider | AnthropicProvider:
+    if provider == "custom":
+        if not base_url:
+            raise ValueError("A base URL is required for Custom")
+        if api_format not in ("openai", "anthropic"):
+            raise ValueError("Custom API format must be OpenAI or Anthropic")
+    else:
+        api_format = provider
+        base_url = None
     if api_format == "openai":
-        return OpenAIProvider(model=model, api_key=api_key)
-    if api_format == "ollama":
-        return OllamaProvider(
-            model=model, base_url=base_url or OllamaProvider.default_base_url
-        )
-    raise ValueError(f"Unknown provider: {api_format}")
+        return OpenAIProvider(model=model, api_key=api_key, base_url=base_url)
+    if api_format == "anthropic":
+        return AnthropicProvider(model=model, api_key=api_key, base_url=base_url)
+    raise ValueError(f"Unknown provider: {provider}")
