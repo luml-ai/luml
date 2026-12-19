@@ -9,6 +9,7 @@ on:
     paths:
       - 'frontend/public/webworker.js'
       - 'frontend/public/*.whl'
+      - 'sdk/python/sdk/**'
       - 'wasm/packages/**'
       - 'wasm/tests/**'
       - 'wasm/*.py'
@@ -19,6 +20,7 @@ on:
     paths:
       - 'frontend/public/webworker.js'
       - 'frontend/public/*.whl'
+      - 'sdk/python/sdk/**'
       - 'wasm/packages/**'
       - 'wasm/tests/**'
       - 'wasm/*.py'
@@ -43,5 +45,9 @@ jobs:
         run: uv run --no-project --with build bash wasm/build.sh
       - name: Install Pyodide
         run: npm install --prefix wasm --no-save --no-package-lock --ignore-scripts pyodide@0.29.5
+      - name: Check native cards and reference profiles with the repo SDK
+        run: |
+          uv build --wheel --out-dir wasm/dist sdk/python/sdk
+          node wasm/tests/sdk.mjs wasm/dist/luml_sdk-*.whl
       - name: Train and predict with the Express worker
         run: node wasm/tests/pyodide.mjs

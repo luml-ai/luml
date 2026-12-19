@@ -2,6 +2,10 @@
   <div v-if="loading" class="loading-block">
     <ProgressSpinner></ProgressSpinner>
   </div>
+  <CollectionModelCardHtml
+    v-else-if="artifactsStore.currentModelHtmlBlobUrl"
+    :url="artifactsStore.currentModelHtmlBlobUrl"
+  />
   <div v-else-if="artifactsStore.currentModelMetadata && artifactsStore.currentModelTag">
     <CollectionModelCardTabular
       v-if="
@@ -29,17 +33,13 @@
       <div>{{ artifactsStore.currentArtifact?.manifest.producer_tags }}</div>
     </div>
   </div>
-  <CollectionModelCardHtml
-    v-else-if="artifactsStore.currentModelHtmlBlobUrl"
-    :url="artifactsStore.currentModelHtmlBlobUrl"
-  >
-  </CollectionModelCardHtml>
 </template>
 
 <script setup lang="ts">
 import type { ModelArtifact } from '@/lib/api/artifacts/interfaces'
 import { computed, onMounted, ref } from 'vue'
 import { useArtifactsStore } from '@/stores/artifacts'
+import { useThemeStore } from '@/stores/theme'
 import { ProgressSpinner } from 'primevue'
 import { FNNX_PRODUCER_TAGS_MANIFEST_ENUM, FnnxService } from '@/lib/fnnx/FnnxService'
 import type { MetaEntry } from '@fnnx-ai/common/dist/interfaces'
@@ -53,6 +53,7 @@ import CollectionModelCardForecasting from '@/components/orbits/tabs/registry/co
 import CollectionModelCardHtml from '@/components/orbits/tabs/registry/collection/artifact/card/CollectionModelCardHtml.vue'
 
 const artifactsStore = useArtifactsStore()
+const themeStore = useThemeStore()
 
 const loading = ref(false)
 
@@ -86,9 +87,7 @@ function setForecastingMetadata(file: MetaEntry[]) {
   artifactsStore.setCurrentModelMetadata({ ...data, chart })
 }
 
-async function setHtmlData(model: ModelArtifact) {
-  const htmlArchiveName = FnnxService.findHtmlCard(model.file_index)
-  if (!htmlArchiveName) return
+async function setHtmlData(model: ModelArtifact, htmlArchiveName: string) {
   const modelDownloader = new ModelDownloader(artifactsStore.downloadUrlSource(model.id))
   const arrayBuffer = await modelDownloader.getFileFromBucket<ArrayBuffer>(
     model.file_index,
@@ -96,10 +95,14 @@ async function setHtmlData(model: ModelArtifact) {
     true,
   )
   const zip = await JSZip.loadAsync(arrayBuffer)
-  const rawFile = await zip.file(Object.keys(zip.files)[0])?.async('arraybuffer')
+  const entry = zip.file('index.html') ?? zip.file(Object.keys(zip.files)[0])
+  const rawFile = await entry?.async('arraybuffer')
   if (!rawFile) throw new Error('File not found')
   const decoder = new TextDecoder('utf-8')
-  let fileString = decoder.decode(rawFile)
+  const theme = themeStore.getCurrentTheme === 'dark' ? 'dark' : 'light'
+  let fileString = decoder
+    .decode(rawFile)
+    .replace('data-luml-theme="auto"', `data-luml-theme="${theme}"`)
   if (!fileString.includes('<meta charset=')) {
     fileString = fileString.replace(
       /<head>/i,
@@ -130,21 +133,21 @@ async function setLumlMetadata(tag: FNNX_PRODUCER_TAGS_MANIFEST_ENUM, model: Mod
   }
 }
 
-async function setMetadata() {
-  const model = artifactsStore.currentArtifact
-  if (!model) throw new Error('Current model does not exist')
-  const currentTag = FnnxService.getTypeTag(model.manifest)
-  if (currentTag) {
-    await setLumlMetadata(currentTag, model)
-  } else {
-    await setHtmlData(model)
-  }
-}
-
-async function init() {
+onMounted(async () => {
+  if (artifactsStore.currentModelHtmlBlobUrl) return
   try {
+    const model = artifactsStore.currentArtifact
+    if (!model) throw new Error('Current model does not exist')
+    const htmlArchiveName = FnnxService.findHtmlCard(model.file_index)
+    if (!htmlArchiveName && artifactsStore.currentModelMetadata) return
+
     loading.value = true
-    await setMetadata()
+    if (htmlArchiveName) {
+      await setHtmlData(model, htmlArchiveName)
+      return
+    }
+    const tag = FnnxService.getTypeTag(model.manifest)
+    if (tag) await setLumlMetadata(tag, model)
   } catch (e) {
     // The raw error holds the presigned URL of the request.
     const message = e instanceof Error ? e.message : String(e)
@@ -152,11 +155,6 @@ async function init() {
   } finally {
     loading.value = false
   }
-}
-
-onMounted(async () => {
-  if (artifactsStore.currentModelMetadata || artifactsStore.currentModelHtmlBlobUrl) return
-  init()
 })
 </script>
 

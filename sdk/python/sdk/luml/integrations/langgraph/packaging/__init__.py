@@ -4,10 +4,9 @@ import tempfile
 from collections.abc import Callable, Sequence
 from functools import partial
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 from warnings import warn
 
-from fnnx.extras.builder import PyfuncBuilder
 from fnnx.extras.pydantic_models.manifest import (
     JSON,
     Var,
@@ -24,7 +23,6 @@ from luml.artifacts.model import ModelReference
 from luml.integrations.langgraph.packaging._templates.mermaid import (
     create_mermaid_html,
 )
-from luml.integrations.langgraph.packaging._templates.pyfunc import LangGraphFunc
 from luml.utils.deps import add_local_modules, find_dependencies, has_dependency
 from luml.utils.imports import (
     dyn_import,
@@ -32,6 +30,9 @@ from luml.utils.imports import (
     get_version,
 )
 from luml.utils.time import get_epoch
+
+if TYPE_CHECKING:
+    from fnnx.extras.builder import PyfuncBuilder
 
 
 class _CommandSchema(BaseModel):
@@ -115,21 +116,14 @@ def _secret(name: str) -> Var:
 
 
 def _add_dependencies(
-    builder: PyfuncBuilder,
-    dependencies: Literal["default"] | Literal["all"] | list[str],
+    builder: "PyfuncBuilder",
+    dependencies: list[str],
     extra_dependencies: list[str] | None,
     extra_code_modules: list[str] | Literal["auto"] | None,
     *,
     include_main: bool = False,
 ) -> None:
-    if isinstance(dependencies, list):
-        pip_dependencies = dependencies
-    else:
-        pip_dependencies, _ = find_dependencies()
-
-    if isinstance(extra_dependencies, list):
-        pip_dependencies.extend(extra_dependencies)
-
+    pip_dependencies = dependencies + (extra_dependencies or [])
     if not has_dependency(pip_dependencies, "langgraph"):
         warn(
             "The runtime dependency list does not contain `langgraph`; the saved "
@@ -142,7 +136,7 @@ def _add_dependencies(
     add_local_modules(builder, extra_code_modules, include_main=include_main)
 
 
-def _add_io(builder: PyfuncBuilder, graph: Pregel) -> None:
+def _add_io(builder: "PyfuncBuilder", graph: Pregel) -> None:
     input_schema, output_schema = _build_schemas(graph)
     builder.define_dtype("ext::input", _schema_model(input_schema))
     builder.define_dtype("ext::output", output_schema)
@@ -265,6 +259,14 @@ def save_langgraph(  # noqa: C901
             callable_path = tmp_file.name
     else:
         _, graph_path = get_object_path(graph)
+
+    # Infer graph dependencies before fnnx's builder imports NumPy.
+    if not isinstance(dependencies, list):
+        dependencies, _ = find_dependencies()
+
+    from fnnx.extras.builder import PyfuncBuilder
+
+    from luml.integrations.langgraph.packaging._templates.pyfunc import LangGraphFunc
 
     builder = PyfuncBuilder(
         LangGraphFunc,

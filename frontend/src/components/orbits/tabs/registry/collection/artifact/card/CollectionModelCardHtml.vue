@@ -1,10 +1,12 @@
 <template>
   <div class="iframe-wrapper">
     <iframe
+      ref="frame"
       :src="url"
       :style="{ zoom: zoom / 100 }"
       sandbox="allow-scripts"
       class="iframe"
+      @load="pushTheme"
     ></iframe>
     <UiZoom
       :model-value="zoom.toString()"
@@ -17,8 +19,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import UiZoom from '@/components/ui/UiZoom.vue'
+import { useThemeStore } from '@/stores/theme'
 
 type Props = {
   url: string
@@ -27,6 +30,18 @@ type Props = {
 defineProps<Props>()
 
 const zoom = ref(100)
+const frame = ref<HTMLIFrameElement | null>(null)
+const themeStore = useThemeStore()
+
+function pushTheme(): void {
+  // The sandbox gives the frame an opaque origin.
+  frame.value?.contentWindow?.postMessage(
+    { type: 'luml:theme', theme: themeStore.getCurrentTheme },
+    '*',
+  )
+}
+
+watch(() => themeStore.getCurrentTheme, pushTheme)
 
 function zoomOut() {
   const newZoom = zoom.value - 25
@@ -58,6 +73,7 @@ function zoomChange(value: number) {
   position: relative;
 }
 .iframe {
+  background-color: #fff;
   width: 100%;
   min-height: 100%;
   border: none;
