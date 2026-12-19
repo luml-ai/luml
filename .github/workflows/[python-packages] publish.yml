@@ -187,7 +187,18 @@ jobs:
             target="$wheel[$extras]"
           fi
           uv venv --python 3.12 "$RUNNER_TEMP/wheel-check"
-          uv pip install --refresh --no-sources --python "$RUNNER_TEMP/wheel-check" "$target"
+          attempts=10
+          for attempt in $(seq 1 "$attempts"); do
+            if uv pip install --refresh --no-sources --python "$RUNNER_TEMP/wheel-check" "$target" 2> "$RUNNER_TEMP/wheel-check.log"; then
+              break
+            fi
+            cat "$RUNNER_TEMP/wheel-check.log" >&2
+            if ! grep -q "No solution found" "$RUNNER_TEMP/wheel-check.log" || [[ "$attempt" -eq "$attempts" ]]; then
+              exit 1
+            fi
+            echo "A dependency is not on the index yet (attempt $attempt of $attempts); trying again in 60 s"
+            sleep 60
+          done
           "$RUNNER_TEMP/wheel-check/bin/python" -c "import $IMPORT_NAME"
 
       - name: Publish
