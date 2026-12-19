@@ -224,6 +224,7 @@ def save_transformers(  # noqa: C901
         "task": table_task,
         "family": family,
         "model_class": _class_location(model),
+        "tokenizer_class": _class_location(tokenizer),
         "pipeline_class": _class_location(pipeline),
         "dtype": dtype,
         "prefix": getattr(pipeline, "prefix", None),

@@ -20,6 +20,7 @@ from fnnx.variants.pyfunc import Context  # noqa: E402
 from luml.integrations.transformers import save_transformers  # noqa: E402
 from luml.integrations.transformers.packaging._templates.pyfunc import (  # noqa: E402
     TransformersFunc,
+    load_pipeline,
     resolve_device,  # noqa: E402
 )
 from tests.conftest import LocalProject  # noqa: E402
@@ -261,6 +262,54 @@ def test_classification_returns_highest_score(
     actual = Runtime(ref.path).compute({"text": ["hello"]}, {})
     assert actual["y"].tolist() == [expected["label"]]
     np.testing.assert_allclose(actual["y_score"], [expected["score"]], rtol=1e-5)
+
+
+def test_slow_t5_tokenizer_preserved_offline_fresh_environment(
+    tiny_t5_pipeline: Any,  # noqa: ANN401
+    tmp_path: Path,
+) -> None:
+    from importlib.metadata import version
+
+    pipe = tiny_t5_pipeline
+    texts = ["hello world"]
+    expected = pipe(texts)[0]["translation_text"]
+    tokenizer_before = copy.deepcopy(pipe.tokenizer.init_kwargs)
+    with patch.dict(
+        "os.environ",
+        {
+            "HF_HUB_OFFLINE": "1",
+            "TRANSFORMERS_OFFLINE": "1",
+            "HF_ENDPOINT": "http://127.0.0.1:9",
+            "HF_HOME": str(tmp_path / "empty-cache"),
+        },
+    ):
+        ref = save_transformers(
+            pipe,
+            inputs=texts,
+            path=str(tmp_path / "t5.luml"),
+            extra_code_modules=None,
+        )
+        assert _run(ref.path, {"text": texts})["generated_text"] == [expected]
+        extracted = tmp_path / "extracted"
+        with tarfile.open(ref.path) as archive:
+            archive.extractall(extracted, filter="data")
+            env = json.load(archive.extractfile("env.json"))
+        settings = json.loads((extracted / "variant_config.json").read_text())[
+            "extra_values"
+        ]["settings"]
+        loaded = load_pipeline(
+            str(extracted / "variant_artifacts/extra_files/model"), settings, "cpu"
+        )
+    assert type(loaded.tokenizer) is transformers.T5Tokenizer
+    assert loaded.tokenizer.legacy is True
+    assert loaded.tokenizer.model_max_length == 48
+    assert loaded.tokenizer.padding_side == "left"
+    assert loaded.tokenizer.clean_up_tokenization_spaces is False
+    assert loaded.tokenizer._extra_ids == 0
+    assert loaded.tokenizer(texts) == pipe.tokenizer(texts)
+    assert pipe.tokenizer.init_kwargs == tokenizer_before
+    assert f"sentencepiece=={version('sentencepiece')}" in json.dumps(env)
+    assert "protobuf" not in json.dumps(env)
 
 
 def test_marian_tokenizer_dependencies_fresh_environment(

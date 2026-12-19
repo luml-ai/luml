@@ -15,7 +15,6 @@ import torch.version  # noqa: E402
 from fnnx.utils import to_thread  # noqa: E402
 from fnnx.validators.jsonschema import validate_jsonschema  # noqa: E402
 from fnnx.variants.pyfunc import PyFunc  # noqa: E402
-from transformers import AutoTokenizer  # noqa: E402
 
 TASK_FAMILIES = {
     "text-classification": "label",
@@ -85,7 +84,9 @@ def load_pipeline(directory: str, settings: dict, device: str) -> Any:  # noqa: 
         dtype=getattr(torch, settings["dtype"]),
     )
     model.eval()
-    tokenizer = AutoTokenizer.from_pretrained(
+    tokenizer_module, tokenizer_class = settings["tokenizer_class"]
+    tokenizer_cls = getattr(importlib.import_module(tokenizer_module), tokenizer_class)
+    tokenizer = tokenizer_cls.from_pretrained(
         directory, local_files_only=True, trust_remote_code=False
     )
     pipe_module, pipe_class = settings["pipeline_class"]

@@ -140,6 +140,58 @@ def tiny_biogpt_pipeline(tmp_path: Path, local_project: LocalProject) -> Any:  #
 
 
 @pytest.fixture
+def tiny_t5_pipeline(tmp_path: Path, local_project: LocalProject) -> Any:  # noqa: ANN401
+    import torch
+    from transformers import T5Config, T5ForConditionalGeneration, T5Tokenizer, pipeline
+
+    sentencepiece = pytest.importorskip("sentencepiece")
+    torch.set_num_threads(1)
+    corpus = tmp_path / "corpus.txt"
+    corpus.write_text("hello world\ngood morning\nhello good world\n")
+    prefix = str(tmp_path / "tokenizer")
+    sentencepiece.SentencePieceTrainer.train(
+        input=str(corpus),
+        model_prefix=prefix,
+        vocab_size=24,
+        hard_vocab_limit=False,
+        bos_id=-1,
+        eos_id=1,
+        unk_id=2,
+        pad_id=0,
+    )
+    tokenizer = T5Tokenizer(
+        vocab_file=prefix + ".model",
+        legacy=True,
+        extra_ids=0,
+        model_max_length=48,
+        padding_side="left",
+        clean_up_tokenization_spaces=False,
+    )
+    torch.manual_seed(42)
+    model = T5ForConditionalGeneration(
+        T5Config(
+            vocab_size=len(tokenizer),
+            d_model=8,
+            d_ff=16,
+            num_layers=1,
+            num_decoder_layers=1,
+            num_heads=2,
+            decoder_start_token_id=0,
+            eos_token_id=1,
+            pad_token_id=0,
+        )
+    ).eval()
+    return pipeline(
+        "translation",
+        model=model,
+        tokenizer=tokenizer,
+        device="cpu",
+        max_new_tokens=2,
+        do_sample=False,
+    )
+
+
+@pytest.fixture
 def tiny_marian_pipeline(tmp_path: Path, local_project: LocalProject) -> Any:  # noqa: ANN401
     import json
 
