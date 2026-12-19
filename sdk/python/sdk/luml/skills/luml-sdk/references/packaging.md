@@ -15,6 +15,7 @@ Either way, check the result in a fresh environment
 | LightGBM | `luml.integrations.lightgbm.save_lightgbm(estimator, inputs, ...)` | Same. |
 | CatBoost | `luml.integrations.catboost.save_catboost(estimator, inputs, ...)` | |
 | PyTorch | `luml.integrations.torch.save_torch(model, inputs, ...)` | Module by default; `format="exported"` requires eval mode and a dynamic batch. CPU and CUDA inference. |
+| Transformers | `luml.integrations.transformers.save_transformers(pipeline, inputs=..., ...)` | Offline safetensors, task-derived human data signatures and request-scoped inference overrides. Also accepts a model with `tokenizer` and `task`. CPU and CUDA retain saved precision. |
 | Custom function | `luml.integrations.function.save_function(predict, inputs=..., ...)` | Explicit `flavor="function"` with `tracker.log_model`. |
 | DSPy | `luml.integrations.dspy.save_dspy(program, path=..., ...)` | Typed signature required. Accepts an import path or factory. Configure the LM before saving; use `env_vars` for runtime secrets. A program defined in the calling script imports that script at runtime: put the packaging code under `if __name__ == "__main__":`. |
 | LangGraph | `luml.integrations.langgraph.save_langgraph(graph, ...)` | `env_vars=["OPENAI_API_KEY"]` declares secrets the deployment must supply. |

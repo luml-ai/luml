@@ -50,6 +50,7 @@ if TYPE_CHECKING:
 _FLAVOR_REGISTRY: dict[str, tuple[str, str]] = {
     "function": ("luml.integrations.function.packaging", "save_function"),
     "torch": ("luml.integrations.torch.packaging", "save_torch"),
+    "transformers": ("luml.integrations.transformers.packaging", "save_transformers"),
     "sklearn": ("luml.integrations.sklearn.packaging", "save_sklearn"),
     "xgboost": ("luml.integrations.xgboost.packaging", "save_xgboost"),
     "lightgbm": ("luml.integrations.lightgbm.packaging", "save_lightgbm"),
@@ -61,6 +62,7 @@ _FLAVOR_REGISTRY: dict[str, tuple[str, str]] = {
 
 _MODULE_PREFIX_TO_FLAVOR: dict[str, str] = {
     "torch": "torch",
+    "transformers": "transformers",
     "sklearn": "sklearn",
     "xgboost": "xgboost",
     "lightgbm": "lightgbm",
