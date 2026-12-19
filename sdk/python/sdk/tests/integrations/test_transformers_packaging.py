@@ -134,6 +134,74 @@ def test_task_specific_prefix_preserved(
     assert pipe.prefix == "good good "
 
 
+@pytest.mark.parametrize("task", ["translation", "translation_en_to_fr"])
+def test_bare_model_task_specific_config_preserved(
+    tiny_pipeline: Callable[..., Any], tmp_path: Path, task: str
+) -> None:
+    original = tiny_pipeline("translation")
+    model = original.model
+    model.config.task_specific_params = {task: {"prefix": "good good "}}
+    config = model.config
+    before = copy.deepcopy(config.to_dict())
+    generation_before = copy.deepcopy(model.generation_config.to_dict())
+    ref = save_transformers(
+        model,
+        tokenizer=original.tokenizer,
+        task=task,
+        inputs=["hello"],
+        inference_parameters={"max_new_tokens": 5, "do_sample": False},
+        path=str(tmp_path / "bare-prefix.luml"),
+    )
+    assert model.config is config
+    assert model.config.to_dict() == before
+    assert model.generation_config.to_dict() == generation_before
+    expected = transformers.pipeline(
+        task, model=model, tokenizer=original.tokenizer, device="cpu"
+    )
+    assert expected.prefix == "good good "
+    assert Runtime(ref.path).compute({"text": ["hello"]}, {})["generated_text"] == [
+        expected(["hello"], max_new_tokens=5, do_sample=False)[0]["translation_text"]
+    ]
+
+
+@pytest.mark.parametrize("source", ["pipeline", "model"])
+def test_generation_warning_settings_preserved(
+    tiny_pipeline: Callable[..., Any], tmp_path: Path, source: str
+) -> None:
+    original = tiny_pipeline("text-generation")
+    if source == "model":
+        original.model.generation_config.temperature = 0.7
+        original.model.generation_config.do_sample = False
+    pipe = transformers.pipeline(
+        "text-generation",
+        model=original.model,
+        tokenizer=original.tokenizer,
+        device="cpu",
+        max_new_tokens=2,
+        do_sample=False,
+    )
+    assert pipe.generation_config.temperature == 0.7
+    model_before = copy.deepcopy(pipe.model.generation_config.to_dict())
+    pipeline_before = copy.deepcopy(pipe.generation_config.to_dict())
+    expected = pipe(["hello"])[0][0]["generated_text"]
+    ref = save_transformers(
+        pipe, inputs=["hello"], path=str(tmp_path / "generation.luml")
+    )
+    actual = Runtime(ref.path).compute({"text": ["hello"]}, {})
+    assert actual["generated_text"] == [expected]
+    assert pipe.model.generation_config.to_dict() == model_before
+    assert pipe.generation_config.to_dict() == pipeline_before
+    with tarfile.open(ref.path) as archive:
+        saved = json.load(
+            archive.extractfile(
+                "variant_artifacts/extra_files/model/generation_config.json"
+            )
+        )
+    saved_config = transformers.GenerationConfig.from_dict(saved)
+    assert saved_config.temperature == 0.7
+    assert saved_config.do_sample is False
+
+
 @pytest.mark.parametrize(
     ("task", "parameters"),
     [
@@ -213,6 +281,26 @@ def test_marian_tokenizer_dependencies_fresh_environment(
         env = json.load(archive.extractfile("env.json"))
     for package in ("sentencepiece", "sacremoses"):
         assert f"{package}=={version(package)}" in json.dumps(env)
+    assert _run(ref.path, {"text": ["hello world"]})["generated_text"] == [expected]
+
+
+def test_biogpt_tokenizer_dependencies_fresh_environment(
+    tiny_biogpt_pipeline: Any,  # noqa: ANN401
+    tmp_path: Path,
+) -> None:
+    from importlib.metadata import version
+
+    pipe = tiny_biogpt_pipeline
+    expected = pipe(["hello world"])[0][0]["generated_text"]
+    ref = save_transformers(
+        pipe,
+        inputs=["hello world"],
+        path=str(tmp_path / "biogpt.luml"),
+        extra_code_modules=None,
+    )
+    with tarfile.open(ref.path) as archive:
+        env = json.load(archive.extractfile("env.json"))
+    assert f"sacremoses=={version('sacremoses')}" in json.dumps(env)
     assert _run(ref.path, {"text": ["hello world"]})["generated_text"] == [expected]
 
 
@@ -357,8 +445,13 @@ def test_unknown_task_explicit_signature(
         save_transformers(pipe, inputs={"payload": ["hello"]}, signature=signature)
 
 
-def test_model_and_tokenizer(tiny_pipeline: Callable[..., Any], tmp_path: Path) -> None:
+@pytest.mark.parametrize("device_map", [None, {"": "cpu"}])
+def test_model_and_tokenizer(
+    tiny_pipeline: Callable[..., Any], tmp_path: Path, device_map: dict | None
+) -> None:
     pipe = tiny_pipeline("text-classification")
+    if device_map is not None:
+        pipe.model.hf_device_map = device_map
     with pytest.raises(ValueError, match="task|signature"):
         save_transformers(pipe.model, tokenizer=pipe.tokenizer)
     ref = save_transformers(
@@ -372,6 +465,7 @@ def test_model_and_tokenizer(tiny_pipeline: Callable[..., Any], tmp_path: Path) 
         Runtime(ref.path).compute({"text": np.array(["hello"])}, {})["y"][0]
         == pipe("hello")[0]["label"]
     )
+    assert getattr(pipe.model, "hf_device_map", None) == device_map
 
 
 @pytest.mark.parametrize("accelerator", ["cpu", SimpleNamespace(accelerator="cpu")])

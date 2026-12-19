@@ -100,6 +100,46 @@ def tiny_pipeline(tmp_path: Path, local_project: LocalProject) -> Callable[..., 
 
 
 @pytest.fixture
+def tiny_biogpt_pipeline(tmp_path: Path, local_project: LocalProject) -> Any:  # noqa: ANN401
+    import json
+
+    import torch
+    from transformers import BioGptConfig, BioGptForCausalLM, BioGptTokenizer, pipeline
+
+    pytest.importorskip("sacremoses")
+    torch.set_num_threads(1)
+    tokens = ["<unk>", "<s>", "</s>", "<pad>"]
+    tokens += sorted(set("helloworld"))
+    tokens += ["o</w>", "d</w>"]
+    vocab = {token: index for index, token in enumerate(tokens)}
+    vocab_path = tmp_path / "vocab.json"
+    vocab_path.write_text(json.dumps(vocab))
+    merges_path = tmp_path / "merges.txt"
+    merges_path.write_text("\n")
+    tokenizer = BioGptTokenizer(str(vocab_path), str(merges_path))
+    torch.manual_seed(42)
+    model = BioGptForCausalLM(
+        BioGptConfig(
+            vocab_size=len(vocab),
+            hidden_size=8,
+            num_hidden_layers=1,
+            num_attention_heads=2,
+            intermediate_size=16,
+            max_position_embeddings=32,
+        )
+    ).eval()
+    return pipeline(
+        "text-generation",
+        model=model,
+        tokenizer=tokenizer,
+        device="cpu",
+        max_new_tokens=2,
+        do_sample=False,
+        temperature=1.0,
+    )
+
+
+@pytest.fixture
 def tiny_marian_pipeline(tmp_path: Path, local_project: LocalProject) -> Any:  # noqa: ANN401
     import json
 

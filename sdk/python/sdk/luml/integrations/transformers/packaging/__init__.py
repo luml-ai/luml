@@ -131,12 +131,17 @@ def save_transformers(  # noqa: C901
             )
         if tokenizer is None:
             raise ValueError("tokenizer is required when passing a model")
-        # constructing a pipeline on its existing device preserves the caller
+        # pipeline construction consumes task-specific config values
+        model = copy.copy(pipeline)
+        model.config = copy.deepcopy(pipeline.config)
+        model.generation_config = copy.deepcopy(pipeline.generation_config)
         pipeline = make_pipeline(
             task=cast(Any, task),
-            model=pipeline,
+            model=model,
             tokenizer=tokenizer,
-            device=pipeline.device,
+            device=None
+            if getattr(model, "hf_device_map", None) is not None
+            else model.device,
         )
     if not isinstance(pipeline, Pipeline) or pipeline.framework != "pt":
         raise TypeError(
@@ -314,7 +319,10 @@ def save_transformers(  # noqa: C901
     if "sentencepiece" in getattr(tokenizer, "__backends", ()):
         default_packages.append("sentencepiece")
     normalizer = getattr(tokenizer, "punc_normalizer", None)
-    if getattr(normalizer, "__module__", "").startswith("sacremoses."):
+    if (
+        getattr(normalizer, "__module__", "").startswith("sacremoses.")
+        or getattr(getattr(tokenizer, "sm", None), "__name__", "") == "sacremoses"
+    ):
         default_packages.append("sacremoses")
     add_dependencies(
         builder,
@@ -333,13 +341,20 @@ def save_transformers(  # noqa: C901
         saved_model.generation_config = copy.deepcopy(
             getattr(model, "generation_config", None)
         )
-        saved_model.save_pretrained(directory, safe_serialization=True)
+        # write configs separately: strict generation saving rejects ignored options
+        saved_model.save_pretrained(
+            directory, safe_serialization=True, is_main_process=False
+        )
+        saved_model.config.save_pretrained(directory)
         saved_tokenizer = copy.deepcopy(tokenizer)
         saved_tokenizer.name_or_path = ""
         saved_tokenizer.init_kwargs.pop("name_or_path", None)
         saved_tokenizer.save_pretrained(directory)
-        if getattr(pipeline, "generation_config", None) is not None:
-            copy.deepcopy(pipeline.generation_config).save_pretrained(directory)
+        generation_config = getattr(pipeline, "generation_config", None)
+        if generation_config is None:
+            generation_config = saved_model.generation_config
+        if generation_config is not None:
+            generation_config.to_json_file(directory / "generation_config.json")
         try:
             checked = load_pipeline(str(directory), settings, "cpu")
             predict(checked, example, settings, {})
