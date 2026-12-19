@@ -4,13 +4,16 @@
 
 ### Before you upgrade
 
-- The experiment store has a new layout for metrics. A store created by an
-  earlier version is migrated on its first metric write with this version.
-  After that, `luml-sdk` 0.5 can still read the store but can no longer log
-  metrics to it, so upgrade every process that logs to the same store. Other
-  writes, such as tags, spans and evals, do not migrate the store.
+- Experiments have a new layout for metrics. An experiment created by an
+  earlier version is migrated the first time this version logs a metric to it.
+  Reading it, and writing tags, spans or evals, does not migrate it.
+- After that, `luml-sdk` 0.5 can still read the experiment but can no longer
+  log metrics to it: it fails with `upgrade luml-sdk to write to it`. Upgrade
+  every process that logs metrics to the same experiments, such as a cluster
+  job and a notebook, together, and do not go back to 0.5 to keep logging to
+  an experiment that 0.6 has written to.
 - `log_dynamic` steps must be integers. A fractional step raises `TypeError`.
-  Stores that already hold fractional steps stay readable.
+  Experiments that already hold fractional steps stay readable.
 
 ### Added
 

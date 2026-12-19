@@ -9,13 +9,17 @@ description: "What changed in each version of lumlflow"
 
 ### Before you upgrade
 
-- Flow no longer reads `.env` from the working directory. Set
-  `LUML_BACKEND_STORE_URI`, `LUML_API_KEY`, `LUML_BASE_URL` and
-  `LUMLFLOW_SESSION_TOKEN` as environment variables. To keep the file, load it
-  in the shell first: `set -a; source .env; set +a; lumlflow ui`.
-- Flow requires `luml-sdk` 0.6 and `luml-api` 0.6. A store is migrated when
-  a metric is first logged to it with that version; see the `luml-sdk`
-  release notes.
+- Flow no longer reads `.env` from the working directory, and ignores the
+  file without a warning: a store set there is not opened, so Flow shows the
+  default store `~/.luml/experiments`, and an API key set there is asked for
+  again. Set `LUML_BACKEND_STORE_URI`, `LUML_API_KEY`, `LUML_BASE_URL` and
+  `LUMLFLOW_SESSION_TOKEN` as environment variables, or pass the store with
+  `lumlflow ui --path`. To keep the file, load it in the shell first:
+  `set -a; source .env; set +a; lumlflow ui`.
+- Flow requires `luml-sdk` 0.6 and `luml-api` 0.6. `luml-sdk` 0.6 migrates an
+  experiment the first time it logs a metric to it, after which `luml-sdk` 0.5
+  can no longer log metrics to that experiment; see the `luml-sdk` release
+  notes.
 - In the terminal UI, destructive dialogs are confirmed with Ctrl+Y. Enter no
   longer confirms them.
 
