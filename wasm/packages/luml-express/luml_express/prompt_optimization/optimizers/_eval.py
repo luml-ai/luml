@@ -1,10 +1,9 @@
-import asyncio
 import json
 from abc import ABC, abstractmethod
 from typing import Any
 
 from luml_express.prompt_optimization.dataclasses import Field, JsonModel
-from luml_express.prompt_optimization.llm import LLM, generate_validated
+from luml_express.prompt_optimization.llm import LLM, gather, generate_validated
 
 METRIC_MODEL = JsonModel([Field("score", "integer", allowed_values=[1, 2, 3, 4, 5])])
 
@@ -20,6 +19,8 @@ Your answer should be a JSON object with a single field "score" containing the s
 
 
 class BaseMetric(ABC):
+    passing_score: float = 1.0
+
     @abstractmethod
     async def score(
         self,
@@ -49,6 +50,8 @@ class ExactMatch(BaseMetric):
 
 
 class LLMJudge(BaseMetric):
+    passing_score: float = 4.0
+
     def __init__(self, criterion: str) -> None:
         self.criterion = criterion
 
@@ -72,7 +75,7 @@ class LLMJudge(BaseMetric):
             _, result = await generate_validated(llm, messages, METRIC_MODEL)
             return result["score"]
 
-        scores = await asyncio.gather(
+        scores = await gather(
             *[
                 get_score(pred, tgt)
                 for pred, tgt in zip(predictions, targets, strict=True)

@@ -1,4 +1,3 @@
-import asyncio
 from dataclasses import dataclass
 from typing import Any
 
@@ -7,7 +6,7 @@ from luml_express.prompt_optimization.dataclasses import (
     Socket,
     StateDescriptor,
 )
-from luml_express.prompt_optimization.llm import LLM, InvalidLLMResponseError
+from luml_express.prompt_optimization.llm import LLM, InvalidLLMResponseError, gather
 from luml_express.prompt_optimization.nodes._base import BaseNode
 from luml_express.prompt_optimization.nodes.gate import Gate
 from luml_express.prompt_optimization.nodes.io import InputNode, OutputNode
@@ -171,7 +170,7 @@ class Graph:
             except InvalidLLMResponseError as error:
                 return error
 
-        while True:
+        for _ in range(64):
             self._fill_queue(state)
 
             if len(state.active_queue) > 0:
@@ -181,19 +180,12 @@ class Graph:
             else:
                 raise RuntimeError("No nodes to run")
 
-            tasks = [
-                asyncio.create_task(
+            results = await gather(
+                *(
                     generate_node(node, self._get_node_inputs(node, state))
+                    for node in next_nodes
                 )
-                for node in next_nodes
-            ]
-            try:
-                results = await asyncio.gather(*tasks)
-            except BaseException:
-                for task in tasks:
-                    task.cancel()
-                await asyncio.gather(*tasks, return_exceptions=True)
-                raise
+            )
 
             for node, node_output in zip(next_nodes, results, strict=True):
                 if isinstance(node_output, InvalidLLMResponseError):
@@ -205,6 +197,7 @@ class Graph:
                 return self._get_node_inputs(self.output_node, state)
 
             state.reset_queue()
+        raise RuntimeError("Graph exceeded the 64-step limit")
 
     def to_dict(self) -> dict[str, Any]:
         return {

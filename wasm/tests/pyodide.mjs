@@ -250,6 +250,28 @@ const reply = await invoke('/prompt_optimization/predict', {
 })
 assert.equal(reply.predictions[0].result, 'ok')
 
+let searchCalls = 0
+globalThis.fetch = async (url, { body }) => {
+  const { messages, response_format } = JSON.parse(new TextDecoder().decode(body))
+  searchCalls++
+  const answers = response_format
+    ? [messages[0].content.includes('Say ok') ? '{"result":"ok"}' : '{"result":"wrong"}']
+    : ['Say ok', 'Say something else']
+  return Response.json({ choices: answers.map((content) => ({ message: { content } })) })
+}
+const searchData = structuredClone(promptData)
+searchData.task_spec.trainingData = {
+  text: Array.from({ length: 64 }, (_, i) => String(i)),
+  result: Array(64).fill('ok'),
+}
+const optimized = await invoke('/prompt_optimization/train', searchData, 'search')
+assert.ok(searchCalls <= 512)
+const optimizedReply = await invoke('/prompt_optimization/predict', {
+  model_id: optimized.model_id,
+  data: { text: ['test'] },
+})
+assert.equal(optimizedReply.predictions[0].result, 'ok')
+
 const custom = {
   providerId: 'custom',
   modelId: 'student',

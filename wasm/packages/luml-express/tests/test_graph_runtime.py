@@ -296,3 +296,18 @@ def test_provider_error_cancels_sibling_nodes() -> None:
         assert cancelled == ["right"]
 
     asyncio.run(scenario())
+
+
+def test_graph_stops_a_cycle_that_never_reaches_output() -> None:
+    graph = Graph()
+    entry = InputNode([Field("x", "str")])
+    calls: list[str] = []
+    loop = RelayNode("x", "y", lambda value: value, call_log=calls)
+    for node in (entry, loop, OutputNode([Field("y", "str")])):
+        graph.add_node(node)
+    graph.connect(entry, "x", loop, "x")
+    graph.connect(loop, "y", loop, "x")
+
+    with pytest.raises(RuntimeError, match="step limit"):
+        asyncio.run(graph.run({"x": "item"}, llm=Mock(spec=LLM)))
+    assert len(calls) == 64

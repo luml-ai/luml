@@ -30,6 +30,7 @@ prompt-optimization = [
     "luml-express[prompt-opt]",
     "optuna==4.2.1",
     "pandas==2.3.3",
+    "scipy==1.14.1",
 ]
 worker = [
     "luml-express[forecasting,prompt-optimization,tabular]",

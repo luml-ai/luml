@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, Literal, Self
 
 from .dataclasses import Example, Field
 from .graph import Graph
-from .llm import AnthropicProvider, OpenAIProvider
+from .llm import DEFAULT_CALL_BUDGET, AnthropicProvider, OpenAIProvider, training_budget
 from .nodes.gate import Gate
 from .nodes.io import InputNode, OutputNode
 from .nodes.processor import Processor
@@ -27,8 +27,6 @@ __all__ = [
     "PromptOptimizationModel",
 ]
 
-_SMALL_SIZE_THRESHOLD = 64
-
 
 @dataclass
 class PromptOptimizationModel:
@@ -46,10 +44,14 @@ class PromptOptimizationModel:
         task_description: str | None = None,
         evaluation_mode: Literal["None", "Exact match", "LLM-as-a-judge"] = "None",
         criteria_list: list[str] | None = None,
+        call_budget: int = DEFAULT_CALL_BUDGET,
     ) -> Self:
         """Optimize a graph copy using columns named by its input and output fields.
 
         Pass None for data or use evaluation_mode="None" for zero-shot training.
+        A single labeled row is used for teacher demonstrations. Search needs
+        at least two rows to keep training and validation separate.
+        The call budget covers both models, including proposals, judging and retries.
         """
         from .optimizers._eval import ExactMatch, LLMJudge
         from .optimizers.few_shot import RandomFewShotOptimizer
@@ -74,26 +76,38 @@ class PromptOptimizationModel:
                 for row in data.to_dict(orient="records")
             ]
 
-        graph = deepcopy(graph)
-        if len(examples) < _SMALL_SIZE_THRESHOLD:
-            await ZeroShotOptimizer(graph, teacher, task_description).optimize(examples)
-            if examples:
-                await RandomFewShotOptimizer(
-                    graph,
-                    max_training_examples=_SMALL_SIZE_THRESHOLD,
-                    max_examples_per_node=8,
-                    llm=student,
-                ).optimize(examples)
-        else:
-            if evaluation_mode == "LLM-as-a-judge" and not criteria_list:
+        if examples and evaluation_mode == "LLM-as-a-judge":
+            if (
+                not isinstance(criteria_list, list)
+                or not criteria_list
+                or any(not isinstance(c, str) or not c.strip() for c in criteria_list)
+            ):
                 raise ValueError("LLM-as-a-judge requires evaluation criteria")
-            metrics = (
-                [ExactMatch()]
-                if evaluation_mode == "Exact match"
-                else [LLMJudge(c) for c in criteria_list or []]
-            )
+            metrics = [LLMJudge(c) for c in criteria_list]
+        else:
+            metrics = [ExactMatch()]
+        graph = deepcopy(graph)
+        if len(examples) < 2:
+            with training_budget(student, teacher, call_budget):
+                await ZeroShotOptimizer(graph, teacher, task_description).optimize(
+                    examples
+                )
+                if examples:
+                    await RandomFewShotOptimizer(
+                        graph,
+                        max_training_examples=1,
+                        max_examples_per_node=8,
+                        llm=teacher,
+                        metrics=metrics,
+                    ).optimize(examples)
+        else:
             await JEDIOptimizer(
-                graph, student, teacher, metrics, task_description=task_description
+                graph,
+                student,
+                teacher,
+                metrics,
+                task_description=task_description,
+                call_budget=call_budget,
             ).optimize(examples)
         return cls(graph, student)
 

@@ -96,6 +96,6 @@ Model cards
   Prompt optimization trains in the UI and from Python through `luml-express` with the current providers; new artifacts store the graph as data; `dfs_webworker` and `promptopt` are gone.
 - [x] feat: add anthropic and custom prompt optimization providers
   OpenAI, Anthropic and Custom work in the UI, from Python and in deployed artifacts; Ollama is gone.
-- [ ] feat: improve the prompt optimizer search
+- [x] feat: improve the prompt optimizer search
   The optimizer works as described in the Prompt optimizer part of Design.
 - [ ] docs: add the luml-express reference to the luml-sdk skill

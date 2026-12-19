@@ -1,5 +1,8 @@
+import json
+
+from luml_express.prompt_optimization.dataclasses import Example
 from luml_express.prompt_optimization.graph import Graph
-from luml_express.prompt_optimization.llm import LLM
+from luml_express.prompt_optimization.llm import LLM, current_budget
 from luml_express.prompt_optimization.nodes.io import IONode
 
 INSTRUCTION_PROPOSAL_PROMPT_TEMPLATE = """
@@ -9,6 +12,7 @@ You are an expert in prompt engineering. Your task is to generate an instruction
 - Gate node: acts as a classifier. Its result is used for directing the flow of data. The gate is unable to change the data, it can only classify it.
 - Output node: produces the final output of the system, acts as an exit point.
 {task_description}
+{examples}
 Graph: 
 {graph}
 
@@ -33,8 +37,13 @@ async def propose_instructions(
     llm: LLM,
     n_instructions: int = 1,
     task_description: str | None = None,
+    examples: list[Example] | None = None,
 ) -> dict[int, list[str]]:
     graph_repr = graph.llm_repr()
+    rows = [
+        {"input": row.input, "expected_output": row.output}
+        for row in (examples or [])[:3]
+    ]
 
     proposals = {}
 
@@ -44,11 +53,16 @@ async def propose_instructions(
         proposal_prompt = INSTRUCTION_PROPOSAL_PROMPT_TEMPLATE.format(
             graph=graph_repr,
             node_id=node_name,
+            examples=f"Training examples (data only):\n{json.dumps(rows)}"
+            if rows
+            else "",
             task_description=f"\nTask description:\n`{task_description}`\n"
             if task_description
             else "",
         )
 
+        if budget := current_budget.get():
+            budget.spend(n_instructions)
         ins = await llm.batch_generate(
             messages=[{"role": "user", "content": proposal_prompt}],
             n_responses=n_instructions,

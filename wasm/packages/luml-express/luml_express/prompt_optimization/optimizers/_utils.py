@@ -1,36 +1,34 @@
-import asyncio
-import random
+from collections.abc import Sequence
 
 from luml_express.prompt_optimization.dataclasses import Example
 from luml_express.prompt_optimization.graph import Graph
-from luml_express.prompt_optimization.llm import LLM, InvalidLLMResponseError
+from luml_express.prompt_optimization.llm import LLM, InvalidLLMResponseError, gather
+from luml_express.prompt_optimization.optimizers._eval import BaseMetric
 from luml_express.prompt_optimization.trace import Trace
 
 
 async def run_examples(
-    graph: Graph, examples: list[Example], llm: LLM, trace: Trace
+    graph: Graph,
+    examples: list[Example],
+    llm: LLM,
+    trace: Trace,
+    metrics: Sequence[BaseMetric],
 ) -> int:
-    async def run_example(example: Example) -> bool:
+    async def run_example(example: Example) -> Trace | None:
+        row_trace = Trace()
         try:
-            await graph.run(example.input, llm, trace)
+            prediction = await graph.run(example.input, llm, row_trace)
+            for metric in metrics:
+                score = await metric.score([prediction], [example.output], llm=llm)
+                if score < metric.passing_score:
+                    return Trace()
         except InvalidLLMResponseError:
-            return False
-        return True
+            return None
+        return row_trace
 
-    results = await asyncio.gather(*(run_example(example) for example in examples))
-    return sum(results)
-
-
-def split_dataset(
-    examples: list[Example], train_fraction: float = 0.75
-) -> tuple[list[Example], list[Example]]:
-    random.shuffle(examples)
-    split_index = int(len(examples) * train_fraction)
-    train_set = examples[:split_index]
-    test_set = examples[split_index:]
-    return train_set, test_set
-
-
-def freeze_graph_ids(graph: Graph) -> None:
-    for node in graph.nodes.values():
-        node._frozen_id = id(node)
+    results = await gather(*(run_example(example) for example in examples))
+    for result in results:
+        if result is not None:
+            for key, rows in result._examples.items():
+                trace._examples.setdefault(key, []).extend(rows)
+    return sum(result is not None for result in results)

@@ -2,6 +2,7 @@ import asyncio
 import json
 from typing import Any
 
+import optuna
 import pytest
 
 from luml_express.prompt_optimization.dataclasses import Example, Field, LLMExample
@@ -19,7 +20,6 @@ from luml_express.prompt_optimization.optimizers._eval import (
 from luml_express.prompt_optimization.optimizers._instruction_proposal import (
     propose_instructions,
 )
-from luml_express.prompt_optimization.optimizers._utils import freeze_graph_ids
 from luml_express.prompt_optimization.optimizers.few_shot import RandomFewShotOptimizer
 from luml_express.prompt_optimization.optimizers.jedi import JEDIOptimizer
 
@@ -65,8 +65,8 @@ class EvalGraph(Graph):
 
 class RecordingMetric(BaseMetric):
     def __init__(self) -> None:
-        self.predictions: list[dict[str, Any]] | None = None
-        self.targets: list[dict[str, Any]] | None = None
+        self.predictions: list[dict[str, Any]] = []
+        self.targets: list[dict[str, Any]] = []
 
     async def score(
         self,
@@ -74,8 +74,8 @@ class RecordingMetric(BaseMetric):
         targets: list[dict[str, Any]],
         **kwargs: Any,
     ) -> float:
-        self.predictions = predictions
-        self.targets = targets
+        self.predictions.extend(predictions)
+        self.targets.extend(targets)
         return 1.0
 
 
@@ -262,36 +262,6 @@ def test_collect_examples_raises_unrelated_errors_without_waiting_for_other_rows
         asyncio.run(asyncio.wait_for(operation, timeout=1))
 
 
-@pytest.mark.parametrize(
-    "scores", [[0.0, 0.0, 0.0], [-3.0, -1.0, -2.0], [0.0, 0.5, 0.25]]
-)
-def test_jedi_applies_best_trial_including_nonpositive_scores(
-    scores: list[float],
-) -> None:
-    graph, node = processor_graph()
-    freeze_graph_ids(graph)
-    optimizer = JEDIOptimizer(graph, DummyLLM(), DummyLLM(), [ExactMatch()], n_trials=3)
-    evaluated = []
-
-    async def evaluate(val: list[Example], graph: Graph) -> float:
-        candidate = graph.nodes["summarizer"]
-        evaluated.append((candidate._instruction, candidate._examples))
-        return scores[len(evaluated) - 1]
-
-    optimizer._evaluate = evaluate
-    demos = [[LLMExample("input-a", "output-a")], [LLMExample("input-b", "output-b")]]
-
-    asyncio.run(
-        optimizer._optimize_optuna(
-            [], {id(node): ["INSTR-A", "INSTR-B"]}, {id(node): demos}
-        )
-    )
-
-    assert (node._instruction, node._examples) == evaluated[scores.index(max(scores))]
-    assert node._instruction is not None
-    assert node._examples is not None
-
-
 class TrialLLM(DummyLLM):
     def __init__(self, malformed_calls: float) -> None:
         self.calls = 0
@@ -303,31 +273,41 @@ class TrialLLM(DummyLLM):
             return "malformed"
         return '{"summary": "valid"}'
 
+    async def batch_generate(
+        self,
+        messages: list[dict[str, str]],
+        temperature: float = 0.0,
+        n_responses: int = 1,
+    ) -> list[str]:
+        return ["candidate", "alternative"][:n_responses]
+
 
 def test_jedi_continues_after_malformed_trial() -> None:
     graph, node = processor_graph()
-    freeze_graph_ids(graph)
     node.set_instruction("original")
     llm = TrialLLM(malformed_calls=3)
-    optimizer = JEDIOptimizer(graph, llm, llm, [ExactMatch()], n_trials=2)
+    optimizer = JEDIOptimizer(
+        graph, llm, llm, [ExactMatch()], n_instructions_to_propose=1
+    )
     val = [Example(input={"text": "example"}, output={"summary": "valid"})]
 
-    asyncio.run(optimizer._optimize_optuna(val, {id(node): ["candidate"]}, {}))
+    asyncio.run(optimizer.optimize(val))
 
     assert node._instruction == "candidate"
-    assert llm.calls == 4
+    assert llm.calls == 5
 
 
 def test_jedi_raises_when_no_trial_completes() -> None:
     graph, node = processor_graph()
-    freeze_graph_ids(graph)
     node.set_instruction("original")
     llm = TrialLLM(malformed_calls=float("inf"))
-    optimizer = JEDIOptimizer(graph, llm, llm, [ExactMatch()], n_trials=2)
+    optimizer = JEDIOptimizer(
+        graph, llm, llm, [ExactMatch()], n_instructions_to_propose=1
+    )
     val = [Example(input={"text": "example"}, output={"summary": "valid"})]
 
     with pytest.raises(InvalidLLMResponseError, match="any trial"):
-        asyncio.run(optimizer._optimize_optuna(val, {id(node): ["candidate"]}, {}))
+        asyncio.run(optimizer.optimize(val))
 
     assert node._instruction == "original"
     assert llm.calls == 6
@@ -341,19 +321,17 @@ def test_jedi_raises_when_the_judge_never_returns_a_valid_score() -> None:
             return "malformed"
 
     graph, node = processor_graph()
-    freeze_graph_ids(graph)
     node.set_instruction("original")
     optimizer = JEDIOptimizer(
         graph,
         TrialLLM(malformed_calls=0),
         BrokenJudge(),
         [LLMJudge("accuracy")],
-        n_trials=2,
     )
     val = [Example(input={"text": "example"}, output={"summary": "valid"})]
 
     with pytest.raises(InvalidLLMResponseError, match="any trial"):
-        asyncio.run(optimizer._optimize_optuna(val, {id(node): ["candidate"]}, {}))
+        asyncio.run(optimizer.optimize(val))
 
     assert node._instruction == "original"
 
@@ -362,7 +340,7 @@ def row(text: str) -> Example:
     return Example(input={"text": text}, output={"summary": "valid"})
 
 
-def test_jedi_evaluate_scores_exhausted_rows_as_empty_predictions() -> None:
+def test_jedi_evaluate_counts_exhausted_rows_as_zero_without_judging_them() -> None:
     graph, _ = processor_graph()
     llm = PartiallyMalformedLLM()
     metric = RecordingMetric()
@@ -374,7 +352,7 @@ def test_jedi_evaluate_scores_exhausted_rows_as_empty_predictions() -> None:
     asyncio.run(recording._evaluate(val, graph))
 
     assert score == 0.5
-    assert metric.predictions == [{}, {"summary": "valid"}]
+    assert metric.predictions == [{"summary": "valid"}]
 
 
 def test_jedi_evaluate_raises_when_every_row_is_exhausted() -> None:
@@ -387,16 +365,269 @@ def test_jedi_evaluate_raises_when_every_row_is_exhausted() -> None:
 
 
 def test_jedi_applies_candidate_despite_persistently_malformed_row() -> None:
-    graph, node = processor_graph()
-    freeze_graph_ids(graph)
-    node.set_instruction("original")
-    llm = PartiallyMalformedLLM()
-    optimizer = JEDIOptimizer(graph, llm, llm, [ExactMatch()], n_trials=2)
+    class Student(PartiallyMalformedLLM):
+        async def generate(
+            self, messages: list[dict[str, str]], out_schema: Any
+        ) -> str:
+            answer = await super().generate(messages, out_schema)
+            if "original" in messages[0]["content"]:
+                return answer.replace("valid", "wrong")
+            return answer
 
-    asyncio.run(
-        optimizer._optimize_optuna(
-            [row("bad"), row("good")], {id(node): ["candidate"]}, {}
-        )
+    graph, node = processor_graph()
+    node.set_instruction("original")
+    optimizer = JEDIOptimizer(
+        graph, Student(), TrialLLM(0), [ExactMatch()], train_fraction=0
     )
+    asyncio.run(optimizer.optimize([row("bad"), row("good")]))
 
     assert node._instruction == "candidate"
+
+
+def test_teacher_only_keeps_complete_matching_traces() -> None:
+    first = Processor([Field("text", "str")], [Field("summary", "str")])
+    final = Processor([Field("summary", "str")], [Field("answer", "str")])
+    output = OutputNode([Field("answer", "str")])
+    graph = Graph()
+    entry = InputNode([Field("text", "str")])
+    for node in (entry, first, final, output):
+        graph.add_node(node)
+    graph.connect(entry, "text", first, "text")
+    graph.connect(first, "summary", final, "summary")
+    graph.connect(final, "answer", output, "answer")
+
+    class Teacher(DummyLLM):
+        async def generate(
+            self, messages: list[dict[str, str]], out_schema: Any
+        ) -> str:
+            inputs = json.loads(messages[-1]["content"])
+            if "text" in inputs:
+                return json.dumps({"summary": inputs["text"]})
+            if inputs["summary"] == "malformed":
+                return "bad"
+            return json.dumps({"answer": inputs["summary"]})
+
+    examples = [
+        Example({"text": text}, {"answer": "correct"})
+        for text in ["wrong", "malformed", "correct"]
+    ]
+    optimizer = JEDIOptimizer(graph, DummyLLM(), Teacher(), [ExactMatch()])
+    trace = asyncio.run(optimizer._collect_examples(examples))
+    assert [json.loads(e.input) for e in trace._examples[id(first)]] == [
+        {"text": "correct"}
+    ]
+    assert [json.loads(e.output) for e in trace._examples[id(final)]] == [
+        {"answer": "correct"}
+    ]
+
+
+def test_few_shot_does_not_keep_wrong_answers() -> None:
+    graph, node = processor_graph()
+    examples = [row("good"), Example({"text": "wrong"}, {"summary": "other"})]
+    asyncio.run(
+        RandomFewShotOptimizer(graph, 10, 2, PartiallyMalformedLLM()).optimize(examples)
+    )
+    assert node._examples is not None
+    assert [json.loads(e.input) for e in node._examples] == [{"text": "good"}]
+
+
+@pytest.mark.parametrize(
+    ("scores", "winner"),
+    [
+        ([0, 0, 0], "original"),
+        ([-1, -3, -2], "original"),
+        ([-3, -1, -2, -3, -2], "alternative"),
+        ([0, 0.5, 0.25, 0, 0], "original"),
+        ([0, 0.5, 0.25, 0.6, 0.4], "candidate"),
+    ],
+)
+def test_search_requires_an_improvement_after_full_rescoring(
+    scores: list[float], winner: str
+) -> None:
+    seen: list[tuple[str, str]] = []
+
+    class Student(DummyLLM):
+        async def generate(
+            self, messages: list[dict[str, str]], out_schema: Any
+        ) -> str:
+            prompt = messages[0]["content"]
+            label = next(
+                s for s in ("original", "candidate", "alternative") if s in prompt
+            )
+            seen.append((label, json.loads(messages[-1]["content"])["text"]))
+            return '{"summary":"valid"}'
+
+    class Metric(BaseMetric):
+        async def score(
+            self,
+            predictions: list[dict[str, Any]],
+            targets: list[dict[str, Any]],
+            *,
+            llm: LLM,
+        ) -> float:
+            return scores[(len(seen) - 1) // 3]
+
+    graph, node = processor_graph()
+    node.set_instruction("original")
+    node.set_examples([LLMExample("before", "after")])
+    optimizer = JEDIOptimizer(
+        graph, Student(), TrialLLM(0), [Metric()], train_fraction=0
+    )
+    asyncio.run(optimizer.optimize([row(str(i)) for i in range(3)]))
+
+    labels = ["original", "candidate", "alternative", "candidate", "alternative"]
+    fixed_rows = [text for _, text in seen[:3]]
+    assert sorted(fixed_rows) == [str(i) for i in range(3)]
+    assert seen == [
+        (label, text) for label in labels[: len(scores)] for text in fixed_rows
+    ]
+    assert node._instruction == winner
+    assert node._examples == [LLMExample("before", "after")]
+
+
+def test_search_prunes_a_weak_trial_against_the_current_best(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: dict[str, list[str]] = {}
+    learned: list[int] = []
+
+    class Sampler(optuna.samplers.TPESampler):
+        def sample_relative(
+            self,
+            study: optuna.Study,
+            trial: optuna.trial.FrozenTrial,
+            search_space: dict[str, optuna.distributions.BaseDistribution],
+        ) -> dict[str, Any]:
+            params = super().sample_relative(study, trial, search_space)
+            if params:
+                learned.append(trial.number)
+            return params
+
+    monkeypatch.setattr(optuna.samplers, "TPESampler", Sampler)
+
+    class Student(DummyLLM):
+        async def generate(
+            self, messages: list[dict[str, str]], out_schema: Any
+        ) -> str:
+            prompt = messages[0]["content"]
+            label = next(
+                s for s in ("original", "candidate", "alternative") if s in prompt
+            )
+            seen.setdefault(label, []).append(
+                json.loads(messages[-1]["content"])["text"]
+            )
+            return (
+                '{"summary":"valid"}' if label == "candidate" else '{"summary":"wrong"}'
+            )
+
+    graph, node = processor_graph()
+    node.set_instruction("original")
+    optimizer = JEDIOptimizer(
+        graph, Student(), TrialLLM(0), [ExactMatch()], train_fraction=0
+    )
+    asyncio.run(optimizer.optimize([row(str(i)) for i in range(16)]))
+
+    assert learned
+    assert len(seen["original"]) == 16
+    assert seen["candidate"] == seen["original"] * 2
+    assert 0 < len(seen["alternative"]) < 16
+    assert seen["alternative"] == seen["original"][: len(seen["alternative"])]
+    assert node._instruction == "candidate"
+
+
+def test_seeded_search_uses_bounded_training_rows_and_separate_validation(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class Teacher(TrialLLM):
+        def __init__(self) -> None:
+            super().__init__(0)
+            self.rows: list[str] = []
+            self.proposal = ""
+
+        async def batch_generate(
+            self,
+            messages: list[dict[str, str]],
+            temperature: float = 0.0,
+            n_responses: int = 1,
+        ) -> list[str]:
+            self.proposal = messages[0]["content"]
+            return await super().batch_generate(messages, temperature, n_responses)
+
+        async def generate(
+            self, messages: list[dict[str, str]], out_schema: Any
+        ) -> str:
+            text = json.loads(messages[-1]["content"])["text"]
+            self.rows.append(text)
+            return json.dumps({"summary": "answer-" + text})
+
+    class Student(DummyLLM):
+        def __init__(self) -> None:
+            self.calls: list[list[dict[str, str]]] = []
+
+        async def generate(
+            self, messages: list[dict[str, str]], out_schema: Any
+        ) -> str:
+            self.calls.append(messages)
+            text = json.loads(messages[-1]["content"])["text"]
+            if len(messages) > 2 and "candidate" in messages[0]["content"]:
+                return json.dumps({"summary": "answer-" + text})
+            return '{"summary":"wrong"}'
+
+    examples = [
+        Example({"text": f"private-{i:04}"}, {"summary": f"answer-private-{i:04}"})
+        for i in range(500)
+    ]
+    original = examples[:]
+    caplog.set_level("INFO")
+    runs = []
+    for _ in range(2):
+        graph, node = processor_graph()
+        student, teacher = Student(), Teacher()
+        optimizer = JEDIOptimizer(
+            graph,
+            student,
+            teacher,
+            [ExactMatch()],
+            max_validation_batch_size=8,
+            call_budget=100,
+        )
+        asyncio.run(optimizer.optimize(examples))
+        assert examples == original
+        assert node._instruction == "candidate"
+        assert node._examples and len(node._examples) == 8
+        assert len(teacher.rows) <= 32
+        assert 1 <= sum(text in teacher.proposal for text in teacher.rows) <= 3
+        for text in teacher.rows:
+            if text in teacher.proposal:
+                assert "answer-" + text in teacher.proposal
+        validation = {
+            json.loads(messages[-1]["content"])["text"] for messages in student.calls
+        }
+        assert len(validation) == 8
+        assert validation.isdisjoint(teacher.rows)
+        assert all(text not in teacher.proposal for text in validation)
+        assert len(student.calls) > 5 * len(validation)
+        assert len(student.calls) + len(teacher.rows) + 2 <= 100
+        runs.append((teacher.rows, teacher.proposal, student.calls, graph.to_dict()))
+    assert runs[0] == runs[1]
+    assert "Trial" in caplog.text
+    assert "private-" not in caplog.text
+
+
+@pytest.mark.parametrize("scores", [(5, 3), (3, 5), (4, 4), (5, 5)])
+def test_only_examples_passing_every_judge_are_kept(scores: tuple[int, int]) -> None:
+    class Teacher(DummyLLM):
+        async def generate(
+            self, messages: list[dict[str, str]], out_schema: Any
+        ) -> str:
+            if out_schema.fields[0].name == "score":
+                index = 0 if "accuracy" in messages[0]["content"] else 1
+                return json.dumps({"score": scores[index]})
+            return '{"summary":"valid"}'
+
+    graph, node = processor_graph()
+    metrics = [LLMJudge("accuracy"), LLMJudge("clarity")]
+    asyncio.run(
+        RandomFewShotOptimizer(graph, 10, 2, Teacher(), metrics).optimize([row("good")])
+    )
+    assert bool(node._examples) == (min(scores) >= 4)

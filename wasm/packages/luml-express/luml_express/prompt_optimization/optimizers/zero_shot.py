@@ -24,6 +24,7 @@ class ZeroShotOptimizer(BaseOptimizer):
             self.llm,
             n_instructions=1,
             task_description=self.task_description,
+            examples=examples,
         )
         for node in self.graph.nodes.values():
             if id(node) in proposals:

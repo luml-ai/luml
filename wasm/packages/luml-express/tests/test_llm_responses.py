@@ -227,3 +227,72 @@ def test_llm_judge_averages_only_valid_scores() -> None:
 
     assert result == pytest.approx(4 / 3)
     assert llm.calls == 4
+
+
+@pytest.mark.parametrize(
+    ("failure", "retry_after", "delay"),
+    [
+        (429, "7", 7),
+        (503, "Thu, 01 Jan 1970 00:01:40 GMT", 10),
+        (500, "invalid", 1),
+        (408, None, 1),
+        (httpx2.ReadTimeout("timeout"), None, 1),
+        (httpx2.ConnectError("unavailable"), None, 1),
+        (httpx2.RemoteProtocolError("disconnected"), None, 1),
+    ],
+)
+def test_retry_transient_provider_errors(
+    failure: int | httpx2.TransportError,
+    retry_after: str | None,
+    delay: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    delays: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        delays.append(seconds)
+
+    async def post(
+        self: httpx2.AsyncClient, url: str, **kwargs: Any
+    ) -> httpx2.Response:
+        request = httpx2.Request("POST", url)
+        if not delays:
+            if isinstance(failure, httpx2.TransportError):
+                raise failure
+            headers = {"Retry-After": retry_after} if retry_after else {}
+            return httpx2.Response(failure, request=request, headers=headers)
+        return httpx2.Response(
+            200, request=request, json={"content": [{"type": "text", "text": "ok"}]}
+        )
+
+    monkeypatch.setattr("time.time", lambda: 90)
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+    monkeypatch.setattr(httpx2.AsyncClient, "post", post)
+    assert asyncio.run(AnthropicProvider("key").batch_generate([])) == ["ok"]
+    assert delays == [delay]
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 422, 429, 502])
+def test_provider_limits_retries_to_transient_errors(
+    status: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    delays: list[float] = []
+    calls = 0
+
+    async def sleep(seconds: float) -> None:
+        delays.append(seconds)
+
+    async def post(
+        self: httpx2.AsyncClient, url: str, **kwargs: Any
+    ) -> httpx2.Response:
+        nonlocal calls
+        calls += 1
+        return httpx2.Response(status, request=httpx2.Request("POST", url))
+
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+    monkeypatch.setattr(httpx2.AsyncClient, "post", post)
+    with pytest.raises(httpx2.HTTPStatusError) as error:
+        asyncio.run(OpenAIProvider("key").batch_generate([]))
+    assert error.value.response.status_code == status
+    assert delays == ([1, 2] if status in {429, 502} else [])
+    assert calls == len(delays) + 1

@@ -222,6 +222,7 @@ prompt-optimization = [
     { name = "httpx2" },
     { name = "optuna" },
     { name = "pandas" },
+    { name = "scipy" },
 ]
 tabular = [
     { name = "falcon-ml" },
@@ -275,6 +276,7 @@ requires-dist = [
     { name = "pandas", marker = "extra == 'tabular'", specifier = "==2.3.3" },
     { name = "scikit-learn", marker = "extra == 'tabular'", specifier = "==1.7.0" },
     { name = "scipy", marker = "extra == 'forecasting'", specifier = "==1.14.1" },
+    { name = "scipy", marker = "extra == 'prompt-optimization'", specifier = "==1.14.1" },
     { name = "scipy", marker = "extra == 'tabular'", specifier = "==1.14.1" },
     { name = "statsmodels", marker = "extra == 'forecasting'", specifier = "==0.14.4" },
 ]

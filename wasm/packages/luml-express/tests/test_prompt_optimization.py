@@ -128,9 +128,10 @@ def test_trained_graph_and_rotating_secret(
     requests: list[tuple[str, str, str | None]], tmp_path: Path
 ) -> None:
     model = fit_model()
-    assert [call[1] for call in requests] == ["teacher", "student"]
+    assert [call[1] for call in requests] == ["teacher", "teacher"]
     inputs = {"text": "test"}
     assert asyncio.run(model.predict(inputs)) == {"result": "ok"}
+    assert requests[-1][1] == "student"
     path = tmp_path / "prompt.luml"
     artifact = model.save(path)
     assert artifact == path.read_bytes()
@@ -551,3 +552,138 @@ def test_invalid_provider_settings_are_rejected(
 def test_custom_rejects_invalid_or_credential_urls(base_url: str) -> None:
     with pytest.raises(ValueError, match="base URL"):
         AnthropicProvider(base_url=base_url, model="test")
+
+
+def test_both_providers_share_the_lower_limit_during_training_only(
+    requests: list[tuple[str, str, str | None]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    active = peak = 0
+    respond = httpx2.AsyncClient.post
+
+    async def post(
+        self: httpx2.AsyncClient, url: str, **kwargs: Any
+    ) -> httpx2.Response:
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        try:
+            await asyncio.sleep(0)
+            return await respond(self, url, **kwargs)
+        finally:
+            active -= 1
+
+    monkeypatch.setattr(httpx2.AsyncClient, "post", post)
+    teacher = AnthropicProvider("key", "teacher", max_parallel_requests=1)
+    student = OpenAIProvider("key", "student", max_parallel_requests=4)
+
+    async def train_and_predict() -> None:
+        model = await PromptOptimizationModel.fit(
+            pd.DataFrame({"text": ["row"] * 64, "result": ["ok"] * 64}),
+            processor_graph(),
+            student=student,
+            teacher=teacher,
+            evaluation_mode="LLM-as-a-judge",
+            criteria_list=["Correctness"],
+            call_budget=64,
+        )
+        assert {model_id for _, model_id, _ in requests} == {"teacher", "student"}
+        assert len(requests) <= 64
+        assert peak == 1
+        await asyncio.gather(*(model.predict({"text": "test"}) for _ in range(4)))
+        assert peak == 4
+
+    asyncio.run(train_and_predict())
+
+
+@pytest.mark.parametrize("call_budget", [0, -1, True, 2.5])
+def test_bad_training_budget_fails_before_requests(
+    requests: list[tuple[str, str, str | None]], call_budget: Any
+) -> None:
+    provider = OpenAIProvider("key")
+    with pytest.raises(ValueError, match="call_budget"):
+        asyncio.run(
+            PromptOptimizationModel.fit(
+                None,
+                processor_graph(),
+                student=provider,
+                teacher=provider,
+                call_budget=call_budget,
+            )
+        )
+    assert not requests
+
+
+def test_retries_obey_call_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = 0
+
+    async def post(
+        self: httpx2.AsyncClient, url: str, **kwargs: Any
+    ) -> httpx2.Response:
+        nonlocal calls
+        calls += 1
+        return httpx2.Response(
+            429, headers={"Retry-After": "0"}, request=httpx2.Request("POST", url)
+        )
+
+    monkeypatch.setattr(httpx2.AsyncClient, "post", post)
+    client = AnthropicProvider("key")
+    with pytest.raises(ValueError, match="call budget"):
+        asyncio.run(
+            PromptOptimizationModel.fit(
+                None, processor_graph(), student=client, teacher=client, call_budget=2
+            )
+        )
+    assert calls == 2
+
+
+def test_small_judged_dataset_requires_criteria(
+    requests: list[tuple[str, str, str | None]],
+) -> None:
+    provider = OpenAIProvider("key")
+    with pytest.raises(ValueError, match="evaluation criteria"):
+        asyncio.run(
+            PromptOptimizationModel.fit(
+                pd.DataFrame({"text": ["row"], "result": ["ok"]}),
+                processor_graph(),
+                teacher=provider,
+                student=provider,
+                evaluation_mode="LLM-as-a-judge",
+            )
+        )
+    assert not requests
+
+
+def test_small_training_set_cannot_replace_an_equally_good_graph(
+    requests: list[tuple[str, str, str | None]],
+) -> None:
+    graph = processor_graph()
+    graph.nodes["process"].set_instruction("Original")
+    model = asyncio.run(
+        PromptOptimizationModel.fit(
+            pd.DataFrame({"text": ["first", "second"], "result": ["ok", "ok"]}),
+            graph,
+            teacher=OpenAIProvider("key", "teacher"),
+            student=OpenAIProvider("key", "student"),
+            evaluation_mode="Exact match",
+        )
+    )
+    assert model.graph.to_dict() == graph.to_dict()
+    assert {model_id for _, model_id, _ in requests} == {"teacher", "student"}
+
+
+def test_search_rejects_an_insufficient_budget_before_billing(
+    requests: list[tuple[str, str, str | None]],
+) -> None:
+    provider = AnthropicProvider("key")
+    with pytest.raises(ValueError, match="Insufficient call budget"):
+        asyncio.run(
+            PromptOptimizationModel.fit(
+                pd.DataFrame({"text": ["a", "b"], "result": ["ok", "ok"]}),
+                processor_graph(),
+                teacher=provider,
+                student=provider,
+                evaluation_mode="Exact match",
+                call_budget=5,
+            )
+        )
+    assert not requests
