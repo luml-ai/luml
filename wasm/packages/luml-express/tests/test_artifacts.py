@@ -11,11 +11,13 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
+import httpx2
 import numpy as np
 import pandas as pd
 import pytest
 import synth
 from falcon.runtime import Runtime
+from fnnx.runtime import Runtime as FnnxRuntime
 
 from luml_express.forecasting import ForecastingPipeline
 from luml_express.tabular import TabularModel
@@ -167,7 +169,11 @@ def test_forecasting_artifact_matches_worker(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("module", "unrelated"),
-    [("tabular", "statsmodels"), ("forecasting", "falcon")],
+    [
+        ("tabular", "statsmodels"),
+        ("forecasting", "falcon"),
+        ("prompt_optimization", "pandas"),
+    ],
 )
 def test_python_training_does_not_load_worker(module: str, unrelated: str) -> None:
     subprocess.run(
@@ -175,7 +181,7 @@ def test_python_training_does_not_load_worker(module: str, unrelated: str) -> No
             sys.executable,
             "-c",
             f"import sys, luml_express.{module}\n"
-            f"assert not {{'luml_express.worker', 'dfs_webworker', 'optuna', "
+            f"assert not {{'luml_express.worker', 'optuna', "
             f"'{unrelated}'}}.intersection(sys.modules)",
         ],
         check=True,
@@ -186,6 +192,18 @@ def test_python_training_does_not_load_worker(module: str, unrelated: str) -> No
 def test_worker_matches_python(tmp_path: Path) -> None:
     script = Path(__file__).resolve().parents[3] / "tests" / "pyodide.mjs"
     subprocess.run(["node", script, tmp_path], check=True)
+    prompt = FnnxRuntime(str(tmp_path / "prompt_optimization.luml"))
+    with patch("httpx2.AsyncClient.post") as post:
+        post.return_value = httpx2.Response(
+            200,
+            request=httpx2.Request("POST", "https://api.openai.com"),
+            json={"choices": [{"message": {"content": '{"result":"ok"}'}}]},
+        )
+        reply = prompt.compute({"in": {"text": "predict"}}, {"api_key": "rotated"})
+        assert reply == {"out": {"result": "ok"}}
+        assert post.call_args.kwargs["headers"]["Authorization"] == "Bearer rotated"
+        assert post.call_args.kwargs["json"]["model"] == "test"
+
     for task, target in (
         ("tabular_classification", "y"),
         ("tabular_regression", "charges"),

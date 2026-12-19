@@ -55,9 +55,13 @@ async function invoke(route, data, name = data.task ?? 'forecasting') {
     if (route === '/tabular/train' || route === '/forecasting/train') {
       assert.ok(artifact.includes('model_card.zip'))
       if (route === '/tabular/train') assert.ok(artifact.includes('reference_profile.json'))
-      if (process.argv[2]) {
-        writeFileSync(join(process.argv[2], name + '.luml'), artifact)
-      }
+    } else if (route === '/prompt_optimization/train') {
+      assert.ok(artifact.includes('luml-express[prompt-opt]=='))
+      assert.ok(!artifact.includes('training-api-key'))
+      assert.ok(!artifact.includes('class Graph:'))
+    }
+    if (process.argv[2]) {
+      writeFileSync(join(process.argv[2], name + '.luml'), artifact)
     }
   }
   return result
@@ -203,10 +207,14 @@ globalThis.fetch = async (url) => {
   assert.equal(String(url), 'https://api.openai.com/v1/chat/completions')
   return Response.json({ choices: [{ message: { content: '{"result":"ok"}' } }] })
 }
-const provider = { providerId: 'openAi', modelId: 'test', providerSettings: { apiKey: 'test' } }
+const provider = {
+  providerId: 'openAi',
+  modelId: 'test',
+  providerSettings: { apiKey: 'training-api-key' },
+}
 const input = { id: 'a', value: 'text', variant: 'input' }
 const output = { id: 'b', value: 'result', variant: 'output' }
-const prompt = await invoke('/prompt_optimization/train', {
+const promptData = {
   task_spec: {
     data: {
       nodes: [
@@ -230,7 +238,8 @@ const prompt = await invoke('/prompt_optimization/train', {
     },
     trainingData: { text: ['train'], result: ['ok'] },
   },
-})
+}
+const prompt = await invoke('/prompt_optimization/train', promptData, 'prompt_optimization')
 const reply = await invoke('/prompt_optimization/predict', {
   model_id: prompt.model_id,
   data: { text: ['predict'] },

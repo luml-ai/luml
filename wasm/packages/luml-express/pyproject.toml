@@ -22,7 +22,18 @@ forecasting = [
     "scipy==1.14.1",
     "statsmodels==0.14.4",
 ]
-worker = ["luml-express[tabular,forecasting]"]
+prompt-opt = [
+    "httpx2==2.16.0",
+]
+prompt-optimization = [
+    "fnnx[extras]>=0.2.0,<0.3.0",
+    "luml-express[prompt-opt]",
+    "optuna==4.2.1",
+    "pandas==2.3.3",
+]
+worker = [
+    "luml-express[forecasting,prompt-optimization,tabular]",
+]
 
 [build-system]
 requires = ["hatchling"]

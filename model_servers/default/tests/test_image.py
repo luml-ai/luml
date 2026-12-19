@@ -158,6 +158,32 @@ def test_default_command_starts_offline_without_installing_dev_dependencies(
     assert result.stdout.strip() == "started"
 
 
+def test_fresh_environment_can_install_the_pinned_prompt_wheel_offline(
+    docker_cli: str, model_server_image: str
+) -> None:
+    _run(
+        [
+            docker_cli,
+            "run",
+            "--rm",
+            "--network",
+            "none",
+            "--entrypoint",
+            "python",
+            model_server_image,
+            "-m",
+            "pip",
+            "install",
+            "--no-index",
+            "--no-cache-dir",
+            "--no-deps",
+            "--target",
+            "/tmp/runtime",
+            "luml-express[prompt-opt]==0.1.0",
+        ]
+    )
+
+
 def _make_archive(tmp_path: Path) -> Path:
     manifest = tmp_path / "manifest.json"
     manifest.write_text('{"name": "synthetic"}')

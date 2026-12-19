@@ -8,6 +8,10 @@ import pandas as pd
 
 from luml_express.forecasting import ForecastingPipeline
 from luml_express.tabular import TabularModel
+from luml_express.worker.prompt_optimization import (
+    prompt_optimization_predict,
+    prompt_optimization_train,
+)
 from luml_express.worker.store import Store
 from luml_express.worker.utils import success
 
@@ -89,6 +93,8 @@ routes: dict[str, Callable[..., Response | Awaitable[Response] | None]] = {
     "/forecasting/train": forecasting_train,
     "/forecasting/predict": forecasting_predict,
     "/forecasting/deallocate": deallocate,
+    "/prompt_optimization/train": prompt_optimization_train,
+    "/prompt_optimization/predict": prompt_optimization_predict,
     "/store/deallocate": Store.delete,
 }
 

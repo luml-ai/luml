@@ -77,13 +77,9 @@ wasm-jupyter:
   - changed-files:
       - any-glob-to-any-file: "wasm/jupyter/**"
 
-wasm-promptopt:
-  - changed-files:
-      - any-glob-to-any-file: "wasm/packages/promptopt/**"
-
 wasm-webworker:
   - changed-files:
-      - any-glob-to-any-file: ["wasm/packages/dfs_webworker/**", "wasm/packages/luml-express/**"]
+      - any-glob-to-any-file: "wasm/packages/luml-express/**"
 
 documentation:
   - changed-files:

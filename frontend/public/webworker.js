@@ -23,8 +23,6 @@ async function initPyWorker() {
             "pydantic", "pyyaml", "sqlalchemy", "tqdm",
             "./luml_sdk-0.7.0-py3-none-any.whl",
             "./luml_express-0.1.0-py3-none-any.whl",
-            "./dfs_webworker-0.1.0-py3-none-any.whl",
-            "./promptopt-0.1.0-py3-none-any.whl",
         ],
         {
             errorCallback(message) {
@@ -53,9 +51,7 @@ self.pyodideReadyPromise = initPyWorker().catch((error) => ({
 }));
 
 async function invokeRoute(route, data) {
-    const worker = self.pyodide.pyimport(
-        route.startsWith("/prompt_optimization/") ? "dfs_webworker" : "luml_express.worker"
-    );
+    const worker = self.pyodide.pyimport("luml_express.worker");
     try {
         const response = await worker.invoke(route, data);
         // store deletion returns none on success

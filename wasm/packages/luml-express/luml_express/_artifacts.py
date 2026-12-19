@@ -1,11 +1,15 @@
+from __future__ import annotations
+
 from collections.abc import Mapping
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING
 
 import pandas as pd
 from fnnx.extras.builder import OnnxBuilder, PyfuncBuilder
-from luml import ModelCardBuilder
-from luml.artifacts.model import ModelReference
+
+if TYPE_CHECKING:
+    from luml import ModelCardBuilder
 
 
 def performance_card(
@@ -13,6 +17,8 @@ def performance_card(
     test: Mapping[str, float | None],
     train: Mapping[str, float | None] | None = None,
 ) -> ModelCardBuilder:
+    from luml import ModelCardBuilder
+
     card = ModelCardBuilder("Model performance")
     card.write_heading("Model performance")
     card.write_heading(f"Total score {(test['SC_SCORE'] or 0):.0%}", 2)
@@ -25,12 +31,15 @@ def performance_card(
 
 
 def build_artifact(
-    builder: OnnxBuilder | PyfuncBuilder, card: ModelCardBuilder
+    builder: OnnxBuilder | PyfuncBuilder, card: ModelCardBuilder | None = None
 ) -> bytes:
     with TemporaryDirectory() as directory:
         path = Path(directory) / "model.luml"
         builder.save(str(path))
-        ModelReference(str(path)).add_model_card(card)
+        if card is not None:
+            from luml.artifacts.model import ModelReference
+
+            ModelReference(str(path)).add_model_card(card)
         return path.read_bytes()
 
 
