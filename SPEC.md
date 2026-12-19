@@ -98,4 +98,4 @@ Model cards
   OpenAI, Anthropic and Custom work in the UI, from Python and in deployed artifacts; Ollama is gone.
 - [x] feat: improve the prompt optimizer search
   The optimizer works as described in the Prompt optimizer part of Design.
-- [ ] docs: add the luml-express reference to the luml-sdk skill
+- [x] docs: add the luml-express reference to the luml-sdk skill
