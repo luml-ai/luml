@@ -1,20 +1,17 @@
 import asyncio
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 from uuid import uuid7
 
 import pytest
 from httpx2 import ASGITransport, AsyncClient
 from luml.handlers.auth import AuthHandler
-from luml.models import UserOrm
 from luml.repositories.token_blacklist import TokenBlackListRepository
 from luml.repositories.users import UserRepository
 from luml.schemas.user import CreateUser, User
 from luml.service import AppService
 from luml.settings import config
-from sqlalchemy import update
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 PASSWORD = "original-password"
 NEW_PASSWORD = "replacement-password"
@@ -266,78 +263,53 @@ class TestPasswordSecurity:
         await signin(client, new_user.email, NEW_PASSWORD)
 
 
-def legacy_token(new_user: CreateUser, purpose: str, *, issued_ago: int = 0) -> str:
+def email_subject_token(new_user: CreateUser, purpose: str) -> str:
     handler = AuthHandler(secret_key=config.AUTH_SECRET_KEY)
     lifetime = {
         "access": handler.access_token_expire,
         "refresh": handler.refresh_token_expire,
         "password_reset": AuthHandler.password_reset_token_expire,
     }[purpose]
-    payload = {"sub": new_user.email, "type": purpose, "jti": str(uuid7())}
-    if purpose in {"access", "refresh"}:
-        payload["pwh"] = handler._legacy_password_fingerprint(new_user.hashed_password)
-    return handler._create_token(payload, lifetime - issued_ago)
+    return handler._create_token(
+        {"sub": new_user.email, "type": purpose, "jti": str(uuid7())}, lifetime
+    )
 
 
-class TestLegacyTokens:
-    async def test_email_session_is_exchanged_for_an_id_session(
+class TestEmailSubjectTokens:
+    async def test_email_session_ends_with_a_sign_out(
         self, client: AsyncClient, new_user: CreateUser
     ) -> None:
-        refresh = legacy_token(new_user, "refresh")
         client.cookies.set(
             "access_token",
-            legacy_token(new_user, "access"),
+            email_subject_token(new_user, "access"),
             domain="testserver.local",
         )
-        client.cookies.set("refresh_token", refresh, domain="testserver.local")
+        client.cookies.set(
+            "refresh_token",
+            email_subject_token(new_user, "refresh"),
+            domain="testserver.local",
+        )
 
         response = await client.get("/v1/auth/users/me")
         assert response.status_code == 401
         assert response.json() == {"detail": "Session refresh required"}
-        assert (await client.post("/v1/auth/refresh")).status_code == 200
-        response = await client.get("/v1/auth/users/me")
-        assert response.status_code == 200
-        assert response.json()["id"] == str(new_user.id)
-        handler = AuthHandler(secret_key=config.AUTH_SECRET_KEY)
-        assert handler._verify_token(client.cookies["access_token"])[0] == new_user.id
+        response = await client.post("/v1/auth/refresh")
 
-        response = await client.post(
-            "/v1/auth/refresh", headers={"Cookie": f"refresh_token={refresh}"}
-        )
         assert response.status_code == 400
+        assert response.json() == {"detail": "Token has been revoked"}
+        assert "access_token" not in client.cookies
+        assert "refresh_token" not in client.cookies
 
-    @pytest.mark.parametrize("replaced", [False, True], ids=["same", "replaced"])
-    @pytest.mark.parametrize("purpose", ["refresh", "password_reset"])
-    async def test_email_token_reaches_only_the_account_it_was_issued_for(
-        self,
-        client: AsyncClient,
-        engine: AsyncEngine,
-        new_user: CreateUser,
-        purpose: str,
-        replaced: bool,
+    async def test_email_reset_link_does_not_change_the_password(
+        self, client: AsyncClient, new_user: CreateUser
     ) -> None:
-        assert new_user.id is not None
-        async with AsyncSession(engine) as session, session.begin():
-            await session.execute(
-                update(UserOrm)
-                .where(UserOrm.id == new_user.id)
-                .values(created_at=datetime.now(UTC) - timedelta(hours=1))
-            )
-        token = legacy_token(new_user, purpose, issued_ago=120)
-        if replaced:
-            repository = UserRepository(engine)
-            await repository.delete_user(new_user.id)
-            await repository.create_user(new_user.model_copy(update={"id": uuid7()}))
+        response = await client.post(
+            "/v1/auth/reset-password",
+            json={
+                "reset_token": email_subject_token(new_user, "password_reset"),
+                "new_password": NEW_PASSWORD,
+            },
+        )
 
-        if purpose == "refresh":
-            client.cookies.set("refresh_token", token, domain="testserver.local")
-            response = await client.post("/v1/auth/refresh")
-        else:
-            response = await client.post(
-                "/v1/auth/reset-password",
-                json={"reset_token": token, "new_password": NEW_PASSWORD},
-            )
-
-        assert response.status_code == (400 if replaced else 200)
-        if purpose == "password_reset":
-            await signin(client, new_user.email, PASSWORD if replaced else NEW_PASSWORD)
+        assert response.status_code == 400
+        await signin(client, new_user.email, PASSWORD)

@@ -176,31 +176,20 @@ class TestAuthEmailFlows:
         assert error.value.status_code == 400
         mocks.user_repository.update_user_by_id.assert_not_awaited()
 
-    @pytest.mark.parametrize("created_before", [True, False])
-    async def test_legacy_confirmation_link_works_only_for_an_older_account(
-        self, mocks: CollaboratorMocks[AuthHandler], user: User, created_before: bool
+    async def test_handle_email_confirmation_rejects_an_email_subject(
+        self, mocks: CollaboratorMocks[AuthHandler], user: User
     ) -> None:
-        unverified = _unverified(user)
-        legacy = mocks.handler._create_token(
-            {"sub": unverified.email, "type": "email_confirmation"},
+        token = mocks.handler._create_token(
+            {"sub": user.email, "type": "email_confirmation"},
             AuthHandler.email_confirmation_token_expire,
         )
-        mocks.user_repository.get_user_created_before.return_value = (
-            unverified if created_before else None
-        )
 
-        if created_before:
-            await mocks.handler.handle_email_confirmation(legacy)
-            mocks.user_repository.update_user_by_id.assert_awaited_once_with(
-                user.id, {"email_verified": True}
-            )
-        else:
-            with pytest.raises(AuthError, match="Invalid token"):
-                await mocks.handler.handle_email_confirmation(legacy)
-            mocks.user_repository.update_user_by_id.assert_not_awaited()
-        mocks.user_repository.get_user_created_before.assert_awaited_once_with(
-            unverified.email, ANY
-        )
+        with pytest.raises(AuthError, match="Invalid token") as error:
+            await mocks.handler.handle_email_confirmation(token)
+
+        assert error.value.status_code == 400
+        mocks.user_repository.get_user.assert_not_awaited()
+        mocks.user_repository.update_user_by_id.assert_not_awaited()
 
     async def test_handle_reset_password_stores_new_password_hash(
         self,
@@ -270,34 +259,20 @@ class TestAuthEmailFlows:
         assert error.value.status_code == 400
         mocks.user_repository.update_password.assert_not_awaited()
 
-    @pytest.mark.parametrize("created_before", [True, False])
-    async def test_legacy_reset_link_works_only_for_an_older_account(
-        self,
-        mocks: CollaboratorMocks[AuthHandler],
-        monkeypatch: pytest.MonkeyPatch,
-        user: User,
-        created_before: bool,
+    async def test_handle_reset_password_rejects_an_email_subject(
+        self, mocks: CollaboratorMocks[AuthHandler], user: User
     ) -> None:
-        monkeypatch.setattr(
-            mocks.handler, "_get_password_hash", Mock(return_value="argon_hash")
-        )
-        legacy = mocks.handler._create_token(
-            {"sub": user.email, "type": "password_reset", "jti": "legacy"},
+        token = mocks.handler._create_token(
+            {"sub": user.email, "type": "password_reset", "jti": "email"},
             AuthHandler.password_reset_token_expire,
         )
-        mocks.user_repository.get_user_created_before.return_value = (
-            user if created_before else None
-        )
 
-        if created_before:
-            await mocks.handler.handle_reset_password(legacy, "new_pass")
-            mocks.user_repository.update_password.assert_awaited_once_with(
-                user.id, "argon_hash", reset_token=(legacy, ANY)
-            )
-        else:
-            with pytest.raises(AuthError, match="Invalid token"):
-                await mocks.handler.handle_reset_password(legacy, "new_pass")
-            mocks.user_repository.update_password.assert_not_awaited()
+        with pytest.raises(AuthError, match="Invalid token") as error:
+            await mocks.handler.handle_reset_password(token, "new_pass")
+
+        assert error.value.status_code == 400
+        mocks.user_repository.get_user.assert_not_awaited()
+        mocks.user_repository.update_password.assert_not_awaited()
 
     def test_password_reset_tokens_are_unique_even_within_same_second(
         self, mocks: CollaboratorMocks[AuthHandler], user: User

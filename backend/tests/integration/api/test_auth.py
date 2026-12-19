@@ -1,5 +1,4 @@
 import asyncio
-from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 
 import pytest
@@ -12,7 +11,7 @@ from luml.schemas.user import CreateUser, CreateUserIn, User
 from luml.service import AppService
 from luml.settings import config
 from pydantic import EmailStr
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 
@@ -61,29 +60,16 @@ async def test_concurrent_signup_with_same_email_returns_uniform_response(
             assert await session.scalar(select(func.count()).select_from(model)) == 1
 
 
-@pytest.mark.parametrize("replaced", [False, True], ids=["same", "replaced"])
-async def test_predeployment_confirmation_link_activates_only_its_account(
-    engine: AsyncEngine,
-    new_user: CreateUser,
-    monkeypatch: pytest.MonkeyPatch,
-    replaced: bool,
+async def test_email_subject_confirmation_link_does_not_activate_the_account(
+    engine: AsyncEngine, new_user: CreateUser, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repository = UserRepository(engine)
     user = await repository.create_user(new_user)
-    async with AsyncSession(engine) as session, session.begin():
-        await session.execute(
-            update(UserOrm)
-            .where(UserOrm.id == user.id)
-            .values(created_at=datetime.now(UTC) - timedelta(hours=1))
-        )
     monkeypatch.setattr(AuthHandler, "_AuthHandler__user_repository", repository)
-    old_token = AuthHandler(secret_key=config.AUTH_SECRET_KEY)._create_token(
+    token = AuthHandler(secret_key=config.AUTH_SECRET_KEY)._create_token(
         {"sub": user.email, "type": "email_confirmation"},
-        expires_delta=AuthHandler.email_confirmation_token_expire - 120,
+        expires_delta=AuthHandler.email_confirmation_token_expire,
     )
-    if replaced:
-        await repository.delete_user(user.id)
-        user = await repository.create_user(new_user)
 
     async with AsyncClient(
         transport=ASGITransport(app=AppService()),
@@ -91,10 +77,10 @@ async def test_predeployment_confirmation_link_activates_only_its_account(
         headers={"Origin": "https://testserver"},
     ) as client:
         response = await client.get(
-            "/v1/auth/confirm-email", params={"confirmation_token": old_token}
+            "/v1/auth/confirm-email", params={"confirmation_token": token}
         )
 
-    assert response.status_code == (400 if replaced else 307)
+    assert response.status_code == 400
     stored = await repository.get_user_by_id(user.id)
     assert stored is not None
-    assert stored.email_verified is not replaced
+    assert not stored.email_verified

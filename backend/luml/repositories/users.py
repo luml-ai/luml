@@ -1,4 +1,3 @@
-from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -120,18 +119,6 @@ class UserRepository(RepositoryBase, CrudMixin):
         async with self._get_session() as session:
             db_user = await self.get_model(session, UserOrm, user_id)
             return db_user.to_current_user() if db_user else None
-
-    async def get_user_created_before(
-        self, email: EmailStr, moment: datetime
-    ) -> User | None:
-        async with self._get_session() as session:
-            db_user = await self.get_model_where(
-                session,
-                UserOrm,
-                UserOrm.email == email,
-                UserOrm.created_at <= moment,
-            )
-            return db_user.to_user() if db_user else None
 
     async def get_public_user_by_id(self, user_id: UUID) -> UserOut | None:
         async with self._get_session() as session:
