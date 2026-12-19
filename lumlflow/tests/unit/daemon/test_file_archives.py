@@ -1,6 +1,7 @@
 import asyncio
 import io
 import json
+import re
 import tarfile
 from pathlib import Path
 from unittest.mock import ANY, Mock
@@ -140,10 +141,15 @@ async def test_inspect_sdk_model(
 
     assert result["kind"] == "model"
     assert result["manifest"]["name"] == "Weather"
-    assert {"variant_artifacts/__pyfunc__.py", "reference_profile.json"} <= {
-        entry["name"] for entry in result["files"]
-    }
-    assert set(reads) == {"manifest.json", "meta.json", "env.json"}
+    names = {entry["name"] for entry in result["files"]}
+    assert "variant_artifacts/__pyfunc__.py" in names
+    assert any(
+        name.startswith("meta_artifacts/") and name.endswith("/reference_profile.json")
+        for name in names
+    )
+    sidecars = {name for name in reads if re.fullmatch(r"meta-[^/]+\.json", name)}
+    assert len(sidecars) == 1
+    assert set(reads) - sidecars == {"manifest.json", "meta.json", "env.json"}
 
 
 async def test_unreadable_package_is_unknown(api: Api, tmp_path: Path) -> None:

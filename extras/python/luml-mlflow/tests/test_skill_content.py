@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from luml.utils.packaging import read_reference_profile
 from luml_mlflow.config import Settings
 
 SKILL_DIR = Path(__file__).resolve().parents[1] / "luml_mlflow/skills/luml-mlflow"
@@ -66,7 +67,8 @@ def test_monitoring_steps_give_a_ready_profile(
     path = temp_store / namespace["logged"].path
     with tarfile.open(path) as archive:
         manifest = json.load(archive.extractfile("manifest.json"))
-        profile = json.load(archive.extractfile("reference_profile.json"))
+    profile = read_reference_profile(str(path))
+    assert profile is not None
     summaries = profile["feature_summaries"]
     profiled = set(summaries.get("numerical_features", {})) | set(
         summaries.get("categorical_features", {})

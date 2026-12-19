@@ -23,6 +23,10 @@ from .file_handler import ArtifactAccessExpired, FileHandler
 
 logger = logging.getLogger(__name__)
 
+REFERENCE_PROFILE_TAG = "luml.ai::reference_profile:v1"
+REFERENCE_PROFILE_FILENAME = "reference_profile.json"
+_META_FILE_PATTERN = re.compile(r"^meta(-[^/]+)?\.json$")
+
 # What the conda worker imports on top of the model's own dependencies.
 WORKER_PACKAGES = (
     "uvicorn",
@@ -219,11 +223,7 @@ class ModelHandler:
         return {}
 
     def _get_reference_profile(self) -> dict[str, Any]:
-        profile_path = Path(self.extracted_path) / "reference_profile.json"
-        if profile_path.exists():
-            with open(profile_path) as f:
-                return json.load(f)
-        return {}
+        return read_reference_profile(Path(self.extracted_path))
 
     def _get_env(self) -> dict[str, Any] | None:
         env_path = Path(self.extracted_path) / "env.json"
@@ -401,3 +401,53 @@ class ModelHandler:
                 f"Traceback: {traceback.format_exc()}"
             )
             raise RuntimeError(f"Failed to create conda environment: {e}") from e
+
+
+def read_reference_profile(artifact_dir: Path) -> dict[str, Any]:
+    """Return the profile of an extracted fnnx artifact, or ``{}`` without one.
+
+    The profile is the ``meta_artifacts/<entry-id>/reference_profile.json`` file of the
+    metadata entry tagged ``REFERENCE_PROFILE_TAG``. Metadata files are read in fnnx
+    order (``meta.json``, then sidecars by name) and the last such entry wins.
+    """
+    entry_id: str | None = None
+    for meta_file in _ordered_meta_files(artifact_dir):
+        try:
+            entries = json.loads(meta_file.read_text())
+        except OSError, ValueError:
+            logger.warning(f"Ignoring unreadable metadata file {meta_file.name}")
+            continue
+        for entry in entries if isinstance(entries, list) else []:
+            if _is_reference_profile_entry(entry):
+                entry_id = entry["id"]
+    if entry_id is None:
+        return {}
+    profile_path = artifact_dir / "meta_artifacts" / entry_id / REFERENCE_PROFILE_FILENAME
+    if not profile_path.is_file():
+        return {}
+    profile = json.loads(profile_path.read_text())
+    return profile if isinstance(profile, dict) else {}
+
+
+def _ordered_meta_files(artifact_dir: Path) -> list[Path]:
+    sidecars = sorted(
+        path
+        for path in artifact_dir.iterdir()
+        if path.name != "meta.json" and _META_FILE_PATTERN.match(path.name)
+    )
+    root_meta = artifact_dir / "meta.json"
+    return ([root_meta] if root_meta.is_file() else []) + sidecars
+
+
+def _is_reference_profile_entry(entry: Any) -> bool:  # noqa: ANN401
+    if not isinstance(entry, dict):
+        return False
+    tags = entry.get("producer_tags")
+    entry_id = entry.get("id")
+    return (
+        isinstance(tags, list)
+        and REFERENCE_PROFILE_TAG in tags
+        and isinstance(entry_id, str)
+        and entry_id not in {"", ".", ".."}
+        and "/" not in entry_id
+    )

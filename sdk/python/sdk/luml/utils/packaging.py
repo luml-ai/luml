@@ -5,6 +5,7 @@ import re
 import stat
 import tarfile
 import tempfile
+import uuid
 from collections.abc import Callable, Iterable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
@@ -45,7 +46,9 @@ if TYPE_CHECKING:
     from luml.utils.reference_profile import TaskType
 
 TABULAR_MONITORING_TAG = FNNX_PRODUCER_NAME + "::tabular_monitoring:v1"
+REFERENCE_PROFILE_TAG = FNNX_PRODUCER_NAME + "::reference_profile:v1"
 REFERENCE_PROFILE_FILENAME = "reference_profile.json"
+META_FILE_PATTERN = re.compile(r"^meta(-[^/]+)?\.json$")
 
 
 @dataclass(frozen=True)
@@ -313,11 +316,8 @@ def add_reference_profile(
     """Compute the monitoring reference profile and embed it in a saved artifact.
 
     Runs the canonical, dependency-light profile computation over ``reference_data``
-    (the training features) and writes the plain-JSON result into the artifact as
-    ``reference_profile.json``. Call it *after* ``builder.save(path)``: the profile has
-    to sit at the root of the archive, next to ``manifest.json``, because that is where
-    the model server reads it from — the builder's file API would nest it under
-    ``variant_artifacts/extra_files/``, where the profile is never found. Producer tags
+    (the training features) and stores the plain-JSON result as a metadata entry (see
+    ``embed_reference_profile``). Call it *after* ``builder.save(path)``. Producer tags
     supplied through ``additional_producer_tags`` are stamped in the same rewrite.
 
     The pandas-dependent canonical module is imported lazily so importing this module
@@ -348,14 +348,15 @@ def embed_reference_profile(
     *,
     additional_producer_tags: list[str] | None = None,
 ) -> None:
-    """Write ``reference_profile.json`` into the root of an fnnx tar artifact.
+    """Store the profile in an fnnx tar artifact as a metadata entry.
 
-    Every existing member (manifest, estimator, variant artifacts, …) is copied through
-    unchanged and any previous profile member is replaced, so the call is idempotent.
-    Requested producer tags are added to the bundled manifest in the same atomic
-    rewrite.
+    The entry is tagged ``REFERENCE_PROFILE_TAG`` and written to its own
+    ``meta-<hex>.json`` sidecar; the profile is its auxiliary file
+    ``meta_artifacts/<entry-id>/reference_profile.json``. Earlier profile entries and
+    their files are dropped, so the call is idempotent. Requested producer tags are
+    added to the bundled manifest in the same atomic rewrite.
     """
-    payload = json.dumps(profile).encode("utf-8")
+    from luml import __version__ as luml_sdk_version
 
     with open(artifact_path, "rb") as handle:
         source = io.BytesIO(handle.read())
@@ -365,9 +366,11 @@ def embed_reference_profile(
         tarfile.open(fileobj=source, mode="r:*") as src,
         tarfile.open(fileobj=output, mode="w") as dst,
     ):
+        members = src.getmembers()
+        stale_ids = _stale_profile_entry_ids(src, members)
         manifest_found = False
-        for member in src.getmembers():
-            if member.name == REFERENCE_PROFILE_FILENAME:
+        for member in members:
+            if _is_entry_file(member.name, stale_ids):
                 continue
             content = src.extractfile(member) if member.isreg() else None
             if member.name == "manifest.json":
@@ -375,28 +378,149 @@ def embed_reference_profile(
                 if additional_producer_tags:
                     if content is None:
                         raise ValueError("Artifact manifest cannot be read")
-                    manifest = json.loads(content.read())
-                    producer_tags = manifest.get("producer_tags")
-                    if not isinstance(producer_tags, list) or not all(
-                        isinstance(tag, str) for tag in producer_tags
-                    ):
-                        raise ValueError("Artifact manifest has invalid producer_tags")
-                    manifest["producer_tags"] = list(
-                        dict.fromkeys(producer_tags + additional_producer_tags)
+                    stamped = _stamp_producer_tags(
+                        content.read(), additional_producer_tags
                     )
-                    manifest_payload = json.dumps(manifest).encode("utf-8")
-                    member.size = len(manifest_payload)
-                    content = io.BytesIO(manifest_payload)
+                    member.size = len(stamped)
+                    content = io.BytesIO(stamped)
+            elif content is not None and META_FILE_PATTERN.match(member.name):
+                raw = content.read()
+                entries = _parse_meta_entries(raw) or []
+                kept = [entry for entry in entries if not _is_profile_entry(entry)]
+                if len(kept) == len(entries):
+                    content = io.BytesIO(raw)
+                elif not kept and member.name != "meta.json":
+                    continue
+                else:
+                    rewritten = json.dumps(kept).encode("utf-8")
+                    member.size = len(rewritten)
+                    content = io.BytesIO(rewritten)
             dst.addfile(member, content)
 
         if additional_producer_tags and not manifest_found:
             raise ValueError("Artifact manifest is missing")
 
-        info = tarfile.TarInfo(name=REFERENCE_PROFILE_FILENAME)
-        info.size = len(payload)
-        info.mode = 0o644
-        dst.addfile(info, io.BytesIO(payload))
+        entry_id = (
+            REFERENCE_PROFILE_TAG.replace(":", "~c~").replace("/", "~s~")
+            + "~~et~~"
+            + uuid.uuid4().hex
+        )
+        entry = {
+            "id": entry_id,
+            "producer": FNNX_PRODUCER_NAME,
+            "producer_version": luml_sdk_version,
+            "producer_tags": [REFERENCE_PROFILE_TAG],
+            "payload": {},
+        }
+        _add_tar_file(
+            dst, f"meta-{uuid.uuid4().hex}.json", json.dumps([entry]).encode("utf-8")
+        )
+        _add_tar_file(
+            dst,
+            reference_profile_member(entry_id),
+            json.dumps(profile).encode("utf-8"),
+        )
 
+    _replace_atomically(artifact_path, output.getvalue())
+
+
+def reference_profile_member(entry_id: str) -> str:
+    return f"meta_artifacts/{entry_id}/{REFERENCE_PROFILE_FILENAME}"
+
+
+def read_reference_profile(artifact_path: str) -> dict[str, Any] | None:
+    """Return the profile an fnnx tar artifact carries, or ``None`` without one.
+
+    Metadata files are read in fnnx order (``meta.json``, then sidecars by name) and
+    the last entry tagged ``REFERENCE_PROFILE_TAG`` wins.
+    """
+    with tarfile.open(artifact_path, "r:*") as tar:
+        files = {member.name: member for member in tar.getmembers() if member.isreg()}
+        entry_id: str | None = None
+        for name in ordered_meta_files(files):
+            handle = tar.extractfile(files[name])
+            entries = _parse_meta_entries(handle.read()) if handle else None
+            for entry in entries or []:
+                if _is_profile_entry(entry) and _is_path_safe_id(entry.get("id")):
+                    entry_id = entry["id"]
+        if entry_id is None:
+            return None
+        member = files.get(reference_profile_member(entry_id))
+        handle = tar.extractfile(member) if member is not None else None
+        if handle is None:
+            return None
+        profile = json.loads(handle.read())
+        return profile if isinstance(profile, dict) else None
+
+
+def ordered_meta_files(names: Iterable[str]) -> list[str]:
+    sidecars = sorted(
+        name for name in names if name != "meta.json" and META_FILE_PATTERN.match(name)
+    )
+    return (["meta.json"] if "meta.json" in names else []) + sidecars
+
+
+def _parse_meta_entries(raw: bytes) -> list[Any] | None:
+    try:
+        entries = json.loads(raw)
+    except ValueError:
+        return None
+    return entries if isinstance(entries, list) else None
+
+
+def _is_profile_entry(entry: Any) -> bool:  # noqa: ANN401
+    if not isinstance(entry, dict):
+        return False
+    tags = entry.get("producer_tags")
+    return isinstance(tags, list) and REFERENCE_PROFILE_TAG in tags
+
+
+def _is_path_safe_id(entry_id: Any) -> bool:  # noqa: ANN401
+    return (
+        isinstance(entry_id, str)
+        and entry_id not in {"", ".", ".."}
+        and "/" not in entry_id
+    )
+
+
+def _stale_profile_entry_ids(
+    tar: tarfile.TarFile, members: list[tarfile.TarInfo]
+) -> set[str]:
+    stale: set[str] = set()
+    for member in members:
+        if not (member.isreg() and META_FILE_PATTERN.match(member.name)):
+            continue
+        handle = tar.extractfile(member)
+        for entry in (_parse_meta_entries(handle.read()) if handle else None) or []:
+            if _is_profile_entry(entry) and _is_path_safe_id(entry.get("id")):
+                stale.add(entry["id"])
+    return stale
+
+
+def _is_entry_file(name: str, entry_ids: set[str]) -> bool:
+    parts = name.split("/")
+    return len(parts) > 2 and parts[0] == "meta_artifacts" and parts[1] in entry_ids
+
+
+def _stamp_producer_tags(raw_manifest: bytes, tags: list[str]) -> bytes:
+    manifest = json.loads(raw_manifest)
+    producer_tags = manifest.get("producer_tags")
+    if not isinstance(producer_tags, list) or not all(
+        isinstance(tag, str) for tag in producer_tags
+    ):
+        raise ValueError("Artifact manifest has invalid producer_tags")
+    manifest["producer_tags"] = list(dict.fromkeys(producer_tags + tags))
+    return json.dumps(manifest).encode("utf-8")
+
+
+def _add_tar_file(tar: tarfile.TarFile, name: str, payload: bytes) -> None:
+    info = tarfile.TarInfo(name=name)
+    info.size = len(payload)
+    info.mode = 0o644
+    tar.addfile(info, io.BytesIO(payload))
+
+
+def _replace_atomically(artifact_path: str, data: bytes) -> None:
     artifact_mode = stat.S_IMODE(os.stat(artifact_path).st_mode)
     artifact_dir = os.path.dirname(os.path.abspath(artifact_path))
     temporary_path: str | None = None
@@ -408,7 +532,7 @@ def embed_reference_profile(
             delete=False,
         ) as handle:
             temporary_path = handle.name
-            handle.write(output.getvalue())
+            handle.write(data)
         os.chmod(temporary_path, artifact_mode)
         os.replace(temporary_path, artifact_path)
         temporary_path = None
