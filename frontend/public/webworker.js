@@ -55,8 +55,14 @@ async function invokeRoute(route, data) {
     try {
         const response = await worker.invoke(route, data);
         // store deletion returns none on success
-        const res = response == null ? null : response.toJs();
-        return JSON.parse(JSON.stringify(res));
+        if (response == null) return null;
+        const { model, ...metadata } = response.toJs({ dict_converter: Object.fromEntries });
+        response.destroy?.();
+        const result = JSON.parse(JSON.stringify(metadata, (_, value) =>
+            typeof value === "bigint" ? value.toString() : value
+        ));
+        if (model) result.model = model;
+        return result;
     } catch (error) {
         if (error.type !== "CancelledError") throw error;
         return {
@@ -67,6 +73,11 @@ async function invokeRoute(route, data) {
     }
 }
 
+function postResult({ message, id }, payload) {
+    const response = { message, id, payload };
+    if (payload?.model) self.postMessage(response, [payload.model.buffer]);
+    else self.postMessage(response);
+}
 
 // LEGACY ROUTES HANDLED DIRECTLY IN THE WORKER
 
@@ -93,7 +104,7 @@ self.onmessage = async (event) => {
                 break;
             case "tabular_train":
                 const tabularResult = await invokeRoute("/tabular/train", m.payload);
-                self.postMessage({ message: m.message, id: m.id, payload: tabularResult });
+                postResult(m, tabularResult);
                 break;
             case "tabular_predict":
                 const tabularPredictResult = await tabularPredict(m.payload.model_id, m.payload.data);
@@ -105,7 +116,7 @@ self.onmessage = async (event) => {
                 break;
             case "invokeRoute":
                 const result = await invokeRoute(m.payload.route, m.payload.data);
-                self.postMessage({ message: m.message, id: m.id, payload: result });
+                postResult(m, result);
                 break;
             case "interrupt":
                 for (const task of self.pyodide.pyimport("asyncio").all_tasks()) task.cancel();

@@ -52,6 +52,7 @@ test.describe('Tabular Regression', () => {
           data: {
             task: 'tabular_regression',
             target: 'charges',
+            columns: ['age', 'sex', 'bmi', 'children', 'smoker', 'region', 'charges'],
             data: expect.any(Object),
             preset: 'balanced',
             groups: [],
@@ -90,6 +91,7 @@ test.describe('Tabular Regression', () => {
         data: {
           task: 'tabular_regression',
           target: 'charges',
+          columns: ['age', 'sex', 'bmi', 'children', 'smoker', 'region', 'charges'],
           data: expect.any(Object),
           preset: 'fast',
           groups: [],
@@ -147,6 +149,7 @@ test.describe('Tabular Regression', () => {
         data: {
           task: 'tabular_regression',
           target: 'charges',
+          columns: ['age', 'bmi', 'charges', 'sex'],
           preset: 'best',
           time_limit: 45,
           groups: ['age', 'sex'],

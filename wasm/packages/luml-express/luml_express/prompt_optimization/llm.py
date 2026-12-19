@@ -209,7 +209,7 @@ class _HTTPProvider(LLM):
                         ) from error
                     raise
             if budget:
-                budget.spend()
+                budget.spend(payload.get("n", 1))
             delay: float = 2**attempt
             if retry_after:
                 try:

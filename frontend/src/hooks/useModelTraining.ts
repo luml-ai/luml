@@ -67,7 +67,7 @@ export const useModelTraining = (service: 'tabular' | 'prompt_optimization') => 
       trainingData.value = result
       trainingModelId.value = result.model_id
       modelsIdList.value.push(result.model_id)
-      saveModel(result.model)
+      modelBlob.value = new Blob([result.model])
       isTrainingSuccess.value = true
       currentTask.value = data.task
     } catch (error) {
@@ -94,11 +94,6 @@ export const useModelTraining = (service: 'tabular' | 'prompt_optimization') => 
     } finally {
       isLoading.value = false
     }
-  }
-
-  function saveModel(model: object) {
-    const modelBytes = new Uint8Array(Object.values(model))
-    modelBlob.value = new Blob([modelBytes])
   }
 
   function downloadModel() {

@@ -8,7 +8,7 @@ import {
 
 export const MOCK_MODEL_ID = 'mock-model-id'
 
-export const MOCK_MODEL_BYTES: Record<number, number> = { 0: 1, 1: 2, 2: 3, 3: 4 }
+export const MOCK_MODEL_BYTES = new Uint8Array([1, 2, 3, 4])
 
 export function makeClassificationMetrics(
   overrides: Partial<ClassificationMetrics> = {},

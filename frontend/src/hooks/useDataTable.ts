@@ -232,5 +232,6 @@ export const useDataTable = (validator: ValidatorFunction) => {
     downloadCSV,
     setFilters,
     getDataForTraining,
+    getTrainingTable: () => dataTable.getTrainingTable(group.value),
   }
 }

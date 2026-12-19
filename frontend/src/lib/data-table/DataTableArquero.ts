@@ -1,7 +1,7 @@
 import { ColumnTable, escape } from 'arquero'
 import { FilterType, type FilterItem, type IDataTable } from './interfaces'
 import { Observable } from '@/utils/observable/Observable'
-import { parseCSV, withExactGroupValues } from './csv'
+import { parseCSV } from './csv'
 
 export type SelectTableEvent = { name: string; size: number } | null
 
@@ -17,7 +17,7 @@ export class DataTableArquero extends Observable<Events> implements IDataTable {
   private getCurrentData(groups: string[] = []) {
     if (!this.dataTable) throw new Error('You need createTable before')
 
-    let data = withExactGroupValues(this.dataTable, groups)
+    let data = this.dataTable
     if (this.filters.length)
       data = data.filter(
         escape((row: Record<string, unknown>) => this.filteredRow(row, this.filters)),
@@ -120,20 +120,16 @@ export class DataTableArquero extends Observable<Events> implements IDataTable {
   }
 
   getDataForTraining(groups: string[] = []) {
-    const rows = this.getCurrentData(groups).objects()
-    const data = rows.reduce((acc: Record<string, (string | number)[]>, object) => {
-      for (const key in object) {
-        const value = object[key as keyof typeof object]
-        if (acc[key]) {
-          acc[key].push(value)
-        } else {
-          acc[key] = [value]
-        }
-      }
+    return this.getTrainingTable(groups).data
+  }
 
-      return acc
-    }, {})
-    return data
+  getTrainingTable(groups: string[] = []) {
+    const table = this.getCurrentData(groups)
+    const columns = table.columnNames()
+    const data = Object.fromEntries(
+      columns.map((name) => [name, table.array(name) as (string | number)[]]),
+    )
+    return { columns, data }
   }
 
   resetData() {

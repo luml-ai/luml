@@ -23,13 +23,18 @@ import { Tasks, WEBWORKER_ROUTES_ENUM } from '@/lib/data-processing/interfaces'
 import { DataTableArquero } from '@/lib/data-table/DataTableArquero'
 
 beforeEach(() => {
-  train.mockResolvedValue({ status: 'success', model_id: 'trained', model: { 0: 1 } })
+  train.mockResolvedValue({ status: 'success', model_id: 'trained', model: new Uint8Array([1]) })
   deallocate.mockResolvedValue([])
 })
 
-it('preserves CSV days and midnight timestamps for tabular training and prediction', async () => {
+it('preserves CSV days, timestamp precision and offsets for training and prediction', async () => {
   const table = new DataTableArquero()
-  const csv = 'day,time,y\n2020-01-01,2020-01-01T00:00:00.000Z,1'
+  const csv = [
+    'day,time,y',
+    '2020-01-01,2020-01-01T00:00:00.000Z,1',
+    '2023-01-02,2023-01-02T03:04:00Z,2',
+    '2023-01-02,2023-01-02T03:04:00+05:30,3',
+  ].join('\n')
   await table.createFormCSV({ name: 'dates.csv', size: csv.length, text: async () => csv } as File)
   let hook!: ReturnType<typeof useModelTraining>
   const wrapper = mount(
@@ -45,9 +50,9 @@ it('preserves CSV days and midnight timestamps for tabular training and predicti
   await hook.startPredict({ data, model_id: 'trained' })
   for (const call of [train, predict]) {
     expect(call.mock.lastCall?.[0].data).toEqual({
-      day: ['2020-01-01'],
-      time: ['2020-01-01T00:00:00.000Z'],
-      y: [1],
+      day: ['2020-01-01', '2023-01-02', '2023-01-02'],
+      time: ['2020-01-01T00:00:00.000Z', '2023-01-02T03:04:00Z', '2023-01-02T03:04:00+05:30'],
+      y: [1, 2, 3],
     })
   }
   wrapper.unmount()

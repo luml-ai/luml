@@ -121,6 +121,33 @@ def test_invalid_tabular_task_is_rejected() -> None:
         tabular_train("forecasting", {}, "target")
 
 
+def test_worker_preserves_integer_headers_and_oversized_categories() -> None:
+    codes = [2**53 + i % 4 for i in range(120)]
+    data = {
+        "2023": [i % 3 for i in range(120)],
+        "2024": [str(code) for code in codes],
+        "amount": list(range(120)),
+        "y": [str(code) for code in codes],
+    }
+    result = tabular_train(
+        TABULAR_CLASSIFICATION,
+        data,
+        "y",
+        columns=["amount", "2024", "2023", "y"],
+        preset="fast",
+    )
+    try:
+        rows = result["predicted_data"]
+        assert list(rows)[:3] == ["amount", "2024", "2023"]
+        assert rows["2024"] == codes[:100]
+        assert rows["y"] == codes[:100]
+        features = {name: data[name] for name in ("amount", "2024", "2023")}
+        predictions = tabular_predict(result["model_id"], features)
+        assert predictions["predictions"] == data["y"]
+    finally:
+        deallocate(result["model_id"])
+
+
 @pytest.mark.parametrize(
     ("task", "preset", "time_limit"),
     [(TABULAR_CLASSIFICATION, "fast", None), (TABULAR_REGRESSION, "best", 0.1)],

@@ -1,4 +1,5 @@
 import inspect
+import re
 import sys
 import traceback
 from collections.abc import Awaitable, Callable
@@ -23,10 +24,33 @@ else:
 type Response = dict[str, Any]
 
 
+def _tabular_frame(
+    data: dict[str, list[Any]], columns: list[str] | None = None
+) -> pd.DataFrame:
+    frame = pd.DataFrame(data, columns=columns)
+    for name, values in frame.select_dtypes(include=object).items():
+        # The CSV parser sends only integers outside JS's safe range as strings
+        # in numeric columns. Keep mixed text columns and their leading zeros.
+        if all(
+            not isinstance(value, str)
+            or (re.fullmatch(r"[+-]?[0-9]+", value) and abs(int(value)) >= 2**53)
+            for value in values
+        ):
+            frame[name] = pd.Series(
+                [int(value) if isinstance(value, str) else value for value in values],
+                dtype=object,
+            )
+    return frame
+
+
 def tabular_train(
-    task: str, data: dict[str, list[Any]], target: str, **options: Any
+    task: str,
+    data: dict[str, list[Any]],
+    target: str,
+    columns: list[str] | None = None,
+    **options: Any,
 ) -> Response:
-    model = TabularModel.fit(pd.DataFrame(data), target, task, **options)
+    model = TabularModel.fit(_tabular_frame(data, columns), target, task, **options)
     artifact = model.save()
     _, _, training = model.predictor._require_fitted()
     holdout = model.predictor._eval_indices
@@ -52,7 +76,7 @@ def tabular_predict(model_id: str, data: dict[str, list[Any]]) -> Response:
     model = Store.get(model_id)
     if not isinstance(model, TabularModel):
         raise ValueError(f"Model {model_id} is not a tabular model")
-    return success(predictions=model.predict(pd.DataFrame(data)).tolist())
+    return success(predictions=model.predict(_tabular_frame(data)).tolist())
 
 
 def forecasting_train(

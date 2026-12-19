@@ -367,10 +367,9 @@ class PromptFusionServiceClass extends Observable<Events> {
     }
   }
 
-  private saveModel(model: object) {
+  private saveModel(model: Uint8Array<ArrayBuffer>) {
     if (!model) throw new Error('Model not found')
-    const modelBytes = new Uint8Array(Object.values(model))
-    this.modelBlob = new Blob([modelBytes])
+    this.modelBlob = new Blob([model])
   }
 
   private getNodeIconByNodeType(nodeType: NodeTypeEnum): keyof typeof PROMPT_NODES_ICONS {

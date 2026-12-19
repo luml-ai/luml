@@ -187,7 +187,7 @@ const {
   setSelectedColumns,
   downloadCSV,
   setFilters,
-  getDataForTraining,
+  getTrainingTable,
 } = useDataTable(tableValidator)
 const {
   isLoading,
@@ -243,7 +243,7 @@ const canTrain = computed(
 async function startTraining() {
   if (!canTrain.value) return
   await startModelTraining({
-    data: getDataForTraining(),
+    ...getTrainingTable(),
     target: getTarget.value,
     task: props.task,
     groups: getGroup.value,

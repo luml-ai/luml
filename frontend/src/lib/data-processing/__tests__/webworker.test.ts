@@ -76,6 +76,44 @@ it('forwards training options from legacy tabular requests', async () => {
   expect(invoke).toHaveBeenCalledWith('/tabular/train', payload)
 })
 
+it.each(['invokeRoute', 'tabular_train'])(
+  'transfers the artifact bytes for %s',
+  async (message) => {
+    const { self, postMessage, invoke } = startWorker()
+    const model = new Uint8Array([0, 1, 254, 255])
+    invoke.mockResolvedValue({ toJs: () => ({ status: 'success', model }) })
+    let received!: Uint8Array
+    postMessage.mockImplementation((response, transfer) => {
+      received = structuredClone(response, { transfer }).payload.model
+    })
+
+    await self.onmessage({
+      data: { id: 1, message, payload: { route: '/tabular/train', data: {} } },
+    })
+
+    expect(ArrayBuffer.isView(received)).toBe(true)
+    expect([...received]).toEqual([0, 1, 254, 255])
+    expect(model.byteLength).toBe(0)
+  },
+)
+
+it('returns exact decimal strings for unsafe preview integers', async () => {
+  const { self, postMessage, invoke } = startWorker()
+  invoke.mockResolvedValue({
+    toJs: () => ({
+      status: 'success',
+      predicted_data: { code: [9007199254740993n, -9007199254740992n, 42, undefined] },
+    }),
+  })
+  await self.onmessage({
+    data: { id: 1, message: 'invokeRoute', payload: { route: '/tabular/train', data: {} } },
+  })
+  expect(postMessage.mock.calls[0][0].payload).toEqual({
+    status: 'success',
+    predicted_data: { code: ['9007199254740993', '-9007199254740992', 42, null] },
+  })
+})
+
 describe('Pyodide worker initialization failures', () => {
   it.each(['script', 'runtime'])(
     'replies to every caller when the CDN %s fails',

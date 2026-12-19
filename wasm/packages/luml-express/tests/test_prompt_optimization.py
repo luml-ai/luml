@@ -636,6 +636,39 @@ def test_retries_obey_call_budget(monkeypatch: pytest.MonkeyPatch) -> None:
     assert calls == 2
 
 
+def test_batched_proposal_retry_counts_every_completion(
+    requests: list[tuple[str, str, str | None]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    respond = httpx2.AsyncClient.post
+    completions: list[int] = []
+
+    async def post(
+        self: httpx2.AsyncClient, url: str, **kwargs: Any
+    ) -> httpx2.Response:
+        count = kwargs["json"].get("n", 1)
+        completions.append(count)
+        if count == 2 and completions.count(2) == 1:
+            return httpx2.Response(
+                429, headers={"Retry-After": "0"}, request=httpx2.Request("POST", url)
+            )
+        return await respond(self, url, **kwargs)
+
+    monkeypatch.setattr(httpx2.AsyncClient, "post", post)
+    with pytest.raises(ValueError, match="Insufficient call budget"):
+        asyncio.run(
+            PromptOptimizationModel.fit(
+                pd.DataFrame({"text": ["a", "b"], "result": ["ok", "ok"]}),
+                processor_graph(),
+                teacher=OpenAIProvider("key", "teacher"),
+                student=OpenAIProvider("key", "student"),
+                evaluation_mode="Exact match",
+                call_budget=7,
+            )
+        )
+    assert completions.count(2) == 2
+    assert sum(completions) <= 7
+
+
 def test_small_judged_dataset_requires_criteria(
     requests: list[tuple[str, str, str | None]],
 ) -> None:

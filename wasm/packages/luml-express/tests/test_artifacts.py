@@ -225,6 +225,14 @@ def test_worker_matches_python(tmp_path: Path) -> None:
             )
             assert profile["pca_profile"]["pca"]["n_components"] == 1
 
+    typed = TabularModel.fit(
+        pd.read_csv(tmp_path / "typed.csv"),
+        target="y",
+        task="tabular_classification",
+        preset="fast",
+    )
+    assert _contents((tmp_path / "typed.luml").read_bytes()) == _contents(typed.save())
+
     grouped = TabularModel.fit(
         pd.read_csv(tmp_path / "grouped.csv"),
         target="y",

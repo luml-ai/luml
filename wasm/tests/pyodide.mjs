@@ -4,11 +4,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { loadPyodide } from 'pyodide'
-import {
-  parseCSV,
-  tabularDateReplacer,
-  withExactGroupValues,
-} from '../../frontend/src/lib/data-table/csv.ts'
+import { parseCSV, tabularDateReplacer } from '../../frontend/src/lib/data-table/csv.ts'
 
 process.chdir(fileURLToPath(new URL('../../frontend/public/', import.meta.url)))
 const worker = { fetch }
@@ -31,16 +27,16 @@ assert version("luml-sdk") == "0.7.0"
 assert version("fnnx").startswith("0.2.")
 `)
 
-function readUpload(name, csv, groups = []) {
+function readUpload(name, csv) {
   if (process.argv[2]) writeFileSync(join(process.argv[2], name + '.csv'), csv)
-  const table = withExactGroupValues(parseCSV(csv), groups)
+  const table = parseCSV(csv)
   return Object.fromEntries(table.columnNames().map((column) => [column, table.array(column)]))
 }
 
 async function workerRequest(route, data) {
   let response
-  worker.postMessage = (message) => {
-    response = message
+  worker.postMessage = (message, transfer) => {
+    response = structuredClone(message, { transfer })
   }
   const replacer = route.startsWith('/tabular/') ? tabularDateReplacer : undefined
   const payload = JSON.parse(JSON.stringify(data, replacer))
@@ -53,7 +49,8 @@ async function invoke(route, data, name = data.task ?? 'forecasting') {
   const result = await workerRequest(route, data)
   assert.equal(result.status, 'success', result.traceback)
   if (route.endsWith('/train')) {
-    const artifact = Buffer.from(Object.values(result.model))
+    assert.ok(result.model instanceof Uint8Array)
+    const artifact = Buffer.from(result.model)
     assert.ok(artifact.includes('manifest.json'))
     assert.ok(!artifact.includes('pyfnx_utils') && !artifact.includes('pyfnx-utils'))
     if (route === '/tabular/train' || route === '/forecasting/train') {
@@ -133,12 +130,28 @@ const identifiers = Array.from({ length: 80 }, (_, i) => {
   const site = 9007199254740992n + BigInt(i % 4)
   return `${site},${i},${2 * i}`
 })
-const idData = readUpload('identifiers', ['site,x,y', ...identifiers].join('\n'), regression.groups)
+const idData = readUpload('identifiers', ['site,x,y', ...identifiers].join('\n'))
 await invoke(
   '/tabular/train',
   { ...regression, data: idData },
   'identifiers',
 )
+
+const columns = ['amount', '2024', '2023', 'stamp', 'code', 'y']
+const typedRows = Array.from({ length: 160 }, (_, i) => {
+  const stamp = new Date(Date.UTC(2023, 0, i + 1, 3, 4)).toISOString().replace('.000Z', 'Z')
+  const id = 9007199254740992n + BigInt(i % 4)
+  const code = i < 100 ? i % 2 : id
+  return [i % 7 ? i : 'NA', id, i % 3, stamp, code, code].join(',')
+})
+const typed = readUpload('typed', [columns.join(','), ...typedRows].join('\n'))
+const exact = await invoke(
+  '/tabular/train',
+  { task: 'tabular_classification', data: typed, columns, target: 'y', preset: 'fast' },
+  'typed',
+)
+assert.deepEqual(exact.predicted_data['2024'], typed['2024'].slice(0, 100))
+assert.equal(exact.predicted_data.stamp[1], '2023-01-02T03:04:00Z')
 
 const rows = Array.from({ length: 100 }, (_, i) => `${i % 5},${i},${2 * i}`)
 const bestData = readUpload('best', ['site,x,y', ...rows].join('\n'))

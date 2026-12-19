@@ -42,6 +42,12 @@ describe('useDataTable column types', () => {
     expect(await detectColumnTypes(csv)).toEqual({ price: 'number', label: 'string' })
   })
 
+  it('infers numbers and dates after excluding CSV missing markers', async () => {
+    const csv = 'x,day,label\nNA,"<NA>",first\n1.5,2023-01-02,second\nNULL,N/A,third'
+
+    expect(await detectColumnTypes(csv)).toEqual({ x: 'number', day: 'date', label: 'string' })
+  })
+
   it('detects a date column', async () => {
     const csv = 'date,label\n2020-01-01,first\n2020-01-02,second'
 
@@ -128,6 +134,32 @@ describe('useDataTable state isolation', () => {
       site: ['9007199254740993', '9007199254740992', '-9007199254740993', 9007199254740991],
       x: [2, 3, 4, 5],
       y: [4, 6, 8, 10],
+    })
+  })
+
+  it('preserves the effective column order and exact feature and label IDs', async () => {
+    const table = mountTable()
+    const csv = [
+      'amount,2024,2023,site,unused,y',
+      'NA,1,9007199254740992,a,0,9007199254740993',
+      '2,2,9007199254740993,b,0,9007199254740992',
+      '3,3,9007199254740994,c,0,9007199254740994',
+    ].join('\n')
+    await table.onSelectFile({ name: 'data.csv', size: csv.length, text: async () => csv } as File)
+    await vi.waitFor(() => expect(table.getTarget.value).toBe('y'))
+    table.changeGroup('site')
+    table.setSelectedColumns(['amount', '2024', '2023', 'y'])
+    table.setFilters([{ id: 1, column: '2024', filterType: FilterType.LessThan, parameter: '3' }])
+
+    expect(table.getTrainingTable()).toEqual({
+      columns: ['amount', '2024', '2023', 'y', 'site'],
+      data: {
+        amount: [null, 2],
+        '2024': [1, 2],
+        '2023': ['9007199254740992', '9007199254740993'],
+        site: ['a', 'b'],
+        y: ['9007199254740993', '9007199254740992'],
+      },
     })
   })
 
