@@ -72,11 +72,12 @@ def save_onnx(
 
     Tensor names, element types and dimensions come from the graph. External
     tensor files are bundled. No Python source or conversion is required.
-    By default the environment declares CPU inference. Pass ``cuda_runtime``
-    to also declare the GPU package and accelerator tags; it must match the
-    documented default PyPI build for the installed ONNX Runtime version.
+    The environment always declares CPU and CUDA inference dependencies,
+    including CUDA and cuDNN runtime libraries. Pass ``cuda_runtime`` to add
+    CUDA accelerator tags; it must match the documented default PyPI build
+    for the installed ONNX Runtime version.
     ``dependencies`` and ``extra_dependencies`` customize the other packages;
-    ONNX Runtime is always pinned separately for each declared accelerator.
+    ONNX Runtime is always pinned separately for each accelerator.
     """
     if not isinstance(model, str | Path | onnx.ModelProto):
         raise TypeError("model must be an ONNX file path or onnx.ModelProto")
@@ -135,10 +136,9 @@ def save_onnx(
         builder.add_runtime_dependency(
             f"onnxruntime=={runtime_version}", accelerator=["cpu"]
         )
-        if cuda_runtime is not None:
-            builder.add_runtime_dependency(
-                f"onnxruntime-gpu=={runtime_version}", accelerator=["cuda"]
-            )
+        builder.add_runtime_dependency(
+            f"onnxruntime-gpu[cuda,cudnn]=={runtime_version}", accelerator=["cuda"]
+        )
         path = path or f"onnx_model_{get_epoch()}.luml"
         builder.save(path)
     return ModelReference(path)

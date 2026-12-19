@@ -77,7 +77,10 @@ def test_accelerator_dependencies_and_metadata(
     )
     dependencies = _json(ref.path, "env.json")["python3::conda_pip"]["dependencies"]
     by_package = {dep["package"]: dep for dep in dependencies}
-    for package, accelerator in (("onnxruntime", "cpu"), ("onnxruntime-gpu", "cuda")):
+    for package, accelerator in (
+        ("onnxruntime", "cpu"),
+        ("onnxruntime-gpu[cuda,cudnn]", "cuda"),
+    ):
         assert by_package[f"{package}=={ort.__version__}"]["condition"][
             "accelerator"
         ] == [accelerator]
@@ -100,11 +103,25 @@ def test_accelerator_dependencies_and_metadata(
     )
 
 
-def test_cpu_default(onnx_model: ModelProto, tmp_path: Path) -> None:
+def test_default_declares_both_accelerators_without_cuda_tags(
+    onnx_model: ModelProto, tmp_path: Path
+) -> None:
     ref = save_onnx(onnx_model, path=str(tmp_path / "cpu.luml"))
     deps = _json(ref.path, "env.json")["python3::conda_pip"]["dependencies"]
-    assert not any("onnxruntime-gpu" in dep["package"] for dep in deps)
-    assert "luml.ai::accelerator_cpu:v1" in ref.get_manifest()["producer_tags"]
+    runtime_deps = {
+        dep["package"]: dep["condition"]["accelerator"]
+        for dep in deps
+        if dep["package"].startswith("onnxruntime")
+    }
+    assert runtime_deps == {
+        f"onnxruntime=={ort.__version__}": ["cpu"],
+        f"onnxruntime-gpu[cuda,cudnn]=={ort.__version__}": ["cuda"],
+    }
+    assert ref.get_manifest()["producer_tags"] == [
+        "luml.ai::onnx:v1",
+        "luml.ai::kind_tabular:v1",
+        "luml.ai::accelerator_cpu:v1",
+    ]
 
 
 def test_external_weights_are_bundled(onnx_model: ModelProto, tmp_path: Path) -> None:
@@ -207,8 +224,13 @@ def test_tensor_schema_types(tmp_path: Path, element: int, dtype: str) -> None:
 
 
 @pytest.mark.parametrize("mode", ["all", "explicit"])
+@pytest.mark.parametrize("cuda_runtime", [None, "13.0"])
 def test_dependency_overrides(
-    onnx_model: ModelProto, tmp_path: Path, mode: str, monkeypatch: pytest.MonkeyPatch
+    onnx_model: ModelProto,
+    tmp_path: Path,
+    mode: str,
+    cuda_runtime: str | None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
         "luml.integrations.onnx.packaging.find_dependencies",
@@ -219,10 +241,15 @@ def test_dependency_overrides(
         path=str(tmp_path / "dependencies.luml"),
         dependencies="all" if mode == "all" else ["numpy==2.5.4+local"],
         extra_dependencies=["cloudpickle==3.1.2", "ONNXRuntime.GPU==0.0"],
-        cuda_runtime="13.0",
+        cuda_runtime=cuda_runtime,
     )
     deps = _json(ref.path, "env.json")["python3::conda_pip"]["dependencies"]
     assert sum(dep["package"].startswith("onnxruntime==") for dep in deps) == 1
+    assert {
+        dep["package"]: dep["condition"]["accelerator"]
+        for dep in deps
+        if "onnxruntime-gpu" in dep["package"]
+    } == {f"onnxruntime-gpu[cuda,cudnn]=={ort.__version__}": ["cuda"]}
     assert all(not dep["package"].endswith("==0.0") for dep in deps)
     assert any(dep["package"] == "numpy==2.5.4" for dep in deps)
     assert any(dep["package"] == "cloudpickle==3.1.2" for dep in deps)
@@ -245,7 +272,8 @@ def test_cuda12_builds(
     assert "luml.ai::cuda_runtime_12_8:v1" in ref.get_manifest()["producer_tags"]
     deps = _json(ref.path, "env.json")["python3::conda_pip"]["dependencies"]
     assert any(
-        dep["package"] == f"onnxruntime-gpu=={version.split('+')[0]}" for dep in deps
+        dep["package"] == f"onnxruntime-gpu[cuda,cudnn]=={version.split('+')[0]}"
+        for dep in deps
     )
 
 
