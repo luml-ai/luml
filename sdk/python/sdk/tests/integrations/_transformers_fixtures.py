@@ -97,3 +97,63 @@ def tiny_pipeline(tmp_path: Path, local_project: LocalProject) -> Callable[..., 
         return pipeline(task, model=model, tokenizer=tokenizer, device=device)
 
     return make
+
+
+@pytest.fixture
+def tiny_marian_pipeline(tmp_path: Path, local_project: LocalProject) -> Any:  # noqa: ANN401
+    import json
+
+    import torch
+    from transformers import MarianConfig, MarianMTModel, MarianTokenizer, pipeline
+
+    sentencepiece = pytest.importorskip("sentencepiece")
+    pytest.importorskip("sacremoses")
+    torch.set_num_threads(1)
+    corpus = tmp_path / "corpus.txt"
+    corpus.write_text("hello world\ngood morning\nhello good world\n")
+    prefix = str(tmp_path / "tokenizer")
+    sentencepiece.SentencePieceTrainer.train(
+        input=str(corpus),
+        model_prefix=prefix,
+        vocab_size=24,
+        hard_vocab_limit=False,
+        bos_id=-1,
+        eos_id=0,
+        unk_id=1,
+        pad_id=2,
+    )
+    processor = sentencepiece.SentencePieceProcessor(model_file=prefix + ".model")
+    vocab = {processor.id_to_piece(i): i for i in range(processor.get_piece_size())}
+    vocab_path = tmp_path / "vocab.json"
+    vocab_path.write_text(json.dumps(vocab))
+    tokenizer = MarianTokenizer(
+        source_spm=prefix + ".model",
+        target_spm=prefix + ".model",
+        vocab=str(vocab_path),
+        pad_token="<pad>",
+    )
+    torch.manual_seed(42)
+    model = MarianMTModel(
+        MarianConfig(
+            vocab_size=len(vocab),
+            decoder_vocab_size=len(vocab),
+            d_model=8,
+            encoder_layers=1,
+            decoder_layers=1,
+            encoder_attention_heads=2,
+            decoder_attention_heads=2,
+            encoder_ffn_dim=16,
+            decoder_ffn_dim=16,
+            decoder_start_token_id=2,
+            pad_token_id=2,
+            eos_token_id=0,
+        )
+    ).eval()
+    return pipeline(
+        "translation",
+        model=model,
+        tokenizer=tokenizer,
+        device="cpu",
+        max_new_tokens=2,
+        do_sample=False,
+    )

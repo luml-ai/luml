@@ -96,8 +96,15 @@ def load_pipeline(directory: str, settings: dict, device: str) -> Any:  # noqa: 
         task=settings["task"],
         device=device,
     )
+    if hasattr(pipeline, "generation_config"):
+        pipeline.generation_config = copy.deepcopy(model.generation_config)
+        pipeline.prefix = settings.get("prefix", pipeline.prefix)
     for name, value in settings["pipeline_parameters"].items():
         setattr(pipeline, name, copy.deepcopy(value))
+    for stage, name, module, cls_name in settings.get("pipeline_parameter_enums", []):
+        enum_class = getattr(importlib.import_module(module), cls_name)
+        parameters = getattr(pipeline, stage)
+        parameters[name] = enum_class[parameters[name]]
     return pipeline
 
 
@@ -140,7 +147,12 @@ def predict(pipeline: Any, inputs: dict, settings: dict, overrides: dict) -> dic
             setattr(pipeline, name, value)
     try:
         if family == "label":
-            rows = [row[0] if isinstance(row, list) else row for row in outputs]
+            rows = [
+                max(row, key=lambda item: item["score"])
+                if isinstance(row, list)
+                else row
+                for row in outputs
+            ]
             if settings["task"] == "zero-shot-classification":
                 labels, scores = (
                     [row["labels"][0] for row in rows],

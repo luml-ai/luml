@@ -98,6 +98,140 @@ def test_families_offline_fresh_environment(
         assert actual["result"] == expected
 
 
+@pytest.mark.parametrize("task", ["translation", "translation_en_to_fr"])
+def test_task_specific_prefix_preserved(
+    tiny_pipeline: Callable[..., Any], tmp_path: Path, task: str
+) -> None:
+    original = tiny_pipeline("translation")
+    torch.manual_seed(2)
+    original.model = transformers.T5ForConditionalGeneration(
+        original.model.config
+    ).eval()
+    plain = original(["hello"], max_new_tokens=5, do_sample=False)[0][
+        "translation_text"
+    ]
+    original.model.config.task_specific_params = {task: {"prefix": "good good "}}
+    pipe = transformers.pipeline(
+        task,
+        model=original.model,
+        tokenizer=original.tokenizer,
+        device="cpu",
+        max_new_tokens=5,
+        do_sample=False,
+    )
+    assert pipe.prefix == "good good "
+    assert "prefix" not in pipe.model.config.task_specific_params[task]
+    expected = pipe(["hello"])[0]["translation_text"]
+    assert expected != plain
+    ref = save_transformers(pipe, inputs=["hello"], path=str(tmp_path / "prefix.luml"))
+    runtime = Runtime(ref.path)
+    assert runtime.compute({"text": ["hello"]}, {})["generated_text"] == [expected]
+    with tarfile.open(ref.path) as archive:
+        settings = json.load(archive.extractfile("variant_config.json"))[
+            "extra_values"
+        ]["settings"]
+    assert settings["prefix"] == pipe.prefix
+    assert pipe.prefix == "good good "
+
+
+@pytest.mark.parametrize(
+    ("task", "parameters"),
+    [
+        ("text-generation", {"return_full_text": False, "temperature": 1.0}),
+        ("translation", {"return_tensors": False}),
+    ],
+)
+def test_generation_return_type_defaults(
+    tiny_pipeline: Callable[..., Any], tmp_path: Path, task: str, parameters: dict
+) -> None:
+    original = tiny_pipeline(task)
+    pipe = transformers.pipeline(
+        task,
+        model=original.model,
+        tokenizer=original.tokenizer,
+        device="cpu",
+        max_new_tokens=2,
+        do_sample=False,
+        **parameters,
+    )
+    defaults = copy.deepcopy(pipe._postprocess_params)
+    expected = pipe(["hello"])[0]
+    expected = (
+        expected[0]["generated_text"]
+        if task == "text-generation"
+        else expected["translation_text"]
+    )
+    ref = save_transformers(
+        pipe, inputs=["hello"], path=str(tmp_path / "defaults.luml")
+    )
+    assert Runtime(ref.path).compute({"text": ["hello"]}, {})["generated_text"] == [
+        expected
+    ]
+    assert pipe._postprocess_params == defaults
+
+
+@pytest.mark.parametrize(
+    "parameters", [{"return_all_scores": True}, {"top_k": None}, {"top_k": 2}]
+)
+def test_classification_returns_highest_score(
+    tiny_pipeline: Callable[..., Any], tmp_path: Path, parameters: dict
+) -> None:
+    original = tiny_pipeline("text-classification")
+    with torch.no_grad():
+        original.model.classifier.weight.zero_()
+        original.model.classifier.bias.copy_(torch.tensor([0.0, 5.0]))
+    pipe = transformers.pipeline(
+        "text-classification",
+        model=original.model,
+        tokenizer=original.tokenizer,
+        device="cpu",
+        **parameters,
+    )
+    expected = max(pipe(["hello"])[0], key=lambda item: item["score"])
+    assert expected["label"] == "LABEL_1"
+    ref = save_transformers(pipe, inputs=["hello"], path=str(tmp_path / "scores.luml"))
+    actual = Runtime(ref.path).compute({"text": ["hello"]}, {})
+    assert actual["y"].tolist() == [expected["label"]]
+    np.testing.assert_allclose(actual["y_score"], [expected["score"]], rtol=1e-5)
+
+
+def test_marian_tokenizer_dependencies_fresh_environment(
+    tiny_marian_pipeline: Any,  # noqa: ANN401
+    tmp_path: Path,
+) -> None:
+    from importlib.metadata import version
+
+    pipe = tiny_marian_pipeline
+    expected = pipe(["hello world"])[0]["translation_text"]
+    ref = save_transformers(
+        pipe,
+        inputs=["hello world"],
+        path=str(tmp_path / "marian.luml"),
+        extra_code_modules=None,
+    )
+    with tarfile.open(ref.path) as archive:
+        env = json.load(archive.extractfile("env.json"))
+    for package in ("sentencepiece", "sacremoses"):
+        assert f"{package}=={version(package)}" in json.dumps(env)
+    assert _run(ref.path, {"text": ["hello world"]})["generated_text"] == [expected]
+
+
+@pytest.mark.parametrize("value", [object(), float("nan")])
+def test_non_json_inference_defaults_rejected(
+    tiny_pipeline: Callable[..., Any], tmp_path: Path, value: object
+) -> None:
+    pipe = tiny_pipeline("text-classification")
+    path = tmp_path / "invalid-defaults.luml"
+    with pytest.raises(ValueError, match="must be JSON serializable"):
+        save_transformers(
+            pipe,
+            inputs=["hello"],
+            path=str(path),
+            inference_parameters={"value": value},
+        )
+    assert not path.exists()
+
+
 def test_chat_and_request_defaults(
     tiny_pipeline: Callable[..., Any], tmp_path: Path
 ) -> None:

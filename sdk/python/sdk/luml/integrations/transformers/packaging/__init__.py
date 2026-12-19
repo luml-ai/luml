@@ -2,6 +2,7 @@ import copy
 import json
 import tempfile
 from collections.abc import Sequence
+from enum import Enum
 from pathlib import Path
 from typing import Any, Literal, cast
 
@@ -220,6 +221,8 @@ def save_transformers(  # noqa: C901
         "model_class": _class_location(model),
         "pipeline_class": _class_location(pipeline),
         "dtype": dtype,
+        "prefix": getattr(pipeline, "prefix", None),
+        "pipeline_parameter_enums": [],
         "pipeline_parameters": {
             name: copy.deepcopy(getattr(pipeline, name))
             for name in ("_preprocess_params", "_forward_params", "_postprocess_params")
@@ -230,6 +233,13 @@ def save_transformers(  # noqa: C901
             model.config, "hidden_size", getattr(model.config, "d_model", None)
         ),
     }
+    for stage, parameters in settings["pipeline_parameters"].items():
+        for name, value in parameters.items():
+            if isinstance(value, Enum):
+                settings["pipeline_parameter_enums"].append(
+                    [stage, name, *_class_location(value)]
+                )
+                parameters[name] = value.name
     if family == "vector" and not isinstance(settings["dimension"], int):
         raise ValueError(
             "feature extraction requires hidden_size or d_model in model config"
@@ -300,18 +310,18 @@ def save_transformers(  # noqa: C901
                 description="JSON-encoded inference override for this request",
             )
         )
+    default_packages = ["transformers", "tokenizers", "safetensors", "numpy", "torch"]
+    if "sentencepiece" in getattr(tokenizer, "__backends", ()):
+        default_packages.append("sentencepiece")
+    normalizer = getattr(tokenizer, "punc_normalizer", None)
+    if getattr(normalizer, "__module__", "").startswith("sacremoses."):
+        default_packages.append("sacremoses")
     add_dependencies(
         builder,
         dependencies,
         extra_dependencies,
         extra_code_modules,
-        default_packages=[
-            "transformers",
-            "tokenizers",
-            "safetensors",
-            "numpy",
-            "torch",
-        ],
+        default_packages=default_packages,
     )
     builder.set_extra_values({"settings": settings})
     with tempfile.TemporaryDirectory() as temporary:
