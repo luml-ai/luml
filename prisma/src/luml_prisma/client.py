@@ -192,20 +192,26 @@ async def run(
     identity: Identity,
     path: Path,
     poll_interval: float = 30,
+    connected_poll_interval: float = 600,
 ) -> None:
-    if not math.isfinite(poll_interval) or poll_interval <= 0:
+    if not all(
+        math.isfinite(interval) and interval > 0
+        for interval in (poll_interval, connected_poll_interval)
+    ):
         raise ValueError("Poll interval must be positive and finite")
     recover_restore(harness.memory)
     harness.memory.mkdir(mode=0o700, parents=True, exist_ok=True)
     queue = MessageQueue(client, harness, poll_interval)
     wake = asyncio.Event()
     refresh = asyncio.Event()
+    connected = asyncio.Event()
     paired = False
     gateway: asyncio.Task[None] | None = None
     try:
         async with asyncio.TaskGroup() as tasks:
             while True:
                 wake.clear()
+                wait = poll_interval
                 try:
                     if not paired:
                         identity = await pair(client, harness, identity, path)
@@ -213,32 +219,46 @@ async def run(
                         refresh.set()
                         logger.info("Paired with the platform")
                     if gateway is None:
-                        gateway = tasks.create_task(listen(client, wake, refresh))
+                        gateway = tasks.create_task(
+                            listen(client, wake, refresh, connected)
+                        )
                     if refresh.is_set():
                         refresh.clear()
                         await queue.fetch_setup()
-                    await queue.poll(tasks)
+                    requested = await queue.poll(tasks)
                     if not paired:
                         remember_release(path.parent)
                         paired = True
+                    # The socket wakes the client for new work and when it drops.
+                    interval = (
+                        connected_poll_interval if connected.is_set() else poll_interval
+                    )
+                    wait = min(interval, requested)
                 except (httpx2.HTTPStatusError, httpx2.TransportError):
                     paired = False
                     logger.warning("Platform unavailable. Retrying.")
+                queue.planned_wait = wait
                 with suppress(TimeoutError):
-                    await asyncio.wait_for(wake.wait(), timeout=poll_interval)
+                    await asyncio.wait_for(wake.wait(), timeout=wait)
     except* (ValueError, OSError) as errors:
         raise errors.exceptions[0] from None
 
 
 async def start(
-    identity: Identity, path: Path, harness: MockHarness, poll_interval: float
+    identity: Identity,
+    path: Path,
+    harness: MockHarness,
+    poll_interval: float,
+    connected_poll_interval: float = 600,
 ) -> None:
     async with httpx2.AsyncClient(
         base_url=f"{identity.platform_url.rstrip('/')}/pct/v1/",
         headers={"Authorization": f"Bearer {identity.key}"},
         trust_env=httpx2.URL(identity.platform_url).scheme == "https",
     ) as client:
-        await run(client, harness, identity, path, poll_interval)
+        await run(
+            client, harness, identity, path, poll_interval, connected_poll_interval
+        )
 
 
 def main() -> None:
@@ -266,6 +286,12 @@ def main() -> None:
     )
     parser.add_argument(
         "--poll-interval", type=float, default=30, help="Seconds between fallback polls"
+    )
+    parser.add_argument(
+        "--connected-poll-interval",
+        type=float,
+        default=600,
+        help="Seconds between polls while the wake-up gateway is connected",
     )
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -297,7 +323,15 @@ def main() -> None:
             raise ValueError(ANOTHER_AGENT)
         args.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         harness = MockHarness(args.harness_name, capabilities, args.data_dir / "memory")
-        asyncio.run(start(identity, path, harness, args.poll_interval))
+        asyncio.run(
+            start(
+                identity,
+                path,
+                harness,
+                args.poll_interval,
+                args.connected_poll_interval,
+            )
+        )
     except KeyboardInterrupt:
         # An operator interrupt should exit even before the first poll.
         os.environ.pop("LUML_PRISMA_STARTING", None)

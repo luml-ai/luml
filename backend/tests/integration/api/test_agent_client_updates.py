@@ -6,6 +6,7 @@ from uuid import UUID
 import pytest
 from httpx2 import AsyncClient, Response
 from luml.infra import agent_gateway
+from luml.infra.agent_transports import ONLINE_WINDOW
 from luml.models import AgentMessageOrm, AgentOrm
 from luml.repositories import agent_messages
 from luml.repositories.agent_messages import AgentMessageQueue
@@ -130,7 +131,9 @@ async def test_requires_management_permission_and_online_presence(
         await session.execute(
             update(AgentOrm)
             .where(AgentOrm.id == agent_id)
-            .values(last_seen_at=datetime.now(UTC) - timedelta(minutes=5))
+            .values(
+                last_seen_at=datetime.now(UTC) - ONLINE_WINDOW - timedelta(minutes=3)
+            )
         )
     assert (await client.post(action, json=RELEASE)).status_code == 409
     monkeypatch.setattr(

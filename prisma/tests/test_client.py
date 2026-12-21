@@ -1,6 +1,8 @@
+import asyncio
 import json
 import stat
 import sys
+from collections.abc import Awaitable, Callable, Coroutine
 from functools import partial
 from pathlib import Path
 from unittest.mock import patch
@@ -9,7 +11,10 @@ from uuid import UUID
 import httpx2
 import pytest
 
-from luml_prisma import client as client_module
+from luml_prisma import (
+    client as client_module,
+    messages as messages_module,
+)
 from luml_prisma.client import Identity, WorkAccess, fetch_work_access, main, run
 from luml_prisma.harness import MockHarness
 from luml_prisma.version import __version__
@@ -446,3 +451,110 @@ def test_new_key_is_refused_when_the_saved_agent_is_unknown(
         main()
     assert exc.value.code == 1
     assert Identity.load(path) == Identity("https://platform.example", "pair_old")
+
+
+class FakeGateway:
+    def __init__(self) -> None:
+        self.connect = asyncio.Event()
+        self.drop = asyncio.Event()
+
+    async def listen(
+        self,
+        client: httpx2.AsyncClient,
+        wake: asyncio.Event,
+        reconnect: asyncio.Event,
+        connected: asyncio.Event,
+    ) -> None:
+        await self.connect.wait()
+        connected.set()
+        wake.set()
+        await self.drop.wait()
+        connected.clear()
+        wake.set()
+        await asyncio.Event().wait()
+
+
+class PollHandlerEntry:
+    """Poll handler plug-in whose answer for each poll comes from a table."""
+
+    def __init__(self, answers: dict[int, object], polls: list[int]) -> None:
+        self.answers = answers
+        self.polls = polls
+
+    def load(self) -> Callable[[], Callable[..., Awaitable[object]]]:
+        async def answer(*args: object) -> object:
+            return self.answers.get(len(self.polls))
+
+        return lambda: answer
+
+
+async def test_polls_rarely_while_connected_and_fast_without_the_socket(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gateway = FakeGateway()
+    waits: list[float] = []
+    polls: list[int] = []
+    entries = [
+        PollHandlerEntry({3: 12, 4: 0.2}, polls),
+        PollHandlerEntry({3: float("nan"), 4: -5}, polls),
+    ]
+
+    async def wait_for(
+        waiting: Coroutine[object, object, object], timeout: float
+    ) -> None:
+        waiting.close()
+        waits.append(timeout)
+        raise TimeoutError
+
+    async def respond(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/setup":
+            return httpx2.Response(200, json={})
+        if request.url.path != "/poll":
+            return httpx2.Response(200)
+        polls.append(len(polls) + 1)
+        if len(polls) == 2:
+            gateway.connect.set()
+        if len(polls) == 6:
+            gateway.drop.set()
+        for _ in range(5):
+            await asyncio.sleep(0)
+        status = {5: 503, 7: 401}.get(len(polls), 204)
+        return httpx2.Response(status, json={"detail": "Not authenticated"})
+
+    monkeypatch.setattr(client_module, "listen", gateway.listen)
+    monkeypatch.setattr(client_module.asyncio, "wait_for", wait_for)
+    monkeypatch.setattr(
+        messages_module,
+        "entry_points",
+        lambda group: entries if group == "luml_prisma.poll_handlers" else [],
+    )
+    identity = Identity("https://platform.example", "pair_first")
+    async with httpx2.AsyncClient(
+        base_url=identity.platform_url, transport=httpx2.MockTransport(respond)
+    ) as client:
+        with pytest.raises(ValueError, match="HTTP 401"):
+            await run(
+                client,
+                MockHarness("mock", {}, tmp_path / "memory"),
+                identity,
+                tmp_path / "identity.json",
+                30,
+            )
+    # Unconnected, connected, two handler requests, a failed poll, the drop.
+    assert waits == [30, 600, 12, 1, 30, 30]
+
+
+@pytest.mark.parametrize("option", ["--poll-interval", "--connected-poll-interval"])
+@pytest.mark.parametrize("value", ["0", "-1", "nan", "inf"])
+def test_poll_intervals_must_be_positive_and_finite(
+    option: str, value: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LUML_PRISMA_PAIRING_KEY", "pair_test")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["luml-prisma", "--data-dir", str(tmp_path), f"{option}={value}"],
+    )
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 1

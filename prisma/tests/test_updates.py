@@ -554,3 +554,55 @@ async def test_update_that_does_not_start_in_time_falls_back(tmp_path: Path) -> 
     async with asyncio.timeout(20):
         assert await process.wait() == 0
     assert "did not start within 0 seconds" in receipt.read_text()
+
+
+@pytest.mark.parametrize("marker", [b"", b"malformed", b"\xff"])
+def test_unreadable_active_marker_keeps_installed_client_available(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, marker: bytes
+) -> None:
+    releases = tmp_path / "releases"
+    releases.mkdir(mode=0o700)
+    (releases / "active").write_bytes(marker)
+    launch = Mock()
+    monkeypatch.setattr(updates, "_launch", launch)
+    updates.resume_release(tmp_path)
+    launch.assert_not_called()
+    assert (releases / "active").read_bytes() == marker
+
+
+@pytest.mark.parametrize("damaged", [b"invalid", b"\xff", None])
+def test_new_release_recovers_the_last_valid_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, damaged: bytes | None
+) -> None:
+    releases = tmp_path / "releases"
+    releases.mkdir(mode=0o700)
+    for version in ("1.0", "2.0"):
+        (releases / version).mkdir()
+    (releases / "previous").write_text("1.0")
+    if damaged is not None:
+        (releases / "active").write_bytes(damaged)
+    monkeypatch.setattr(
+        updates, "__file__", str(releases / "2.0/luml_prisma/updates.py")
+    )
+    updates.remember_release(tmp_path)
+    assert (releases / "active").read_text() == "2.0"
+    assert (releases / "previous").read_text() == "1.0"
+    assert (releases / "1.0").is_dir()
+
+
+async def test_failed_release_can_fall_back_with_an_unreadable_previous_marker(
+    tmp_path: Path,
+) -> None:
+    release = staged_release(
+        tmp_path, "2.0", "def main():\n    raise RuntimeError('broken')\n"
+    )
+    (release.parent / "active").write_text("2.0")
+    (release.parent / "previous").write_bytes(b"\xff")
+    receipt = tmp_path / "receipt"
+    process = await asyncio.create_subprocess_exec(
+        *updates._launch_args(release, "2.0", "resume", [str(receipt)]),
+        env={**os.environ, "PYTHONPATH": str(tmp_path / "base")},
+    )
+    assert await process.wait() == 0
+    assert receipt.exists()
+    assert not (release.parent / "active").exists()

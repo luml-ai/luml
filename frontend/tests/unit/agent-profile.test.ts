@@ -49,7 +49,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-function renderProfile() {
+function renderProfile(outlets: [string, Component[]][] = []) {
   const pinia = createPinia()
   const store = useOrganizationStore(pinia)
   store.availableOrganizations = [organization]
@@ -71,6 +71,7 @@ function renderProfile() {
         [outletRegistryKey as symbol]: new Map<string, Component[]>([
           ['agent-profile-setup-rows', [() => [h('dt', 'Package setup'), h('dd', 'Installed')]]],
           ['agent-profile-overview', [overviewExtension]],
+          ...outlets,
         ]),
       },
     },
@@ -87,6 +88,25 @@ it('renders package contributions inside Setup and below it with the current age
   const extension = screen.getByText(`${agent.name}: read-only`)
   expect(details.compareDocumentPosition(extension) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(details.contains(extension)).toBe(false)
+})
+
+it('lets a package replace the Harness value and shows the harness without one', async () => {
+  vi.spyOn(api.agents, 'get').mockResolvedValue({ ...agent, harness: 'claude' })
+  renderProfile()
+  const label = await screen.findByText('Harness')
+  expect(label.nextElementSibling?.textContent?.trim()).toBe('claude')
+  cleanup()
+  const harnessExtension = defineComponent(
+    (props: { agent: OrganizationAgent; readOnly: boolean }) => () =>
+      h(
+        'span',
+        `${props.agent.harness} from the package, ${props.readOnly ? 'read-only' : 'active'}`,
+      ),
+    { props: ['agent', 'readOnly'] },
+  )
+  renderProfile([['agent-profile-harness', [harnessExtension]]])
+  const row = await screen.findByText('Harness')
+  expect(row.nextElementSibling?.textContent).toBe('claude from the package, active')
 })
 
 it('ignores a previous profile request that finishes after navigation', async () => {
@@ -224,4 +244,68 @@ it('closes the orbit confirmation and reloads memberships when the agent retires
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(screen.queryByRole('button', { name: 'Add to orbit' })).toBeNull()
   expect(screen.getByText('Not in any orbit.')).toBeTruthy()
+})
+
+function setupTerms(): string[] {
+  const details = screen.getByText('Status').closest('dl')
+  if (!details) throw new Error('No Setup details')
+  return [...details.querySelectorAll('dt')].map((term) => term.textContent?.trim() ?? '')
+}
+
+it('shows the public setup rows without capabilities and re-pairs from the Pairing row', async () => {
+  vi.spyOn(api.agents, 'get').mockResolvedValue({
+    ...agent,
+    llm: 'sonnet',
+    capabilities: { sessions: { version: 1 } },
+  })
+  renderProfile()
+  await screen.findByText('Package setup')
+  expect(setupTerms()).toEqual([
+    'Status',
+    'Level',
+    'Pairing',
+    'Harness',
+    'LLM',
+    'Package setup',
+    'Prisma client',
+  ])
+  expect(screen.getByText('LLM').nextElementSibling?.textContent).toBe('sonnet')
+  expect(screen.queryByText(/sessions \(v1\)/)).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Agent setup' })).toBeNull()
+  await fireEvent.click(screen.getByRole('button', { name: 'Re-pair' }))
+  expect(screen.getByRole('dialog')).toBeTruthy()
+})
+
+it('lets a package replace the LLM and client rows and take over re-pairing', async () => {
+  vi.spyOn(api.agents, 'get').mockResolvedValue(agent)
+  const row = (label: string) =>
+    defineComponent(() => () => [h('dt', label), h('dd', `${label} from the package`)])
+  const setupActions = defineComponent(
+    (props: { agent: OrganizationAgent; readOnly: boolean; rePair?: () => void }) => () =>
+      h('button', { disabled: props.readOnly, onClick: props.rePair }, 'Agent setup'),
+    { props: ['agent', 'readOnly', 'rePair'] },
+  )
+  renderProfile([
+    ['agent-profile-llm', [row('Model')]],
+    ['agent-profile-client', [row('Client')]],
+    ['agent-profile-setup-actions', [setupActions]],
+  ])
+  await screen.findByText('Package setup')
+  expect(setupTerms()).toEqual([
+    'Status',
+    'Level',
+    'Pairing',
+    'Harness',
+    'Model',
+    'Package setup',
+    'Client',
+  ])
+  const heading = screen.getByRole('heading', { name: 'Setup' })
+  const gear = screen.getByRole('button', { name: 'Agent setup' })
+  expect(heading.parentElement?.contains(gear)).toBe(true)
+  expect(screen.queryByRole('button', { name: 'Re-pair' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Continue pairing' })).toBeNull()
+  await fireEvent.click(gear)
+  expect(screen.getByRole('dialog')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Re-pair' })).toBeTruthy()
 })

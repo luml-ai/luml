@@ -8,6 +8,7 @@ from uuid import UUID, uuid7
 import pytest
 from luml.infra import agent_gateway, agent_transports
 from luml.infra.agent_transports import (
+    ONLINE_WINDOW,
     PRISMA_CLIENT,
     AgentTarget,
     AgentTransport,
@@ -104,17 +105,23 @@ def test_broken_transports_are_skipped(
     ("ages", "expected"),
     [
         ({}, "not_paired"),
-        ({"paired_at": 0}, "offline"),
-        ({"paired_at": 0, "last_seen_at": 0}, "online"),
-        ({"paired_at": 5, "last_seen_at": 3}, "offline"),
-        ({"retired_at": 0}, "retired"),
+        ({"paired_at": timedelta()}, "offline"),
+        ({"paired_at": timedelta(), "last_seen_at": timedelta()}, "online"),
+        (
+            {
+                "paired_at": ONLINE_WINDOW + timedelta(minutes=3),
+                "last_seen_at": ONLINE_WINDOW + timedelta(minutes=1),
+            },
+            "offline",
+        ),
+        ({"retired_at": timedelta()}, "retired"),
     ],
 )
 def test_prisma_client_status_keeps_the_last_seen_rule(
-    ages: dict[str, int], expected: str
+    ages: dict[str, timedelta], expected: str
 ) -> None:
     now = datetime.now(UTC)
-    values = {name: now - timedelta(minutes=age) for name, age in ages.items()}
+    values = {name: now - age for name, age in ages.items()}
     assert _agent(PRISMA_CLIENT, **values).status == expected
 
 

@@ -1,10 +1,12 @@
 import asyncio
 import hashlib
 import json
+import math
 import time
 from functools import partial
 from io import BytesIO
 from pathlib import Path
+from typing import cast
 from uuid import UUID
 from zipfile import ZipFile
 
@@ -14,9 +16,11 @@ import pytest
 from luml_prisma.client import Identity, run
 from luml_prisma.harness import MockHarness
 from luml_prisma.messages import (
+    MIN_REQUESTED_WAIT,
     Message,
     MessageQueue,
     PlatformRefusedError,
+    PollHandler,
     check_response,
 )
 
@@ -473,3 +477,64 @@ async def test_poll_hook_sees_snapshot_before_delivery(tmp_path: Path) -> None:
         async with asyncio.TaskGroup() as tasks:
             await queue.poll(tasks)
     assert observed == [[UUID(int=1)], []]
+
+
+async def test_poll_returns_the_earliest_valid_handler_request(tmp_path: Path) -> None:
+    answers: list[tuple[object, ...]] = [
+        (None, None),
+        (12, None, 40.0),
+        (float("nan"), -5, 0, float("inf")),
+        (0.2, 30),
+    ]
+    current: tuple[object, ...] = ()
+
+    def handler(index: int) -> PollHandler:
+        async def answer(harness: MockHarness, messages: list[Message]) -> object:
+            return current[index] if index < len(current) else None
+
+        return cast(PollHandler, answer)
+
+    async with httpx2.AsyncClient(
+        base_url="https://platform.example",
+        transport=httpx2.MockTransport(lambda _: httpx2.Response(204)),
+    ) as client:
+        queue = MessageQueue(client, MockHarness("test", {}, tmp_path), 30)
+        queue.poll_handlers.extend(handler(index) for index in range(4))
+        requested = []
+        async with asyncio.TaskGroup() as tasks:
+            for answer in answers:
+                current = answer
+                requested.append(await queue.poll(tasks))
+    assert requested == [math.inf, 12, math.inf, MIN_REQUESTED_WAIT]
+
+
+@pytest.mark.parametrize(
+    ("planned", "gap", "refetched"),
+    [(30, 149, False), (30, 150, True), (600, 719, False), (600, 720, True)],
+)
+async def test_planned_wait_does_not_count_as_offline(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    planned: float,
+    gap: float,
+    refetched: bool,
+) -> None:
+    now = 1_800_000_000.0
+    monkeypatch.setattr(time, "time", lambda: now)
+    paths: list[str] = []
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        paths.append(request.url.path)
+        if request.url.path == "/setup":
+            return httpx2.Response(200, json={})
+        return httpx2.Response(204)
+
+    async with httpx2.AsyncClient(
+        base_url="https://platform.example", transport=httpx2.MockTransport(respond)
+    ) as client:
+        queue = MessageQueue(client, MockHarness("test", {}, tmp_path), 30)
+        await queue.fetch_messages()
+        queue.planned_wait = planned
+        now += gap
+        await queue.fetch_messages()
+    assert paths == ["/poll", "/poll", "/setup"] if refetched else ["/poll", "/poll"]

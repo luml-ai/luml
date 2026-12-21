@@ -2,10 +2,13 @@ import asyncio
 import hashlib
 import json
 import os
+import shutil
+import threading
 from contextlib import suppress
 from functools import partial
 from pathlib import Path
-from uuid import uuid4
+from typing import BinaryIO
+from uuid import UUID, uuid4
 from zipfile import ZipFile, ZipInfo
 
 import httpx2
@@ -123,8 +126,9 @@ def test_recover_interrupted_restore(tmp_path: Path, already_installed: bool) ->
         assert not marker.exists()
 
 
+@pytest.mark.parametrize("change", ["withdrawn", "completed", "replaced"])
 async def test_restore_withdrawn_while_work_uses_memory(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    change: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     memory = tmp_path / "memory"
     memory.mkdir()
@@ -141,9 +145,15 @@ async def test_restore_withdrawn_while_work_uses_memory(
         downloaded.set()
 
     def platform(request: httpx2.Request) -> httpx2.Response:
-        if pending:
-            return httpx2.Response(200, json={"url": "https://bucket.test/checkpoint"})
-        return httpx2.Response(404)
+        if not pending and change != "replaced":
+            return httpx2.Response(404 if change == "withdrawn" else 204)
+        return httpx2.Response(
+            200,
+            json={
+                "url": "https://bucket.test/checkpoint",
+                "receipt": {"size": 1 if pending else 2, "sha256": "a" * 64},
+            },
+        )
 
     monkeypatch.setattr("luml_prisma.memory.download", fetch)
     async with (
@@ -328,3 +338,148 @@ async def test_bucket_transfer_uses_proxy_settings_without_netrc_credentials(
             await transfer_memory(client, memory, uuid4(), WorkGate(), restore=True)
     [request] = seen
     assert "Authorization" not in request.headers
+
+
+def test_backup_rejects_a_file_modified_during_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    memory = tmp_path / "memory"
+    memory.mkdir()
+    note = memory / "note"
+    note.write_text("before")
+    copy = shutil.copyfileobj
+
+    def change(reader: BinaryIO, writer: BinaryIO, length: int) -> None:
+        copy(reader, writer, length)
+        note.write_text("changed")
+
+    monkeypatch.setattr(shutil, "copyfileobj", change)
+    with pytest.raises(ValueError, match="changed during backup"):
+        pack_folder(memory, tmp_path / "archive")
+
+
+@pytest.mark.parametrize("restore", [False, True])
+async def test_cancelled_snapshot_keeps_exclusive_access_until_worker_exits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, restore: bool
+) -> None:
+    memory = tmp_path / "memory"
+    memory.mkdir()
+    gate = WorkGate()
+    loop = asyncio.get_running_loop()
+    started = asyncio.Event()
+    release = threading.Event()
+    finished = threading.Event()
+
+    def worker(folder: Path, archive: Path, message_id: UUID | None = None) -> None:
+        loop.call_soon_threadsafe(started.set)
+        release.wait(5)
+        assert archive.parent.exists()
+        finished.set()
+
+    async def fetch(
+        bucket: httpx2.AsyncClient, url: str, archive: Path, receipt: object
+    ) -> None:
+        archive.touch()
+
+    def platform(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, json={"url": "https://bucket.test/checkpoint"})
+
+    monkeypatch.setattr("luml_prisma.memory.download", fetch)
+    operation = "install_checkpoint" if restore else "pack_folder"
+    monkeypatch.setattr(f"luml_prisma.memory.{operation}", worker)
+    async with (
+        asyncio.timeout(5),
+        httpx2.AsyncClient(
+            base_url="https://platform.test", transport=httpx2.MockTransport(platform)
+        ) as client,
+    ):
+        task = asyncio.create_task(
+            transfer_memory(client, memory, uuid4(), gate.memory, restore=restore)
+        )
+        try:
+            await started.wait()
+            task.cancel()
+            await asyncio.sleep(0)
+            assert gate.memory._admission.locked()
+        finally:
+            release.set()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        assert finished.is_set()
+
+
+@pytest.mark.parametrize("failure", ["disconnect", "overloaded", "withdrawn"])
+async def test_checkpoint_recording_reuses_the_uploaded_archive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    memory = tmp_path / "memory"
+    memory.mkdir()
+    (memory / "note").write_text("initial")
+    message = uuid4()
+    uploads: list[bytes] = []
+    receipts: list[bytes] = []
+
+    def bucket(request: httpx2.Request) -> httpx2.Response:
+        uploads.append(request.content)
+        (memory / "note").write_text("later")
+        return httpx2.Response(200)
+
+    def platform(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path.endswith("/transfer"):
+            return httpx2.Response(200, json={"url": "https://bucket.test/checkpoint"})
+        assert request.url.path == f"/memory/{message}/checkpoint"
+        receipts.append(request.content)
+        if failure == "withdrawn":
+            return httpx2.Response(409)
+        if len(receipts) == 1:
+            if failure == "disconnect":
+                raise httpx2.ReadError("Lost receipt response")
+            return httpx2.Response(503)
+        return httpx2.Response(204)
+
+    async with httpx2.AsyncClient(
+        base_url="https://platform.test", transport=httpx2.MockTransport(platform)
+    ) as client:
+        monkeypatch.setattr(
+            httpx2,
+            "AsyncClient",
+            partial(httpx2.AsyncClient, transport=httpx2.MockTransport(bucket)),
+        )
+        backup = transfer_memory(client, memory, message, WorkGate(), restore=False)
+        if failure == "withdrawn":
+            with pytest.raises(ValueError, match="no longer pending"):
+                await backup
+            assert len(receipts) == 1
+        else:
+            await backup
+            assert receipts == [receipts[0], receipts[0]]
+    [archive] = uploads
+    assert json.loads(receipts[0]) == {
+        "size": len(archive),
+        "sha256": hashlib.sha256(archive).hexdigest(),
+    }
+
+
+def test_restore_retry_after_a_marker_write_failure_preserves_later_work(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    memory = tmp_path / "memory"
+    memory.mkdir()
+    archive = tmp_path / "checkpoint"
+    with ZipFile(archive, "w") as checkpoint:
+        checkpoint.writestr("note", "snapshot")
+    message = uuid4()
+
+    def unavailable(source: Path, target: Path) -> Path:
+        raise OSError("Temporary marker write failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "replace", unavailable)
+        with pytest.raises(OSError, match="Temporary marker"):
+            install_checkpoint(memory, archive, message)
+    assert (memory / "note").read_text() == "snapshot"
+    (memory / "note").write_text("later")
+    install_checkpoint(memory, archive, message)
+    assert (memory / "note").read_text() == "later"
+    assert (tmp_path / ".last-memory-restore").read_text() == str(message)
+    assert not (tmp_path / ".memory-restore").exists()

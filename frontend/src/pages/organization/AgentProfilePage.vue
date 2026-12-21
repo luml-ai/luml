@@ -45,7 +45,15 @@
         </TabList>
         <TabPanels class="views">
           <TabPanel value="overview">
-            <h2 class="setup-heading">Setup</h2>
+            <div class="setup-heading">
+              <h2>Setup</h2>
+              <ExtensionOutlet
+                name="agent-profile-setup-actions"
+                :agent="agent"
+                :read-only="!active || !permissions.length"
+                :re-pair="rePair"
+              />
+            </div>
             <dl class="details">
               <dt>Status</dt>
               <dd class="inline">
@@ -72,14 +80,14 @@
                     >Paired {{ new Date(agent.paired_at).toLocaleDateString() }}</span
                   >
                   <Button
-                    v-if="can('pair') && active"
+                    v-if="can('pair') && active && !setupActions"
                     label="Re-pair"
                     size="small"
                     text
                     @click="action = 're-pair-confirm'"
                   />
                   <Button
-                    v-else-if="can('pair')"
+                    v-else-if="can('pair') && !active"
                     class="first"
                     label="Continue pairing"
                     size="small"
@@ -90,20 +98,35 @@
               </template>
               <template v-if="agent.status !== 'not_paired'">
                 <dt>Harness</dt>
-                <dd>{{ agent.harness ?? '—' }}</dd>
-                <dt>LLM</dt>
-                <dd>{{ agent.llm ?? '—' }}</dd>
-                <template v-if="capabilities.length">
-                  <dt>Capabilities</dt>
-                  <dd>{{ capabilities.join(', ') }}</dd>
-                </template>
+                <dd>
+                  <ExtensionOutlet
+                    name="agent-profile-harness"
+                    :agent="agent"
+                    :read-only="!active || !permissions.length"
+                  >
+                    {{ agent.harness ?? '—' }}
+                  </ExtensionOutlet>
+                </dd>
+                <ExtensionOutlet
+                  name="agent-profile-llm"
+                  :agent="agent"
+                  :read-only="!active || !permissions.length"
+                >
+                  <dt>LLM</dt>
+                  <dd>{{ agent.llm ?? '—' }}</dd>
+                </ExtensionOutlet>
               </template>
               <ExtensionOutlet
                 name="agent-profile-setup-rows"
                 :agent="agent"
                 :read-only="!active || !permissions.length"
               />
-              <template v-if="agent.status !== 'not_paired'">
+              <ExtensionOutlet
+                v-if="agent.status !== 'not_paired'"
+                name="agent-profile-client"
+                :agent="agent"
+                :read-only="!active || !permissions.length"
+              >
                 <dt>Prisma client</dt>
                 <dd>
                   <div class="inline">
@@ -150,7 +173,7 @@
                     }}
                   </Message>
                 </dd>
-              </template>
+              </ExtensionOutlet>
             </dl>
             <ExtensionOutlet
               name="agent-profile-overview"
@@ -238,7 +261,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, inject, ref, watch } from 'vue'
 import { isAxiosError } from 'axios'
 import { useRouter } from 'vue-router'
 import { Breadcrumb, Button, Message, Tab, TabList, TabPanel, TabPanels, Tabs } from 'primevue'
@@ -273,6 +296,7 @@ import AgentProfileDialog, {
 import UiPageLoader from '@/components/ui/UiPageLoader.vue'
 import UiId from '@/components/ui/UiId.vue'
 import ExtensionOutlet from '@/extensions/ExtensionOutlet.vue'
+import { outletRegistryKey } from '@/extensions'
 
 const props = defineProps<{ organizationId: string; agentId: string }>()
 const router = useRouter()
@@ -329,10 +353,11 @@ const breadcrumbs = computed(() => [
   { label: store.currentOrganization?.name, route: `/organization/${props.organizationId}` },
   { label: agent.value?.name },
 ])
-const capabilities = computed(() =>
-  Object.entries(agent.value?.capabilities ?? {}).map(
-    ([name, details]) => `${name} (v${details.version})`,
-  ),
+// An extension that adds setup actions takes over re-pairing from the Pairing row.
+const setupActions = !!inject(outletRegistryKey, new Map()).get('agent-profile-setup-actions')
+  ?.length
+const rePair = computed(() =>
+  can('pair') && active.value ? () => (action.value = 're-pair-confirm') : undefined,
 )
 
 function closeDialog(): void {
@@ -463,9 +488,15 @@ watch(
   background: transparent;
 }
 .setup-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.setup-heading h2 {
   font-size: 20px;
   font-weight: 500;
-  margin-bottom: 12px;
 }
 .details {
   margin: 0;

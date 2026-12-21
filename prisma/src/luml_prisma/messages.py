@@ -1,4 +1,5 @@
 import asyncio
+import math
 import time
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
@@ -18,6 +19,7 @@ from luml_prisma.skills import SkillStore, listed_secrets, listed_skills
 from luml_prisma.updates import update_client
 
 OFFLINE_AFTER_SECONDS = 120
+MIN_REQUESTED_WAIT = 1.0
 
 
 @dataclass(frozen=True)
@@ -51,7 +53,8 @@ class Message:
 
 
 type MessageHandler = Callable[[MockHarness, Message], Awaitable[None]]
-type PollHandler = Callable[[MockHarness, list[Message]], Awaitable[None]]
+# A poll handler may return the seconds after which the next poll is due at the latest.
+type PollHandler = Callable[[MockHarness, list[Message]], Awaitable[float | None]]
 
 
 class PlatformRefusedError(ValueError):
@@ -101,6 +104,7 @@ class MessageQueue:
         self.client = client
         self.harness = harness
         self.interval = interval
+        self.planned_wait = interval
         self.last_contact: float = time.time()
         self.setup_lock = asyncio.Lock()
         self.skills = SkillStore(harness.memory.parent / "skills")
@@ -176,10 +180,11 @@ class MessageQueue:
         check_response(response)
         # Wall time includes machine suspension even when the monotonic clock pauses.
         now = time.time()
+        gap = now - self.last_contact
         # A skill that could not be downloaded is fetched again with a new URL.
         if (
             self.skills_pending
-            or not 0 <= now - self.last_contact < OFFLINE_AFTER_SECONDS
+            or not 0 <= gap < self.planned_wait + OFFLINE_AFTER_SECONDS
         ):
             await self.fetch_setup()
         else:
@@ -189,12 +194,16 @@ class MessageQueue:
             raise httpx2.RemoteProtocolError("Expected a list of messages")
         return [Message.from_json(row) for row in rows]
 
-    async def poll(self, tasks: asyncio.TaskGroup) -> None:
+    async def poll(self, tasks: asyncio.TaskGroup) -> float:
+        """Dispatch new messages; return when poll handlers need the next poll."""
         # A concurrent confirmation can finish while this snapshot is in transit.
         already_processing = self.processing.copy()
         messages = await self.fetch_messages()
+        requests = [math.inf]
         for on_poll in self.poll_handlers:
-            await on_poll(self.harness, messages)
+            seconds = await on_poll(self.harness, messages)
+            if isinstance(seconds, int | float) and 0 < seconds < math.inf:
+                requests.append(max(seconds, MIN_REQUESTED_WAIT))
         waiting = {message.id for message in messages}
         for pending in self.by_key.values():
             for withdrawn in pending.keys() - waiting:
@@ -210,6 +219,7 @@ class MessageQueue:
             else:
                 self.by_key[key] = OrderedDict([(message.id, message)])
                 tasks.create_task(self.deliver_key(key))
+        return min(requests)
 
     async def deliver_key(self, key: str | UUID) -> None:
         pending = self.by_key[key]

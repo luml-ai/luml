@@ -41,6 +41,7 @@ async def listen(
     client: httpx2.AsyncClient,
     wake: asyncio.Event,
     reconnect: asyncio.Event,
+    connected: asyncio.Event,
 ) -> None:
     delay = FIRST_RECONNECT_SECONDS
     while True:
@@ -57,11 +58,17 @@ async def listen(
                     proxy=None if httpx2.URL(url).scheme == "ws" else True,
                 ) as socket:
                     reconnect.set()
+                    connected.set()
                     wake.set()
                     delay = FIRST_RECONNECT_SECONDS
-                    async for frame in socket:
-                        if frame == "wake":
-                            wake.set()
+                    try:
+                        async for frame in socket:
+                            if frame == "wake":
+                                wake.set()
+                    finally:
+                        # Polling falls back to its short interval at once.
+                        connected.clear()
+                        wake.set()
         except Exception:
             logger.warning("Wake-up gateway unavailable. Continuing to poll.")
         # Full jitter spreads the reconnects of all clients after a gateway restart.

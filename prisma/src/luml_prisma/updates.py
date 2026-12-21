@@ -154,10 +154,17 @@ def resume_release(data_dir: Path) -> None:
             raise PermissionError("The selected client release is a symbolic link")
     except FileNotFoundError:
         return
-    except PermissionError as exc:
+    except (OSError, ValueError) as exc:
         logging.warning("Using the installed Prisma client: %s", exc)
         return
     _launch(release, version, "resume")
+
+
+def _stored_version(marker: Path) -> str | None:
+    try:
+        return release_version(marker.read_text())
+    except (FileNotFoundError, ValueError):
+        return None
 
 
 def remember_release(data_dir: Path) -> None:
@@ -167,12 +174,13 @@ def remember_release(data_dir: Path) -> None:
     releases = _release_store(data_dir)
     version = release_version(release.name)
     active = releases / "active"
-    previous = active.read_text() if active.exists() else None
-    if previous != version:
+    current = _stored_version(active)
+    if current != version:
+        previous = current or _stored_version(releases / "previous")
         with TemporaryDirectory(dir=releases) as directory:
             pending = Path(directory) / "marker"
-            if previous:
-                pending.write_text(previous)
+            if current:
+                pending.write_text(current)
                 pending.replace(releases / "previous")
             pending.write_text(version)
             pending.replace(active)

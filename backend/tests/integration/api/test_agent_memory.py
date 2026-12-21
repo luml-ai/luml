@@ -15,6 +15,7 @@ from httpx2 import AsyncClient
 from luml.api import agent_memory
 from luml.clients.base_storage_client import BaseStorageClient
 from luml.constants import MAX_FILE_SIZE_BYTES, USE_MULTIPART_BYTES
+from luml.infra.agent_transports import ONLINE_WINDOW
 from luml.infra.encryption import encrypt
 from luml.models import AgentCheckpointOrm, AgentOrm, BucketSecretOrm
 from luml.repositories.agent_memory import AgentMemoryRepository
@@ -189,7 +190,9 @@ async def test_checkpoint_history_mismatch_and_cancelled_operations(
         await session.execute(
             update(AgentOrm)
             .where(AgentOrm.id == agent_id)
-            .values(last_seen_at=datetime.now(UTC) - timedelta(minutes=5))
+            .values(
+                last_seen_at=datetime.now(UTC) - ONLINE_WINDOW - timedelta(minutes=3)
+            )
         )
     confirmation = {"confirmed_harness": "other"}
     assert (await client.post(path, json=confirmation)).status_code == 409

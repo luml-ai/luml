@@ -4,7 +4,7 @@ import os
 import shutil
 import stat
 import time
-from collections.abc import AsyncIterator, Generator
+from collections.abc import AsyncIterator, Callable, Generator
 from contextlib import contextmanager
 from functools import partial
 from pathlib import Path, PureWindowsPath
@@ -72,10 +72,14 @@ def open_memory_entry(
         if expected_type == stat.S_IFREG and info.st_nlink > 1:
             raise ValueError("Memory contains a hard link")
         yield fd, info
-        if expected_type == stat.S_IFDIR and not os.path.samestat(
-            info, os.stat(path, dir_fd=parent_fd, follow_symlinks=False)
+        after = os.stat(path, dir_fd=parent_fd, follow_symlinks=False)
+        if (
+            not os.path.samestat(info, after)
+            or info.st_size != after.st_size
+            or info.st_mtime_ns != after.st_mtime_ns
+            or info.st_ctime_ns != after.st_ctime_ns
         ):
-            raise ValueError("Memory directory changed during backup")
+            raise ValueError("Memory entry changed during backup")
     finally:
         os.close(fd)
 
@@ -176,6 +180,10 @@ def recover_restore(memory: Path) -> None:
 
 
 def install_checkpoint(memory: Path, archive: Path, message_id: UUID) -> None:
+    recover_restore(memory)
+    marker = memory.parent / ".last-memory-restore"
+    if marker.exists() and marker.read_text() == str(message_id):
+        return
     journal = memory.parent / ".memory-restore"
     journal.mkdir(mode=0o700)
     try:
@@ -359,6 +367,69 @@ async def transfer_details(
     return details
 
 
+async def memory_worker[T](operation: Callable[[], T]) -> T:
+    # Cancelling to_thread cannot stop the filesystem operation. Keep the gate
+    # and temporary archive until the worker has finished with both.
+    worker = asyncio.create_task(asyncio.to_thread(operation))
+    try:
+        return await asyncio.shield(worker)
+    except asyncio.CancelledError:
+        while not worker.done():
+            try:
+                await asyncio.shield(worker)
+            except asyncio.CancelledError:
+                continue
+        raise
+
+
+async def restore_checkpoint(
+    client: httpx2.AsyncClient,
+    bucket: httpx2.AsyncClient,
+    endpoint: str,
+    details: dict[str, object],
+    memory: Path,
+    archive: Path,
+    message_id: UUID,
+    memory_access: ActivityGate,
+) -> None:
+    try:
+        await download(
+            bucket,
+            bucket_url(details.get("url")),
+            archive,
+            details.get("receipt"),
+        )
+    except httpx2.RequestError:
+        raise ValueError("Bucket unavailable") from None
+    expected = details.get("receipt")
+
+    async def revalidate() -> None:
+        current = await transfer_details(client, endpoint)
+        if current is None or current.get("receipt") != expected:
+            raise ValueError("Memory operation unavailable")
+
+    async with memory_access.updating(check=revalidate):
+        await memory_worker(partial(install_checkpoint, memory, archive, message_id))
+
+
+async def record_checkpoint(
+    client: httpx2.AsyncClient, endpoint: str, receipt: Receipt
+) -> None:
+    # The platform accepts the same receipt again for this message.
+    for attempt in range(3):
+        try:
+            response = await client.put(f"{endpoint}/checkpoint", json=receipt)
+        except httpx2.TransportError:
+            if attempt == 2:
+                raise
+        else:
+            transient = response.is_server_error or response.status_code in (408, 429)
+            if not transient or attempt == 2:
+                check_memory_response(response, "Checkpoint is no longer pending")
+                return
+        await asyncio.sleep(0.5 * (attempt + 1))
+
+
 async def transfer_memory(
     client: httpx2.AsyncClient,
     memory: Path,
@@ -376,7 +447,7 @@ async def transfer_memory(
         receipt = None
         if not restore:
             async with memory_access.updating():
-                receipt = await asyncio.to_thread(pack_folder, memory, archive)
+                receipt = await memory_worker(partial(pack_folder, memory, archive))
         details = await transfer_details(client, endpoint, receipt)
         if details is None:
             return
@@ -385,22 +456,16 @@ async def transfer_memory(
         # by itself, so no credentials are added to a signed URL.
         async with httpx2.AsyncClient(trust_env=True) as bucket:
             if restore:
-                try:
-                    await download(
-                        bucket,
-                        bucket_url(details.get("url")),
-                        archive,
-                        details.get("receipt"),
-                    )
-                except httpx2.RequestError:
-                    raise ValueError("Bucket unavailable") from None
-                # Revalidate after waiting for work that still uses the memory folder.
-                async with memory_access.updating(
-                    check=partial(transfer_details, client, endpoint)
-                ):
-                    await asyncio.to_thread(
-                        install_checkpoint, memory, archive, message_id
-                    )
+                await restore_checkpoint(
+                    client,
+                    bucket,
+                    endpoint,
+                    details,
+                    memory,
+                    archive,
+                    message_id,
+                    memory_access,
+                )
             else:
                 if details.get("multipart") and not details.get("azure"):
                     response = await upload_request(
@@ -416,5 +481,5 @@ async def transfer_memory(
                     if details is None:
                         return
                 await upload_checkpoint(bucket, details, archive)
-                response = await client.put(f"{endpoint}/checkpoint", json=receipt)
-                check_memory_response(response, "Checkpoint is no longer pending")
+                assert receipt is not None
+                await record_checkpoint(client, endpoint, receipt)

@@ -31,7 +31,11 @@ def _fall_back(release: Path, version: str, message: str, reason: str) -> Never:
     if message == "resume":
         active = release.parent / "active"
         previous = release.parent / "previous"
-        if previous.exists() and previous.read_text() != version:
+        try:
+            fallback = previous.read_text()
+        except (OSError, UnicodeError):
+            fallback = None
+        if fallback and fallback != version:
             previous.replace(active)
         else:
             active.unlink(missing_ok=True)

@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 PRISMA_CLIENT = "prisma_client"
-ONLINE_WINDOW = timedelta(minutes=2)
+ONLINE_WINDOW = timedelta(minutes=15)
 
 type TransportStatus = Literal["not_paired", "online", "offline"]
 

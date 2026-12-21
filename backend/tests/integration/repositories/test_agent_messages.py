@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta, tzinfo
 
 import pytest
 from luml.infra import agent_transports
-from luml.infra.agent_transports import AgentTarget
+from luml.infra.agent_transports import ONLINE_WINDOW, AgentTarget
 from luml.infra.exceptions import ApplicationError, AuthError, NotFoundError
 from luml.models import (
     AgentMessageOrm,
@@ -394,12 +394,12 @@ async def test_operation_uses_remaining_online_time_across_two_outages(
     queue = AgentMessageQueue(engine)
     await queue.poll(auth)
     early = await queue.enqueue(auth.id, kind, {}, key="early")
-    # The first operation has four online minutes of its day left.
+    # The first operation has two online minutes of its day left after the window.
     async with AsyncSession(engine) as session, session.begin():
         await session.execute(
             update(AgentMessageOrm)
             .where(AgentMessageOrm.id == early.id)
-            .values(expires_at=clock.now() + timedelta(minutes=4))
+            .values(expires_at=clock.now() + ONLINE_WINDOW + timedelta(minutes=2))
         )
     clock.advance(timedelta(days=2))
     late = await queue.enqueue(auth.id, kind, {})

@@ -29,6 +29,7 @@ from luml.handlers.permissions import PermissionsHandler
 from luml.handlers.relay_worker import RelayWorkerHandler
 from luml.handlers.skills import SkillHandler
 from luml.infra.agent_gateway import pairing_fingerprint
+from luml.infra.agent_transports import ONLINE_WINDOW
 from luml.infra.encryption import encrypt
 from luml.infra.exceptions import NotFoundError
 from luml.models import (
@@ -816,7 +817,7 @@ async def live_platform(app: AppService) -> AsyncIterator[tuple[str, asyncio.Eve
 class AfterMissedPolls:
     @staticmethod
     def now(tz: tzinfo | None = None) -> datetime:
-        return datetime.now(tz) + timedelta(minutes=3)
+        return datetime.now(tz) + ONLINE_WINDOW + timedelta(minutes=1)
 
 
 async def test_live_prisma_client_pairs_polls_goes_offline_and_restarts(

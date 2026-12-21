@@ -139,7 +139,40 @@ async def test_gateway_reconnects_with_jittered_backoff_independent_of_polling(
         transport=httpx2.MockTransport(lambda _: httpx2.Response(503)),
     ) as client:
         with pytest.raises(asyncio.CancelledError):
-            await gateway.listen(client, asyncio.Event(), asyncio.Event())
+            await gateway.listen(
+                client, asyncio.Event(), asyncio.Event(), asyncio.Event()
+            )
     ceilings = [1, 2, 4, 8, 16, 32, 60, 60, 60]
     assert jitter_ranges == [(0, ceiling) for ceiling in ceilings]
     assert delays == [ceiling / 2 for ceiling in ceilings]
+
+
+async def test_connected_state_follows_the_socket_and_a_drop_wakes_at_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    close = asyncio.Event()
+    wake = asyncio.Event()
+    connected = asyncio.Event()
+    monkeypatch.setattr(gateway.random, "uniform", lambda low, high: high)
+
+    async def handler(socket: ServerConnection) -> None:
+        await close.wait()
+
+    async with serve(handler, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        grant = {"url": f"ws://127.0.0.1:{port}/agent", "token": "ticket"}
+        async with httpx2.AsyncClient(
+            base_url="https://platform.example",
+            transport=httpx2.MockTransport(lambda _: httpx2.Response(200, json=grant)),
+        ) as client:
+            listener = asyncio.create_task(
+                gateway.listen(client, wake, asyncio.Event(), connected)
+            )
+            await asyncio.wait_for(connected.wait(), 2)
+            wake.clear()
+            close.set()
+            await asyncio.wait_for(wake.wait(), 2)
+            assert not connected.is_set()
+            listener.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await listener
