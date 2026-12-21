@@ -18,6 +18,7 @@ export const useOrganizationStore = defineStore('organization', () => {
   const organizationDetails = ref<OrganizationDetails | null>(null)
   const currentOrganizationId = ref<string | null>(null)
   const loading = ref(false)
+  const readOnlyReasons = ref(new Map<string, string>())
   let organizationsRequestId = 0
   let organizationRequestId = 0
   let detailsRequestId = 0
@@ -29,6 +30,20 @@ export const useOrganizationStore = defineStore('organization', () => {
       ) || null
     )
   })
+
+  const readOnlyReason = computed(() =>
+    currentOrganizationId.value
+      ? (readOnlyReasons.value.get(currentOrganizationId.value) ?? null)
+      : null,
+  )
+
+  function setReadOnly(organizationId: string, reason: string) {
+    readOnlyReasons.value.set(organizationId, reason)
+  }
+
+  function clearReadOnly(organizationId: string) {
+    readOnlyReasons.value.delete(organizationId)
+  }
 
   function setLoading(value: boolean) {
     loading.value = value
@@ -139,6 +154,19 @@ export const useOrganizationStore = defineStore('organization', () => {
     }
   }
 
+  async function refreshOrganizationDetails(id: string) {
+    const requestId = detailsRequestId
+    const organizationId = organizationRequestId
+    const details = await api.getOrganization(id)
+    if (
+      organizationId !== organizationRequestId ||
+      requestId !== detailsRequestId ||
+      id !== currentOrganizationId.value
+    )
+      return
+    organizationDetails.value = details
+  }
+
   async function setInitialOrganization() {
     if (currentOrganization.value) return
 
@@ -215,6 +243,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     organizationsRequestId++
     availableOrganizationsRequest.value = null
     availableOrganizations.value = []
+    readOnlyReasons.value.clear()
     resetCurrentOrganization()
   }
 
@@ -238,6 +267,10 @@ export const useOrganizationStore = defineStore('organization', () => {
     setCurrentOrganizationId,
     setLoading,
     getOrganizationDetails,
+    refreshOrganizationDetails,
+    readOnlyReason,
+    setReadOnly,
+    clearReadOnly,
     reset,
   }
 })

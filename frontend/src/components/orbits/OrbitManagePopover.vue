@@ -60,8 +60,11 @@
           <d-button
             v-if="createAvailable"
             severity="secondary"
-            :disabled="isOrbitLimitReached"
-            v-tooltip.top="isOrbitLimitReached ? 'Orbit limit reached for this organization' : null"
+            :disabled="isOrbitLimitReached || !!organizationStore.readOnlyReason"
+            v-tooltip.top="
+              organizationStore.readOnlyReason ??
+              (isOrbitLimitReached ? 'Orbit limit reached for this organization' : null)
+            "
             @click="onCreateClick"
             class="create-button"
           >

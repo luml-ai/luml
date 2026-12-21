@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   OrbitCollectionTypeEnum,
   type OrbitCollection,
@@ -12,6 +12,12 @@ const mocks = vi.hoisted(() => ({
   toastAdd: vi.fn(),
 }))
 
+const organization = vi.hoisted(() => ({ readOnlyReason: null as string | null }))
+const orbits = vi.hoisted(() => ({
+  getCurrentOrbitPermissions: undefined as { collection: string[] } | undefined,
+}))
+
+vi.mock('@/stores/organization', () => ({ useOrganizationStore: () => organization }))
 vi.mock('@/stores/collections', () => ({
   useCollectionsStore: () => ({
     collectionsList: [],
@@ -20,9 +26,7 @@ vi.mock('@/stores/collections', () => ({
   }),
 }))
 
-vi.mock('@/stores/orbits', () => ({
-  useOrbitsStore: () => ({ getCurrentOrbitPermissions: undefined }),
-}))
+vi.mock('@/stores/orbits', () => ({ useOrbitsStore: () => orbits }))
 
 vi.mock('primevue', async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>
@@ -100,5 +104,59 @@ describe('CollectionEditor', () => {
       detail: 'description should have at most 1000 characters',
       life: 3000,
     })
+  })
+})
+
+describe('CollectionEditor in a read-only organization', () => {
+  afterEach(() => {
+    organization.readOnlyReason = null
+    orbits.getCurrentOrbitPermissions = undefined
+  })
+
+  function mountWithFooter() {
+    orbits.getCurrentOrbitPermissions = { collection: ['delete'] }
+    return mount(CollectionEditor, {
+      props: { data: collection, visible: true },
+      global: {
+        directives: {
+          tooltip: (el: HTMLElement, binding: { value: string | null }) => {
+            if (binding.value) el.setAttribute('data-tooltip', binding.value)
+          },
+        },
+        stubs: {
+          Dialog: { template: '<div><slot /><slot name="footer" /></div>' },
+          Button: {
+            props: ['label', 'disabled'],
+            template: '<button :disabled="disabled">{{ label }}</button>',
+          },
+          InputText: true,
+          Textarea: true,
+          AutoComplete: true,
+        },
+      },
+    })
+  }
+
+  function button(wrapper: ReturnType<typeof mount>, label: string) {
+    const found = wrapper.findAll('button').find((item) => item.text() === label)
+    if (!found) throw new Error(`No button ${label}`)
+    return found
+  }
+
+  it('keeps saving and deletion available', () => {
+    organization.readOnlyReason = 'The organization is read-only'
+    const wrapper = mountWithFooter()
+
+    const save = button(wrapper, 'Save changes')
+    expect(save.attributes()).not.toHaveProperty('disabled')
+    expect(save.attributes('data-tooltip')).toBeUndefined()
+    expect(button(wrapper, 'Delete collection').attributes()).not.toHaveProperty('disabled')
+  })
+
+  it('keeps saving available when the organization is not read-only', () => {
+    const save = button(mountWithFooter(), 'Save changes')
+
+    expect(save.attributes()).not.toHaveProperty('disabled')
+    expect(save.attributes('data-tooltip')).toBeUndefined()
   })
 })

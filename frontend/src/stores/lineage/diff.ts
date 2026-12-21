@@ -57,6 +57,10 @@ export function buildLineageBatch(
   }
 }
 
+export function addsLineageLinks(loaded: HistorySnapshot, current: HistorySnapshot): boolean {
+  return buildLineageBatch(loaded, current).create.length > 0
+}
+
 export function isEmptyLineageBatch(batch: LineageBatchIn): boolean {
   return batch.create.length === 0 && batch.delete.length === 0 && batch.positions.length === 0
 }

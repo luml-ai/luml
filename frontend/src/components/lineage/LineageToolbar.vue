@@ -10,11 +10,12 @@
       <UiPointerSelect v-model="cursorMode" />
       <Divider layout="vertical" class="divider" />
       <Button
-        v-tooltip.top="'Link an artifact'"
+        v-tooltip.top="organizationStore.readOnlyReason ?? 'Link an artifact'"
         class="small-button"
         variant="text"
         severity="secondary"
         size="small"
+        :disabled="!!organizationStore.readOnlyReason"
         @click="lineageStore.setCreatorVisible(true)"
       >
         <template #icon>
@@ -53,9 +54,11 @@ import { useVueFlow } from '@vue-flow/core'
 import UiZoom from '../ui/UiZoom.vue'
 import UiPointerSelect from '../ui/UiPointerSelect.vue'
 import { useLineageStore } from '@/stores/lineage'
+import { useOrganizationStore } from '@/stores/organization'
 import { LINEAGE_FLOW_ID } from './lineage.data'
 
 const lineageStore = useLineageStore()
+const organizationStore = useOrganizationStore()
 const {
   zoomIn: zoomInFunction,
   zoomOut: zoomOutFunction,

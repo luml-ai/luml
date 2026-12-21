@@ -12,6 +12,8 @@
         v-if="canLinkArtifact"
         label="Link artifact"
         class="link-artifact-btn"
+        :disabled="!!organizationStore.readOnlyReason"
+        v-tooltip.top="organizationStore.readOnlyReason"
         @click="artifactLinksStore.showCreator"
       >
         <template #icon>
@@ -27,6 +29,7 @@
 
 <script setup lang="ts">
 import { useOrbitsStore } from '@/stores/orbits'
+import { useOrganizationStore } from '@/stores/organization'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import { Plus } from '@lucide/vue'
 import { Button, useToast } from 'primevue'
@@ -47,6 +50,7 @@ const route = useRoute()
 const toast = useToast()
 
 const orbitsStore = useOrbitsStore()
+const organizationStore = useOrganizationStore()
 const canLinkArtifact = computed(() => {
   const permissions = orbitsStore.getCurrentOrbitPermissions
   return !!(

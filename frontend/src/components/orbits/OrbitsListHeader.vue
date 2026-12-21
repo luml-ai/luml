@@ -6,7 +6,12 @@
         To create a new Orbit, please contact your organization’s owner or admin.
       </p>
     </div>
-    <Button v-if="createAvailable" @click="$emit('createNew')">
+    <Button
+      v-if="createAvailable"
+      :disabled="!!organizationStore.readOnlyReason"
+      v-tooltip.top="organizationStore.readOnlyReason"
+      @click="$emit('createNew')"
+    >
       <Plus :size="14" />
       <span>New orbit</span>
     </Button>
@@ -16,6 +21,7 @@
 <script setup lang="ts">
 import { Button } from 'primevue'
 import { Plus } from '@lucide/vue'
+import { useOrganizationStore } from '@/stores/organization'
 
 type Props = {
   createAvailable: boolean
@@ -27,6 +33,8 @@ type Emits = {
 
 defineEmits<Emits>()
 defineProps<Props>()
+
+const organizationStore = useOrganizationStore()
 </script>
 
 <style scoped>
