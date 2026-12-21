@@ -170,11 +170,15 @@ static stand-ins. Each `*.stories.ts` file lists the states that were drawn.
 
 ## Where the layout can be changed
 
-Layout changes include pin, hide, full width, reset, log scale and added metrics. Where
-changes are disabled, these controls are unavailable. Browser view settings described in
-Storage remain available.
+Pin, hide, full width and reset are available only where the table says so. Elsewhere
+these controls are not shown.
 
-| Place | Layout used | Layout changes |
+Log scale and added metrics work in every place except a cell's output. Where the layout
+cannot be changed, they start from the layout shown and the person's changes to them are
+remembered in the browser. Browser view settings described in Storage are available
+everywhere.
+
+| Place | Layout used | Pin, hide, full width, reset |
 |---|---|---|
 | Experiment in Flow | Its group's | Yes |
 | Comparison in Flow, one group | That group's | Yes |
@@ -258,6 +262,9 @@ describes the tools.
   charts have no mark for that checkpoint.
 - A distribution has NaN at a step omitted from the overview: an anomaly indicator remains
   visible and the person can navigate to that step.
+- In the LUML app a person switches a chart to a log scale: the chart changes and stays
+  on the log scale after a reload in that browser. Pinned panels there still have no
+  "Unpin".
 - "Export CSV" of an evals table with an image column writes "media content" in each
   cell of that column.
 - The experiment a cell logged to is deleted: its media and distribution blocks read
