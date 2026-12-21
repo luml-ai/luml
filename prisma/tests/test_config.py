@@ -16,6 +16,7 @@ def test_data_dir_defaults_under_home(
 ) -> None:
     monkeypatch.delenv(DATA_DIR_ENV_VAR, raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
     assert get_data_dir() == tmp_path / ".luml" / "prisma"
     assert get_config_path() == tmp_path / ".luml" / "prisma" / "config.toml"
 

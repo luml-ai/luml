@@ -205,6 +205,7 @@ def test_agents_cli_lists_consents_sets_up_and_removes(
         executable = write_file(binary_dir / name, "#!/bin/sh")
         executable.chmod(0o755)
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.delenv("CODEX_HOME", raising=False)
     monkeypatch.setenv("PATH", str(binary_dir))
 
