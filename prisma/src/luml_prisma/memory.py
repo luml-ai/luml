@@ -265,6 +265,10 @@ async def upload_request(
         raise ValueError("Bucket unavailable")
     if not response.is_success:
         raise ValueError("Bucket refused the checkpoint upload")
+    if method == "PUT" and (
+        response.status_code not in (200, 201, 204) or response.content
+    ):
+        raise ValueError("Bucket unavailable")
     return response
 
 
@@ -463,6 +467,8 @@ async def record_checkpoint(
     for attempt in range(3):
         try:
             response = await client.put(f"{endpoint}/checkpoint", json=receipt)
+            if response.is_success and response.status_code != 204:
+                raise httpx2.RemoteProtocolError("Missing checkpoint confirmation")
         except httpx2.TransportError:
             if attempt == 2:
                 raise
@@ -494,6 +500,8 @@ async def transfer_memory(
                 receipt = await memory_worker(partial(pack_folder, memory, archive))
         details = await transfer_details(client, endpoint, receipt)
         if details is None:
+            if restore:
+                raise httpx2.RemoteProtocolError("Missing restore details")
             return
         # The bucket must never receive the platform client's Authorization header.
         # trust_env only selects proxies and CA files: httpx2 never reads .netrc

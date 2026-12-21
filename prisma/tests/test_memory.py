@@ -411,7 +411,9 @@ async def test_cancelled_snapshot_keeps_exclusive_access_until_worker_exits(
         assert finished.is_set()
 
 
-@pytest.mark.parametrize("failure", ["disconnect", "overloaded", "withdrawn"])
+@pytest.mark.parametrize(
+    "failure", ["disconnect", "overloaded", "withdrawn", "gateway"]
+)
 async def test_checkpoint_recording_reuses_the_uploaded_archive(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
 ) -> None:
@@ -437,6 +439,8 @@ async def test_checkpoint_recording_reuses_the_uploaded_archive(
         if len(receipts) == 1:
             if failure == "disconnect":
                 raise httpx2.ReadError("Lost receipt response")
+            if failure == "gateway":
+                return httpx2.Response(200, text="gateway login")
             return httpx2.Response(503)
         return httpx2.Response(204)
 
@@ -647,3 +651,51 @@ def test_failed_fsync_preserves_previous_memory(
     assert (memory / "note").read_text() == "before"
     assert marker.read_text() == "previous"
     assert not journal.exists()
+
+
+@pytest.mark.parametrize("status", [200, 202])
+async def test_bucket_must_finish_upload_before_checkpoint_is_recorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    memory = tmp_path / "memory"
+    memory.mkdir()
+    (memory / "note").write_text("current")
+    recorded: list[bytes] = []
+
+    def bucket(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
+            status, content=b"<html>Login</html>" if status == 200 else b""
+        )
+
+    def platform(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path.endswith("/transfer"):
+            return httpx2.Response(200, json={"url": "https://bucket.test/checkpoint"})
+        recorded.append(request.content)
+        return httpx2.Response(204)
+
+    async with httpx2.AsyncClient(
+        base_url="https://platform.test", transport=httpx2.MockTransport(platform)
+    ) as client:
+        monkeypatch.setattr(
+            httpx2,
+            "AsyncClient",
+            partial(httpx2.AsyncClient, transport=httpx2.MockTransport(bucket)),
+        )
+        with pytest.raises(ValueError, match="Bucket unavailable"):
+            await transfer_memory(client, memory, uuid4(), WorkGate(), restore=False)
+    assert not recorded
+
+
+async def test_empty_restore_details_cannot_confirm_an_uninstalled_snapshot(
+    tmp_path: Path,
+) -> None:
+    memory = tmp_path / "memory"
+    memory.mkdir()
+    (memory / "note").write_text("current")
+    async with httpx2.AsyncClient(
+        base_url="https://platform.test",
+        transport=httpx2.MockTransport(lambda request: httpx2.Response(204)),
+    ) as client:
+        with pytest.raises(httpx2.RemoteProtocolError):
+            await transfer_memory(client, memory, uuid4(), WorkGate(), restore=True)
+    assert (memory / "note").read_text() == "current"

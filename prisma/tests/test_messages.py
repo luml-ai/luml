@@ -97,7 +97,8 @@ async def test_role_changes_during_memory_transfer_and_confirmation(
     async def bucket(request: httpx2.Request) -> httpx2.Response:
         transferring.set()
         await release_transfer.wait()
-        return httpx2.Response(200, stream=httpx2.ByteStream(data))
+        content = data if request.method == "GET" else b""
+        return httpx2.Response(200, stream=httpx2.ByteStream(content))
 
     async def respond(request: httpx2.Request) -> httpx2.Response:
         path = request.url.path
