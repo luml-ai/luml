@@ -3,6 +3,9 @@ import hashlib
 import json
 import os
 import shutil
+import signal
+import subprocess
+import sys
 import threading
 from contextlib import suppress
 from functools import partial
@@ -482,4 +485,86 @@ def test_restore_retry_after_a_marker_write_failure_preserves_later_work(
     install_checkpoint(memory, archive, message)
     assert (memory / "note").read_text() == "later"
     assert (tmp_path / ".last-memory-restore").read_text() == str(message)
+    assert not (tmp_path / ".memory-restore").exists()
+
+
+def test_restore_and_restart_after_replacing_read_only_memory(tmp_path: Path) -> None:
+    memory = tmp_path / "memory"
+    readonly = memory / "old"
+    readonly.mkdir(parents=True)
+    (readonly / "note").write_text("before")
+    readonly.chmod(0o555)
+    archive = tmp_path / "checkpoint"
+    with ZipFile(archive, "w") as checkpoint:
+        checkpoint.writestr("note", "after")
+    message = uuid4()
+    install_checkpoint(memory, archive, message)
+    recover_restore(memory)
+    assert (memory / "note").read_text() == "after"
+    assert (tmp_path / ".last-memory-restore").read_text() == str(message)
+    assert not (tmp_path / ".memory-restore").exists()
+
+
+def test_cleanup_failure_does_not_block_startup_after_restore(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    journal = tmp_path / ".memory-restore"
+    (journal / "previous").mkdir(parents=True)
+    (journal / "id").write_text(str(uuid4()))
+    memory = tmp_path / "memory"
+    memory.mkdir()
+    (memory / "note").write_text("installed")
+
+    def busy(path: Path) -> None:
+        raise OSError("Temporary storage outage")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(shutil, "rmtree", busy)
+        recover_restore(memory)
+    assert (memory / "note").read_text() == "installed"
+    assert (tmp_path / ".last-memory-restore").exists()
+    recover_restore(memory)
+    assert not journal.exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Requires SIGKILL")
+@pytest.mark.parametrize("after", ["previous", "memory"])
+def test_restart_after_kill_during_restore(tmp_path: Path, after: str) -> None:
+    memory = tmp_path / "memory"
+    memory.mkdir()
+    (memory / "note").write_text("before")
+    archive = tmp_path / "checkpoint"
+    with ZipFile(archive, "w") as checkpoint:
+        checkpoint.writestr("note", "after")
+    message = uuid4()
+    child = """
+import os, signal, sys
+from pathlib import Path
+from uuid import UUID
+from luml_prisma.memory import install_checkpoint
+
+rename = Path.rename
+def interrupt(path: Path, target: Path) -> Path:
+    moved = rename(path, target)
+    if target.name == sys.argv[1]:
+        os.kill(os.getpid(), signal.SIGKILL)
+    return moved
+
+Path.rename = interrupt
+install_checkpoint(Path(sys.argv[2]), Path(sys.argv[3]), UUID(sys.argv[4]))
+"""
+    process = subprocess.run(
+        [sys.executable, "-c", child, after, memory, archive, str(message)],
+        timeout=10,
+        check=False,
+    )
+    assert process.returncode == -signal.SIGKILL
+    recover_restore(memory)
+    marker = tmp_path / ".last-memory-restore"
+    if after == "previous":
+        assert (memory / "note").read_text() == "before"
+        assert not marker.exists()
+    else:
+        assert (memory / "note").read_text() == "after"
+        assert marker.read_text() == str(message)
     assert not (tmp_path / ".memory-restore").exists()

@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import logging
 import os
 import shutil
 import stat
@@ -166,6 +167,18 @@ def unpack_folder(archive: Path, destination: Path) -> None:
                     path.chmod(mode & 0o777)
 
 
+def remove_journal(journal: Path) -> None:
+    try:
+        shutil.rmtree(journal)
+    except PermissionError:
+        if os.name == "nt":
+            raise
+        # The old tree can contain read-only directories. Never follow links.
+        for _, _, _, fd in os.fwalk(journal):
+            os.fchmod(fd, 0o700)
+        shutil.rmtree(journal)
+
+
 def recover_restore(memory: Path) -> None:
     journal = memory.parent / ".memory-restore"
     if not journal.exists():
@@ -176,7 +189,12 @@ def recover_restore(memory: Path) -> None:
             previous.rename(memory)
         elif (journal / "id").exists():
             (journal / "id").replace(memory.parent / ".last-memory-restore")
-    shutil.rmtree(journal)
+    try:
+        remove_journal(journal)
+    except OSError as error:
+        if not memory.is_dir():
+            raise
+        logging.warning("Could not remove the old memory snapshot: %s", error)
 
 
 def install_checkpoint(memory: Path, archive: Path, message_id: UUID) -> None:
