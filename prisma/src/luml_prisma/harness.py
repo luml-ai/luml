@@ -27,6 +27,10 @@ class MockHarness:
     work: WorkGate = field(
         default_factory=WorkGate, init=False, repr=False, compare=False
     )
+    # Handlers that take work.memory themselves while a worker has it mounted.
+    manages_memory: set[str] = field(
+        default_factory=set, init=False, repr=False, compare=False
+    )
 
     def declaration(self) -> dict[str, object]:
         return {

@@ -230,6 +230,7 @@ class MessageQueue:
                 if message.type == "update"
                 else self.harness.work.running(
                     uses_memory=message.type not in {"memory backup", "memory restore"}
+                    and message.type not in self.harness.manages_memory
                 )
             )
             async with admission:

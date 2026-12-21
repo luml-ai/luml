@@ -452,6 +452,42 @@ def test_only_the_platform_refusal_of_the_key_is_final(
         check_response(response)
 
 
+@pytest.mark.parametrize("managed", [True, False])
+async def test_handler_can_protect_only_the_time_it_uses_memory(
+    tmp_path: Path, managed: bool
+) -> None:
+    harness = MockHarness("test", {}, tmp_path)
+    if managed:
+        harness.manages_memory.add("probe")
+    active: list[tuple[int, int]] = []
+
+    async def handler(harness: MockHarness, message: Message) -> None:
+        work = harness.work
+        active.append((work._active, work.memory._active))
+        if managed:
+            async with work.memory.running():
+                active.append((work._active, work.memory._active))
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/poll":
+            return httpx2.Response(200, json=[delivery(1, None)])
+        assert json.loads(request.content) == {"status": "done"}
+        return httpx2.Response(204)
+
+    async with (
+        httpx2.AsyncClient(
+            base_url="https://platform.example", transport=httpx2.MockTransport(respond)
+        ) as client,
+        asyncio.TaskGroup() as tasks,
+    ):
+        queue = MessageQueue(client, harness, 1)
+        queue.handlers["probe"] = handler
+        await queue.poll(tasks)
+    assert active == ([(1, 0), (1, 1)] if managed else [(1, 1)])
+    assert not harness.work._active
+    assert not harness.work.memory._active
+
+
 async def test_poll_hook_sees_snapshot_before_delivery(tmp_path: Path) -> None:
     rows = [delivery(1, None)]
     observed: list[list[UUID]] = []
