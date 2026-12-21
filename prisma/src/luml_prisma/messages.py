@@ -264,5 +264,11 @@ class MessageQueue:
             f"messages/{message_id}/confirm", json=outcome
         )
         # The sender can withdraw a message or its lifetime can end during handling.
-        if response.status_code not in {404, 410}:
-            check_response(response)
+        if response.status_code == 204:
+            return
+        if response.status_code in {404, 410} and json_payload(response) == {
+            "detail": "Agent message not found"
+        }:
+            return
+        check_response(response)
+        raise httpx2.RemoteProtocolError("Missing message confirmation")

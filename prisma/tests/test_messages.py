@@ -323,7 +323,9 @@ async def test_individual_outcomes_and_setup_refresh(
             return httpx2.Response(next(setups), json={"name": "new", "extension": 7})
         number = UUID(request.url.path.split("/")[2]).int
         responses.append((number, json.loads(request.content)))
-        return httpx2.Response(404 if number == 1 else 204)
+        if number == 1:
+            return httpx2.Response(404, json={"detail": "Agent message not found"})
+        return httpx2.Response(204)
 
     harness = MockHarness("mock", {}, tmp_path)
     async with (
@@ -575,3 +577,45 @@ async def test_planned_wait_does_not_count_as_offline(
         now += gap
         await queue.fetch_messages()
     assert paths == ["/poll", "/poll", "/setup"] if refetched else ["/poll", "/poll"]
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        httpx2.Response(200, text="gateway login"),
+        httpx2.Response(404, text="route unavailable"),
+        httpx2.Response(410, text="upstream gone"),
+        httpx2.Response(404, json={"detail": "Not Found"}),
+        httpx2.Response(202),
+    ],
+)
+async def test_bad_confirmation_does_not_repeat_the_handler(
+    tmp_path: Path, reply: httpx2.Response
+) -> None:
+    waiting = [delivery(1, "A")]
+    calls: list[UUID] = []
+    outcomes: list[bytes] = []
+
+    async def work(harness: MockHarness, message: Message) -> None:
+        calls.append(message.id)
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/poll":
+            return httpx2.Response(200, json=waiting)
+        outcomes.append(request.content)
+        if len(outcomes) == 1:
+            return reply
+        waiting.clear()
+        return httpx2.Response(204)
+
+    async with httpx2.AsyncClient(
+        base_url="https://platform.example", transport=httpx2.MockTransport(respond)
+    ) as client:
+        queue = MessageQueue(client, MockHarness("test", {}, tmp_path), 0)
+        queue.handlers["probe"] = work
+        for _ in range(2):
+            async with asyncio.TaskGroup() as tasks:
+                await queue.poll(tasks)
+    assert calls == [UUID(int=1)]
+    assert len(outcomes) == 2
+    assert outcomes[0] == outcomes[1]
