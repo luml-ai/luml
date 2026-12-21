@@ -145,6 +145,16 @@ def safe_parts(name: str) -> list[str]:
     return parts
 
 
+def sync_directory(path: Path) -> None:
+    if os.name == "nt":
+        return
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def unpack_folder(archive: Path, destination: Path) -> None:
     with ZipFile(archive) as source:
         for entry in source.infolist():
@@ -163,8 +173,13 @@ def unpack_folder(archive: Path, destination: Path) -> None:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 with source.open(entry) as reader, path.open("xb") as writer:
                     shutil.copyfileobj(reader, writer, CHUNK_SIZE)
-                if entry.create_system == 3:
-                    path.chmod(mode & 0o777)
+                    writer.flush()
+                    if entry.create_system == 3:
+                        path.chmod(mode & 0o777)
+                    os.fsync(writer.fileno())
+    if os.name != "nt":
+        for directory, _, _ in destination.walk(top_down=False):
+            sync_directory(directory)
 
 
 def remove_journal(journal: Path) -> None:
@@ -188,7 +203,11 @@ def recover_restore(memory: Path) -> None:
         if not memory.exists():
             previous.rename(memory)
         elif (journal / "id").exists():
+            # The replacement tree must survive before the receipt certifies it.
+            sync_directory(memory.parent)
             (journal / "id").replace(memory.parent / ".last-memory-restore")
+        sync_directory(memory.parent)
+        sync_directory(journal)
     try:
         remove_journal(journal)
     except OSError as error:
@@ -208,8 +227,15 @@ def install_checkpoint(memory: Path, archive: Path, message_id: UUID) -> None:
         incoming = journal / "incoming"
         incoming.mkdir(mode=0o700)
         unpack_folder(archive, incoming)
-        (journal / "id").write_text(str(message_id))
+        with (journal / "id").open("x") as operation:
+            operation.write(str(message_id))
+            operation.flush()
+            os.fsync(operation.fileno())
+        sync_directory(journal)
+        sync_directory(memory.parent)
         memory.rename(journal / "previous")
+        sync_directory(journal)
+        sync_directory(memory.parent)
         incoming.rename(memory)
     finally:
         recover_restore(memory)

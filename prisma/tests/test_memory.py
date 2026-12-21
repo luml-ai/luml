@@ -568,3 +568,82 @@ install_checkpoint(Path(sys.argv[2]), Path(sys.argv[3]), UUID(sys.argv[4]))
         assert (memory / "note").read_text() == "after"
         assert marker.read_text() == str(message)
     assert not (tmp_path / ".memory-restore").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX directory synchronization")
+def test_restore_syncs_files_and_renames_before_discarding_old_memory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    memory = tmp_path / "memory"
+    memory.mkdir()
+    (memory / "old").write_text("before")
+    archive = tmp_path / "checkpoint"
+    with ZipFile(archive, "w") as checkpoint:
+        checkpoint.writestr("a/b/note", "after")
+    journal = tmp_path / ".memory-restore"
+    incoming = journal / "incoming"
+    marker = tmp_path / ".last-memory-restore"
+    synced: set[int] = set()
+    sync, rename, remove = os.fsync, Path.rename, shutil.rmtree
+
+    def observe(fd: int) -> None:
+        sync(fd)
+        synced.add(os.fstat(fd).st_ino)
+
+    def move(path: Path, target: Path) -> Path:
+        if path == memory:
+            for required in (
+                incoming / "a/b/note",
+                incoming / "a/b",
+                incoming / "a",
+                incoming,
+                journal / "id",
+            ):
+                assert required.stat().st_ino in synced
+        assert journal.stat().st_ino in synced
+        assert tmp_path.stat().st_ino in synced
+        synced.clear()
+        return rename(path, target)
+
+    def cleanup(path: Path) -> None:
+        assert path == journal
+        assert marker.exists()
+        assert tmp_path.stat().st_ino in synced
+        remove(path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", observe)
+        patch.setattr(Path, "rename", move)
+        patch.setattr(shutil, "rmtree", cleanup)
+        install_checkpoint(memory, archive, uuid4())
+    assert (memory / "a/b/note").read_text() == "after"
+    assert not journal.exists()
+
+
+@pytest.mark.parametrize("filename", ["note", "id"])
+def test_failed_fsync_preserves_previous_memory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, filename: str
+) -> None:
+    memory = tmp_path / "memory"
+    memory.mkdir()
+    (memory / "note").write_text("before")
+    marker = tmp_path / ".last-memory-restore"
+    marker.write_text("previous")
+    archive = tmp_path / "checkpoint"
+    with ZipFile(archive, "w") as checkpoint:
+        checkpoint.writestr("note", "after")
+    journal = tmp_path / ".memory-restore"
+    target = journal / "id" if filename == "id" else journal / "incoming/note"
+    sync = os.fsync
+
+    def fail(fd: int) -> None:
+        if target.exists() and os.path.samestat(target.stat(), os.fstat(fd)):
+            raise OSError("flush failure")
+        sync(fd)
+
+    monkeypatch.setattr(os, "fsync", fail)
+    with pytest.raises(OSError, match="flush failure"):
+        install_checkpoint(memory, archive, uuid4())
+    assert (memory / "note").read_text() == "before"
+    assert marker.read_text() == "previous"
+    assert not journal.exists()
