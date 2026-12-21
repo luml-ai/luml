@@ -267,7 +267,8 @@ describes the tools.
 
 - [ ] Replace the metric chart grid with sectioned panels
   Group layouts work in Flow and travel with exported and uploaded experiments. Both
-  apps respect layout permissions and remember browser view settings.
+  apps allow layout changes only where the Design table says so, and remember browser
+  view settings.
 - [ ] Add smoothing, time axis, log scale, combined metrics and export to line charts
   Chart settings persist with the group layout or browser view as specified, including
   copied layouts in exported experiments.
