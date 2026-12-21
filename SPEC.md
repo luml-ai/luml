@@ -145,8 +145,10 @@ static stand-ins. Each `*.stories.ts` file lists the states that were drawn.
   are marked separately and excluded from histograms.
 - A heatmap has one column per logged step. Nothing is summed. When there are more logged
   steps than columns fit, evenly spaced ones are shown and zooming in shows the rest.
-  Anomaly indicators remain visible even for omitted steps and let the person locate
-  those steps without searching the full run.
+  A step with NaN or infinite values keeps its mark when its column is not shown, and
+  the person can go to that step from the mark. Values outside the cut axis are marked
+  only on the columns shown. The line under the scale that says how many values lie
+  outside counts every logged step.
 - Smoothing and the X axis (step or time from the start of the run) are shared settings
   for line charts. System metrics always use time. Each chart supports a log scale and
   additional metrics. Line charts and distributions export as PNG, SVG and CSV.
@@ -260,8 +262,9 @@ describes the tools.
   "No time was logged for this metric. Switch the X axis to Step to see it."
 - A checkpoint's local file was removed: Flow's list reads "File not found" and its
   charts have no mark for that checkpoint.
-- A distribution has NaN at a step omitted from the overview: an anomaly indicator remains
-  visible and the person can navigate to that step.
+- A long run shows every 20th logged step and has NaN at a step in between: the heatmap
+  still marks that step and the person can go to it. A step in between with values outside
+  the cut axis has no mark, and the line under the scale counts its values.
 - In the LUML app a person switches a chart to a log scale: the chart changes and stays
   on the log scale after a reload in that browser. Pinned panels there still have no
   "Unpin".
@@ -283,8 +286,8 @@ describes the tools.
   SDK logging feeds all three views, linked sliders and image previews in experiments
   and comparisons, through both Flow and exported experiments.
 - [ ] Log distributions and show them as heatmaps
-  Both SDK calls feed heatmaps, step histograms and exports; anomalies remain discoverable
-  in long runs.
+  Both SDK calls feed heatmaps, step histograms and exports; steps with NaN or infinite
+  values stay marked in long runs.
 - [ ] Collect system metrics and draw them over time
 - [ ] Update panels during a run and warn about heavy logging
   Live updates recover after interrupted heartbeats. Heavy logging warnings appear in
