@@ -3,6 +3,7 @@ import importlib
 import json
 import os
 import threading
+from pathlib import Path
 from typing import Any
 
 # offline flags must precede the transformers and huggingface_hub imports
@@ -15,6 +16,7 @@ import torch.version  # noqa: E402
 from fnnx.utils import to_thread  # noqa: E402
 from fnnx.validators.jsonschema import validate_jsonschema  # noqa: E402
 from fnnx.variants.pyfunc import PyFunc  # noqa: E402
+from safetensors import safe_open  # noqa: E402
 
 TASK_FAMILIES = {
     "text-classification": "label",
@@ -54,6 +56,18 @@ DYNAMIC_ATTRIBUTES = {
 }
 
 
+_FLOAT_DTYPES = {
+    "F16": torch.float16,
+    "BF16": torch.bfloat16,
+    "F32": torch.float32,
+    "F64": torch.float64,
+}
+
+
+class WeightMismatchError(ValueError):
+    pass
+
+
 def resolve_device(context: Any) -> str:  # noqa: ANN401
     accelerator = context.accelerator
     device = (
@@ -77,12 +91,27 @@ def load_pipeline(directory: str, settings: dict, device: str) -> Any:  # noqa: 
     model_module, model_class = settings["model_class"]
     cls = getattr(importlib.import_module(model_module), model_class)
     # 4.57 uses dtype; the library default would otherwise cast half weights
-    model = cls.from_pretrained(
+    model, info = cls.from_pretrained(
         directory,
         local_files_only=True,
         trust_remote_code=False,
         dtype=getattr(torch, settings["dtype"]),
+        output_loading_info=True,
     )
+    # a submodule the config does not describe is rebuilt with random weights
+    problems = [
+        f"{kind} {', '.join(sorted(info[f'{kind}_keys'])[:5])}"
+        for kind in ("missing", "unexpected")
+        if info.get(f"{kind}_keys")
+    ]
+    if problems:
+        raise WeightMismatchError(
+            f"saved weights do not match {model_class}: {'; '.join(problems)}. "
+            "A submodule replaced or added after construction is not rebuilt from "
+            "the config: define it in the model class, or delete it before saving "
+            "if inference does not use it"
+        )
+    restore_precision(model, directory)
     model.eval()
     tokenizer_module, tokenizer_class = settings["tokenizer_class"]
     tokenizer_cls = getattr(importlib.import_module(tokenizer_module), tokenizer_class)
@@ -113,9 +142,23 @@ def load_pipeline(directory: str, settings: dict, device: str) -> Any:  # noqa: 
     return pipeline
 
 
+def restore_precision(model: Any, directory: str) -> None:  # noqa: ANN401
+    # loading casts every weight to one dtype; a layer saved at another gets it back
+    for file in sorted(Path(directory).glob("*.safetensors")):
+        with safe_open(str(file), framework="pt") as weights:
+            for name in weights.keys():  # noqa: SIM118
+                dtype = _FLOAT_DTYPES.get(weights.get_slice(name).get_dtype())
+                try:
+                    parameter = model.get_parameter(name)
+                except AttributeError:
+                    continue
+                if dtype is not None and parameter.dtype != dtype:
+                    parameter.data = weights.get_tensor(name)
+
+
 def token_counts(pipeline: Any, texts: list, parameters: dict) -> list[int]:  # noqa: ANN401
     call = {
-        name: value
+        name: copy.deepcopy(value)
         for name, value in parameters.items()
         if name not in ("batch_size", "num_workers")
     }
@@ -123,10 +166,15 @@ def token_counts(pipeline: Any, texts: list, parameters: dict) -> list[int]:  # 
         **pipeline._preprocess_params,
         **pipeline._sanitize_parameters(**call)[0],
     }
-    return [
-        int(pipeline.preprocess(text, **preprocess)["input_ids"].shape[-1])
-        for text in texts
-    ]
+    counts = []
+    for text in texts:
+        encoded = pipeline.preprocess(text, **preprocess)
+        # fixed-length padding fills input_ids; the mask marks the text's own tokens
+        mask = encoded.get("attention_mask")
+        counts.append(
+            int(encoded["input_ids"].shape[-1] if mask is None else mask.sum())
+        )
+    return counts
 
 
 def predict(pipeline: Any, inputs: dict, settings: dict, overrides: dict) -> dict:  # noqa: ANN401, C901
@@ -162,7 +210,8 @@ def predict(pipeline: Any, inputs: dict, settings: dict, overrides: dict) -> dic
     }
     try:
         with torch.inference_mode():
-            outputs = pipeline(sample, **parameters)
+            # the pipeline writes into nested options such as tokenize_kwargs
+            outputs = pipeline(sample, **copy.deepcopy(parameters))
     finally:
         for name, value in stages.items():
             setattr(pipeline, name, value)

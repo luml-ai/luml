@@ -756,3 +756,113 @@ def test_tokenizer_sides_set_after_construction(
     assert loaded.tokenizer.padding_side == "left"
     assert loaded.tokenizer.truncation_side == "left"
     assert pipe.tokenizer.init_kwargs == before
+
+
+@pytest.mark.parametrize("source", ["constructor", "inference_parameters"])
+def test_fixed_length_padding_not_averaged(
+    tiny_pipeline: Callable[..., Any], tmp_path: Path, source: str
+) -> None:
+    original = tiny_pipeline("feature-extraction")
+    options = {"tokenize_kwargs": {"padding": "max_length", "max_length": 16}}
+    pipe = transformers.pipeline(
+        "feature-extraction",
+        model=original.model,
+        tokenizer=original.tokenizer,
+        device="cpu",
+        **(options if source == "constructor" else {}),
+    )
+    texts = ["hello", "hello world good bad ."]
+    expected = [np.mean(original([text])[0][0], axis=0) for text in texts]
+    ref = save_transformers(
+        pipe,
+        inputs=texts,
+        path=str(tmp_path / "padded.luml"),
+        inference_parameters=None if source == "constructor" else options,
+    )
+    actual = Runtime(ref.path).compute({"text": np.array(texts)}, {})["embedding"]
+    np.testing.assert_allclose(actual, expected, atol=1e-5)
+
+
+def test_truncation_with_saved_tokenizer_options(
+    tiny_pipeline: Callable[..., Any], tmp_path: Path
+) -> None:
+    pipe = tiny_pipeline("feature-extraction")
+    options = {"tokenize_kwargs": {"max_length": 4}}
+    long_text = "hello world good bad . hello world"
+    # the pipeline writes truncation into the options it is given
+    expected = np.mean(
+        pipe([long_text], truncation=True, **copy.deepcopy(options))[0][0], axis=0
+    )
+    ref = save_transformers(
+        pipe,
+        inputs=["hello"],
+        path=str(tmp_path / "options.luml"),
+        inference_parameters=options,
+    )
+    runtime = Runtime(ref.path)
+    actual = runtime.compute({"text": [long_text]}, {"truncation": "true"})
+    np.testing.assert_allclose(actual["embedding"][0], expected, atol=1e-5)
+    # the request must leave the saved options as they were
+    assert runtime.compute({"text": [long_text]}, {"truncation": "true"})[
+        "embedding"
+    ].shape == (1, 8)
+    save_transformers(
+        pipe,
+        inputs=["hello"],
+        path=str(tmp_path / "both.luml"),
+        inference_parameters={**options, "truncation": True},
+    )
+
+
+def test_replaced_head_rejected(
+    tiny_pipeline: Callable[..., Any], tmp_path: Path
+) -> None:
+    pipe = tiny_pipeline("text-classification")
+    pipe.model.classifier = torch.nn.Sequential(
+        torch.nn.Linear(8, 8), torch.nn.Tanh(), torch.nn.Linear(8, 2)
+    )
+    path = tmp_path / "head.luml"
+    with pytest.raises(ValueError, match=r"do not match.*classifier\.0\.weight"):
+        save_transformers(pipe, inputs=["hello"], path=str(path))
+    assert not path.exists()
+
+
+@pytest.mark.parametrize(
+    ("base", "kept"),
+    [(torch.bfloat16, torch.float32), (torch.float16, torch.float16)],
+)
+def test_layer_precision_preserved(
+    tiny_pipeline: Callable[..., Any],
+    tmp_path: Path,
+    base: torch.dtype,
+    kept: torch.dtype,
+) -> None:
+    original = tiny_pipeline("translation")
+    model = original.model.to(base)
+    for name, module in model.named_modules():
+        if name.endswith(".wo"):
+            module.to(kept)
+    pipe = transformers.pipeline(
+        "translation",
+        model=model,
+        tokenizer=original.tokenizer,
+        device="cpu",
+        max_new_tokens=2,
+        do_sample=False,
+    )
+    before = {name: value.detach().clone() for name, value in model.named_parameters()}
+    assert {value.dtype for value in before.values()} == {base, kept}
+    expected = pipe(["hello"])[0]["translation_text"]
+    ref = save_transformers(pipe, inputs=["hello"], path=str(tmp_path / "mixed.luml"))
+    loaded = _reload(ref.path, tmp_path / "extracted").model
+    after = dict(loaded.named_parameters())
+    assert after.keys() == before.keys()
+    for name, value in before.items():
+        assert after[name].dtype == value.dtype, name
+        assert torch.equal(after[name], value), name
+    assert (loaded.shared.weight is loaded.lm_head.weight) == (
+        model.shared.weight is model.lm_head.weight
+    )
+    assert Runtime(ref.path).compute({"text": ["hello"]}, {})["generated_text"] == [
+        expected
+    ]

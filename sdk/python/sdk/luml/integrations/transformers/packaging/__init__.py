@@ -21,6 +21,7 @@ from luml.integrations.transformers.packaging._templates.pyfunc import (
     DYNAMIC_ATTRIBUTES,
     TASK_FAMILIES,
     TransformersFunc,
+    WeightMismatchError,
     load_pipeline,
     predict,
 )
@@ -390,12 +391,16 @@ def save_transformers(  # noqa: C901
         try:
             checked = load_pipeline(str(directory), settings, "cpu")
             predict(checked, example, settings, {})
+        except WeightMismatchError:
+            raise
         except Exception as exc:
             raise ValueError(
                 "saved pipeline must run offline on CPU "
                 "and match the declared task schema"
             ) from exc
-        if checked.model.dtype != model.dtype:
+        if {name: value.dtype for name, value in checked.model.named_parameters()} != {
+            name: value.dtype for name, value in model.named_parameters()
+        }:
             raise ValueError("saved pipeline did not preserve the weight precision")
         for file in directory.rglob("*"):
             if file.is_file():
