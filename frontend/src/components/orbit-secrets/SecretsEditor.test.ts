@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   } | null,
 }))
 
+vi.mock('@/stores/organization', () => ({ useOrganizationStore: () => ({ readOnlyReason: null }) }))
 vi.mock('@/stores/orbit-secrets', () => ({
   useSecretsStore: () => ({
     deleteSecret: mocks.deleteSecret,

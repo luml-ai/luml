@@ -20,6 +20,8 @@
           <Button
             label="Create new collection"
             variant="text"
+            :disabled="!!organizationStore.readOnlyReason"
+            v-tooltip.top="organizationStore.readOnlyReason"
             @click="collectionCreatorVisible = true"
           >
             <template #icon>
@@ -47,6 +49,7 @@ import { watch, ref, computed } from 'vue'
 import { useDebounceFn } from '@vueuse/core'
 import { Plus } from '@lucide/vue'
 import { OrbitCollectionTypeEnum } from '@/lib/api/orbit-collections/interfaces'
+import { useOrganizationStore } from '@/stores/organization'
 import CollectionCreator from '../orbits/tabs/registry/CollectionCreator.vue'
 
 type Props = {
@@ -61,6 +64,7 @@ const props = defineProps<Props>()
 const modelValue = defineModel<string | null>('modelValue')
 
 const toast = useToast()
+const organizationStore = useOrganizationStore()
 const { setRequestInfo, getInitialPage, collectionsList, reset, onLazyLoad, setSearchQuery } =
   useCollectionsList(20, false, COLLECTION_TYPES)
 

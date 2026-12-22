@@ -1,9 +1,15 @@
 <template>
   <div v-if="organizationStore.organizationDetails" class="limits">
-    <h3 class="limits-title">Monitor usage limits</h3>
-    <p class="limits-text">
-      Limits are based on the current plan. Upgrades will be available soon.
-    </p>
+    <div class="limits-header">
+      <div>
+        <h3 class="limits-title">Monitor usage limits</h3>
+        <p class="limits-text">Limits are based on the current plan.</p>
+      </div>
+      <ExtensionOutlet
+        name="organization-limits-actions"
+        :organization-id="organizationStore.organizationDetails.id"
+      ></ExtensionOutlet>
+    </div>
     <div class="items">
       <div class="item">
         <UiCircleProgress
@@ -14,7 +20,9 @@
         ></UiCircleProgress>
         <div class="item-content">
           <div class="item-values">
-            {{ occupiedMemberSlots }}/{{ organizationStore.organizationDetails.members_limit }}
+            {{ occupiedMemberSlots }}/{{
+              formatLimit(organizationStore.organizationDetails.members_limit)
+            }}
           </div>
           <div class="item-label">users limit per organization</div>
           <div v-if="organizationStore.organizationDetails.invites.length" class="item-label">
@@ -35,7 +43,7 @@
         <div class="item-content">
           <div class="item-values">
             {{ organizationStore.organizationDetails.total_orbits }}/{{
-              organizationStore.organizationDetails.orbits_limit
+              formatLimit(organizationStore.organizationDetails.orbits_limit)
             }}
           </div>
           <div class="item-label">orbits limit per organization</div>
@@ -53,7 +61,7 @@
         <div class="item-content">
           <div class="item-values">
             {{ organizationStore.organizationDetails.total_satellites }}/{{
-              organizationStore.organizationDetails.satellites_limit
+              formatLimit(organizationStore.organizationDetails.satellites_limit)
             }}
           </div>
           <div class="item-label">satellites limit per organization</div>
@@ -72,7 +80,7 @@
         <div class="item-content">
           <div class="item-values">
             {{ organizationStore.organizationDetails.total_artifacts }}/{{
-              organizationStore.organizationDetails.artifacts_limit
+              formatLimit(organizationStore.organizationDetails.artifacts_limit)
             }}
           </div>
           <div class="item-label">artifacts limit per organization</div>
@@ -85,6 +93,8 @@
 <script setup lang="ts">
 import { useOrganizationStore } from '@/stores/organization'
 import { computed } from 'vue'
+import ExtensionOutlet from '@/extensions/ExtensionOutlet.vue'
+import { formatLimit } from '@/helpers/limits'
 import UiCircleProgress from '../ui/UiCircleProgress.vue'
 
 const organizationStore = useOrganizationStore()
@@ -101,6 +111,12 @@ const occupiedMemberSlots = computed(() => {
   border: 1px solid var(--p-content-border-color);
   background: var(--p-card-background);
   box-shadow: var(--card-shadow);
+}
+.limits-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
 }
 .limits-title {
   font-size: 20px;

@@ -64,6 +64,10 @@ transformers = [
     "sentencepiece>=0.2.0",
     "sacremoses>=0.1.1",
 ]
+onnx = [
+    "onnx>=1.18.0,<2.0.0",
+    "onnxruntime>=1.30.0,<1.31.0",
+]
 torch = [
     "torch>=2.5.1",
 ]
@@ -177,6 +181,7 @@ error-on-warning = true
 include = [
     "luml/integrations/torch/**",
     "luml/integrations/transformers/**",
+    "luml/integrations/onnx/**",
     "luml/integrations/pydantic_ai/**",
     "luml/integrations/dspy/**",
 ]
