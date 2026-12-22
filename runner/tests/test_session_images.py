@@ -125,7 +125,7 @@ class ImageEngine:
 
     def request(self, request: httpx2.Request) -> httpx2.Response:
         assert "authorization" not in request.headers
-        path = request.url.path.removeprefix("/v1.45/")
+        path = request.url.path.removeprefix("/v1.45/").removeprefix("/v1.53/")
         if path.startswith("images/"):
             return self.image_request(request, path.removeprefix("images/"))
         if path.startswith("containers/check/") or path == "containers/check":
@@ -945,6 +945,68 @@ def test_failed_registry_refresh_does_not_confirm_a_cached_tag(
     monkeypatch.setattr(docker, "request", respond)
     with pytest.raises(ValueError, match=f"Could not pull the {kind}"):
         docker.image_id(TARGET, pull=True, kind=kind)
+
+
+def containerd_store(
+    monkeypatch: pytest.MonkeyPatch, identity: dict[str, object], *, old: bool = False
+) -> list[str]:
+    """An engine whose image store, as containerd does, gives local builds a digest."""
+    apis: list[str] = []
+
+    def respond(
+        method: str, path: str, *, api: str = docker.API, **_: object
+    ) -> httpx2.Response:
+        if path == "images/json":
+            return httpx2.Response(200, json=[{"Id": OLD}])
+        if method == "POST":
+            return httpx2.Response(200, json={"error": "pull access denied"})
+        apis.append(api)
+        if old and api == docker.IDENTITY_API:
+            return httpx2.Response(400, json={"message": "client version too new"})
+        image: dict[str, object] = {"Id": OLD, "RepoDigests": [f"team/client@{OLD}"]}
+        if not old:
+            image["Identity"] = identity
+        return httpx2.Response(200, json=image)
+
+    monkeypatch.setattr(docker, "request", respond)
+    return apis
+
+
+def test_a_local_build_in_the_containerd_store_needs_no_registry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    containerd_store(monkeypatch, {"Build": [{"Ref": "abc"}]})
+    image = docker.image_id("team/client:dev", pull=True, kind="client image")
+    assert image == (OLD, False)
+
+
+@pytest.mark.parametrize(
+    "source", ["docker.io/team/client", "registry.example.com/team/client"]
+)
+def test_a_registry_copy_in_the_containerd_store_needs_its_registry(
+    monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    containerd_store(monkeypatch, {"Pull": [{"Repository": source}]})
+    reference = f"{source.removeprefix('docker.io/')}:dev"
+    with pytest.raises(ValueError, match="Could not pull the client image"):
+        docker.image_id(reference, pull=True, kind="client image")
+
+
+def test_a_registry_copy_tagged_under_another_name_is_a_local_image(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    containerd_store(monkeypatch, {"Pull": [{"Repository": "docker.io/library/base"}]})
+    image = docker.image_id("team/client:dev", pull=True, kind="client image")
+    assert image == (OLD, False)
+
+
+def test_an_engine_without_image_identity_falls_back_to_digests(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    apis = containerd_store(monkeypatch, {}, old=True)
+    with pytest.raises(ValueError, match="Could not pull the client image"):
+        docker.image_id("team/client:dev", pull=True, kind="client image")
+    assert apis == [docker.IDENTITY_API, docker.API]
 
 
 @pytest.mark.parametrize("harness", ["claude", "codex", "opencode"])

@@ -11,7 +11,7 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Any
 from uuid import UUID, uuid4
 
 import httpx2
@@ -38,6 +38,8 @@ if TYPE_CHECKING:
 
 SOCKET = "/var/run/docker.sock"
 API = "localhost/v1.45"
+# The first version that says where an image came from (its Identity).
+IDENTITY_API = "localhost/v1.53"
 IMAGE_PINS = "localhost/luml-prisma-session"
 type ImageId = Annotated[str, Field(pattern=r"^sha256:[0-9a-f]{64}$")]
 _image_id = TypeAdapter(ImageId)
@@ -58,13 +60,14 @@ def request(
     body: dict[str, object] | None = None,
     allowed: tuple[int, ...] = (),
     timeout: float = 5,
+    api: str = API,
 ) -> httpx2.Response:
     transport = httpx2.HTTPTransport(uds=SOCKET, trust_env=False)
     with httpx2.Client(transport=transport, trust_env=False) as client:
         try:
             response = client.request(
                 method,
-                f"http://{API}/{path}",
+                f"http://{api}/{path}",
                 params=params,
                 json=body,
                 timeout=timeout,
@@ -89,6 +92,45 @@ def local_images() -> set[str] | None:
         return {str(image["Id"]) for image in request("GET", "images/json").json()}
     except OSError, ValueError, KeyError, TypeError:
         return None
+
+
+def inspect_image(reference: str, *, origin: bool = False) -> dict[str, Any]:
+    path = f"images/{reference}/json"
+    response = None
+    if origin:
+        response = request("GET", path, api=IDENTITY_API, allowed=(400,))
+    if response is None or response.status_code == 400:
+        # An older engine refuses the newer version; the image may still be valid.
+        response = request("GET", path)
+    image = response.json()
+    if not isinstance(image, dict):
+        raise TypeError
+    return image
+
+
+def full_repository(name: str) -> str:
+    domain, _, rest = name.partition("/")
+    if not rest or ("." not in domain and ":" not in domain and domain != "localhost"):
+        name = f"docker.io/{name}"
+    if name.count("/") == 1 and name.startswith("docker.io/"):
+        name = f"docker.io/library/{name.removeprefix('docker.io/')}"
+    return name
+
+
+def registry_copy(image: dict[str, Any], repository: str) -> bool:
+    """Whether the image on the machine came from the repository's registry."""
+    identity = image.get("Identity") or {}
+    if identity:
+        sources = {
+            full_repository(str(source.get("Repository", "")))
+            for source in identity.get("Pull") or ()
+        }
+        return full_repository(repository) in sources
+    # Engines before API 1.53 have no Identity. Their classic image store gives a
+    # digest only to a pulled image; their containerd store gives one to every image.
+    return any(
+        digest.startswith(f"{repository}@") for digest in image.get("RepoDigests") or ()
+    )
 
 
 def image_id(
@@ -120,19 +162,16 @@ def image_id(
         except OSError, ValueError:
             # An image built on this machine exists only locally.
             pass
+    # A failed pull may leave a stale copy of the registry's image behind.
+    check_origin = pull and not pulled and "@" not in reference
     try:
-        image = request("GET", f"images/{reference}/json").json()
+        image = inspect_image(reference, origin=check_origin)
         found = _image_id.validate_python(image["Id"])
     except ValueError, KeyError, TypeError:
         reason = "pull" if pull and not pulled else "identify"
         raise ValueError(f"Could not {reason} the {kind}") from None
-    if pull and not pulled and "@" not in reference:
-        repository = reference.rsplit(":", 1)[0]
-        if any(
-            digest.startswith(f"{repository}@")
-            for digest in image.get("RepoDigests") or ()
-        ):
-            raise ValueError(f"Could not pull the {kind}")
+    if check_origin and registry_copy(image, reference.rsplit(":", 1)[0]):
+        raise ValueError(f"Could not pull the {kind}")
     # An image already on the machine belongs to whoever built or pulled it first.
     return found, pulled and present is not None and found not in present
 
