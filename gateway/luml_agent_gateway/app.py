@@ -1,9 +1,10 @@
 import asyncio
 import os
-from collections.abc import Awaitable, Callable, Generator
+from collections.abc import Generator
 from contextlib import contextmanager
-from functools import partial
+from dataclasses import dataclass, field
 from hmac import compare_digest
+from itertools import count
 from uuid import UUID
 
 import anyio
@@ -12,7 +13,16 @@ import jwt
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket
 from fastapi.websockets import WebSocketDisconnect
 
-IDENTITY_RECHECK_SECONDS = 60
+REPLACED = 4001
+
+
+@dataclass(eq=False)
+class Connection:
+    pairing: str
+    scope: anyio.CancelScope
+    order: int
+    pending: asyncio.Event = field(default_factory=asyncio.Event)
+    replaced: bool = False
 
 
 def _bearer(authorization: str) -> str:
@@ -58,16 +68,6 @@ async def _identity_active(issuer: str, agent_id: UUID, pairing: str, key: str) 
     return False if response.status_code == 404 else None
 
 
-async def _recheck_identity(
-    active: Callable[[], Awaitable[bool | None]], scope: anyio.CancelScope
-) -> None:
-    while True:
-        await asyncio.sleep(IDENTITY_RECHECK_SECONDS)
-        if await active() is False:
-            scope.cancel()
-            return
-
-
 @contextmanager
 def _registered[T](registry: dict[UUID, set[T]], key: UUID, item: T) -> Generator[None, None, None]:
     members = registry.setdefault(key, set())
@@ -87,9 +87,20 @@ def create_app() -> FastAPI:
     secret = key.encode()
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-    connections: dict[UUID, set[tuple[str, asyncio.Event]]] = {}
-    agents: dict[UUID, set[tuple[str, anyio.CancelScope]]] = {}
+    order = count()
+    connections: dict[UUID, Connection] = {}
+    agents: dict[UUID, set[Connection]] = {}
     organizations: dict[UUID, set[anyio.CancelScope]] = {}
+
+    def activate(agent_id: UUID, connection: Connection) -> None:
+        # A slower handshake must never displace a newer connection.
+        for previous in agents[agent_id]:
+            if previous.order < connection.order:
+                previous.replaced = True
+        old = connections.get(agent_id)
+        connections[agent_id] = connection
+        if old is not None:
+            old.scope.cancel()
 
     async def require_platform(request: Request) -> None:
         token = _bearer(request.headers.get("authorization", ""))
@@ -120,25 +131,31 @@ def create_app() -> FastAPI:
             await socket.close(code=1008)
             return
 
-        active = partial(_identity_active, issuer, agent_id, pairing, key)
         identity: bool | None = False
         async with anyio.create_task_group() as tasks:
-            # Register before checking the platform so deletion also cancels a handshake in flight.
+            connection = Connection(pairing, tasks.cancel_scope, next(order))
+            # Disconnect requests must also reach handshakes still being checked.
             with (
                 _registered(organizations, organization_id, tasks.cancel_scope),
-                _registered(agents, agent_id, (pairing, tasks.cancel_scope)),
+                _registered(agents, agent_id, connection),
             ):
-                identity = await active()
+                identity = await _identity_active(issuer, agent_id, pairing, key)
                 if identity:
                     await socket.accept()
-                    pending = asyncio.Event()
-                    with _registered(connections, agent_id, (pairing, pending)):
-                        tasks.start_soon(_send_wakes, socket, pending)
-                        tasks.start_soon(_recheck_identity, active, tasks.cancel_scope)
-                        while (await socket.receive())["type"] != "websocket.disconnect":
-                            pass
-                        tasks.cancel_scope.cancel()
-                        return
+                    if not connection.replaced:
+                        activate(agent_id, connection)
+                        try:
+                            tasks.start_soon(_send_wakes, socket, connection.pending)
+                            while (await socket.receive())["type"] != "websocket.disconnect":
+                                pass
+                            tasks.cancel_scope.cancel()
+                            return
+                        finally:
+                            if connections.get(agent_id) is connection:
+                                del connections[agent_id]
+        if connection.replaced and identity:
+            await socket.close(code=REPLACED)
+            return
         # 1013 "try again later": the platform gave no answer, so the identity may still be active.
         await socket.close(code=1013 if identity is None else 1008)
 
@@ -156,20 +173,25 @@ def create_app() -> FastAPI:
         "/agents/{agent_id}/disconnect", status_code=204, dependencies=[Depends(require_platform)]
     )
     async def disconnect_agent(agent_id: UUID, pairing: str | None = None) -> Response:
-        for socket_pairing, scope in agents.get(agent_id, ()):
-            if pairing is None or socket_pairing == pairing:
-                scope.cancel()
+        for connection in agents.get(agent_id, ()):
+            if pairing is None or connection.pairing == pairing:
+                connection.scope.cancel()
         return Response(status_code=204)
 
     @app.post("/agents/{agent_id}/wake", status_code=204, dependencies=[Depends(require_platform)])
     async def wake(agent_id: UUID, pairing: str) -> Response:
-        for socket_pairing, signal in connections.get(agent_id, ()):
-            if socket_pairing == pairing:
-                signal.set()
+        connection = connections.get(agent_id)
+        if connection and connection.pairing == pairing:
+            connection.pending.set()
         return Response(status_code=204)
 
     @app.post("/presence", dependencies=[Depends(require_platform)])
-    async def presence(agent_ids: list[UUID]) -> list[UUID]:
-        return [agent_id for agent_id in dict.fromkeys(agent_ids) if agent_id in connections]
+    async def presence(agent_ids: list[UUID] | dict[UUID, str]) -> list[UUID]:
+        return [
+            agent_id
+            for agent_id in dict.fromkeys(agent_ids)
+            if (connection := connections.get(agent_id))
+            and (isinstance(agent_ids, list) or connection.pairing == agent_ids[agent_id])
+        ]
 
     return app

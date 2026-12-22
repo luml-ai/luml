@@ -1,8 +1,10 @@
 import asyncio
+import threading
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from functools import partial
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from uuid import UUID
 
 import httpx2
@@ -124,26 +126,14 @@ def test_disconnect_only_closes_sockets_in_the_deleted_organization(client: Test
     ):
         url = f"/organizations/{ORGANIZATION}/disconnect"
         assert client.post(url, headers=PLATFORM).status_code == 204
-        for socket in (first, second):
-            with pytest.raises(WebSocketDisconnect) as closed:
-                socket.receive_text()
-            assert closed.value.code == 1008
+        with pytest.raises(WebSocketDisconnect) as replaced:
+            first.receive_text()
+        assert replaced.value.code == 4001
+        with pytest.raises(WebSocketDisconnect) as closed:
+            second.receive_text()
+        assert closed.value.code == 1008
         assert client.post(wake_url(OTHER), headers=PLATFORM).status_code == 204
         assert other.receive_text() == "wake"
-
-
-def test_socket_loses_presence_when_deletion_notification_is_missed(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(
-        "luml_agent_gateway.app._identity_active", AsyncMock(side_effect=[True, False])
-    )
-    monkeypatch.setattr("luml_agent_gateway.app.IDENTITY_RECHECK_SECONDS", 0)
-    with client.websocket_connect("/connect", headers=agent_headers()) as socket:
-        with pytest.raises(WebSocketDisconnect) as closed:
-            socket.receive_text()
-        assert closed.value.code == 1008
-    assert client.post("/presence", headers=PLATFORM, json=[str(AGENT)]).json() == []
 
 
 def test_agent_disconnect_and_replacement_pairing(
@@ -201,20 +191,57 @@ def test_only_requested_agents_receive_wakes(
     assert sent_to == [first["Authorization"]]
 
 
-def test_reconnect_keeps_both_sockets_until_each_disconnects(client: TestClient) -> None:
-    url = wake_url(AGENT)
-    headers = agent_headers()
-    with client.websocket_connect("/connect", headers=headers) as first:
-        with client.websocket_connect("/connect", headers=headers) as second:
-            assert client.post(url, headers=PLATFORM).status_code == 204
-            assert first.receive_text() == second.receive_text() == "wake"
-        assert client.post("/presence", json=[str(AGENT)], headers=PLATFORM).json() == [str(AGENT)]
-        assert client.post(url, headers=PLATFORM).status_code == 204
-        assert first.receive_text() == "wake"
-    assert client.post("/presence", json=[str(AGENT)], headers=PLATFORM).json() == []
-    response = client.post(url, headers=PLATFORM)
-    assert response.status_code == 204
-    assert response.content == b""
+def test_reconnect_replaces_old_socket_without_losing_wakes(client: TestClient) -> None:
+    with client.websocket_connect("/connect", headers=agent_headers()) as first:
+        with client.websocket_connect("/connect", headers=agent_headers()) as second:
+            assert client.post(wake_url(AGENT), headers=PLATFORM).status_code == 204
+            with pytest.raises(WebSocketDisconnect) as replaced:
+                first.receive_text()
+            assert replaced.value.code == 4001
+            assert second.receive_text() == "wake"
+            assert client.post("/presence", headers=PLATFORM, json=[str(AGENT)]).json() == [
+                str(AGENT)
+            ]
+        assert client.post("/presence", headers=PLATFORM, json=[str(AGENT)]).json() == []
+
+
+def test_slower_handshake_cannot_replace_the_newer_connection(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checking = threading.Event()
+    release = threading.Event()
+
+    async def verify(*args: object) -> bool:
+        if not checking.is_set():
+            checking.set()
+            assert await asyncio.to_thread(release.wait, 5)
+        return True
+
+    def slow_connection() -> int:
+        with (
+            client.websocket_connect("/connect", headers=agent_headers()) as socket,
+            pytest.raises(WebSocketDisconnect) as closed,
+        ):
+            socket.receive_text()
+        return closed.value.code
+
+    monkeypatch.setattr("luml_agent_gateway.app._identity_active", verify)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(slow_connection)
+        assert checking.wait(5)
+        with client.websocket_connect("/connect", headers=agent_headers()) as newer:
+            release.set()
+            assert first.result(timeout=5) == 4001
+            assert client.post(wake_url(AGENT), headers=PLATFORM).status_code == 204
+            assert newer.receive_text() == "wake"
+
+
+def test_presence_matches_current_pairing(client: TestClient) -> None:
+    with client.websocket_connect("/connect", headers=agent_headers()):
+        for pairing, expected in [(PAIRING, [str(AGENT)]), ("2" * 64, [])]:
+            response = client.post("/presence", headers=PLATFORM, json={str(AGENT): pairing})
+            assert response.status_code == 200
+            assert response.json() == expected
 
 
 @pytest.mark.parametrize("body", [["bad-uuid"], {"ids": []}, None])
@@ -277,17 +304,27 @@ def test_identity_check_tells_revoked_from_no_answer(
     assert requested == [f"/pct/v1/gateway/identities/{AGENT}"]
 
 
-def test_socket_survives_platform_outage_until_identity_is_revoked(
+def test_only_checks_identity_on_connect(
     platform_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    platform = [answer(204), answer(503), too_slow, unreachable, answer(500), answer(404)]
-    requested = stand_in_platform(monkeypatch, platform)
-    monkeypatch.setattr("luml_agent_gateway.app.IDENTITY_RECHECK_SECONDS", 0)
-    with platform_client.websocket_connect("/connect", headers=agent_headers()) as socket:
-        with pytest.raises(WebSocketDisconnect) as closed:
-            socket.receive_text()
-        assert closed.value.code == 1008
-    assert len(requested) == len(platform)
+    requested = stand_in_platform(monkeypatch, [answer(204), answer(503)])
+    clock = Mock(wraps=asyncio)
+    clock.sleep = AsyncMock(side_effect=AssertionError("unexpected identity polling"))
+    monkeypatch.setattr("luml_agent_gateway.app.asyncio", clock)
+    with platform_client.websocket_connect("/connect", headers=agent_headers()) as first:
+        for _ in range(3):
+            assert platform_client.post(wake_url(AGENT), headers=PLATFORM).status_code == 204
+            assert first.receive_text() == "wake"
+        assert len(requested) == 1
+        with (
+            pytest.raises(WebSocketDisconnect),
+            platform_client.websocket_connect("/connect", headers=agent_headers()),
+        ):
+            pytest.fail("unverified replacement accepted")
+        assert platform_client.post(wake_url(AGENT), headers=PLATFORM).status_code == 204
+        assert first.receive_text() == "wake"
+        assert len(requested) == 2
+        clock.sleep.assert_not_awaited()
 
 
 @pytest.mark.parametrize(
