@@ -23,6 +23,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 
+from luml.infra.agent_gateway import pairing_fingerprint
 from luml.infra.agent_transports import ONLINE_WINDOW, PRISMA_CLIENT, agent_status
 from luml.models import BucketSecretOrm
 from luml.models.base import Base, TimestampMixin
@@ -182,6 +183,12 @@ class AgentOrm(TimestampMixin, Base):
     @property
     def owner_id(self) -> uuid.UUID | None:
         return self.orbit_id if self.level == "orbit" else self.user_id
+
+    @property
+    def gateway_pairing(self) -> str | None:
+        if self.transport == PRISMA_CLIENT and self.paired_at and self.api_key_hash:
+            return pairing_fingerprint(self.api_key_hash)
+        return None
 
     @property
     def supports_memory(self) -> bool:

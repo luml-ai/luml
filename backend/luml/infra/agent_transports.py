@@ -78,7 +78,7 @@ class PrismaClientTransport(AgentTransport):
             return "online"
         return "offline"
 
-    async def present(self, agent_ids: list[UUID]) -> set[UUID]:
+    async def present(self, agent_ids: list[UUID] | dict[UUID, str]) -> set[UUID]:
         return await agent_gateway.connected_agents(agent_ids)
 
     async def wake(self, target: AgentTarget) -> None:
@@ -120,7 +120,11 @@ def available(agent: AgentOrm) -> bool:
     return agent.retired_at is None and agent_status(agent) == "online"
 
 
-async def present(agents: Iterable[tuple[UUID, str]]) -> set[UUID]:
+async def present(
+    agents: Iterable[tuple[UUID, str]],
+    *,
+    pairings: Mapping[UUID, str | None] | None = None,
+) -> set[UUID]:
     by_transport: defaultdict[str, list[UUID]] = defaultdict(list)
     for agent_id, name in agents:
         by_transport[name].append(agent_id)
@@ -128,7 +132,14 @@ async def present(agents: Iterable[tuple[UUID, str]]) -> set[UUID]:
     for name, agent_ids in by_transport.items():
         if transport := transport_for(name):
             try:
-                found |= await transport.present(agent_ids) & set(agent_ids)
+                if (
+                    isinstance(transport, PrismaClientTransport)
+                    and pairings is not None
+                ):
+                    paired = {i: p for i in agent_ids if (p := pairings.get(i))}
+                    found |= await transport.present(paired) & set(paired)
+                else:
+                    found |= await transport.present(agent_ids) & set(agent_ids)
             except Exception:
                 logger.exception("Agent transport %r failed to report presence", name)
     return found
@@ -137,7 +148,11 @@ async def present(agents: Iterable[tuple[UUID, str]]) -> set[UUID]:
 async def reachable(agent: AgentOrm) -> bool:
     if agent.retired_at is not None:
         return False
-    return available(agent) or bool(await present([(agent.id, agent.transport)]))
+    return available(agent) or bool(
+        await present(
+            [(agent.id, agent.transport)], pairings={agent.id: agent.gateway_pairing}
+        )
+    )
 
 
 async def wake(target: AgentTarget) -> None:

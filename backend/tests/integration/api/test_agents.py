@@ -1065,12 +1065,18 @@ async def test_replacement_receives_wakes_across_a_delayed_disconnect(
     agent_id = UUID(created["agent"]["id"])
     profile = f"{members}/{agent_id}"
 
-    async def pair_and_connect(key: str) -> ClientConnection:
+    async def pair_and_connect(
+        key: str, *, replacing: bool = False
+    ) -> ClientConnection:
         worker = {"Authorization": f"Bearer {key}"}
         paired = await client.post(
             "/pct/v1/pair", headers=worker, json=MOCK_DECLARATION
         )
         assert paired.is_success
+        if replacing:
+            with monkeypatch.context() as clock:
+                clock.setattr("luml.infra.agent_transports.datetime", AfterMissedPolls)
+                assert (await client.get(members)).json()[0]["status"] == "offline"
         grant = (await client.get("/pct/v1/gateway", headers=worker)).json()
         headers = {"Authorization": f"Bearer {grant['token']}"}
         return await connect(grant["url"], additional_headers=headers, proxy=None)
@@ -1084,8 +1090,15 @@ async def test_replacement_receives_wakes_across_a_delayed_disconnect(
             moved = await client.post(f"{profile}/re-pair")
         assert moved.is_success
         await agent_api.message_queue.enqueue(agent_id, "setup changed", {})
-        replacement = await pair_and_connect(moved.json()["pairing_key"])
+        replacement = await pair_and_connect(
+            moved.json()["pairing_key"], replacing=True
+        )
         sockets.push_async_callback(replacement.close)
+        with monkeypatch.context() as clock:
+            clock.setattr("luml.infra.agent_transports.datetime", AfterMissedPolls)
+            agent = (await client.get(members)).json()[0]
+            assert agent["status"] == "online"
+            assert "gateway_pairing" not in agent
         assert (await client.patch(profile, json={"name": "Moved"})).is_success
         assert await asyncio.wait_for(replacement.recv(), timeout=2) == "wake"
 

@@ -103,9 +103,7 @@ class OrbitRepository(RepositoryBase, CrudMixin):
                 OrbitOrm.organization_id == organization_id,
                 options=[
                     selectinload(OrbitOrm.members).selectinload(OrbitMembersOrm.user),
-                    selectinload(OrbitOrm.agents)
-                    .defer(AgentOrm.role)
-                    .defer(AgentOrm.api_key_hash),
+                    selectinload(OrbitOrm.agents).defer(AgentOrm.role),
                 ],
             )
 

@@ -44,8 +44,10 @@ WORK_TOKEN_PREFIX = "work_"
 
 
 async def update_agent_presence(agents: list[Agent]) -> None:
+    offline = [a for a in agents if a.status == "offline"]
     connected = await agent_transports.present(
-        (a.id, a.transport) for a in agents if a.status == "offline"
+        ((a.id, a.transport) for a in offline),
+        pairings={a.id: a.gateway_pairing for a in offline},
     )
     for agent in agents:
         if agent.id in connected:

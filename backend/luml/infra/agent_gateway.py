@@ -45,7 +45,10 @@ def gateway_connection(
 
 
 async def _gateway_request(
-    path: str, agent_ids: list[str] | None = None, *, pairing: str | None = None
+    path: str,
+    agent_ids: list[str] | dict[str, str] | None = None,
+    *,
+    pairing: str | None = None,
 ) -> httpx2.Response | None:
     if not config.AGENT_GATEWAY_URL or not config.AGENT_GATEWAY_SECRET:
         return None
@@ -83,10 +86,15 @@ async def disconnect_organization(organization_id: UUID) -> None:
     await _gateway_request(f"/organizations/{organization_id}/disconnect")
 
 
-async def connected_agents(agent_ids: list[UUID]) -> set[UUID]:
+async def connected_agents(agent_ids: list[UUID] | dict[UUID, str]) -> set[UUID]:
     if not agent_ids:
         return set()
-    response = await _gateway_request("/presence", [str(i) for i in agent_ids])
+    requested = (
+        {str(k): v for k, v in agent_ids.items()}
+        if isinstance(agent_ids, dict)
+        else [str(i) for i in agent_ids]
+    )
+    response = await _gateway_request("/presence", requested)
     if response is not None:
         try:
             return set(agent_ids).intersection(

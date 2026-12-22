@@ -144,6 +144,7 @@ class Agent(BaseModel, BaseOrmConfig):
     owner_name: str | None
     permissions: list[AgentPermission] = Field(default_factory=list)
     transport: str = Field(default=PRISMA_CLIENT, exclude=True)
+    gateway_pairing: str | None = Field(default=None, exclude=True, repr=False)
 
 
 class SetupSkill(BaseModel):
