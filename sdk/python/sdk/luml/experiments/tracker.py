@@ -750,7 +750,7 @@ class ExperimentTracker:
     def _detect_flavor(model: Any) -> str:  # noqa: ANN401
         module = type(model).__module__ or ""
         for prefix, flavor in _MODULE_PREFIX_TO_FLAVOR.items():
-            if module.startswith(prefix):
+            if module == prefix or module.startswith(prefix + "."):
                 return flavor
         supported = ", ".join(sorted(_FLAVOR_REGISTRY.keys()))
         raise ValueError(

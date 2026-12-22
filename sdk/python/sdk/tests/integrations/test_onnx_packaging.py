@@ -155,6 +155,20 @@ def test_tracker_flavor(
     assert "luml.ai::onnx:v1" in ref.get_manifest()["producer_tags"]
 
 
+def test_tracker_rejects_runtime_session_and_code_modules(
+    onnx_model: ModelProto, onnx_path: Path, tmp_path: Path
+) -> None:
+    session = ort.InferenceSession(onnx_path, providers=["CPUExecutionProvider"])
+    with ExperimentTracker(f"sqlite://{tmp_path / 'store'}") as tracker:
+        tracker.start_experiment()
+        with pytest.raises(ValueError, match="Cannot auto-detect flavor"):
+            tracker.log_model(session)
+        with pytest.raises(ValueError, match="do not support Python modules"):
+            tracker.log_model(onnx_model, extra_code_modules="auto")
+        ref = tracker.log_model(onnx_model, extra_code_modules=[])
+    assert "luml.ai::onnx:v1" in ref.get_manifest()["producer_tags"]
+
+
 @pytest.mark.parametrize("runtime", ["12.8", "13.1", "11.8", "bad", "13", "13.0.0"])
 def test_invalid_cuda_runtime_preserves_output(
     onnx_model: ModelProto, tmp_path: Path, runtime: str
@@ -324,3 +338,105 @@ def test_modelproto_external_reference_is_not_written(
         save_onnx(onnx_model, path=str(tmp_path / "bad.luml"))
     assert onnx_model.SerializeToString() == original
     assert not external.exists()
+
+
+def test_model_the_runtime_cannot_load_preserves_output(
+    onnx_model: ModelProto, tmp_path: Path
+) -> None:
+    onnx_model.ir_version = 999
+    target = tmp_path / "existing.luml"
+    target.write_bytes(b"existing artifact")
+    with pytest.raises(ValueError, match="cannot load the model"):
+        save_onnx(onnx_model, path=str(target))
+    assert target.read_bytes() == b"existing artifact"
+
+
+def test_make_model_defaults_run_or_are_rejected(tmp_path: Path) -> None:
+    # onnx may default to a newer IR version and opset than the runtime reads
+    model = helper.make_model(
+        helper.make_graph(
+            [helper.make_node("Identity", ["x"], ["y"])],
+            "identity",
+            [helper.make_tensor_value_info("x", TensorProto.FLOAT, ["batch"])],
+            [helper.make_tensor_value_info("y", TensorProto.FLOAT, ["batch"])],
+        )
+    )
+    path = str(tmp_path / "defaults.luml")
+    try:
+        ort.InferenceSession(model.SerializeToString())
+    except Exception:  # noqa: BLE001
+        with pytest.raises(ValueError, match="cannot load the model"):
+            save_onnx(model, path=path)
+        return
+    ref = save_onnx(model, path=path)
+    result = Runtime(ref.path).compute({"x": [1.0]}, dynamic_attributes={})
+    np.testing.assert_array_equal(result["y"], [1.0])
+
+
+@pytest.mark.parametrize("version", ["1.31.1", "1.32.0"])
+def test_cuda13_builds_after_1_30(
+    onnx_model: ModelProto,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    version: str,
+) -> None:
+    monkeypatch.setattr(ort, "__version__", version)
+    ref = save_onnx(onnx_model, path=str(tmp_path / "cuda13.luml"), cuda_runtime="13.0")
+    assert "luml.ai::cuda_runtime_13_0:v1" in ref.get_manifest()["producer_tags"]
+    with pytest.raises(ValueError, match="CUDA runtime"):
+        save_onnx(onnx_model, path=str(tmp_path / "bad.luml"), cuda_runtime="12.8")
+
+
+def test_unknown_runtime_declares_cuda_unchecked(
+    onnx_model: ModelProto, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ort, "__version__", "1.40.0")
+    with pytest.warns(UserWarning, match="declared unchecked"):
+        ref = save_onnx(
+            onnx_model, path=str(tmp_path / "new.luml"), cuda_runtime="14.0"
+        )
+    assert "luml.ai::cuda_runtime_14_0:v1" in ref.get_manifest()["producer_tags"]
+
+
+def test_negative_dimension_is_dynamic(tmp_path: Path) -> None:
+    model = helper.make_model(
+        helper.make_graph(
+            [helper.make_node("Identity", ["x"], ["y"])],
+            "identity",
+            [helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 2])],
+            [helper.make_tensor_value_info("y", TensorProto.FLOAT, [1, 2])],
+        ),
+        opset_imports=[helper.make_opsetid("", 18)],
+        ir_version=10,
+    )
+    for value in (model.graph.input[0], model.graph.output[0]):
+        value.type.tensor_type.shape.dim[0].dim_value = -1
+    ref = save_onnx(model, path=str(tmp_path / "negative.luml"))
+    assert ref.get_manifest()["inputs"][0]["shape"] == ["?", 2]
+    values = [[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]]
+    np.testing.assert_array_equal(
+        Runtime(ref.path).compute({"x": values}, dynamic_attributes={})["y"], values
+    )
+
+
+def test_output_with_the_name_of_an_input_is_renamed(tmp_path: Path) -> None:
+    value = helper.make_tensor_value_info
+    model = helper.make_model(
+        helper.make_graph(
+            [helper.make_node("Neg", ["x"], ["y"])],
+            "passthrough",
+            [value("x", TensorProto.FLOAT, ["batch"])],
+            [value("y", TensorProto.FLOAT, ["batch"])]
+            + [value("x", TensorProto.FLOAT, ["batch"])],
+        ),
+        opset_imports=[helper.make_opsetid("", 18)],
+        ir_version=10,
+    )
+    ref = save_onnx(model, path=str(tmp_path / "passthrough.luml"))
+    assert [spec["name"] for spec in ref.get_manifest()["outputs"]] == [
+        "y",
+        "x_output",
+    ]
+    result = Runtime(ref.path).compute({"x": [1.0, 2.0]}, dynamic_attributes={})
+    np.testing.assert_array_equal(result["y"], [-1.0, -2.0])
+    np.testing.assert_array_equal(result["x_output"], [1.0, 2.0])
