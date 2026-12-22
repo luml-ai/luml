@@ -5,7 +5,7 @@ import os
 import shutil
 import stat
 import time
-from collections.abc import AsyncIterator, Callable, Generator
+from collections.abc import AsyncIterator, Awaitable, Callable, Generator
 from contextlib import contextmanager
 from functools import partial
 from pathlib import Path, PureWindowsPath
@@ -299,6 +299,25 @@ def bucket_url(address: object) -> str:
     raise ValueError("Invalid bucket URL")
 
 
+class TemporaryBucketError(ValueError):
+    pass
+
+
+def check_bucket_available(response: httpx2.Response) -> None:
+    if response.is_server_error or response.status_code in (408, 429):
+        raise TemporaryBucketError("Bucket unavailable")
+
+
+async def transfer_data[T](operation: Callable[[], Awaitable[T]]) -> T:
+    # Only retry the same bytes. Multipart creation and completion are separate.
+    for delay in (0.5, 1.0):
+        try:
+            return await operation()
+        except (TemporaryBucketError, httpx2.TransportError):
+            await asyncio.sleep(delay)
+    return await operation()
+
+
 async def upload_request(
     bucket: httpx2.AsyncClient,
     method: str,
@@ -309,9 +328,12 @@ async def upload_request(
 ) -> httpx2.Response:
     try:
         response = await bucket.request(method, url, headers=headers, content=content)
+    except httpx2.TransportError:
+        raise TemporaryBucketError("Bucket unavailable") from None
     except httpx2.RequestError:
         raise ValueError("Bucket unavailable") from None
-    if response.is_server_error or response.status_code == 404:
+    check_bucket_available(response)
+    if response.status_code == 404:
         raise ValueError("Bucket unavailable")
     if not response.is_success:
         raise ValueError("Bucket refused the checkpoint upload")
@@ -361,7 +383,13 @@ async def upload(
     }
     if azure and size is None:
         headers["x-ms-blob-type"] = "BlockBlob"
-    return await upload_request(bucket, "PUT", url, headers=headers, content=chunks())
+
+    async def put() -> httpx2.Response:
+        return await upload_request(
+            bucket, "PUT", url, headers=headers, content=chunks()
+        )
+
+    return await transfer_data(put)
 
 
 async def upload_checkpoint(
@@ -424,20 +452,27 @@ async def download(
 ) -> None:
     if not isinstance(receipt, dict) or type(receipt.get("size")) is not int:
         raise ValueError("Invalid checkpoint receipt")
-    size = 0
-    digest = hashlib.sha256()
-    async with bucket.stream("GET", url) as response:
-        if not response.is_success:
-            raise ValueError("Bucket unavailable")
-        with archive.open("xb") as stream:
+
+    async def fetch() -> None:
+        size = 0
+        digest = hashlib.sha256()
+        async with bucket.stream("GET", url) as response:
+            check_bucket_available(response)
+            if not response.is_success:
+                raise ValueError("Bucket unavailable")
+            stream.seek(0)
+            stream.truncate()
             async for chunk in response.aiter_raw(CHUNK_SIZE):
                 size += len(chunk)
                 if size > receipt["size"]:
                     raise ValueError("Checkpoint exceeds its recorded size")
                 digest.update(chunk)
                 stream.write(chunk)
-    if size != receipt["size"] or digest.hexdigest() != receipt.get("sha256"):
-        raise ValueError("Checkpoint integrity check failed")
+        if size != receipt["size"] or digest.hexdigest() != receipt.get("sha256"):
+            raise ValueError("Checkpoint integrity check failed")
+
+    with archive.open("xb") as stream:
+        await transfer_data(fetch)
 
 
 def check_memory_response(response: httpx2.Response, rejected: str) -> None:

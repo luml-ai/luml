@@ -7,6 +7,7 @@ import signal
 import subprocess
 import sys
 import threading
+from collections.abc import AsyncIterator
 from contextlib import suppress
 from functools import partial
 from pathlib import Path
@@ -18,6 +19,7 @@ import httpx2
 import pytest
 
 from luml_prisma.memory import (
+    CHUNK_SIZE,
     download,
     install_checkpoint,
     pack_folder,
@@ -26,6 +28,7 @@ from luml_prisma.memory import (
     temporary_checkpoint,
     transfer_memory,
     upload,
+    upload_checkpoint,
 )
 from luml_prisma.updates import WorkGate
 
@@ -209,6 +212,108 @@ async def test_archive_transfer_and_corrupt_download(
         with pytest.raises(ValueError, match="integrity"):
             await download(client, url, tmp_path / "download", receipt)
     assert (memory / "file").read_bytes() == b"edited"
+
+
+@pytest.mark.parametrize("azure", [False, True])
+async def test_multipart_retries_only_the_unconfirmed_range(
+    tmp_path: Path, azure: bool
+) -> None:
+    archive = tmp_path / "snapshot"
+    archive.write_bytes(b"firstfinal")
+    parts = [
+        {
+            "part_number": n + 1,
+            "part_size": 5,
+            "start_byte": n * 5,
+            "end_byte": n * 5 + 4,
+            "url": f"https://bucket.test/checkpoint?blockid={n}",
+        }
+        for n in range(2)
+    ]
+    details = {
+        "azure": azure,
+        "parts": parts,
+        "multipart": True,
+        "complete_url": "https://bucket.test/complete",
+    }
+    writes: list[tuple[str, bytes]] = []
+    completed: list[bytes] = []
+
+    def store(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/complete":
+            completed.append(request.content)
+            if azure:
+                return httpx2.Response(201)
+            return httpx2.Response(200, text="<CompleteMultipartUploadResult/>")
+        block = request.url.params["blockid"]
+        writes.append((block, request.content))
+        if len(writes) == 2:
+            raise httpx2.ReadError("Part stored, response lost")
+        return httpx2.Response(200, headers={"ETag": f"part-{block}"})
+
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(store)) as bucket:
+        await upload_checkpoint(bucket, details, archive)
+    assert writes == [("0", b"first"), ("1", b"final"), ("1", b"final")]
+    assert len(completed) == 1
+
+
+@pytest.mark.parametrize(
+    "failure", ["disconnect", "overloaded", "forbidden", "offline"]
+)
+async def test_snapshot_put_is_bounded_and_replays_the_same_data(
+    tmp_path: Path, failure: str
+) -> None:
+    archive = tmp_path / "snapshot"
+    archive.write_bytes(b"unchanged")
+    attempts: list[bytes] = []
+
+    def store(request: httpx2.Request) -> httpx2.Response:
+        attempts.append(request.content)
+        if failure == "forbidden":
+            return httpx2.Response(403)
+        if failure == "offline":
+            return httpx2.Response(503)
+        if len(attempts) == 1:
+            if failure == "disconnect":
+                raise httpx2.WriteError("Disconnected during upload")
+            return httpx2.Response(429)
+        return httpx2.Response(201)
+
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(store)) as bucket:
+        put = upload(bucket, "https://bucket.test/file", True, archive)
+        if failure in ("forbidden", "offline"):
+            with pytest.raises(ValueError, match="Bucket"):
+                await put
+            count = 1 if failure == "forbidden" else 3
+        else:
+            await put
+            count = 2
+    assert attempts == [b"unchanged"] * count
+
+
+async def test_download_restarts_after_a_partial_stream(tmp_path: Path) -> None:
+    data = b"m" * CHUNK_SIZE + b"tail"
+    archive = tmp_path / "snapshot"
+    receipt = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    attempts = 0
+
+    class Broken(httpx2.AsyncByteStream):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            yield data[:CHUNK_SIZE]
+            raise httpx2.ReadError("Disconnected during download")
+
+    def get(request: httpx2.Request) -> httpx2.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx2.Response(200, stream=Broken())
+        assert archive.read_bytes() == data[:CHUNK_SIZE]
+        return httpx2.Response(200, stream=httpx2.ByteStream(data))
+
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(get)) as bucket:
+        await download(bucket, "https://bucket.test/file", archive, receipt)
+    assert attempts == 2
+    assert archive.read_bytes() == data
 
 
 @pytest.mark.parametrize("recorded_size", [3, 5])
