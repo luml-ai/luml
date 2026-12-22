@@ -1,7 +1,7 @@
 import type { Locator, Page, Request } from '@playwright/test'
 import { test, expect } from './fixtures/test'
 import type { ApiMocks } from './fixtures/api-mocks'
-import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
+import type { AgentPermission, OrganizationAgent } from '@/lib/api/agents/interfaces'
 import {
   ORG_ID,
   ORBIT_ID,
@@ -18,6 +18,18 @@ import {
 
 const orgPath = `**/v1/organizations/${ORG_ID}`
 const agentsPath = orgPath + '/agents'
+const adminPermissions: AgentPermission[] = [
+  'edit',
+  'role',
+  'memory',
+  'own_skills',
+  'own_secrets',
+  'pair',
+  'update_client',
+  'orbits',
+  'retire',
+  'delete',
+]
 const agent = {
   id: '3d9c47a2-6b1e-4f08-9c52-a17e04d6b8f3',
   organization_id: ORG_ID,
@@ -26,6 +38,10 @@ const agent = {
   color: 'pink',
   bucket_secret_id: BUCKET_ID,
   status: 'not_paired',
+  level: 'organization',
+  owner_id: null,
+  owner_name: null,
+  permissions: adminPermissions,
   harness: null,
   created_at: '2026-11-09T12:00:00Z',
 }
@@ -112,6 +128,7 @@ test('admin creates an agent, copies its key once, and can replace a hidden key'
     color: agent.color,
     character: agent.character,
     bucket_secret_id: BUCKET_ID,
+    level: 'organization',
   })
   await copyManually(page, pair, firstKey)
   await pair.getByRole('button', { name: 'Copy pairing key' }).click()
@@ -177,6 +194,7 @@ test('member can reach the read-only agent list without reading restricted data'
   await apiMocks.get(agentsPath, [agent])
   await apiMocks.get(agentsPath + '/' + agent.id, {
     ...agent,
+    permissions: [],
     status: 'offline',
     harness: 'mock',
     llm: null,
@@ -197,7 +215,7 @@ test('member can reach the read-only agent list without reading restricted data'
   await expect(page.getByRole('tab', { name: 'Overview' })).toBeVisible()
   await expect(page.getByText('Offline', { exact: true })).toBeVisible()
   await expect(page.getByText(/Last seen/)).toBeVisible()
-  await expect(page.getByText('memory (v1)', { exact: true })).toBeVisible()
+  await expect(page.getByText('v1.2.0', { exact: true })).toBeVisible()
   await expect(page.getByRole('tab', { name: 'Role' })).toHaveCount(0)
   await expect(page.getByRole('tab', { name: 'Orbits' })).toHaveCount(0)
   await expect(page.getByText('Danger zone')).toHaveCount(0)
@@ -522,7 +540,13 @@ for (const orgRole of ['admin', 'member'] as const) {
     apiMocks,
   }) => {
     await setupOrganization(apiMocks, orgRole)
-    const active = { ...agent, status: 'offline', harness: 'mock', capabilities: {} }
+    const active = {
+      ...agent,
+      status: 'offline',
+      harness: 'mock',
+      capabilities: {},
+      permissions: orgRole === 'admin' ? adminPermissions : ['orbits'],
+    }
     const orbit = makeOrbit()
     const otherOrbit = makeOrbit({
       id: ORBIT_ID_2,
@@ -583,7 +607,11 @@ for (const orgRole of ['admin', 'member'] as const) {
       await page.getByRole('button', { name: 'Manage Orbit Members' }).click()
     }
     const manage = page.getByRole('dialog', { name: 'Manage Orbit Members' })
-    await manage.getByPlaceholder('Search users and agents in organization').fill(agent.name)
+    const search =
+      orgRole === 'admin'
+        ? 'Search users and agents in organization'
+        : 'Search agents in organization'
+    await manage.getByPlaceholder(search).fill(agent.name)
     await page
       .getByRole('listbox', { name: 'Option List' })
       .getByRole('option', { name: agent.name })
