@@ -21,7 +21,9 @@ from luml_prisma.memory import (
     download,
     install_checkpoint,
     pack_folder,
+    recover_memory,
     recover_restore,
+    temporary_checkpoint,
     transfer_memory,
     upload,
 )
@@ -752,3 +754,59 @@ async def test_waiting_snapshot_precedes_new_work_but_allows_controls(
         with ZipFile(archive) as checkpoint:
             assert checkpoint.read("note") == b"before"
     assert note.read_text() == "after"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Requires SIGKILL")
+def test_startup_discards_only_orphaned_memory_archives(tmp_path: Path) -> None:
+    memory = tmp_path / "memory"
+    memory.mkdir()
+    (memory / "note").write_bytes(b"saved" * 100000)
+    unrelated = tmp_path / "tmp12345678"
+    unrelated.mkdir()
+    (unrelated / "checkpoint").write_text("keep")
+    (tmp_path / ".memory-transfer-link").symlink_to(unrelated)
+    child = """
+import asyncio, os, signal, sys
+from pathlib import Path
+from uuid import uuid4
+
+import httpx2
+from luml_prisma.memory import transfer_memory
+from luml_prisma.updates import WorkGate
+
+def exit_after_packing(request: httpx2.Request) -> httpx2.Response:
+    os.kill(os.getpid(), signal.SIGKILL)
+    raise AssertionError
+
+async def backup() -> None:
+    async with httpx2.AsyncClient(
+        base_url="https://platform.test",
+        transport=httpx2.MockTransport(exit_after_packing),
+    ) as client:
+        await transfer_memory(
+            client, Path(sys.argv[1]), uuid4(), WorkGate().memory, restore=False
+        )
+
+asyncio.run(backup())
+"""
+    original = set(tmp_path.iterdir())
+    process = subprocess.run(
+        [sys.executable, "-c", child, memory], timeout=10, check=False
+    )
+    assert process.returncode == -signal.SIGKILL
+    [orphan] = set(tmp_path.iterdir()) - original
+    assert (orphan / "checkpoint").stat().st_size > 500000
+    recover_memory(memory)
+    assert set(tmp_path.iterdir()) == original
+    assert (memory / "note").read_bytes() == b"saved" * 100000
+    assert (unrelated / "checkpoint").read_text() == "keep"
+
+
+def test_recovery_leaves_another_live_transfer_untouched(tmp_path: Path) -> None:
+    memory = tmp_path / "memory"
+    memory.mkdir()
+    with temporary_checkpoint(memory) as archive:
+        archive.write_text("still packing")
+        recover_memory(memory)
+        assert archive.read_text() == "still packing"
+    assert not archive.parent.exists()

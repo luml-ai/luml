@@ -18,7 +18,7 @@ import httpx2
 
 from luml_prisma.gateway import listen
 from luml_prisma.harness import MockHarness
-from luml_prisma.memory import recover_restore
+from luml_prisma.memory import recover_memory
 from luml_prisma.messages import MessageQueue, check_response
 from luml_prisma.updates import remember_release, resume_release
 
@@ -199,7 +199,7 @@ async def run(
         for interval in (poll_interval, connected_poll_interval)
     ):
         raise ValueError("Poll interval must be positive and finite")
-    recover_restore(harness.memory)
+    recover_memory(harness.memory)
     harness.memory.mkdir(mode=0o700, parents=True, exist_ok=True)
     queue = MessageQueue(client, harness, poll_interval)
     wake = asyncio.Event()

@@ -20,6 +20,7 @@ import httpx2
 from luml_prisma.updates import ActivityGate
 
 CHUNK_SIZE = 256 * 1024
+TRANSFER_PREFIX = ".memory-transfer-"
 
 
 class Receipt(TypedDict):
@@ -192,6 +193,51 @@ def remove_journal(journal: Path) -> None:
         for _, _, _, fd in os.fwalk(journal):
             os.fchmod(fd, 0o700)
         shutil.rmtree(journal)
+
+
+@contextmanager
+def temporary_checkpoint(memory: Path) -> Generator[Path, None, None]:
+    with (
+        TemporaryDirectory(dir=memory.parent, prefix=TRANSFER_PREFIX) as temp,
+        (Path(temp) / ".active").open("xb") as lock,
+    ):
+        if os.name != "nt":
+            import fcntl
+
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        yield Path(temp) / "checkpoint"
+
+
+def recover_memory(memory: Path) -> None:
+    recover_restore(memory)
+    for folder in memory.parent.glob(f"{TRANSFER_PREFIX}*"):
+        try:
+            if folder.is_symlink() or folder.is_junction() or not folder.is_dir():
+                continue
+            if {entry.name for entry in folder.iterdir()} != {".active", "checkpoint"}:
+                continue
+            lock = folder / ".active"
+            archive = folder / "checkpoint"
+            if (
+                lock.is_symlink()
+                or not lock.is_file()
+                or archive.is_symlink()
+                or not archive.is_file()
+            ):
+                continue
+            if os.name != "nt":
+                import fcntl
+
+                with open_memory_entry(lock, None, stat.S_IFREG) as (fd, _):
+                    fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            # Windows disallows removal while the transfer holds the file open.
+            lock.unlink()
+            archive.unlink()
+            folder.rmdir()
+        except (FileNotFoundError, BlockingIOError, PermissionError):
+            continue
+        except (OSError, ValueError) as error:
+            logging.warning("Could not remove a partial memory transfer: %s", error)
 
 
 def recover_restore(memory: Path) -> None:
@@ -492,8 +538,7 @@ async def transfer_memory(
     marker = memory.parent / ".last-memory-restore"
     if restore and marker.exists() and marker.read_text() == str(message_id):
         return
-    with TemporaryDirectory(dir=memory.parent) as temp:
-        archive = Path(temp) / "checkpoint"
+    with temporary_checkpoint(memory) as archive:
         receipt = None
         if not restore:
             async with memory_access.updating():
