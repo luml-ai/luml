@@ -38,6 +38,10 @@ relay:
   - changed-files:
       - any-glob-to-any-file: "relay/**"
 
+runner:
+  - changed-files:
+      - any-glob-to-any-file: "runner/**"
+
 sdk-api:
   - changed-files:
       - any-glob-to-any-file: "sdk/python/api/**"

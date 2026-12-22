@@ -19,6 +19,7 @@ PACKAGES = {
     "gateway": {"gateway"},
     "prisma": {"prisma"},
     "relay": {"relay"},
+    "runner": {"runner"},
     "sdk/python/api": {"sdk-api"},
     "sdk/python/sdk": {"SDK"},
     "satellite/kit": {"satellite-kit"},

@@ -1,0 +1,13 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "build_client"
+backend-path = ["."]
+
+[tool.uv]
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "build_client.py" },
+    { file = "poll.patch" },
+    { file = "../../prisma/pyproject.toml" },
+    { file = "../../prisma/src/luml_prisma/*.py" },
+]
