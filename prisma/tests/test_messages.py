@@ -719,3 +719,21 @@ async def test_restore_settles_before_releasing_memory_or_confirming(
     assert not (tmp_path / ".memory-restore").exists()
     assert (memory / "note").read_text() == "later"
     assert (tmp_path / ".last-memory-restore").exists() == (stage == "receipt")
+
+
+async def test_replacement_during_poll_leaves_work_for_new_client(
+    tmp_path: Path,
+) -> None:
+    async def respond(request: httpx2.Request) -> httpx2.Response:
+        queue.replaced = True
+        return httpx2.Response(200, json=[delivery(1, None)])
+
+    async with (
+        httpx2.AsyncClient(
+            base_url="https://platform.example", transport=httpx2.MockTransport(respond)
+        ) as client,
+        asyncio.TaskGroup() as tasks,
+    ):
+        queue = MessageQueue(client, MockHarness("test", {}, tmp_path), 30)
+        await queue.poll(tasks)
+        assert not queue.processing

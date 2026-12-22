@@ -105,6 +105,7 @@ class MessageQueue:
         self.harness = harness
         self.interval = interval
         self.planned_wait = interval
+        self.replaced = False
         self.last_contact: float = time.time()
         self.setup_lock = asyncio.Lock()
         self.skills = SkillStore(harness.memory.parent / "skills")
@@ -165,9 +166,15 @@ class MessageQueue:
         await retry(self.fetch_setup, self.interval)
 
     async def update(self, harness: MockHarness, message: Message) -> None:
-        async def require_pending() -> None:
-            if message not in await retry(self.fetch_messages, self.interval):
+        async def check() -> None:
+            if self.replaced:
                 raise _UpdateWithdrawnError
+            messages = await self.fetch_messages()
+            if self.replaced or message not in messages:
+                raise _UpdateWithdrawnError
+
+        async def require_pending() -> None:
+            await retry(check, self.interval)
 
         async with harness.work.updating():
             await require_pending()
@@ -196,14 +203,29 @@ class MessageQueue:
 
     async def poll(self, tasks: asyncio.TaskGroup) -> float:
         """Dispatch new messages; return when poll handlers need the next poll."""
+        if self.replaced:
+            return math.inf
         # A concurrent confirmation can finish while this snapshot is in transit.
         already_processing = self.processing.copy()
         messages = await self.fetch_messages()
+        if self.replaced:
+            return math.inf
         requests = [math.inf]
         for on_poll in self.poll_handlers:
             seconds = await on_poll(self.harness, messages)
+            if self.replaced:
+                return math.inf
             if isinstance(seconds, int | float) and 0 < seconds < math.inf:
                 requests.append(max(seconds, MIN_REQUESTED_WAIT))
+        self._dispatch(tasks, messages, already_processing)
+        return min(requests)
+
+    def _dispatch(
+        self,
+        tasks: asyncio.TaskGroup,
+        messages: list[Message],
+        already_processing: set[UUID],
+    ) -> None:
         waiting = {message.id for message in messages}
         for pending in self.by_key.values():
             for withdrawn in pending.keys() - waiting:
@@ -219,7 +241,6 @@ class MessageQueue:
             else:
                 self.by_key[key] = OrderedDict([(message.id, message)])
                 tasks.create_task(self.deliver_key(key))
-        return min(requests)
 
     async def deliver_key(self, key: str | UUID) -> None:
         pending = self.by_key[key]
@@ -234,6 +255,8 @@ class MessageQueue:
                 )
             )
             async with admission:
+                if self.replaced:
+                    return
                 if pending.pop(message.id, None) is not None:
                     await self.handle_and_confirm(message)
         del self.by_key[key]

@@ -1,13 +1,16 @@
 import asyncio
 import logging
 import random
+from collections.abc import Callable
 
 import httpx2
 from websockets.asyncio.client import connect
+from websockets.exceptions import ConnectionClosed
 
 logger = logging.getLogger(__name__)
 FIRST_RECONNECT_SECONDS = 1.0
 MAX_RECONNECT_SECONDS = 60.0
+REPLACED = 4001
 
 
 def gateway_grant(data: object, platform_authorization: str | None) -> tuple[str, str]:
@@ -42,6 +45,7 @@ async def listen(
     wake: asyncio.Event,
     reconnect: asyncio.Event,
     connected: asyncio.Event,
+    replaced: Callable[[], None],
 ) -> None:
     delay = FIRST_RECONNECT_SECONDS
     while True:
@@ -65,8 +69,12 @@ async def listen(
                         async for frame in socket:
                             if frame == "wake":
                                 wake.set()
+                    except ConnectionClosed as error:
+                        if error.rcvd is None or error.rcvd.code != REPLACED:
+                            raise
+                        replaced()
+                        return
                     finally:
-                        # Polling falls back to its short interval at once.
                         connected.clear()
                         wake.set()
         except Exception:

@@ -464,6 +464,7 @@ class FakeGateway:
         wake: asyncio.Event,
         reconnect: asyncio.Event,
         connected: asyncio.Event,
+        replaced: Callable[[], None],
     ) -> None:
         await self.connect.wait()
         connected.set()
@@ -558,3 +559,57 @@ def test_poll_intervals_must_be_positive_and_finite(
     with pytest.raises(SystemExit) as exc:
         main()
     assert exc.value.code == 1
+
+
+async def test_replaced_startup_pauses_without_promoting_or_rolling_back(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    paused = asyncio.Event()
+    started = asyncio.Event()
+    calls: list[str] = []
+
+    async def listen(
+        client: httpx2.AsyncClient,
+        wake: asyncio.Event,
+        reconnect: asyncio.Event,
+        connected: asyncio.Event,
+        replaced: Callable[[], None],
+    ) -> None:
+        replaced()
+        wake.set()
+        started.set()
+
+    async def respond(request: httpx2.Request) -> httpx2.Response:
+        calls.append(request.url.path)
+        if request.url.path == "/setup":
+            await started.wait()
+            return httpx2.Response(200, json={})
+        return httpx2.Response(204)
+
+    monkeypatch.setenv("LUML_PRISMA_STARTING", "1.0")
+    monkeypatch.setattr(client_module, "listen", listen)
+    monkeypatch.setattr(client_module.logger, "warning", lambda *_: paused.set())
+    identity = Identity("https://platform.example", "pair_first")
+    async with httpx2.AsyncClient(
+        base_url=identity.platform_url, transport=httpx2.MockTransport(respond)
+    ) as client:
+        with patch.object(client_module, "remember_release") as remember:
+            task = asyncio.create_task(
+                run(
+                    client,
+                    MockHarness("mock", {}, tmp_path / "memory"),
+                    identity,
+                    tmp_path / "identity.json",
+                )
+            )
+            try:
+                await asyncio.wait_for(paused.wait(), 3)
+                assert not task.done()
+                assert "LUML_PRISMA_STARTING" not in client_module.os.environ
+                assert calls == ["/pair", "/setup"]
+                remember.assert_not_called()
+            finally:
+                task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await task

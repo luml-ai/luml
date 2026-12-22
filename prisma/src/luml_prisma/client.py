@@ -207,9 +207,15 @@ async def run(
     connected = asyncio.Event()
     paired = False
     gateway: asyncio.Task[None] | None = None
+
+    def replaced() -> None:
+        # Disarm the staged release's watchdog without marking startup successful.
+        os.environ.pop("LUML_PRISMA_STARTING", None)
+        queue.replaced = True
+
     try:
         async with asyncio.TaskGroup() as tasks:
-            while True:
+            while not queue.replaced:
                 wake.clear()
                 wait = poll_interval
                 try:
@@ -220,13 +226,13 @@ async def run(
                         logger.info("Paired with the platform")
                     if gateway is None:
                         gateway = tasks.create_task(
-                            listen(client, wake, refresh, connected)
+                            listen(client, wake, refresh, connected, replaced)
                         )
                     if refresh.is_set():
                         refresh.clear()
                         await queue.fetch_setup()
                     requested = await queue.poll(tasks)
-                    if not paired:
+                    if not paired and not queue.replaced:
                         remember_release(path.parent)
                         paired = True
                     # The socket wakes the client for new work and when it drops.
@@ -240,6 +246,11 @@ async def run(
                 queue.planned_wait = wait
                 with suppress(TimeoutError):
                     await asyncio.wait_for(wake.wait(), timeout=wait)
+            logger.warning(
+                "Another client took over this agent. Pausing until restart."
+            )
+            # Exiting would let a container restart policy evict the replacement.
+            await asyncio.Future[None]()
     except* (ValueError, OSError) as errors:
         raise errors.exceptions[0] from None
 

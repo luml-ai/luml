@@ -140,7 +140,11 @@ async def test_gateway_reconnects_with_jittered_backoff_independent_of_polling(
     ) as client:
         with pytest.raises(asyncio.CancelledError):
             await gateway.listen(
-                client, asyncio.Event(), asyncio.Event(), asyncio.Event()
+                client,
+                asyncio.Event(),
+                asyncio.Event(),
+                asyncio.Event(),
+                asyncio.Event().set,
             )
     ceilings = [1, 2, 4, 8, 16, 32, 60, 60, 60]
     assert jitter_ranges == [(0, ceiling) for ceiling in ceilings]
@@ -166,7 +170,9 @@ async def test_connected_state_follows_the_socket_and_a_drop_wakes_at_once(
             transport=httpx2.MockTransport(lambda _: httpx2.Response(200, json=grant)),
         ) as client:
             listener = asyncio.create_task(
-                gateway.listen(client, wake, asyncio.Event(), connected)
+                gateway.listen(
+                    client, wake, asyncio.Event(), connected, asyncio.Event().set
+                )
             )
             await asyncio.wait_for(connected.wait(), 2)
             wake.clear()
@@ -176,3 +182,33 @@ async def test_connected_state_follows_the_socket_and_a_drop_wakes_at_once(
             listener.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await listener
+
+
+async def test_replacement_ends_listener_without_reconnecting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import AsyncMock, MagicMock
+
+    from websockets.exceptions import ConnectionClosedError
+    from websockets.frames import Close
+
+    socket = MagicMock()
+    socket.__aiter__.side_effect = ConnectionClosedError(Close(4001, ""), None)
+    connect = MagicMock()
+    connect.return_value.__aenter__.return_value = socket
+    monkeypatch.setattr(gateway, "connect", connect)
+    sleep = AsyncMock(side_effect=AssertionError("replaced client tried to reconnect"))
+    monkeypatch.setattr(gateway.asyncio, "sleep", sleep)
+    grant = {"url": "wss://gateway.example/connect", "token": "ticket"}
+    async with httpx2.AsyncClient(
+        base_url="https://platform.example",
+        transport=httpx2.MockTransport(lambda _: httpx2.Response(200, json=grant)),
+    ) as client:
+        replaced = asyncio.Event()
+        wake = asyncio.Event()
+        connected = asyncio.Event()
+        await gateway.listen(client, wake, asyncio.Event(), connected, replaced.set)
+        assert replaced.is_set()
+        assert wake.is_set()
+        assert not connected.is_set()
+        connect.assert_called_once()

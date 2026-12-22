@@ -606,3 +606,41 @@ async def test_failed_release_can_fall_back_with_an_unreadable_previous_marker(
     assert await process.wait() == 0
     assert receipt.exists()
     assert not (release.parent / "active").exists()
+
+
+@pytest.mark.parametrize("when", ["before_check", "during_check", "retry"])
+async def test_replaced_client_never_launches_staged_update(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    row = delivery(1, "update", "client")
+    row["content"] = {"target": "client", "version": "1.0"}
+    polls = 0
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        nonlocal polls
+        if request.url.path != "/poll":
+            return httpx2.Response(204)
+        polls += 1
+        if polls == 3:
+            queue.replaced = True
+            if when == "retry":
+                return httpx2.Response(503)
+        return httpx2.Response(200, json=[row])
+
+    async def install(releases: Path, version: str) -> Path:
+        if when == "before_check":
+            queue.replaced = True
+        return tmp_path / "candidate"
+
+    launch = Mock()
+    monkeypatch.setattr(updates, "_stage", install)
+    monkeypatch.setattr(updates, "_launch", launch)
+    harness = MockHarness("mock", {"update": {"version": 1}}, tmp_path / "memory")
+    async with httpx2.AsyncClient(
+        base_url="https://platform.example", transport=httpx2.MockTransport(respond)
+    ) as client:
+        queue = MessageQueue(client, harness, 0)
+        async with asyncio.TaskGroup() as tasks:
+            await queue.poll(tasks)
+    launch.assert_not_called()
+    assert polls == (2 if when == "before_check" else 3)
