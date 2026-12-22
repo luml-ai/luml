@@ -699,3 +699,56 @@ async def test_empty_restore_details_cannot_confirm_an_uninstalled_snapshot(
         with pytest.raises(httpx2.RemoteProtocolError):
             await transfer_memory(client, memory, uuid4(), WorkGate(), restore=True)
     assert (memory / "note").read_text() == "current"
+
+
+@pytest.mark.parametrize("restore", [False, True])
+async def test_waiting_snapshot_precedes_new_work_but_allows_controls(
+    tmp_path: Path, restore: bool
+) -> None:
+    gate = WorkGate()
+    order: list[str] = []
+    waiting = asyncio.Event()
+    queued = asyncio.Event()
+    memory = tmp_path / "memory"
+    memory.mkdir()
+    note = memory / "note"
+    note.write_text("before")
+    archive = tmp_path / "checkpoint"
+    if restore:
+        with ZipFile(archive, "w") as checkpoint:
+            checkpoint.writestr("note", "restored")
+
+    async def revalidate() -> None:
+        await asyncio.sleep(0)
+        order.append("validated")
+
+    async def snapshot() -> None:
+        waiting.set()
+        async with gate.memory.updating(check=revalidate if restore else None):
+            if restore:
+                install_checkpoint(memory, archive, uuid4())
+            else:
+                pack_folder(memory, archive)
+            order.append("snapshot")
+
+    async def later() -> None:
+        queued.set()
+        async with gate.running():
+            order.append(note.read_text())
+            note.write_text("after")
+
+    async with asyncio.timeout(3), asyncio.TaskGroup() as tasks, gate.running():
+        tasks.create_task(snapshot())
+        await waiting.wait()
+        tasks.create_task(later())
+        await queued.wait()
+        async with gate.running(uses_memory=False):
+            order.append("control")
+
+    if restore:
+        assert order == ["control", "validated", "snapshot", "restored"]
+    else:
+        assert order == ["control", "snapshot", "before"]
+        with ZipFile(archive) as checkpoint:
+            assert checkpoint.read("note") == b"before"
+    assert note.read_text() == "after"

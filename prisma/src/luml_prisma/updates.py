@@ -50,10 +50,23 @@ class ActivityGate:
                     return
 
 
+class MemoryGate(ActivityGate):
+    @asynccontextmanager
+    async def updating(
+        self, *, check: Callable[[], Awaitable[object]] | None = None
+    ) -> AsyncGenerator[None, None]:
+        # New readers must not continually postpone a queued snapshot.
+        async with self._admission:
+            await self._idle.wait()
+            if check is not None:
+                await check()
+            yield
+
+
 class WorkGate(ActivityGate):
     def __init__(self) -> None:
         super().__init__()
-        self.memory = ActivityGate()
+        self.memory = MemoryGate()
 
     @asynccontextmanager
     async def running(self, *, uses_memory: bool = True) -> AsyncGenerator[None, None]:
