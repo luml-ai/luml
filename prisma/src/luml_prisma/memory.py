@@ -246,6 +246,10 @@ def recover_restore(memory: Path) -> None:
         return
     previous = journal / "previous"
     if previous.exists():
+        if (journal / "incoming").exists() and memory.exists():
+            # A failed rollback can leave a newly recreated, empty mount point.
+            # Refuse to discard either tree if later work wrote to it.
+            memory.rmdir()
         if not memory.exists():
             previous.rename(memory)
         elif (journal / "id").exists():
@@ -476,6 +480,28 @@ async def memory_worker[T](operation: Callable[[], T]) -> T:
         raise
 
 
+async def install_restore(memory: Path, archive: Path, message_id: UUID) -> None:
+    try:
+        await memory_worker(partial(install_checkpoint, memory, archive, message_id))
+    except OSError:
+        if not (memory.parent / ".memory-restore" / "previous").exists():
+            raise
+        # The swap started. Keep memory exclusive until rollback or the receipt
+        # is durable, even if the filesystem is temporarily unavailable.
+        delay = 1
+        while True:
+            try:
+                await memory_worker(partial(recover_restore, memory))
+                break
+            except OSError:
+                logging.warning("Could not complete memory recovery. Retrying.")
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, 30)
+        marker = memory.parent / ".last-memory-restore"
+        if not marker.exists() or marker.read_text() != str(message_id):
+            raise
+
+
 async def restore_checkpoint(
     client: httpx2.AsyncClient,
     bucket: httpx2.AsyncClient,
@@ -503,7 +529,7 @@ async def restore_checkpoint(
             raise ValueError("Memory operation unavailable")
 
     async with memory_access.updating(check=revalidate):
-        await memory_worker(partial(install_checkpoint, memory, archive, message_id))
+        await install_restore(memory, archive, message_id)
 
 
 async def record_checkpoint(

@@ -619,3 +619,103 @@ async def test_bad_confirmation_does_not_repeat_the_handler(
     assert calls == [UUID(int=1)]
     assert len(outcomes) == 2
     assert outcomes[0] == outcomes[1]
+
+
+def fail_memory_switch(
+    monkeypatch: pytest.MonkeyPatch, memory: Path, stage: str, lost: asyncio.Event
+) -> None:
+    loop = asyncio.get_running_loop()
+    rename = Path.rename
+    replace = Path.replace
+    failures = 0
+
+    def move(path: Path, target: Path) -> Path:
+        nonlocal failures
+        if stage == "rollback" and target == memory and failures < 2:
+            failures += 1
+            if failures == 2:
+                loop.call_soon_threadsafe(lost.set)
+            raise OSError("Temporary storage outage")
+        return rename(path, target)
+
+    def publish(path: Path, target: Path) -> Path:
+        nonlocal failures
+        if (
+            stage == "receipt"
+            and target.name == ".last-memory-restore"
+            and not failures
+        ):
+            failures += 1
+            loop.call_soon_threadsafe(lost.set)
+            raise OSError("Temporary storage outage")
+        return replace(path, target)
+
+    monkeypatch.setattr(Path, "rename", move)
+    monkeypatch.setattr(Path, "replace", publish)
+
+
+@pytest.mark.parametrize("stage", ["rollback", "receipt"])
+async def test_restore_settles_before_releasing_memory_or_confirming(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stage: str
+) -> None:
+    memory = tmp_path / "memory"
+    memory.mkdir()
+    (memory / "note").write_text("before")
+    harness = MockHarness("mock", {"memory": {"version": 1}}, memory)
+    stream = BytesIO()
+    with ZipFile(stream, "w") as archive:
+        archive.writestr("note", "installed")
+    data = stream.getvalue()
+    receipt = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    restored = asyncio.Event()
+    lost = asyncio.Event()
+    outcomes: list[str] = []
+    observed: list[str] = []
+    rows = [delivery(1, "memory", "memory restore")]
+    fail_memory_switch(monkeypatch, memory, stage, lost)
+
+    def platform(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/poll":
+            return httpx2.Response(200, json=rows)
+        if request.url.path.endswith("/transfer"):
+            return httpx2.Response(
+                200, json={"url": "https://bucket.test/checkpoint", "receipt": receipt}
+            )
+        if request.url.path == f"/messages/{UUID(int=1)}/confirm":
+            outcomes.append(json.loads(request.content)["status"])
+            restored.set()
+        return httpx2.Response(204)
+
+    def download(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, stream=httpx2.ByteStream(data))
+
+    async def probe(harness: MockHarness, message: Message) -> None:
+        harness.memory.mkdir(exist_ok=True)
+        note = harness.memory / "note"
+        observed.append(note.read_text() if note.exists() else "missing")
+        note.write_text("later")
+
+    async with (
+        asyncio.timeout(5),
+        httpx2.AsyncClient(
+            base_url="https://platform.test", transport=httpx2.MockTransport(platform)
+        ) as client,
+        asyncio.TaskGroup() as tasks,
+    ):
+        monkeypatch.setattr(
+            httpx2,
+            "AsyncClient",
+            partial(httpx2.AsyncClient, transport=httpx2.MockTransport(download)),
+        )
+        queue = MessageQueue(client, harness, 0)
+        queue.handlers["probe"] = probe
+        await queue.poll(tasks)
+        await lost.wait()
+        rows.append(delivery(2, "work"))
+        await queue.poll(tasks)
+        await restored.wait()
+    assert observed == ["before" if stage == "rollback" else "installed"]
+    assert outcomes == ["failed" if stage == "rollback" else "done"]
+    assert not (tmp_path / ".memory-restore").exists()
+    assert (memory / "note").read_text() == "later"
+    assert (tmp_path / ".last-memory-restore").exists() == (stage == "receipt")

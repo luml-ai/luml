@@ -810,3 +810,30 @@ def test_recovery_leaves_another_live_transfer_untouched(tmp_path: Path) -> None
         recover_memory(memory)
         assert archive.read_text() == "still packing"
     assert not archive.parent.exists()
+
+
+@pytest.mark.parametrize("later", [False, True])
+def test_uninstalled_snapshot_cannot_be_certified_over_recreated_memory(
+    tmp_path: Path, later: bool
+) -> None:
+    journal = tmp_path / ".memory-restore"
+    previous = journal / "previous"
+    previous.mkdir(parents=True)
+    (previous / "note").write_text("previous")
+    incoming = journal / "incoming"
+    incoming.mkdir()
+    (incoming / "note").write_text("incoming")
+    (journal / "id").write_text(str(uuid4()))
+    memory = tmp_path / "memory"
+    memory.mkdir()
+    if later:
+        (memory / "note").write_text("new work")
+        with pytest.raises(OSError, match="memory"):
+            recover_restore(memory)
+        assert (previous / "note").read_text() == "previous"
+        assert (memory / "note").read_text() == "new work"
+    else:
+        recover_restore(memory)
+        assert (memory / "note").read_text() == "previous"
+        assert not journal.exists()
+    assert not (tmp_path / ".last-memory-restore").exists()
