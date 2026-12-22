@@ -6,6 +6,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Literal, cast
 
+import numpy as np
 from fnnx.extras.pydantic_models.manifest import JSON, NDJSON, Var
 from fnnx.validators.jsonschema import validate_jsonschema
 from transformers import (
@@ -53,12 +54,14 @@ def _schemas(task: str, family: str) -> tuple[dict, dict]:
         )
     else:
         item = _object({"word": string, "score": number})
+        # slow tokenizers report no character offsets
+        offset = {"anyOf": [integer, {"type": "null"}]}
         item["properties"].update(
             {
                 "entity": string,
                 "entity_group": string,
-                "start": integer,
-                "end": integer,
+                "start": offset,
+                "end": offset,
                 "index": integer,
             }
         )
@@ -217,6 +220,23 @@ def save_transformers(  # noqa: C901
         if key not in example:
             raise ValueError(f"inputs must contain {key}")
         validate_jsonschema(example[key], input_schema)
+    if family in ("text", "chat"):
+        # the signature carries one text per input, so extra candidates would vanish
+        counts = [
+            (inference_parameters or {}).get("num_return_sequences"),
+            pipeline._forward_params.get("num_return_sequences"),
+            getattr(
+                getattr(pipeline, "generation_config", None),
+                "num_return_sequences",
+                None,
+            ),
+        ]
+        count = next((value for value in counts if value is not None), 1)
+        if count != 1:
+            raise ValueError(
+                "num_return_sequences must be 1: the signature returns one text "
+                "per input"
+            )
     dtype = str(model.dtype).removeprefix("torch.")
     if dtype not in ("float16", "bfloat16", "float32", "float64"):
         raise ValueError("model must have floating-point weights")
@@ -228,7 +248,9 @@ def save_transformers(  # noqa: C901
         "pipeline_class": _class_location(pipeline),
         "dtype": dtype,
         "prefix": getattr(pipeline, "prefix", None),
+        "batch_size": getattr(pipeline, "_batch_size", None),
         "pipeline_parameter_enums": [],
+        "pipeline_parameter_arrays": [],
         "pipeline_parameters": {
             name: copy.deepcopy(getattr(pipeline, name))
             for name in ("_preprocess_params", "_forward_params", "_postprocess_params")
@@ -246,6 +268,12 @@ def save_transformers(  # noqa: C901
                     [stage, name, *_class_location(value)]
                 )
                 parameters[name] = value.name
+            elif isinstance(value, np.ndarray):
+                # fill-mask keeps constructor targets as an array of token ids
+                settings["pipeline_parameter_arrays"].append(
+                    [stage, name, str(value.dtype)]
+                )
+                parameters[name] = value.tolist()
     if family == "vector" and not isinstance(settings["dimension"], int):
         raise ValueError(
             "feature extraction requires hidden_size or d_model in model config"
@@ -350,6 +378,9 @@ def save_transformers(  # noqa: C901
         saved_tokenizer = copy.deepcopy(tokenizer)
         saved_tokenizer.name_or_path = ""
         saved_tokenizer.init_kwargs.pop("name_or_path", None)
+        # sides set after construction are otherwise missing from the saved config
+        for name in ("padding_side", "truncation_side"):
+            saved_tokenizer.init_kwargs[name] = getattr(tokenizer, name)
         saved_tokenizer.save_pretrained(directory)
         generation_config = getattr(pipeline, "generation_config", None)
         if generation_config is None:

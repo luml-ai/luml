@@ -96,6 +96,7 @@ def load_pipeline(directory: str, settings: dict, device: str) -> Any:  # noqa: 
         framework="pt",
         task=settings["task"],
         device=device,
+        batch_size=settings.get("batch_size"),
     )
     if hasattr(pipeline, "generation_config"):
         pipeline.generation_config = copy.deepcopy(model.generation_config)
@@ -106,7 +107,26 @@ def load_pipeline(directory: str, settings: dict, device: str) -> Any:  # noqa: 
         enum_class = getattr(importlib.import_module(module), cls_name)
         parameters = getattr(pipeline, stage)
         parameters[name] = enum_class[parameters[name]]
+    for stage, name, dtype in settings.get("pipeline_parameter_arrays", []):
+        parameters = getattr(pipeline, stage)
+        parameters[name] = np.asarray(parameters[name], dtype=dtype)
     return pipeline
+
+
+def token_counts(pipeline: Any, texts: list, parameters: dict) -> list[int]:  # noqa: ANN401
+    call = {
+        name: value
+        for name, value in parameters.items()
+        if name not in ("batch_size", "num_workers")
+    }
+    preprocess = {
+        **pipeline._preprocess_params,
+        **pipeline._sanitize_parameters(**call)[0],
+    }
+    return [
+        int(pipeline.preprocess(text, **preprocess)["input_ids"].shape[-1])
+        for text in texts
+    ]
 
 
 def predict(pipeline: Any, inputs: dict, settings: dict, overrides: dict) -> dict:  # noqa: ANN401, C901
@@ -186,18 +206,31 @@ def predict(pipeline: Any, inputs: dict, settings: dict, overrides: dict) -> dic
             return {"generated_text": np.asarray(texts)}
         if family == "vector":
             rows = [np.asarray(row, dtype=np.float32) for row in outputs]
+            rows = [
+                row[0] if row.ndim == 3 and row.shape[0] == 1 else row for row in rows
+            ]
+            # a batched text is padded to its longest neighbour; average its own tokens
+            left = pipeline.tokenizer.padding_side == "left"
             embedding = np.stack(
                 [
-                    (row[0] if row.ndim == 3 and row.shape[0] == 1 else row).mean(
-                        axis=0
+                    (row[-count:] if left else row[:count]).mean(axis=0)
+                    for row, count in zip(
+                        rows, token_counts(pipeline, sample, parameters), strict=True
                     )
-                    for row in rows
                 ]
             )
             if embedding.shape != (len(sample), settings["dimension"]):
                 raise ValueError("embedding dimensions do not match model config")
             return {"embedding": embedding}
-        result = outputs[0]["generated_text"][-1] if family == "chat" else outputs
+        result = outputs
+        if family == "chat":
+            result = outputs[0]["generated_text"]
+            # without the full text the pipeline returns the bare completion
+            result = (
+                {"role": "assistant", "content": result}
+                if isinstance(result, str)
+                else result[-1]
+            )
         # some structured pipelines return numpy scalars
         result = json.loads(
             json.dumps(result, default=lambda value: value.item(), allow_nan=False)

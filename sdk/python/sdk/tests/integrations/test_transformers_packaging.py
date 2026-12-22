@@ -376,7 +376,7 @@ def test_chat_and_request_defaults(
     pipe._forward_params["max_new_tokens"] = 1
     pipe._forward_params["do_sample"] = False
     defaults = copy.deepcopy(pipe._forward_params)
-    messages = [{"role": "user", "content": "hello world"}]
+    messages = [{"role": "user", "content": "world"}]
     ref = save_transformers(
         pipe, inputs={"messages": messages}, path=str(tmp_path / "chat.luml")
     )
@@ -384,6 +384,7 @@ def test_chat_and_request_defaults(
     first = runtime.compute({"messages": messages}, {})
     overridden = runtime.compute({"messages": messages}, {"max_new_tokens": "3"})
     assert runtime.compute({"messages": messages}, {}) == first
+    assert overridden["message"] != first["message"]
     assert first["message"] == pipe(messages)[0]["generated_text"][-1]
     assert (
         overridden["message"]
@@ -613,3 +614,145 @@ def test_invalid_examples(
     with pytest.raises(ValueError, match="CPU.*schema"):
         save_transformers(pipe, inputs=inputs, path=str(tmp_path / "invalid.luml"))
     assert not (tmp_path / "invalid.luml").exists()
+
+
+def _reload(path: str, directory: Path) -> Any:  # noqa: ANN401
+    with tarfile.open(path) as archive:
+        archive.extractall(directory, filter="data")
+    settings = json.loads((directory / "variant_config.json").read_text())[
+        "extra_values"
+    ]["settings"]
+    return load_pipeline(
+        str(directory / "variant_artifacts/extra_files/model"), settings, "cpu"
+    )
+
+
+def test_slow_tokenizer_entities_without_offsets(
+    tiny_pipeline: Callable[..., Any], tmp_path: Path
+) -> None:
+    original = tiny_pipeline("token-classification")
+    pipe = transformers.pipeline(
+        "token-classification",
+        model=original.model,
+        tokenizer=transformers.BertTokenizer(vocab_file=str(tmp_path / "vocab.txt")),
+        device="cpu",
+    )
+    expected = pipe(["hello world"])
+    assert expected[0][0]["start"] is None
+    ref = save_transformers(
+        pipe, inputs={"payload": ["hello world"]}, path=str(tmp_path / "slow.luml")
+    )
+    actual = Runtime(ref.path).compute({"payload": ["hello world"]}, {})["result"]
+    assert [[item["word"] for item in row] for row in actual] == [
+        [item["word"] for item in row] for row in expected
+    ]
+    assert actual[0][0]["start"] is None
+    assert actual[0][0]["end"] is None
+
+
+def test_fill_mask_constructor_targets(
+    tiny_pipeline: Callable[..., Any], tmp_path: Path
+) -> None:
+    original = tiny_pipeline("fill-mask")
+    pipe = transformers.pipeline(
+        "fill-mask",
+        model=original.model,
+        tokenizer=original.tokenizer,
+        device="cpu",
+        targets=["good", "bad"],
+    )
+    targets = pipe._postprocess_params["target_ids"].copy()
+    expected = pipe(["hello [MASK]"])
+    ref = save_transformers(
+        pipe, inputs={"payload": ["hello [MASK]"]}, path=str(tmp_path / "targets.luml")
+    )
+    actual = Runtime(ref.path).compute({"payload": ["hello [MASK]"]}, {})["result"]
+    assert [item["token_str"] for item in actual] == [
+        item["token_str"] for item in expected
+    ]
+    assert {item["token_str"] for item in actual} == {"good", "bad"}
+    np.testing.assert_array_equal(pipe._postprocess_params["target_ids"], targets)
+
+
+def test_chat_completion_only(
+    tiny_pipeline: Callable[..., Any], tmp_path: Path
+) -> None:
+    original = tiny_pipeline("text-generation")
+    pipe = transformers.pipeline(
+        "text-generation",
+        model=original.model,
+        tokenizer=original.tokenizer,
+        device="cpu",
+        max_new_tokens=2,
+        do_sample=False,
+        return_full_text=False,
+    )
+    messages = [{"role": "user", "content": "world"}]
+    expected = pipe(messages)[0]["generated_text"]
+    assert isinstance(expected, str)
+    ref = save_transformers(
+        pipe, inputs={"messages": messages}, path=str(tmp_path / "completion.luml")
+    )
+    assert Runtime(ref.path).compute({"messages": messages}, {})["message"] == {
+        "role": "assistant",
+        "content": expected,
+    }
+
+
+@pytest.mark.parametrize("source", ["constructor", "inference_parameters"])
+def test_multiple_sequences_rejected(
+    tiny_pipeline: Callable[..., Any], tmp_path: Path, source: str
+) -> None:
+    original = tiny_pipeline("text-generation")
+    options = {"num_return_sequences": 2}
+    pipe = transformers.pipeline(
+        "text-generation",
+        model=original.model,
+        tokenizer=original.tokenizer,
+        device="cpu",
+        max_new_tokens=2,
+        do_sample=True,
+        **(options if source == "constructor" else {}),
+    )
+    path = tmp_path / "sequences.luml"
+    with pytest.raises(ValueError, match="num_return_sequences must be 1"):
+        save_transformers(
+            pipe,
+            inputs=["hello"],
+            path=str(path),
+            inference_parameters=None if source == "constructor" else options,
+        )
+    assert not path.exists()
+
+
+def test_batch_size_preserved_and_padding_not_averaged(
+    tiny_pipeline: Callable[..., Any], tmp_path: Path
+) -> None:
+    original = tiny_pipeline("feature-extraction")
+    pipe = transformers.pipeline(
+        "feature-extraction",
+        model=original.model,
+        tokenizer=original.tokenizer,
+        device="cpu",
+        batch_size=2,
+    )
+    texts = ["hello", "hello world good bad ."]
+    expected = [np.mean(pipe([text])[0][0], axis=0) for text in texts]
+    ref = save_transformers(pipe, inputs=texts, path=str(tmp_path / "batch.luml"))
+    assert _reload(ref.path, tmp_path / "extracted")._batch_size == 2
+    actual = Runtime(ref.path).compute({"text": np.array(texts)}, {})["embedding"]
+    np.testing.assert_allclose(actual, expected, atol=1e-5)
+
+
+def test_tokenizer_sides_set_after_construction(
+    tiny_pipeline: Callable[..., Any], tmp_path: Path
+) -> None:
+    pipe = tiny_pipeline("text-classification")
+    pipe.tokenizer.padding_side = "left"
+    pipe.tokenizer.truncation_side = "left"
+    before = copy.deepcopy(pipe.tokenizer.init_kwargs)
+    ref = save_transformers(pipe, inputs=["hello"], path=str(tmp_path / "sides.luml"))
+    loaded = _reload(ref.path, tmp_path / "extracted")
+    assert loaded.tokenizer.padding_side == "left"
+    assert loaded.tokenizer.truncation_side == "left"
+    assert pipe.tokenizer.init_kwargs == before
