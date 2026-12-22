@@ -128,12 +128,21 @@ const footerActions = computed<FooterActions>(() => {
         type: 'submit',
         form: 'track-edit-form',
         loading: saveLoading.value,
-        disabled: saveLoading.value || !!organizationStore.readOnlyReason,
+        disabled: saveLoading.value || !!readOnlySaveReason.value,
       },
-      tooltip: organizationStore.readOnlyReason,
+      tooltip: readOnlySaveReason.value,
     },
   }
 })
+
+const addsStages = computed(() => {
+  const existing = new Set(tracksStore.editableTrack?.stages.map((stage) => stage.name) ?? [])
+  return initialValues.value.stages.some((name) => !existing.has(name))
+})
+
+const readOnlySaveReason = computed(() =>
+  addsStages.value ? organizationStore.readOnlyReason : null,
+)
 
 const stagesTooltips = computed(() => {
   return lockedStages.value.reduce(
@@ -197,7 +206,7 @@ async function deleteTrack() {
 }
 
 async function submit({ values, valid, reset }: FormSubmitEvent) {
-  if (!valid) return
+  if (!valid || readOnlySaveReason.value) return
   const { name, description, stages } = values
   const track = tracksStore.editableTrack
   const sendsStages = !!track && stagesChanged(stages)

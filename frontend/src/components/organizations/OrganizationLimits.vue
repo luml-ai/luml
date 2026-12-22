@@ -1,9 +1,16 @@
 <template>
   <div class="limits">
-    <h3 class="limits-title">Monitor usage limits</h3>
-    <p class="limits-text">
-      Limits are based on the current plan. Upgrades will be available soon.
-    </p>
+    <div class="limits-header">
+      <div>
+        <h3 class="limits-title">Monitor usage limits</h3>
+        <p class="limits-text">Limits are based on the current plan.</p>
+      </div>
+      <ExtensionOutlet
+        v-if="organizationStore.organizationDetails"
+        name="organization-limits-actions"
+        :organization-id="organizationStore.organizationDetails.id"
+      ></ExtensionOutlet>
+    </div>
     <div class="items">
       <div v-for="row in rows" :key="row.name" class="item">
         <UiCircleProgress
@@ -13,7 +20,7 @@
           class="progress"
         />
         <div class="item-content">
-          <div class="item-values">{{ row.used ?? '–' }}/{{ row.limit }}</div>
+          <div class="item-values">{{ row.used ?? '–' }}/{{ formatLimit(row.limit) }}</div>
           <div class="item-label">{{ row.label }}</div>
           <div v-if="row.name === 'members' && pendingInvites" class="item-label">
             Includes {{ pendingInvites }} pending {{ pendingInvites === 1 ? 'invite' : 'invites' }}
@@ -26,9 +33,14 @@
 
 <script setup lang="ts">
 import type { OrganizationLimitUsage } from '@/lib/api/api.interfaces'
+import { useOrganizationStore } from '@/stores/organization'
+import ExtensionOutlet from '@/extensions/ExtensionOutlet.vue'
+import { formatLimit } from '@/helpers/limits'
 import UiCircleProgress from '../ui/UiCircleProgress.vue'
 
 defineProps<{ rows: OrganizationLimitUsage[]; pendingInvites?: number }>()
+
+const organizationStore = useOrganizationStore()
 </script>
 
 <style scoped>
@@ -38,6 +50,12 @@ defineProps<{ rows: OrganizationLimitUsage[]; pendingInvites?: number }>()
   border: 1px solid var(--p-content-border-color);
   background: var(--p-card-background);
   box-shadow: var(--card-shadow);
+}
+.limits-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
 }
 .limits-title {
   font-size: 20px;

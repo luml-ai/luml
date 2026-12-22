@@ -50,6 +50,7 @@ if TYPE_CHECKING:
 _FLAVOR_REGISTRY: dict[str, tuple[str, str]] = {
     "function": ("luml.integrations.function.packaging", "save_function"),
     "torch": ("luml.integrations.torch.packaging", "save_torch"),
+    "onnx": ("luml.integrations.onnx.packaging", "save_onnx"),
     "sklearn": ("luml.integrations.sklearn.packaging", "save_sklearn"),
     "xgboost": ("luml.integrations.xgboost.packaging", "save_xgboost"),
     "lightgbm": ("luml.integrations.lightgbm.packaging", "save_lightgbm"),
@@ -61,6 +62,7 @@ _FLAVOR_REGISTRY: dict[str, tuple[str, str]] = {
 
 _MODULE_PREFIX_TO_FLAVOR: dict[str, str] = {
     "torch": "torch",
+    "onnx": "onnx",
     "sklearn": "sklearn",
     "xgboost": "xgboost",
     "lightgbm": "lightgbm",
@@ -748,7 +750,7 @@ class ExperimentTracker:
     def _detect_flavor(model: Any) -> str:  # noqa: ANN401
         module = type(model).__module__ or ""
         for prefix, flavor in _MODULE_PREFIX_TO_FLAVOR.items():
-            if module.startswith(prefix):
+            if module == prefix or module.startswith(prefix + "."):
                 return flavor
         supported = ", ".join(sorted(_FLAVOR_REGISTRY.keys()))
         raise ValueError(
@@ -815,13 +817,13 @@ class ExperimentTracker:
             flavor (str | None): Serialization flavor (e.g. ``"sklearn"``,
                 ``"xgboost"``). Auto-detected from the model's module if not
                 provided. Supported flavors: sklearn, xgboost, lightgbm, catboost,
-                torch, langgraph, pydantic_ai, dspy, function. A Python function is
-                never auto-detected: pass ``flavor="function"``.
+                torch, onnx, langgraph, pydantic_ai, dspy, function. A Python
+                function is never auto-detected: pass ``flavor="function"``.
             inputs (Any): Sample input data used for model signature inference.
                 Required by ``sklearn`` and ``torch``, optional for ``xgboost`` and
                 ``lightgbm``,
-                and not used by ``catboost``, ``langgraph``, ``pydantic_ai`` or
-                ``dspy``.
+                and not used by ``catboost``, ``langgraph``, ``pydantic_ai``,
+                ``dspy`` or ``onnx``.
             experiment_id (str | None): Experiment ID. Uses current experiment if
                 not specified.
             dependencies (Literal["default", "all"] | list[str]): Dependency capture

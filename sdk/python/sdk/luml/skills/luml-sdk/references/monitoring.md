@@ -6,8 +6,9 @@ Drift means the inputs or the predictions of a deployed model now differ from
 what the model was trained on. The reference profile records "what it was trained
 on": a summary of every feature, of the predictions and class probabilities, and
 a PCA profile. It is computed from the training features and stored inside the
-artifact as `reference_profile.json`. The model server reads it from there, so
-every deployment of the artifact can be monitored with no extra setup.
+artifact as an fnnx metadata entry tagged `luml.ai::reference_profile:v1`. The
+model server reads it from there, so every deployment of the artifact can be
+monitored with no extra setup.
 
 What a deployment shows:
 
@@ -78,12 +79,11 @@ What makes it work:
 ## Check it
 
 ```python
-import json
-import tarfile
+from luml.utils.packaging import read_reference_profile
 
-with tarfile.open(model_ref.path) as archive:
-    manifest = json.load(archive.extractfile("manifest.json"))
-    profile = json.load(archive.extractfile("reference_profile.json"))
+manifest = model_ref.get_manifest()
+profile = read_reference_profile(model_ref.path)
+assert profile is not None
 
 inputs = {spec["name"] for spec in manifest["inputs"]}
 summaries = profile["feature_summaries"]

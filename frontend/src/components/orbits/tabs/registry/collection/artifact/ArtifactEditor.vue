@@ -74,7 +74,6 @@ import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts
 import { deleteArtifactConfirmOptions } from '@/lib/primevue/data/confirm'
 import { artifactEditResolver } from '@/utils/forms/resolvers'
 import { useOrbitsStore } from '@/stores/orbits'
-import { useOrganizationStore } from '@/stores/organization'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import { useArtifactsStore } from '@/stores/artifacts'
 import { useArtifactsTags } from '@/hooks/useArtifactsTags'
@@ -104,7 +103,6 @@ const visible = defineModel<boolean>('visible')
 const toast = useToast()
 const confirm = useConfirm()
 const orbitsStore = useOrbitsStore()
-const organizationStore = useOrganizationStore()
 const artifactsStore = useArtifactsStore()
 const { getTagsByQuery, loadTags } = useArtifactsTags()
 
@@ -143,9 +141,8 @@ const footerActions = computed<FooterActions>(() => {
         type: 'submit',
         form: 'artifact-edit-form',
         loading: loading.value,
-        disabled: loading.value || !!organizationStore.readOnlyReason,
+        disabled: loading.value,
       },
-      tooltip: organizationStore.readOnlyReason,
     },
   }
 })

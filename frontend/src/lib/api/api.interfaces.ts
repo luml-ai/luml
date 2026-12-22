@@ -266,6 +266,8 @@ export enum PermissionEnum {
   leave = 'leave',
 }
 
+export type OwnershipTransferDetails = Record<string, unknown>
+
 export interface OwnershipTransfer {
   email_delivery_failed?: boolean
   id: string

@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import tarfile
 import uuid
 from abc import ABC, abstractmethod
@@ -11,7 +12,10 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
+from fnnx.jsonpatcher import apply_patches
 from pydantic import BaseModel
+
+MANIFEST_PATCH_PATTERN = re.compile(r"^manifest-[^/]+\.patch\.json$")
 
 
 class PathSeparators(str, Enum):
@@ -74,6 +78,47 @@ class ArtifactManifest(BaseModel):
     payload: dict[str, Any] | BaseModel
 
 
+def read_effective_manifest(tar: tarfile.TarFile) -> dict[str, Any]:
+    """``manifest.json`` with every root manifest patch applied in filename order."""
+    manifest_file = tar.extractfile(tar.getmember("manifest.json"))
+    if manifest_file is None:
+        return {}
+    manifest = json.loads(manifest_file.read().decode("utf-8"))
+    patch_names = sorted(
+        {
+            member.name
+            for member in tar.getmembers()
+            if member.isfile() and MANIFEST_PATCH_PATTERN.match(member.name)
+        }
+    )
+    patches = []
+    for name in patch_names:
+        patch_file = tar.extractfile(tar.getmember(name))
+        if patch_file is not None:
+            patches.append(json.loads(patch_file.read().decode("utf-8")))
+    return apply_patches(manifest, patches) if patches else manifest
+
+
+def append_members(path: str, members: dict[str, bytes]) -> None:
+    """Append new members at the end of an uncompressed tar, leaving the rest intact.
+
+    On failure the archive is cut back to its original members.
+    """
+    end_of_members: int | None = None
+    try:
+        with tarfile.open(path, "a") as tar:
+            end_of_members = tar.offset
+            for name, payload in members.items():
+                info = tarfile.TarInfo(name=name)
+                info.size = len(payload)
+                info.mode = 0o644
+                tar.addfile(info, io.BytesIO(payload))
+    except BaseException:
+        if end_of_members is not None:
+            _cut_archive(path, end_of_members)
+        raise
+
+
 def _cut_archive(path: str, end_of_members: int) -> None:
     """Drops what was appended after `end_of_members`, so the archive stays valid."""
     with open(path, "r+b") as archive:
@@ -88,10 +133,7 @@ class DiskReference:
 
     def get_manifest(self) -> dict[str, Any]:
         with tarfile.open(self.path, "r") as tar:
-            manifest_file = tar.extractfile(tar.getmember("manifest.json"))
-            if manifest_file is None:
-                return {}
-            return json.loads(manifest_file.read().decode("utf-8"))
+            return read_effective_manifest(tar)
 
     def validate(self) -> bool:
         try:

@@ -18,7 +18,7 @@ import {
 import { defineStore } from 'pinia'
 import { computed, nextTick, onScopeDispose, ref, shallowRef } from 'vue'
 import { useRoute } from 'vue-router'
-import { buildLineageBatch, isEmptyLineageBatch, removalOnlyLineageBatch } from './diff'
+import { addsLineageLinks, buildLineageBatch, isEmptyLineageBatch } from './diff'
 import { freePositionNear, layoutLineageNodes } from './layout'
 import {
   artifactCanvasNodeId,
@@ -236,17 +236,15 @@ export const useLineageStore = defineStore('lineage', () => {
       return true
     }
   })
-  const hasOnlyRemovals = computed(() => {
+  const addsLinks = computed(() => {
     if (history.value.length === 0) return false
     try {
-      return (
-        removalOnlyLineageBatch(loadedState.value, {
-          nodes: nodes.value as unknown as LineageCanvasNode[],
-          edges: edges.value,
-        }) !== null
-      )
+      return addsLineageLinks(loadedState.value, {
+        nodes: nodes.value as unknown as LineageCanvasNode[],
+        edges: edges.value,
+      })
     } catch {
-      return false
+      return true
     }
   })
   const hasNodes = computed(() => nodes.value.length > 0)
@@ -342,7 +340,7 @@ export const useLineageStore = defineStore('lineage', () => {
     detailedArtifact.value = null
   }
 
-  async function save(options: { removalsOnly?: boolean } = {}): Promise<void> {
+  async function save(): Promise<void> {
     // A second save while one is in flight would resend the same batch.
     if (isSaving.value) return
     closeHistoryWindow()
@@ -356,11 +354,7 @@ export const useLineageStore = defineStore('lineage', () => {
     // batch cannot miss an edit made in the meantime.
     isSaving.value = true
     try {
-      const current = snapshot()
-      const changes = options.removalsOnly
-        ? removalOnlyLineageBatch(loadedState.value, current)
-        : buildLineageBatch(loadedState.value, current)
-      if (!changes) throw new Error('Only removed connections can be saved.')
+      const changes = buildLineageBatch(loadedState.value, snapshot())
       await api.lineage.applyChanges(organizationId, orbitId, changes)
       // The server now holds what the canvas shows: forget the edits before
       // the reload so a failed reload cannot lead to the same batch being
@@ -436,7 +430,7 @@ export const useLineageStore = defineStore('lineage', () => {
     replaceArtifact,
     history,
     hasEdits,
-    hasOnlyRemovals,
+    addsLinks,
     hasNodes,
     hasEdges,
     unconnectedArtifactsCount,

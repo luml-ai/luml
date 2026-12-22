@@ -154,11 +154,6 @@ const guardedActions = [
     props: { visible: true, modelBlob: new Blob(['model']), fileName: 'model.luml' },
     find: (wrapper: VueWrapper) => button(wrapper, 'Upload'),
   },
-  {
-    action: 'editing the organization',
-    component: OrganizationInfo,
-    find: (wrapper: VueWrapper) => wrapper.get('button.edit-button'),
-  },
 ]
 
 describe('organization marked read-only by an extension', () => {
@@ -212,6 +207,16 @@ describe('organization marked read-only by an extension', () => {
       expect(find(wrapper).attributes()).not.toHaveProperty('disabled')
       expect(find(wrapper).attributes('data-tooltip')).toBeUndefined()
     }
+  })
+
+  it('keeps editing the organization enabled', async () => {
+    const { wrapper } = await mountInOrganization(OrganizationInfo, [
+      markedReadOnly(organization.id),
+    ])
+
+    const edit = wrapper.get('button.edit-button')
+    expect(edit.attributes()).not.toHaveProperty('disabled')
+    expect(edit.attributes('data-tooltip')).toBeUndefined()
   })
 
   it('keeps deleting the organization enabled', async () => {

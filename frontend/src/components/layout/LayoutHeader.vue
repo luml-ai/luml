@@ -4,7 +4,14 @@
       <img src="@/assets/img/Logo_Full_light_mode.svg" alt="LUML" class="logo-img logo-light" />
       <img src="@/assets/img/Logo_Full_dark_mode.svg" alt="LUML" class="logo-img logo-dark" />
     </router-link>
-    <div v-if="authStore.isAuth" class="logo-group" :class="{ 'logo-group-mobile': isBurgerOpen }">
+    <div
+      v-if="authStore.isAuth"
+      class="logo-group"
+      :class="{
+        'logo-group-mobile': isBurgerOpen,
+        'logo-group-locked': route.meta.lockedOrganization,
+      }"
+    >
       <template v-if="route.meta.lockedOrganization">
         <div
           v-if="organizationStore.currentOrganization"
@@ -228,6 +235,10 @@ watch(
 
   .logo-group {
     display: none;
+  }
+
+  .logo-group.logo-group-locked {
+    display: flex;
   }
 
   .logo-group-mobile {

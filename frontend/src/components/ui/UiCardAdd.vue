@@ -1,5 +1,5 @@
 <template>
-  <div class="card">
+  <div class="card" :class="{ disabled }" :aria-disabled="disabled || undefined">
     <Button severity="secondary" rounded :disabled="disabled" @click="$emit('add')">
       <template #icon>
         <Plus :size="14" />
@@ -54,5 +54,14 @@ defineEmits<Emits>()
 .text {
   font-size: 12px;
   color: var(--p-text-muted-color);
+}
+
+.card.disabled {
+  cursor: not-allowed;
+}
+
+.card.disabled .title,
+.card.disabled .text {
+  opacity: 0.5;
 }
 </style>

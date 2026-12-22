@@ -51,6 +51,25 @@ def test_manifest_parsed(tmp_path: Path) -> None:
     assert details.manifest == manifest
 
 
+def test_manifest_has_patches_applied_in_filename_order(tmp_path: Path) -> None:
+    def add_tag(tag: str) -> bytes:
+        patch = [{"op": "add", "path": "/producer_tags/-", "value": tag}]
+        return json.dumps(patch).encode("utf-8")
+
+    file_path = _build_tar(
+        tmp_path / "model.fnnx",
+        manifest={"producer_tags": ["a"]},
+        extra_files={
+            "manifest-b.patch.json": add_tag("c"),
+            "manifest-a.patch.json": add_tag("b"),
+        },
+    )
+
+    details = ModelFileHandler(file_path).artifact_details()
+
+    assert details.manifest == {"producer_tags": ["a", "b", "c"]}
+
+
 def test_metadata_missing_returns_empty_extra_values(tmp_path: Path) -> None:
     file_path = _build_tar(tmp_path / "model.fnnx", manifest={"producer_tags": []})
 

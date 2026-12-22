@@ -5,6 +5,7 @@ import type { Member, Organization, OrganizationDetails } from '@/lib/api/api.in
 import { OrganizationRoleEnum } from '@/components/organizations/organization.interfaces'
 import { useOrganizationStore } from '@/stores/organization'
 import { useUserStore } from '@/stores/user'
+import ExtensionOutlet from '@/extensions/ExtensionOutlet.vue'
 import OrganizationTransferOwnership from './OrganizationTransferOwnership.vue'
 
 const harness = vi.hoisted(() => ({
@@ -105,10 +106,37 @@ it('requests acceptance while retaining the existing owner', async () => {
   await wrapper.findAll('button')[2].trigger('click')
   await flushPromises()
 
-  expect(harness.transfer).toHaveBeenCalledWith('organization-a', 'm-bob')
+  expect(harness.transfer).toHaveBeenCalledWith('organization-a', 'm-bob', {})
   expect(store.getAvailableOrganizations).not.toHaveBeenCalled()
   expect(store.getOrganizationDetails).not.toHaveBeenCalled()
   expect(harness.toastAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success' }))
+  wrapper.unmount()
+})
+
+it('waits for an extension and sends its details with the request', async () => {
+  setup([
+    member('m-me', 'me', OrganizationRoleEnum.owner),
+    member('m-bob', 'bob', OrganizationRoleEnum.member),
+  ])
+  harness.transfer.mockResolvedValue({ id: 'request', recipient_email: 'bob@example.com' })
+  const wrapper = mountComponent()
+  const outlet = wrapper.findComponent(ExtensionOutlet)
+  const send = () => wrapper.findAll('button')[2]
+
+  expect(outlet.props('name')).toBe('ownership-transfer-details')
+  expect(outlet.attributes('organization-id')).toBe('organization-a')
+
+  await wrapper.findComponent({ name: 'Select' }).vm.$emit('update:modelValue', 'm-bob')
+  await outlet.vm.$emit('blocked', true)
+  expect(send().attributes('disabled')).toBeDefined()
+
+  await outlet.vm.$emit('details', { note: 'answered' })
+  await outlet.vm.$emit('blocked', false)
+  expect(send().attributes('disabled')).toBeUndefined()
+  await send().trigger('click')
+  await flushPromises()
+
+  expect(harness.transfer).toHaveBeenCalledWith('organization-a', 'm-bob', { note: 'answered' })
   wrapper.unmount()
 })
 

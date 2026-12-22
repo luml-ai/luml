@@ -1,3 +1,7 @@
+import { applyPatches } from '@fnnx-ai/common'
+
+const MANIFEST_PATCH_PATTERN = /^manifest-[^/]+\.patch\.json$/
+
 export class TarHandler {
   private view: DataView
   private fileIndex: Map<string, [number, number]> | null = null
@@ -120,20 +124,26 @@ export class TarHandler {
     return this.fileIndex
   }
 
+  // The effective manifest: manifest.json with every root manifest patch applied in
+  // filename order, as fnnx defines it.
   getManifest() {
     if (!this.fileIndex) throw new Error('File index not scanned. Call scan() first.')
-    const decoder = new TextDecoder()
+    const manifest = this.readJson('manifest.json')
+    if (!manifest) throw new Error('Manifest not found')
+    const patchPaths = [...this.fileIndex.keys()]
+      .filter((path) => MANIFEST_PATCH_PATTERN.test(path))
+      .sort()
+    if (!patchPaths.length) return manifest
+    return applyPatches(
+      manifest,
+      patchPaths.map((path) => this.readJson(path)),
+    )
+  }
 
-    const root = this.fileIndex.get('manifest.json')
-    if (root) return JSON.parse(decoder.decode(this.readFile(...root)))
-
-    for (const [path, [offset, size]] of this.fileIndex) {
-      if (path.includes('manifest.json')) {
-        const data = this.readFile(offset, size)
-        const manifest = JSON.parse(decoder.decode(data))
-        return manifest
-      }
-    }
-    throw new Error('Manifest not found')
+  private readJson(path: string) {
+    const entry = this.fileIndex?.get(path)
+    if (!entry) return null
+    const [offset, size] = entry
+    return JSON.parse(new TextDecoder().decode(this.readFile(offset, size)))
   }
 }

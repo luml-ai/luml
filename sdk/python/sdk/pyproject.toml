@@ -6,9 +6,8 @@ readme = "README.md"
 
 requires-python = ">=3.12"
 dependencies = [
-    "pyfnx-utils>=0.0.1,<1.0.0",
     "cloudpickle>=3.1.2,<4.0.0",
-    "fnnx>=0.0.8,<0.1.0",
+    "fnnx>=0.2.0,<0.3.0",
     "pydantic>=2.11.7,<3.0.0",
     "sqlparse>=0.4.4,<1.0.0",
     "pyyaml>=6.0.3,<7.0.0",
@@ -64,6 +63,10 @@ packages = ["luml"]
 
 
 [dependency-groups]
+onnx = [
+    "onnx>=1.18.0,<2.0.0",
+    "onnxruntime>=1.30.0,<1.31.0",
+]
 torch = [
     "torch>=2.5.1",
 ]
@@ -178,6 +181,7 @@ error-on-warning = true
 [[tool.ty.overrides]]
 include = [
     "luml/integrations/torch/**",
+    "luml/integrations/onnx/**",
     "luml/integrations/pydantic_ai/**",
     "luml/integrations/dspy/**",
 ]

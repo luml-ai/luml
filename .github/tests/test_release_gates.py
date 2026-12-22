@@ -265,6 +265,16 @@ class ReleaseGateTests(unittest.TestCase):
                             )
                             self.assertNotIn("continue-on-error", jobs[job])
 
+    def test_environments_deployed_downstream_are_not_deployed_here(self):
+        for name in ("[backend] deploy.yml", "[frontend] deploy.yml"):
+            steps = load(name)["jobs"]["deploy"]["steps"]
+            with self.subTest(workflow=name):
+                self.assertTrue(steps)
+                for step in steps:
+                    self.assertEqual(
+                        step["if"], "vars.DEPLOYED_FROM_DOWNSTREAM != 'true'"
+                    )
+
     def test_deploys_run_on_every_release_branch(self):
         for name in DEPLOYS:
             workflow = load(name)

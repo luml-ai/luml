@@ -397,6 +397,55 @@ describe('organization switching', () => {
     expect(store.loading).toBe(false)
   })
 
+  it('refreshes the details in place without showing the page loader', async () => {
+    const { store } = setup()
+    await store.switchOrganization(firstOrganization.id)
+    const fresh = deferred<OrganizationDetails>()
+    apiMocks.getOrganization.mockReturnValueOnce(fresh.promise)
+
+    const refresh = store.refreshOrganizationDetails(firstOrganization.id)
+    expect(store.loading).toBe(false)
+    expect(store.organizationDetails?.id).toBe(firstOrganization.id)
+    fresh.resolve({ id: firstOrganization.id, orbits_limit: 2 } as OrganizationDetails)
+    await refresh
+
+    expect(store.organizationDetails?.orbits_limit).toBe(2)
+    expect(store.loading).toBe(false)
+  })
+
+  it('drops an in-place refresh once another organization is selected', async () => {
+    const { store } = setup()
+    await store.switchOrganization(firstOrganization.id)
+    const stale = deferred<OrganizationDetails>()
+    apiMocks.getOrganization.mockReturnValueOnce(stale.promise)
+
+    const refresh = store.refreshOrganizationDetails(firstOrganization.id)
+    await store.switchOrganization(secondOrganization.id)
+    stale.resolve({ id: firstOrganization.id } as OrganizationDetails)
+    await refresh
+
+    expect(store.organizationDetails?.id).toBe(secondOrganization.id)
+  })
+
+  it('leaves the details to a full load that started during an in-place refresh', async () => {
+    const { store } = setup()
+    await store.switchOrganization(firstOrganization.id)
+    const quiet = deferred<OrganizationDetails>()
+    const full = deferred<OrganizationDetails>()
+    apiMocks.getOrganization.mockReturnValueOnce(quiet.promise)
+    apiMocks.getOrganization.mockReturnValueOnce(full.promise)
+
+    const refresh = store.refreshOrganizationDetails(firstOrganization.id)
+    const load = store.getOrganizationDetails(firstOrganization.id)
+    full.resolve({ id: firstOrganization.id, orbits_limit: 2 } as OrganizationDetails)
+    await load
+    quiet.resolve({ id: firstOrganization.id, orbits_limit: 1 } as OrganizationDetails)
+    await refresh
+
+    expect(store.organizationDetails?.orbits_limit).toBe(2)
+    expect(store.loading).toBe(false)
+  })
+
   it('does not repopulate organization or orbit state after a reset', async () => {
     const { store, orbits } = setup()
     const pendingOrbits = deferred<Orbit[]>()
