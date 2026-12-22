@@ -794,6 +794,10 @@ async def live_server(config: uvicorn.Config) -> AsyncGenerator[str]:
     finally:
         server.should_exit = True
         await serving
+        # Asked to exit during startup, uvicorn returns without closing its listener;
+        # its stale selector entry then stalls a later connection that reuses the fd.
+        for listener in server.servers:
+            listener.close()
         app_socket.close()
 
 
@@ -812,6 +816,24 @@ async def live_platform(app: AppService) -> AsyncIterator[tuple[str, asyncio.Eve
 
     async with live_server(uvicorn.Config(app, lifespan="off", log_config=None)) as url:
         yield url, polled
+
+
+async def test_a_live_server_stopped_at_once_stalls_no_later_connection() -> None:
+    answering = FastAPI()
+
+    @answering.get("/")
+    async def root() -> dict[str, str]:
+        return {}
+
+    def served() -> uvicorn.Config:
+        return uvicorn.Config(answering, lifespan="off", log_config=None)
+
+    async with live_server(served()):
+        pass
+    async with live_server(served()) as url, asyncio.timeout(10):
+        for _ in range(3):
+            async with AsyncClient(base_url=url, timeout=2, trust_env=False) as fresh:
+                assert (await fresh.get("/")).is_success
 
 
 class AfterMissedPolls:
