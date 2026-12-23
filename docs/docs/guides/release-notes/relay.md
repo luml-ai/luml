@@ -5,6 +5,19 @@ sidebar_position: 5
 description: "What changed in each version of luml-relay"
 ---
 
+## 0.1.2
+
+### Added
+
+- The relay serves sessions that belong to the work of a Prisma agent. It
+  checks the access again when a stream opens and while WebSocket messages
+  pass, and closes the connection with code 1008 when the access has ended.
+
+### Changed
+
+- The `luml` extra requires `luml-api` 0.7.
+- The relay requires `uvicorn` 0.53 or later.
+
 ## 0.1.1
 
 ### Changed
