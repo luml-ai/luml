@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 from luml.settings import Settings
 from pydantic import SecretStr, ValidationError
@@ -81,6 +83,6 @@ class TestSettings:
             },
         ],
     )
-    def test_terms_settings_must_come_together(self, given: dict[str, str]) -> None:
+    def test_terms_settings_must_come_together(self, given: dict[str, Any]) -> None:
         with pytest.raises(ValidationError, match="must be set together"):
             Settings(**given)
