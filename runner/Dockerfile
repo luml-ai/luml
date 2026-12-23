@@ -2,7 +2,7 @@ FROM python:3.14-slim-trixie AS packages
 RUN apt-get update && apt-get install -y --no-install-recommends patch
 COPY --from=ghcr.io/astral-sh/uv:0.12.23 /uv /uvx /usr/local/bin/
 WORKDIR /app
-COPY prisma/pyproject.toml prisma/
+COPY prisma/pyproject.toml prisma/README.md prisma/
 COPY prisma/src/ prisma/src/
 COPY sdk/python/api/pyproject.toml sdk/python/api/README.md sdk/python/api/
 COPY sdk/python/api/luml_api/ sdk/python/api/luml_api/
