@@ -328,6 +328,13 @@ onnx = [
 ]
 pydantic-ai = [{ name = "pydantic-ai-slim", extras = ["openai"], specifier = ">=1.107.12,<2.0.0" }]
 torch = [{ name = "torch", specifier = ">=2.5.1" }]
+transformers = [
+    { name = "sacremoses", specifier = ">=0.1.1" },
+    { name = "safetensors", specifier = ">=0.4.3" },
+    { name = "sentencepiece", specifier = ">=0.2.0" },
+    { name = "torch", specifier = ">=2.5.1" },
+    { name = "transformers", specifier = "==4.57.6" },
+]
 
 [[package]]
 name = "luml-session-runner"

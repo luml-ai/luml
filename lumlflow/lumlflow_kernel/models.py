@@ -22,6 +22,8 @@ MODULE_PREFIX_TO_FLAVOR: dict[str, str] = {
     "catboost": "catboost",
     "langgraph": "langgraph",
     "torch": "torch",
+    "transformers": "transformers",
+    "onnx": "onnx",
 }
 
 # SDK flavors a run does not package from the returned object itself: an
@@ -35,7 +37,7 @@ BUNDLE_SUFFIX = ".luml"
 def flavor_of(value: Any) -> str | None:
     module = type(value).__module__ or ""
     for prefix, flavor in MODULE_PREFIX_TO_FLAVOR.items():
-        if module.startswith(prefix):
+        if module == prefix or module.startswith(prefix + "."):
             return flavor
     return None
 
