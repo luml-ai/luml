@@ -6,6 +6,7 @@
 !runner/protocol/**
 !runner/luml_session_runner/**
 !prisma/pyproject.toml
+!prisma/README.md
 !prisma/src/**
 !sdk/python/*/pyproject.toml
 !sdk/python/*/README.md

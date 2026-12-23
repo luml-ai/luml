@@ -17,6 +17,7 @@ def build_wheel(
     with TemporaryDirectory() as temp:
         stage = Path(temp)
         shutil.copy(source / "pyproject.toml", stage)
+        shutil.copy(source / "README.md", stage)
         shutil.copytree(source / "src", stage / "src")
         messages = stage / "src/luml_prisma/messages.py"
         if "luml_prisma.poll_handlers" not in messages.read_text():
