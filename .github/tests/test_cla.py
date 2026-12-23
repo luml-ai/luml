@@ -31,6 +31,7 @@ case "$*" in
   */contents/*) cat "$GH_SIGNATURES" ;;
   */pulls/*) cat "$GH_PULL" ;;
   *"/actions/runs "*) cat "$GH_RUNS" ;;
+  */rerun) exit "${GH_RERUN_STATUS:-0}" ;;
 esac
 """
 
@@ -128,9 +129,10 @@ class ClaWorkflowTests(unittest.TestCase):
         )
 
     def test_reopened_pull_requests_are_checked_again(self) -> None:
+        # "edited" is the event of a changed base branch.
         self.assertEqual(
             set(self.workflow["on"]["pull_request_target"]["types"]),
-            {"opened", "synchronize", "reopened", "closed"},
+            {"opened", "synchronize", "reopened", "edited", "closed"},
         )
 
     def test_verification_decides_the_result_of_every_run(self) -> None:
@@ -171,7 +173,10 @@ class ClaWorkflowTests(unittest.TestCase):
         # one-line comment; the custom one compares the whole comment.
         self.assertEqual(self.inputs["custom-pr-sign-comment"], SIGN_PHRASE)
         self.assertNotIn("use-dco-flag", self.inputs)
-        self.assertIn(f"== '{SIGN_PHRASE}'", self.job["if"])
+        self.assertIn(
+            f"startsWith(github.event.comment.body, '{SIGN_PHRASE}')", self.job["if"]
+        )
+        self.assertNotIn("github.event.comment.body ==", self.job["if"])
         for name in ("CLA.md", "CONTRIBUTING.md"):
             with self.subTest(document=name):
                 self.assertIn(SIGN_PHRASE, (ROOT / name).read_text())
@@ -363,8 +368,32 @@ class ClaVerificationTests(unittest.TestCase):
         )
 
     def test_failed_api_call_fails_the_job(self) -> None:
-        result, _ = run_with_fake_gh(self.script, self.env, {})
-        self.assertNotEqual(result.returncode, 0)
+        page = json.dumps(
+            {
+                "data": {
+                    "repository": {
+                        "pullRequest": {
+                            "isCrossRepository": False,
+                            "author": opener(self.team),
+                            "commits": {"totalCount": 0, "nodes": []},
+                        }
+                    }
+                }
+            }
+        )
+        signatures = json.dumps({"signedContributors": []})
+        cases = {
+            "pull request": {"signatures": signatures},
+            "signatures": {"pages": page},
+        }
+        for name, responses in cases.items():
+            with self.subTest(failed=name):
+                result, _ = run_with_fake_gh(self.script, self.env, responses)
+                self.assertNotEqual(result.returncode, 0)
+        result, _ = run_with_fake_gh(
+            self.script, self.env, {"pages": page, "signatures": signatures}
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_reads_the_signatures_the_action_writes(self) -> None:
         _, calls = self.verify(opener(self.team), [commit(self.team, self.team)])
@@ -387,15 +416,20 @@ class ClaRerunTests(unittest.TestCase):
             workflow["jobs"]["cla"], "Rerun the check on the pull request"
         )["run"]
 
-    def rerun_calls(self, *runs: dict[str, Any]) -> list[str]:
-        result, calls = run_with_fake_gh(
+    def rerun(
+        self, *runs: dict[str, Any], refused: bool = False
+    ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+        return run_with_fake_gh(
             self.script,
-            {"GITHUB_WORKFLOW": self.name},
+            {"GITHUB_WORKFLOW": self.name, "GH_RERUN_STATUS": str(int(refused))},
             {
                 "pull": json.dumps({"head": {"sha": HEAD}, "body": "'$(exit 1)'"}),
                 "runs": json.dumps({"workflow_runs": list(runs)}),
             },
         )
+
+    def rerun_calls(self, *runs: dict[str, Any]) -> list[str]:
+        result, calls = self.rerun(*runs)
         self.assertEqual(result.returncode, 0, result.stderr)
         pull, listing, *rest = calls
         self.assertTrue(pull.endswith(f"repos/{REPOSITORY}/pulls/7"))
@@ -403,17 +437,19 @@ class ClaRerunTests(unittest.TestCase):
         self.assertIn(f"head_sha={HEAD}", listing)
         return rest
 
-    def test_reruns_the_latest_failed_run_of_this_workflow(self) -> None:
-        calls = self.rerun_calls(
-            {"id": 9, "name": "PR Labeler", "conclusion": "failure"},
-            {"id": 8, "name": self.name, "conclusion": "failure"},
-            {"id": 7, "name": self.name, "conclusion": "failure"},
-        )
-        self.assertEqual(
-            calls, [f"api -X POST repos/{REPOSITORY}/actions/runs/8/rerun"]
-        )
+    def test_reruns_the_latest_unsuccessful_run_of_this_workflow(self) -> None:
+        for conclusion in ("failure", "cancelled", "timed_out"):
+            with self.subTest(conclusion=conclusion):
+                calls = self.rerun_calls(
+                    {"id": 9, "name": "PR Labeler", "conclusion": "failure"},
+                    {"id": 8, "name": self.name, "conclusion": conclusion},
+                    {"id": 7, "name": self.name, "conclusion": "failure"},
+                )
+                self.assertEqual(
+                    calls, [f"api -X POST repos/{REPOSITORY}/actions/runs/8/rerun"]
+                )
 
-    def test_leaves_a_run_that_did_not_fail(self) -> None:
+    def test_leaves_a_run_that_passed_or_still_runs(self) -> None:
         for conclusion in ("success", None):
             with self.subTest(conclusion=conclusion):
                 calls = self.rerun_calls(
@@ -424,6 +460,13 @@ class ClaRerunTests(unittest.TestCase):
 
     def test_pull_request_without_a_run(self) -> None:
         self.assertEqual(self.rerun_calls(), [])
+
+    def test_refused_rerun_fails_the_job(self) -> None:
+        # GitHub refuses to rerun a run that is older than 30 days.
+        result, _ = self.rerun(
+            {"id": 8, "name": self.name, "conclusion": "failure"}, refused=True
+        )
+        self.assertNotEqual(result.returncode, 0)
 
 
 if __name__ == "__main__":
