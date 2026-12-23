@@ -1,10 +1,10 @@
 # LUML Prisma
 
-`luml-prisma` is the client of a Prisma agent. It connects a machine to a [LUML](https://luml.ai) organization as one of its agents, and the organization then gives this agent work from the platform.
+Prisma orchestrates coding agents on long-horizon tasks against a local Git repository. It runs as a local engine on your machine and pairs with a browser UI that tracks progress, streams live terminal output and merges the resulting branches back into the repository. All agent activity, intermediate files and Git operations stay on the local machine.
 
-The client pairs with the platform once, with a pairing key. After that it asks the platform for new messages at intervals. When the platform has a wake-up gateway, the client also keeps a WebSocket connection to it, so that work starts without a wait for the next poll. The client keeps the identity and the memory of the agent in a local directory. It also receives the skills and the secrets that the organization gives to the agent, and it can install a newer version of itself when the platform offers one.
+The main use case is automating multi-step machine learning experiments: an agent edits the code, runs the training script, captures metrics, and either retries on failure or forks the experiment with alternative ideas. The same engine runs single-step tasks for ad-hoc code changes.
 
-Version 0.3.0 replaces the local engine and the browser UI of versions 0.2.x. An installation of 0.2.x does not become an agent client by an upgrade alone: it needs a pairing key from the platform.
+A [LUML](https://luml.ai) account is not required. It is only needed to upload the produced models and experiment data to a LUML collection.
 
 ## Installation
 
@@ -12,40 +12,34 @@ Version 0.3.0 replaces the local engine and the browser UI of versions 0.2.x. An
 pip install luml-prisma
 ```
 
-The package needs Python 3.12 or later.
+Prisma drives external coding CLIs rather than calling LLM APIs directly. At least one supported CLI, such as [Claude Code](https://www.anthropic.com/claude-code) or [Codex](https://github.com/openai/codex), must be installed and available on `PATH`, with its own authentication and quota.
 
 ## Usage
 
-Create an agent in your organization on the platform and copy its pairing key. Then start the client:
+Start the engine. It listens on `http://localhost:8420`:
 
 ```bash
-export LUML_PRISMA_PAIRING_KEY=<pairing key>
 luml-prisma
 ```
 
-Without the variable, the client asks for the pairing key on its first start. Later starts use the saved identity.
+Then open the UI at [app.luml.ai/prisma](https://app.luml.ai/prisma). It connects to the local engine over HTTP and WebSockets; the engine's address can be changed from the offline screen or the indicator in the page header.
 
-The `luml-prisma` command starts the agent with a mock harness. It pairs the agent, reports its capabilities and keeps its memory, but it does not run coding sessions. Sessions with Claude Code, Codex or opencode are run by the LUML session runner, which adds its handlers to this client and comes as two container images:
+In the UI:
 
-- `ghcr.io/luml-ai/luml-client`: the client with the session runner.
-- `ghcr.io/luml-ai/luml-session`: the image in which each session runs.
+1. Add a repository: a local Git repository, with or without a remote.
+2. Create a **workflow** to optimize a metric over many iterations, or a **task** for a single change. Each run works in its own Git worktree on a `prisma/` branch.
+3. Follow the runs on the board and merge the branches you want to keep.
 
-The scripts `runner/start-docker.sh` and `runner/start-kubernetes.yaml` in the [repository](https://github.com/luml-ai/luml) start them.
+## Configuration
 
-## Options
-
-| Option | Default | Meaning |
-| --- | --- | --- |
-| `--platform-url` | `https://api.luml.ai` | Base URL of the platform. |
-| `--data-dir` | `~/.luml/prisma/client` | Directory for the identity and the memory of the agent. |
-| `--poll-interval` | `30` | Seconds between polls when the wake-up gateway is not connected. |
-| `--connected-poll-interval` | `600` | Seconds between polls while the wake-up gateway is connected. |
-| `--harness-name` | `mock` | Name of the mock harness that the client reports. |
-| `--capabilities` | update, memory, skills, secrets | JSON object of the capabilities that the client reports. |
-
-One data directory belongs to one agent. To start a second agent on the same machine, give it another `--data-dir`.
+The engine keeps its database, sessions and custom agents in `~/.luml/prisma`. `LUML_PRISMA_DATA_DIR` points it at another directory, and `config.toml` in that directory overrides the defaults. `LUML_PRISMA_CORS_ORIGINS` sets the origins allowed to reach the engine, separated by commas.
 
 ## Documentation
 
-- [Prisma documentation](https://docs.luml.ai/apps/prisma/overview)
+- [Overview](https://docs.luml.ai/apps/prisma/overview)
+- [Repositories](https://docs.luml.ai/apps/prisma/repositories)
+- [Workflows](https://docs.luml.ai/apps/prisma/workflows)
+- [Tasks](https://docs.luml.ai/apps/prisma/tasks)
+- [Sessions](https://docs.luml.ai/apps/prisma/sessions)
+- [Board](https://docs.luml.ai/apps/prisma/board)
 - [Release notes](https://docs.luml.ai/release-notes/prisma)
