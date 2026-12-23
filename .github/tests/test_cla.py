@@ -147,6 +147,18 @@ class ClaWorkflowTests(unittest.TestCase):
         self.assertEqual(self.rerun["if"], "github.event_name == 'issue_comment'")
         self.assertNotIn("continue-on-error", self.rerun)
 
+    def test_job_runs_for_every_pull_request_event(self) -> None:
+        # A skipped job passes, so a condition on the pull request event would
+        # turn a failed check into a passed one. A comment can end in
+        # whitespace, so the two comments are matched by their start.
+        self.assertEqual(
+            self.job["if"],
+            "github.event_name == 'pull_request_target'"
+            " || (github.event.issue.pull_request"
+            " && (startsWith(github.event.comment.body, 'recheck')"
+            f" || startsWith(github.event.comment.body, '{SIGN_PHRASE}')))",
+        )
+
     def test_internal_contributors_are_exact_logins(self) -> None:
         logins = self.workflow["env"]["INTERNAL_CONTRIBUTORS"].split(",")
         self.assertEqual(len(logins), len(set(logins)))
@@ -173,10 +185,6 @@ class ClaWorkflowTests(unittest.TestCase):
         # one-line comment; the custom one compares the whole comment.
         self.assertEqual(self.inputs["custom-pr-sign-comment"], SIGN_PHRASE)
         self.assertNotIn("use-dco-flag", self.inputs)
-        self.assertIn(
-            f"startsWith(github.event.comment.body, '{SIGN_PHRASE}')", self.job["if"]
-        )
-        self.assertNotIn("github.event.comment.body ==", self.job["if"])
         for name in ("CLA.md", "CONTRIBUTING.md"):
             with self.subTest(document=name):
                 self.assertIn(SIGN_PHRASE, (ROOT / name).read_text())
