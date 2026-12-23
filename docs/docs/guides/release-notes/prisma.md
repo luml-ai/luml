@@ -9,6 +9,31 @@ The current `luml-inspect` command ships with `luml-sdk`. It reads the local
 experiment store and local experiment, model, dataset and skill files.
 Run `luml-inspect --help` for commands and `luml-inspect list` for local IDs.
 
+## 0.3.0
+
+### Before you upgrade
+
+- This version is a different program. `luml-prisma` no longer starts the
+  local engine with its web UI. It starts the client that connects an agent to
+  a LUML organization. Stay on 0.2.2 to keep the local engine.
+- The `mock-agent` and `luml-inspect` commands are no longer part of the
+  package. `luml-inspect` ships with the `inspect` extra of `luml-sdk`.
+- The package no longer installs `luml-sdk`, FastAPI, SQLAlchemy or Alembic.
+
+### Added
+
+- `luml-prisma` pairs an agent with the platform on its first start. It asks
+  for the pairing key, or reads it from `LUML_PRISMA_PAIRING_KEY`, and keeps
+  the identity and the memory of the agent in `--data-dir`
+  (`~/.luml/prisma/client` by default).
+- The client polls the platform for work and holds a connection to the agent
+  gateway, which wakes it when work arrives. `--platform-url`,
+  `--poll-interval` and `--connected-poll-interval` set the platform and the
+  intervals.
+- The command runs a mock harness. A session runner adds its own handlers
+  through the `luml_prisma.message_handlers` and `luml_prisma.poll_handlers`
+  entry points.
+
 ## 0.2.2
 
 ### Changed
