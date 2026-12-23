@@ -4,6 +4,7 @@ from uuid import UUID
 
 from luml.infra.db import engine
 from luml.infra.exceptions import NotFoundError
+from luml.repositories.agent_work import AgentWorkRepository
 from luml.repositories.live_session_tokens import LiveSessionTokenRepository
 from luml.repositories.live_sessions import LiveSessionRepository
 from luml.repositories.relays import RelayRepository
@@ -14,6 +15,7 @@ from luml.schemas.live_session import (
     LiveSessionToken,
     SessionTokenKind,
 )
+from luml.schemas.permissions import Action, Resource
 from luml.schemas.relay import (
     RelayDescription,
     RelayReportIn,
@@ -49,6 +51,7 @@ class RelayWorkerHandler:
     probe which sessions exist; the reason goes to the log only.
     """
 
+    _work = AgentWorkRepository(engine)
     __relay_repo = RelayRepository(engine)
     __session_repo = LiveSessionRepository(engine)
     __token_repo = LiveSessionTokenRepository(engine)
@@ -73,6 +76,23 @@ class RelayWorkerHandler:
             app_url=self._app_url,
         )
 
+    async def _work_permitted(
+        self, token: LiveSessionToken, session: LiveSession
+    ) -> bool:
+        if token.user_id != session.user_id:
+            return False
+        if token.work_id is None:
+            return token.user_id is not None and (
+                session.agent_id is None or token.kind == SessionTokenKind.VIEW
+            )
+        return session.agent_id is not None and await self._work.credential_permitted(
+            token.work_id,
+            session.agent_id,
+            session.orbit_id,
+            Resource.LIVE_SESSION,
+            Action.READ if token.kind == SessionTokenKind.VIEW else Action.CREATE,
+        )
+
     async def validate_token(
         self, relay_id: UUID, data: SessionTokenValidateIn
     ) -> SessionTokenVerdict:
@@ -82,7 +102,11 @@ class RelayWorkerHandler:
             return SessionTokenVerdict(active=False)
         token, live_session = found
         reason = _inactive_reason(token, live_session, relay_id)
-        if token.launched_at is not None:
+        if token.work_id and not data.supports_work_sessions:
+            reason = "relay cannot revalidate work"
+        elif not await self._work_permitted(token, live_session):
+            reason = "work is no longer authorized"
+        elif token.launched_at is not None:
             # From its launch on, the row is a grant reachable only by its id.
             reason = "already launched"
         elif data.launch and token.kind != SessionTokenKind.VIEW:
@@ -105,20 +129,27 @@ class RelayWorkerHandler:
             active=True,
             kind=token.kind,
             session_id=token.session_id,
-            user_id=token.user_id,
+            user_id=live_session.agent_id if token.work_id else token.user_id,
+            work_scoped=token.work_id is not None,
             expires_at=token.expires_at,
             grant_id=token.id if data.launch else None,
             destination=token.destination if data.launch else None,
         )
 
-    async def check_grant(self, relay_id: UUID, grant_id: UUID) -> ViewerGrantVerdict:
+    async def check_grant(
+        self, relay_id: UUID, grant_id: UUID, *, supports_work_sessions: bool = False
+    ) -> ViewerGrantVerdict:
         found = await self.__token_repo.get_grant_with_session(grant_id)
         if found is None:
             _log_inactive(relay_id, "grant", "unknown")
             return ViewerGrantVerdict(active=False)
         grant, live_session = found
         reason = _inactive_reason(grant, live_session, relay_id)
-        if grant.launched_at is None:
+        if grant.work_id and not supports_work_sessions:
+            reason = "relay cannot revalidate work"
+        elif not await self._work_permitted(grant, live_session):
+            reason = "work is no longer authorized"
+        elif grant.launched_at is None:
             reason = "not launched"
         if reason is not None:
             _log_inactive(relay_id, "grant", reason)
@@ -128,7 +159,8 @@ class RelayWorkerHandler:
         return ViewerGrantVerdict(
             active=True,
             session_id=grant.session_id,
-            user_id=grant.user_id,
+            user_id=live_session.agent_id if grant.work_id else grant.user_id,
+            work_scoped=grant.work_id is not None,
             expires_at=grant.expires_at,
         )
 

@@ -36,7 +36,9 @@ class SessionTokenKind(StrEnum):
 class LiveSession(BaseModel, BaseOrmConfig):
     id: str
     orbit_id: UUID
-    user_id: UUID
+    user_id: UUID | None
+    agent_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
+    agent_name: str | None = Field(default=None, exclude_if=lambda value: value is None)
     label: str | None = None
     visibility: LiveSessionVisibility
     relay_id: UUID | None = None
@@ -69,19 +71,23 @@ class LiveSession(BaseModel, BaseOrmConfig):
             return LiveSessionStatus.DISCONNECTED
         return LiveSessionStatus.LIVE
 
-    def is_visible_to(self, user_id: UUID) -> bool:
+    def is_visible_to(self, user_id: UUID, agent_id: UUID | None = None) -> bool:
         """Mirrored in SQL by `live_session_visible_to`."""
         return self.visibility == LiveSessionVisibility.OWNER and (
-            self.user_id == user_id
+            self.may_be_ended_by(user_id, agent_id)
         )
 
-    def may_be_ended_by(self, user_id: UUID) -> bool:
-        return self.user_id == user_id
+    def may_be_ended_by(self, user_id: UUID, agent_id: UUID | None = None) -> bool:
+        return self.user_id == user_id and (
+            agent_id is None or self.agent_id == agent_id
+        )
 
 
 class LiveSessionCreate(BaseModel):
     orbit_id: UUID
-    user_id: UUID
+    user_id: UUID | None
+    agent_id: UUID | None = None
+    agent_name: str | None = None
     label: str | None = None
     visibility: LiveSessionVisibility
     relay_id: UUID
@@ -143,7 +149,8 @@ class LiveSessionToken(BaseModel, BaseOrmConfig):
     id: UUID
     kind: SessionTokenKind
     session_id: str
-    user_id: UUID
+    user_id: UUID | None
+    work_id: UUID | None = None
     expires_at: datetime
     launched_at: datetime | None = None
     destination: str | None = None
@@ -152,6 +159,7 @@ class LiveSessionToken(BaseModel, BaseOrmConfig):
 class LiveSessionTokenCreate(BaseModel):
     kind: SessionTokenKind
     session_id: str
-    user_id: UUID
+    user_id: UUID | None
+    work_id: UUID | None = None
     expires_at: datetime
     destination: str | None = None

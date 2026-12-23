@@ -46,7 +46,7 @@ const trainingData: ForecastingTrainingData = {
     series: {},
   },
   chart: { split_date: null, series: {} },
-  model: {},
+  model: new Uint8Array([1, 2, 3]),
 }
 
 const trainPayload = {
@@ -113,7 +113,7 @@ describe('useForecastingTraining startTraining', () => {
   })
 
   it('stores the result and builds the model blob on success', async () => {
-    startTrainingMock.mockResolvedValue({ ...trainingData, model: { 0: 1, 1: 2, 2: 3 } })
+    startTrainingMock.mockResolvedValue(trainingData)
     const { hook } = setupHook()
 
     await hook.startTraining(trainPayload)
@@ -177,7 +177,7 @@ describe('useForecastingTraining startPredict', () => {
 
 describe('useForecastingTraining model download & cleanup', () => {
   it('downloads the trained model blob as a .luml file', async () => {
-    startTrainingMock.mockResolvedValue({ ...trainingData, model: { 0: 1 } })
+    startTrainingMock.mockResolvedValue(trainingData)
     const { hook } = setupHook()
     await hook.startTraining(trainPayload)
 
@@ -195,7 +195,7 @@ describe('useForecastingTraining model download & cleanup', () => {
   })
 
   it('deallocates every trained model, including on unmount', async () => {
-    startTrainingMock.mockResolvedValue({ ...trainingData, model: {} })
+    startTrainingMock.mockResolvedValue(trainingData)
     const { hook, wrapper } = setupHook()
     await hook.startTraining(trainPayload)
 
@@ -221,7 +221,7 @@ describe('useForecastingTraining model download & cleanup', () => {
 })
 
 it('reports forecasting cleanup errors on unmount', async () => {
-  startTrainingMock.mockResolvedValue({ ...trainingData, model: {} })
+  startTrainingMock.mockResolvedValue(trainingData)
   const { hook, wrapper } = setupHook()
   await hook.startTraining(trainPayload)
   deallocateMock.mockRejectedValueOnce(new Error('Cleanup failed'))

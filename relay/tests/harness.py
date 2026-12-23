@@ -224,6 +224,7 @@ class StoredToken:
     expires_at: datetime
     id: str = field(default_factory=lambda: str(uuid.uuid4()))
     launched: bool = False
+    work_scoped: bool = False
     destination: str | None = None
 
 
@@ -339,6 +340,7 @@ class FakeRelayApi:
             stored.expires_at = self._now() + timedelta(hours=12)
         answer = {
             "active": True,
+            "work_scoped": stored.work_scoped,
             "kind": stored.kind,
             "session_id": stored.session,
             "user_id": stored.user,
@@ -359,6 +361,7 @@ class FakeRelayApi:
             return JSONResponse({"active": False})
         answer = {
             "active": True,
+            "work_scoped": stored.work_scoped,
             "session_id": stored.session,
             "user_id": stored.user,
             "expires_at": stored.expires_at.isoformat(),

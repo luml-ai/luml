@@ -25,16 +25,19 @@ describe('provider settings storage', () => {
     await providerSecretsCipher.destroyKey()
   })
 
-  it('stores API keys encrypted and loads them back', async () => {
-    await setApiKeysStorageEnabled(true)
-    await saveProviderSettings(ProvidersEnum.openAi, apiKeySetting('sk-test-secret'))
+  it.each(Object.values(ProvidersEnum))(
+    'stores %s API keys encrypted and loads them back',
+    async (provider) => {
+      await setApiKeysStorageEnabled(true)
+      await saveProviderSettings(provider, apiKeySetting('sk-test-secret'))
 
-    expect(storedOpenAiKey()).toMatch(/^enc:v1:/)
-    expect(localStorage.getItem('providersSettings')).not.toContain('sk-test-secret')
-    expect(await loadSavedProviderSettings()).toEqual({
-      openAi: { apiKey: 'sk-test-secret' },
-    })
-  })
+      expect(LocalStorageService.get('providersSettings')?.[provider]?.apiKey).toMatch(/^enc:v1:/)
+      expect(localStorage.getItem('providersSettings')).not.toContain('sk-test-secret')
+      expect(await loadSavedProviderSettings()).toEqual({
+        [provider]: { apiKey: 'sk-test-secret' },
+      })
+    },
+  )
 
   it('does not store anything while storage is disabled', async () => {
     await setApiKeysStorageEnabled(false)
@@ -45,11 +48,11 @@ describe('provider settings storage', () => {
 
   it('keeps non-secret settings in plain text', async () => {
     await setApiKeysStorageEnabled(true)
-    await saveProviderSettings(ProvidersEnum.ollama, [
+    await saveProviderSettings(ProvidersEnum.custom, [
       { id: 'apiBase', label: 'API Base', placeholder: '', required: true, value: 'http://x:1' },
     ])
 
-    expect(LocalStorageService.get('providersSettings')?.ollama).toEqual({ apiBase: 'http://x:1' })
+    expect(LocalStorageService.get('providersSettings')?.custom).toEqual({ apiBase: 'http://x:1' })
   })
 
   it('encrypts legacy plaintext keys on load', async () => {
@@ -67,12 +70,12 @@ describe('provider settings storage', () => {
     LocalStorageService.set('providersSettings', {
       saveApiKeys: false,
       openAi: { apiKey: 'sk-legacy' },
-      ollama: { apiBase: 'http://x:1' },
+      custom: { apiBase: 'http://x:1' },
     })
 
     expect(await loadSavedProviderSettings()).toEqual({
       openAi: {},
-      ollama: { apiBase: 'http://x:1' },
+      custom: { apiBase: 'http://x:1' },
     })
     expect(storedOpenAiKey()).toBeUndefined()
   })

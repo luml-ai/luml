@@ -5,19 +5,28 @@
     <d-select
       v-model="selectedModel"
       :options="options"
+      :aria-label="title"
       optionValue="id"
       optionLabel="label"
       optionGroupLabel="label"
       optionGroupChildren="items"
       placeholder="Select a model"
       filter
+      :filter-fields="['label', 'id']"
       fluid
       size="small"
       filterPlaceholder="Search model"
     >
+      <template #value="{ placeholder }">
+        <span v-if="selectedOption" class="option">
+          <img alt="" :src="selectedOption.icon" />
+          <span>{{ selectedOption.label }}</span>
+        </span>
+        <template v-else>{{ placeholder }}</template>
+      </template>
       <template #option="slotProps">
         <div class="option">
-          <img :alt="slotProps.option.label" :src="slotProps.option.icon" />
+          <img alt="" :src="slotProps.option.icon" />
           <div>{{ slotProps.option.label }}</div>
         </div>
       </template>
@@ -59,10 +68,17 @@ const props = defineProps<Props>()
 const options = ref(promptFusionService.availableModels)
 const selectedModel = ref<ProviderModelsEnum | null>(null)
 
+const selectedOption = computed(() =>
+  options.value.flatMap((group) => group.items).find((item) => item.id === selectedModel.value),
+)
+
 const isTeacherModel = computed(() => props.modelType === ModelTypeEnum.teacher)
 
 function changeOptions(models: ProviderWithModels[]) {
   options.value = models
+  selectedModel.value = isTeacherModel.value
+    ? promptFusionService.teacherModel
+    : promptFusionService.studentModel
 }
 
 watch(selectedModel, (value) => {
@@ -76,9 +92,7 @@ watch(selectedModel, (value) => {
 })
 
 onBeforeMount(() => {
-  selectedModel.value = isTeacherModel.value
-    ? promptFusionService.teacherModel
-    : promptFusionService.studentModel
+  changeOptions(promptFusionService.availableModels)
   promptFusionService.on('CHANGE_AVAILABLE_MODELS', changeOptions)
 })
 onBeforeUnmount(() => {
@@ -105,10 +119,18 @@ onBeforeUnmount(() => {
 }
 .option {
   display: flex;
-  gap: 4px;
+  gap: 8px;
   align-items: center;
 }
+.option span,
+.option div {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .option img {
+  width: 18px;
+  height: 18px;
   flex: 0 0 auto;
 }
 .footer {

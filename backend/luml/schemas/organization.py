@@ -141,7 +141,15 @@ class OrganizationOwnerCreate(BaseModel):
         return value
 
 
+class OrganizationLimitUsage(BaseModel):
+    name: str
+    label: str
+    used: int | None = Field(ge=0, strict=True)
+    limit: int = Field(ge=0)
+
+
 class OrganizationDetails(Organization):
+    usage_limits: list[OrganizationLimitUsage] = Field(default_factory=list)
     invites: list[OrganizationInvite]
     members: list[OrganizationMember]
     orbits: list[Orbit]
@@ -157,6 +165,7 @@ class OrganizationDetails(Organization):
     total_artifacts: int = 0
     members_by_role: dict[str, int] = Field(default_factory=dict)
     permissions: dict[str, Any] | None = None
+    skills_bucket_secret_id: UUID | None = None
 
 
 class OwnershipTransfer(BaseModel, BaseOrmConfig):

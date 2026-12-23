@@ -18,6 +18,8 @@ from luml.settings import config
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from tests.support.builders import lift_organization_limits
+
 PASSWORD = "original-password"
 NEW_EMAIL = "new@example.com"
 
@@ -312,6 +314,7 @@ async def test_api_key_members_and_invitations_keep_the_same_user(
     )
     organizations = await repository.get_user_organizations(owner.id)
     organization_id = organizations[0].id
+    await lift_organization_limits(engine, organization_id)
     invites = [
         await invite_repository.create_organization_invite(
             CreateOrganizationInvite(

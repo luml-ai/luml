@@ -49,10 +49,11 @@ def test_a_dict_declared_as_a_model_fails_the_run_and_says_what_to_return(
         "`model` is declared as a `model`, but the cell returned a `dict` "
         "(module `builtins`), which LUML cannot package. a `model` output must "
         "be the fitted model object itself from one of catboost, langgraph, "
-        "lightgbm, sklearn, xgboost, returned as is (or the `ModelReference` "
-        "that `ctx.tracker.log_model` returns), not a dict of weights, arrays "
-        "or a wrapper around it. return the fitted model, or declare the output "
-        "as `asset` if it is not meant to be uploaded to LUML"
+        "lightgbm, onnx, sklearn, torch, transformers, xgboost, returned as is "
+        "(or the `ModelReference` that `ctx.tracker.log_model` returns), not a "
+        "dict of weights, arrays or a wrapper around it. return the fitted "
+        "model, or declare the output as `asset` if it is not meant to be "
+        "uploaded to LUML"
     )
 
 
@@ -206,4 +207,60 @@ def test_publishing_a_stored_value_luml_cannot_package_says_to_rerun(
 def test_the_kernels_flavor_table_matches_the_sdks() -> None:
     tracker = pytest.importorskip("luml.experiments.tracker")
 
-    assert models.MODULE_PREFIX_TO_FLAVOR == tracker._MODULE_PREFIX_TO_FLAVOR
+    assert models.MODULE_PREFIX_TO_FLAVOR == {
+        prefix: flavor
+        for prefix, flavor in tracker._MODULE_PREFIX_TO_FLAVOR.items()
+        if flavor not in models.PREPACKAGED_FLAVORS
+    }
+    assert models.PREPACKAGED_FLAVORS <= set(tracker._MODULE_PREFIX_TO_FLAVOR.values())
+
+
+@pytest.mark.parametrize(
+    ("module", "flavor"),
+    [
+        ("onnx.onnx_ml_pb2", "onnx"),
+        ("onnx", "onnx"),
+        ("transformers.pipelines.text_classification", "transformers"),
+        ("onnxruntime.capi.onnxruntime_inference_collection", None),
+        ("sklearnex.linear_model", None),
+    ],
+)
+def test_a_flavor_is_told_by_the_package_and_not_by_a_longer_name(
+    module: str, flavor: str | None
+) -> None:
+    value = type("Model", (), {"__module__": module})()
+
+    assert models.flavor_of(value) == flavor
+
+
+@pytest.mark.parametrize(
+    ("name", "module", "flavor"),
+    [
+        ("Agent", "pydantic_ai.agent", "pydantic_ai"),
+        ("Predict", "dspy.predict.predict", "dspy"),
+    ],
+)
+def test_a_model_of_a_flavor_packaged_in_the_cell_says_how_to_package_it(
+    tmp_path: Path, name: str, module: str, flavor: str
+) -> None:
+    kernel, _ = make_kernel(tmp_path)
+
+    record = run(
+        kernel,
+        f"""
+        def materialize(self, ctx):
+            model = type("{name}", (), {{"__module__": "{module}"}})()
+            return {{"model": model}}
+        """,
+        produces={"model": "model"},
+    )
+
+    assert record["state"] == "failed"
+    assert record["error"]["message"] == (
+        f"`model` is declared as a `model`, but the cell returned a `{name}` "
+        f"(module `{module}`), a `{flavor}` model, which is a flavor that must be "
+        "packaged in the cell. build it in a function, package it with "
+        f'`ctx.tracker.log_model(make_model, flavor="{flavor}")` (the cell also '
+        "declares an `experiment` output) and return the `ModelReference` "
+        "that call returns"
+    )

@@ -16,8 +16,10 @@ PACKAGES = {
     "lumlflow": {"Lumlflow"},
     "lumlflow/frontend": {"lumlflow-frontend"},
     "model_servers/default": {"model-server"},
+    "gateway": {"gateway"},
     "prisma": {"prisma"},
     "relay": {"relay"},
+    "runner": {"runner"},
     "sdk/python/api": {"sdk-api"},
     "sdk/python/sdk": {"SDK"},
     "satellite/kit": {"satellite-kit"},
@@ -25,8 +27,7 @@ PACKAGES = {
     "satellite/implementations/kubernetes": {"satellite-kubernetes"},
     "satellite/monitoring-ui": {"satellite-monitoring-ui"},
     "wasm/jupyter": {"wasm-jupyter"},
-    "wasm/packages/promptopt": {"wasm-promptopt"},
-    "wasm/packages/dfs_webworker": {"wasm-webworker"},
+    "wasm/packages/luml-express": {"wasm-webworker"},
 }
 MANIFESTS = ("pyproject.toml", "package.json", "Chart.yaml")
 
@@ -64,7 +65,7 @@ def labels_for(files):
     return labels
 
 
-def package_roots():
+def package_roots() -> set[str]:
     tracked = subprocess.run(
         ["git", "ls-files", *(f"*{name}" for name in MANIFESTS)],
         cwd=ROOT,
@@ -75,7 +76,7 @@ def package_roots():
     return {
         path.rsplit("/", 1)[0]
         for path in tracked
-        if "/" in path and path.rsplit("/", 1)[1] in MANIFESTS
+        if "/" in path and path.rsplit("/", 1)[1] in MANIFESTS and (ROOT / path).is_file()
     }
 
 

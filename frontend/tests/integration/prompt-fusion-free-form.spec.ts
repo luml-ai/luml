@@ -49,6 +49,38 @@ test.describe('Prompt Fusion — Free-form (UI & validation)', () => {
     await expect(page.getByRole('button', { name: /optimization/i })).toBeEnabled()
   })
 
+  test('configures Anthropic and a keyless Custom model for optimization', async ({ page }) => {
+    await page.goto(PAGE_URL)
+    await page.getByRole('button', { name: 'Providers' }).click()
+    const anthropic = page.getByRole('button', { name: 'Set up Anthropic' })
+    const logo = await anthropic.locator('img').getAttribute('src')
+    expect(logo).toBeTruthy()
+    await anthropic.click()
+    const title = page.getByRole('heading', { name: 'Set up Anthropic' })
+    await expect(title.locator('img')).toHaveAttribute('src', logo!)
+    await page.getByLabel('API Key', { exact: true }).fill('test-anthropic-key')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+
+    await page.getByRole('button', { name: 'Set up Custom' }).click()
+    await page.getByRole('combobox', { name: 'API format' }).click()
+    await page.getByRole('option', { name: 'Anthropic' }).click()
+    await page.getByLabel('Base URL').fill('https://gateway.test?key=secret')
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+    await page.getByLabel('Base URL').fill('https://gateway.test/v1')
+    await page.getByLabel('Model', { exact: true }).fill('my-model')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByText('Configured', { exact: true })).toHaveCount(2)
+    await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click()
+
+    await page.getByRole('button', { name: 'Optimization', exact: true }).click()
+    await openModelSelect(page, 'teacher-model')
+    await pickModelOption(page, 'Claude Sonnet 5.5')
+    await expect(page.locator('.teacher-model .p-select-label img')).toHaveAttribute('src', logo!)
+    await openModelSelect(page, 'student-model')
+    await pickModelOption(page, 'Custom · my-model')
+    await expect(page.locator('.student-model .p-select-label')).toHaveText('Custom · my-model')
+  })
+
   test('opens optimization sidebar and selects models', async ({ page }) => {
     await injectConnectedProviders(page)
     await page.goto(PAGE_URL)
@@ -63,18 +95,38 @@ test.describe('Prompt Fusion — Free-form (UI & validation)', () => {
     await taskDescriptionTextarea(page).fill('Translate text and make it formal')
 
     await openModelSelect(page, 'teacher-model')
-    await pickModelOption(page, 'gpt-4o')
+    await pickModelOption(page, 'GPT-6.3 Astra')
 
     await openModelSelect(page, 'student-model')
-    await pickModelOption(page, 'gpt-4o-mini')
+    await pickModelOption(page, 'GPT-6 Luna')
 
     
     await expect(
       page.locator('.teacher-model .p-select-label'),
-    ).toHaveText('gpt-4o')
+    ).toHaveText('GPT-6.3 Astra')
     await expect(
       page.locator('.student-model .p-select-label'),
-    ).toHaveText('gpt-4o-mini')
+    ).toHaveText('GPT-6 Luna')
+  })
+
+  test('clears a model when its provider is removed from the open picker', async ({ page }) => {
+    await injectConnectedProviders(page)
+    await page.goto(PAGE_URL)
+    await page.getByRole('button', { name: 'Optimization', exact: true }).click()
+    await openModelSelect(page, 'teacher-model')
+    await pickModelOption(page, 'Claude Sonnet 5.5')
+    await openModelSelect(page, 'student-model')
+    await pickModelOption(page, 'GPT-6 Luna')
+    await openModelSelect(page, 'student-model')
+    await page.getByRole('button', { name: 'Model provider settings' }).click()
+    await page.getByRole('button', { name: 'Set up OpenAI' }).click()
+    await page.getByLabel('API Key', { exact: true }).clear()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByText('Configured', { exact: true })).toHaveCount(1)
+    await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click()
+
+    await expect(page.locator('.teacher-model .p-select-label')).toHaveText('Claude Sonnet 5.5')
+    await expect(page.locator('.student-model .p-select-label')).toHaveText('Select a model')
   })
 
   test('shows error when running optimization with empty pipeline', async ({ page }) => {
@@ -89,9 +141,9 @@ test.describe('Prompt Fusion — Free-form (UI & validation)', () => {
     await taskDescriptionTextarea(page).fill('Some task')
 
     await openModelSelect(page, 'teacher-model')
-    await pickModelOption(page, 'gpt-4o')
+    await pickModelOption(page, 'GPT-6.3 Astra')
     await openModelSelect(page, 'student-model')
-    await pickModelOption(page, 'gpt-4o-mini')
+    await pickModelOption(page, 'GPT-6 Luna')
 
     await page.getByRole('button', { name: /run optimization/i }).click()
 
@@ -113,9 +165,9 @@ test.describe('Prompt Fusion — Free-form (UI & validation)', () => {
     await page.getByRole('button', { name: /optimization/i }).click()
 
     await openModelSelect(page, 'teacher-model')
-    await pickModelOption(page, 'gpt-4o')
+    await pickModelOption(page, 'GPT-6.3 Astra')
     await openModelSelect(page, 'student-model')
-    await pickModelOption(page, 'gpt-4o-mini')
+    await pickModelOption(page, 'GPT-6 Luna')
 
     await page.getByRole('button', { name: /run optimization/i }).click()
 

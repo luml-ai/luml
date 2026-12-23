@@ -28,13 +28,14 @@ keeps only the record.
 
 ## Artifacts
 
-- Types: `model`, `dataset`, `experiment`. A model can carry its experiment
-  embedded, and the web app shows that experiment with it.
+- Types: `model`, `dataset`, `experiment`, `skill`. A model can carry its
+  experiment embedded, and the web app shows that experiment with it. A skill
+  artifact holds one agent skill folder with its `SKILL.md`.
 - Statuses: `pending_upload` (the record exists, the file is still going up),
   `uploaded`, `upload_failed`, `pending_deletion`, `deletion_failed`.
 - A collection's type limits what it holds: `model`, `dataset`, `experiment`,
-  their pairs (`model_dataset`, `dataset_experiment`, `model_experiment`) or
-  `mixed`.
+  `skill`, their pairs (`model_dataset`, `dataset_experiment`,
+  `model_experiment`) or `mixed`.
 - Lineage links artifacts to the ones they were made from.
 
 ## Tracks and stages
@@ -43,6 +44,14 @@ A track numbers the versions of one model or dataset. Stages (for example
 `staging`, `production`) each hold one version at a time; they say which
 version serves where. Moving a version into an occupied stage takes the old
 one out.
+
+## Skills of the organization
+
+Skills for agents belong to the organization, outside any orbit, and are
+stored in the one bucket the organization chose for skills. A skill is a
+track of skill artifacts; an agent given a skill follows a stage or is pinned
+to a version. Every skill artifact counts in the organization's artifacts
+limit.
 
 ## Satellites
 

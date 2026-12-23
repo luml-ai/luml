@@ -1,12 +1,10 @@
 import asyncio
 import uuid
 from collections.abc import AsyncGenerator, Generator
-from uuid import UUID
 
 import asyncpg
 import pytest
 from luml.infra.auth_rate_limits import KEY_PREFIX, AuthRateLimiter
-from luml.models import OrganizationOrm
 from luml.repositories.artifacts import ArtifactRepository
 from luml.repositories.bucket_secrets import BucketSecretRepository
 from luml.repositories.collections import CollectionRepository
@@ -38,17 +36,15 @@ from luml.schemas.satellite import SatelliteCreate
 from luml.schemas.user import CreateUser
 from luml.settings import config
 from redis.asyncio import Redis
-from sqlalchemy import update
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
-    AsyncSession,
     create_async_engine,
 )
 from utils.db import migrate_db
 
+from tests.support.builders import lift_organization_limits
 from tests.support.seeds import (
-    TEST_ORGANIZATION_LIMITS,
     CollectionFixtureData,
     OrbitFixtureData,
     OrbitWithMembersFixtureData,
@@ -144,16 +140,6 @@ async def database_dsn(
             await _drop_database(conn, TEST_DB_NAME)
         finally:
             await conn.close()
-
-
-async def lift_organization_limits(engine: AsyncEngine, organization_id: UUID) -> None:
-    async with AsyncSession(engine) as session:
-        await session.execute(
-            update(OrganizationOrm)
-            .where(OrganizationOrm.id == organization_id)
-            .values(**TEST_ORGANIZATION_LIMITS)
-        )
-        await session.commit()
 
 
 @pytest.fixture

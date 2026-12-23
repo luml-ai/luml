@@ -18,13 +18,14 @@ const mockData: Orbit = {
   total_artifacts: 0,
   permissions: {
     orbit: PermissionEnum.read,
-    orbit_user: PermissionEnum.read,
+    orbit_user: [PermissionEnum.read],
     artifact: PermissionEnum.create,
     collection: PermissionEnum.create,
     track: PermissionEnum.create,
   },
 }
 
+vi.mock('@/stores/organization', () => ({ useOrganizationStore: () => ({ readOnlyReason: null }) }))
 vi.mock('@/components/ui/UiId.vue', () => ({
   default: {
     name: 'UiId',

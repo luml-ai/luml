@@ -8,6 +8,8 @@
       <d-button
         v-if="activeTab === 'deployments' && canCreateDeployment"
         label="Create deployment"
+        :disabled="!!organizationStore.readOnlyReason"
+        v-tooltip.top="organizationStore.readOnlyReason"
         @click="deploymentsStore.showCreator()"
       >
         <template #icon>
@@ -17,6 +19,8 @@
       <d-button
         v-if="activeTab === 'secrets' && canCreateSecret"
         label="Create secret"
+        :disabled="!!organizationStore.readOnlyReason"
+        v-tooltip.top="organizationStore.readOnlyReason"
         @click="secretsStore.showCreator()"
       >
         <template #icon>
@@ -55,6 +59,8 @@
           v-if="canCreateDeployment"
           title="Add new Deployment"
           text="Instantly deploy models in a single click."
+          :disabled="!!organizationStore.readOnlyReason"
+          v-tooltip.top="organizationStore.readOnlyReason"
           @add="deploymentsStore.showCreator()"
         />
       </div>
@@ -96,6 +102,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useDeploymentsStore } from '@/stores/deployments'
 import { useSecretsStore } from '@/stores/orbit-secrets'
 import { useOrbitsStore } from '@/stores/orbits'
+import { useOrganizationStore } from '@/stores/organization'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import { useAuthStore } from '@/stores/auth'
 import { Skeleton, useToast } from 'primevue'
@@ -112,6 +119,7 @@ const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 const orbitsStore = useOrbitsStore()
+const organizationStore = useOrganizationStore()
 const canCreateDeployment = computed(
   () =>
     authStore.isAuth &&

@@ -13,9 +13,14 @@ const RouterLinkStub = defineComponent({
   template: '<a><slot /></a>',
 })
 
-function mountTabs(showModelAttachments: boolean, modelAttachmentsDisabled = false) {
+function mountTabs(
+  showModelAttachments: boolean,
+  modelAttachmentsDisabled = false,
+  showFiles = false,
+) {
   return mount(ArtifactTabs, {
     props: {
+      showFiles,
       showDataTab: false,
       showCard: true,
       showExperimentSnapshot: true,
@@ -50,6 +55,13 @@ describe('ArtifactTabs', () => {
 
   it('renders a disabled attachments tab while attachments are not confirmed', () => {
     expect(attachmentsTab(mountTabs(true, true))?.props('disabled')).toBe(true)
+  })
+
+  it('shows the Files tab only when asked, before Lineage', () => {
+    const values = (wrapper: ReturnType<typeof mountTabs>) =>
+      wrapper.findAllComponents(TabStub).map((tab) => tab.props('value'))
+    expect(values(mountTabs(false))).not.toContain('artifact-files')
+    expect(values(mountTabs(false, false, true)).slice(-2)).toEqual(['artifact-files', 'lineage'])
   })
 
   it('enables the attachments tab once attachments are confirmed', () => {

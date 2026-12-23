@@ -93,6 +93,7 @@ async def test_large_artifact_upload(
                 "upload_id": "upload-123",
                 "parts": parts,
                 "complete_url": complete_url,
+                "complete_headers": {"If-None-Match": "*"},
             }
             if multipart_status == 200
             else {"detail": "Not found"}
@@ -136,11 +137,13 @@ async def test_large_artifact_upload(
         for part, route in zip(parts, part_routes, strict=True):
             assert route.call_count == 1
             request = route.calls.last.request
+            assert "If-None-Match" not in request.headers
             assert len(request.content) == part["part_size"]
             assert request.headers["Content-Length"] == str(part["part_size"])
         assert sum(call.args[0] for call in progress.update.call_args_list) == file_size
         assert complete is not None
         assert complete.call_count == 1
+        assert complete.calls.last.request.headers["If-None-Match"] == "*"
         root = ET.fromstring(complete.calls.last.request.content)
         assert [part.findtext("PartNumber") for part in root] == [
             "1",

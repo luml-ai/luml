@@ -1,0 +1,79 @@
+[project]
+name = "luml-express"
+version = "0.1.0"
+description = "Train and export LUML Express models in Python and Pyodide"
+requires-python = ">=3.12"
+dependencies = ["fnnx>=0.2.0,<0.3.0"]
+
+[project.optional-dependencies]
+tabular = [
+    "falcon-ml==1.0.1",
+    "luml-sdk>=0.7.0,<0.8.0",
+    "numpy==2.2.5",
+    "onnx==1.22.0",
+    "optuna==4.2.1",
+    "pandas==2.3.3",
+    "scikit-learn==1.7.0",
+    "scipy==1.14.1",
+]
+forecasting = [
+    "luml-sdk>=0.7.0,<0.8.0",
+    "numpy==2.2.5",
+    "pandas==2.3.3",
+    "scipy==1.14.1",
+    "statsmodels==0.14.4",
+]
+prompt-opt = [
+    "httpx2==2.16.0",
+]
+prompt-optimization = [
+    "fnnx[extras]>=0.2.0,<0.3.0",
+    "luml-express[prompt-opt]",
+    "luml-sdk>=0.7.0,<0.8.0",
+    "optuna==4.2.1",
+    "pandas==2.3.3",
+    "scipy==1.14.1",
+]
+worker = [
+    "luml-express[forecasting,prompt-optimization,tabular]",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+luml-sdk = { path = "../../../sdk/python/sdk", editable = true }
+
+[dependency-groups]
+dev = [
+    "fnnx[core]>=0.2.0,<0.3.0",
+    "luml-express[worker]",
+    "pandas-stubs>=2.2,<3",
+    "pytest>=8.0,<10.0",
+    "ruff==0.15.18",
+    "ty==0.0.104",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q -m 'not pyodide'"
+markers = ["pyodide: run the browser worker under Node with the repo wheels"]
+filterwarnings = [
+    "ignore::UserWarning",
+    "ignore::FutureWarning",
+    "ignore::RuntimeWarning",
+]
+
+[tool.ruff]
+target-version = "py312"
+
+[tool.ty.environment]
+# The forecast bundle imports its copy of forecasting.py as a top-level module.
+extra-paths = ["luml_express"]
+
+[tool.ty.src]
+include = ["luml_express", "tests"]
+
+[tool.ty.terminal]
+error-on-warning = true

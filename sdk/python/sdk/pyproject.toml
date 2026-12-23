@@ -1,16 +1,17 @@
 [project]
 name = "luml_sdk"
-version = "0.1.0"
+version = "0.7.0"
 description = "LUML Python SDK"
 readme = "README.md"
 
 requires-python = ">=3.12"
 dependencies = [
-    "pyfnx-utils>=0.0.1,<1.0.0",
     "cloudpickle>=3.1.2,<4.0.0",
-    "fnnx>=0.0.8,<0.1.0",
+    "fnnx>=0.2.0,<0.3.0",
     "pydantic>=2.11.7,<3.0.0",
     "sqlparse>=0.4.4,<1.0.0",
+    "pyyaml>=6.0.2,<7.0.0",
+    "numpy>=2.0.0,<3.0.0",
 ]
 
 [project.urls]
@@ -42,9 +43,14 @@ flow = [
     "luml-relay[luml]>=0.1.1,<0.2.0",
     "luml-api>=0.6.0,<0.7.0",
 ]
+inspect = [
+    "apsw>=3.46,<4",
+    "luml-api>=0.6.1,<0.7.0",
+]
 
 [project.scripts]
 generate-docs = "generate_docs:main"
+luml-inspect = "luml.inspect.__main__:main"
 luml-migrations = "luml.experiments.backends.migrations.__main__:main"
 s3-proxy = "luml.s3_proxy:main"
 
@@ -57,6 +63,24 @@ packages = ["luml"]
 
 
 [dependency-groups]
+transformers = [
+    "transformers==4.57.6",
+    "torch>=2.5.1",
+    "safetensors>=0.4.3",
+    "sentencepiece>=0.2.0",
+    "sacremoses>=0.1.1",
+]
+onnx = [
+    "onnx>=1.18.0,<2.0.0",
+    "onnxruntime>=1.30.0,<1.31.0",
+]
+torch = [
+    "torch>=2.5.1",
+]
+function = [
+    "pandas>=2.0.0,<3.0.0",
+    "scikit-learn>=1.8.0",
+]
 dev = [
     "langchain-core>=1.2.7",
     "langchain-openai>=1.1.7",
@@ -88,6 +112,13 @@ dev = [
     "scipy-stubs>=1.17.1.4",
     "luml-relay[luml]>=0.1.1,<0.2.0",
     "luml-api>=0.6.0,<0.7.0",
+    "apsw>=3.46,<4",
+]
+pydantic-ai = [
+    "pydantic-ai-slim[openai]>=1.107.12,<2.0.0",
+]
+dspy = [
+    "dspy>=3.5.0,<4.0.0",
 ]
 
 [tool.uv.sources]
@@ -131,6 +162,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
+"luml/inspect/__*.py" = ["A005"]
 "examples/**/*.py" = ["T201"]
 
 [tool.ruff.format]
@@ -151,3 +183,16 @@ include = ["luml"]
 
 [tool.ty.terminal]
 error-on-warning = true
+
+# optional framework imports are checked with the framework installed in its CI job
+[[tool.ty.overrides]]
+include = [
+    "luml/integrations/torch/**",
+    "luml/integrations/transformers/**",
+    "luml/integrations/onnx/**",
+    "luml/integrations/pydantic_ai/**",
+    "luml/integrations/dspy/**",
+]
+
+[tool.ty.overrides.rules]
+import-not-found = "ignore"

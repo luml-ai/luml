@@ -18,7 +18,7 @@ import {
 import { defineStore } from 'pinia'
 import { computed, nextTick, onScopeDispose, ref, shallowRef } from 'vue'
 import { useRoute } from 'vue-router'
-import { buildLineageBatch, isEmptyLineageBatch } from './diff'
+import { addsLineageLinks, buildLineageBatch, isEmptyLineageBatch } from './diff'
 import { freePositionNear, layoutLineageNodes } from './layout'
 import {
   artifactCanvasNodeId,
@@ -236,6 +236,17 @@ export const useLineageStore = defineStore('lineage', () => {
       return true
     }
   })
+  const addsLinks = computed(() => {
+    if (history.value.length === 0) return false
+    try {
+      return addsLineageLinks(loadedState.value, {
+        nodes: nodes.value as unknown as LineageCanvasNode[],
+        edges: edges.value,
+      })
+    } catch {
+      return true
+    }
+  })
   const hasNodes = computed(() => nodes.value.length > 0)
   const hasEdges = computed(() => edges.value.length > 0)
 
@@ -419,6 +430,7 @@ export const useLineageStore = defineStore('lineage', () => {
     replaceArtifact,
     history,
     hasEdits,
+    addsLinks,
     hasNodes,
     hasEdges,
     unconnectedArtifactsCount,

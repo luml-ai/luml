@@ -232,10 +232,12 @@ class RelayDescription(BaseModel):
 class SessionTokenValidateIn(BaseModel):
     token: str
     launch: bool = False
+    supports_work_sessions: bool = False
 
 
 class SessionTokenVerdict(BaseModel):
     active: bool
+    work_scoped: bool = Field(default=False, exclude_if=lambda value: not value)
     kind: SessionTokenKind | None = None
     session_id: str | None = None
     user_id: UUID | None = None
@@ -246,10 +248,12 @@ class SessionTokenVerdict(BaseModel):
 
 class ViewerGrantCheckIn(BaseModel):
     grant_id: UUID
+    supports_work_sessions: bool = False
 
 
 class ViewerGrantVerdict(BaseModel):
     active: bool
+    work_scoped: bool = Field(default=False, exclude_if=lambda value: not value)
     session_id: str | None = None
     user_id: UUID | None = None
     expires_at: datetime | None = None

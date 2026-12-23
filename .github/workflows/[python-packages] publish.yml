@@ -12,6 +12,7 @@ on:
       - "luml-prisma/v*"
       - "luml-mlflow/v*"
       - "luml-relay/v*"
+      - "luml-express/v*"
 
 jobs:
   resolve:
@@ -79,6 +80,14 @@ jobs:
               echo "requires_node=false" >> "$GITHUB_OUTPUT"
               echo "gates=relay-tests" >> "$GITHUB_OUTPUT"
               ;;
+            luml-express/v*)
+              echo "package_name=luml-express" >> "$GITHUB_OUTPUT"
+              echo "package_dir=wasm/packages/luml-express" >> "$GITHUB_OUTPUT"
+              echo "package_init=luml_express/__init__.py" >> "$GITHUB_OUTPUT"
+              echo "import_name=luml_express" >> "$GITHUB_OUTPUT"
+              echo "requires_node=false" >> "$GITHUB_OUTPUT"
+              echo "gates=luml-express-tests" >> "$GITHUB_OUTPUT"
+              ;;
             *)
               echo "Unsupported tag: $TAG" >&2
               exit 1
@@ -121,6 +130,11 @@ jobs:
     if: startsWith(github.ref_name, 'luml-relay/v')
     uses: "./.github/workflows/[relay] tests-and-linters.yml"
 
+  luml-express-tests:
+    needs: resolve
+    if: startsWith(github.ref_name, 'luml-express/v')
+    uses: "./.github/workflows/[wasm] tests-and-linters.yml"
+
   publish:
     needs:
       - resolve
@@ -131,6 +145,7 @@ jobs:
       - prisma-tests
       - luml-mlflow-tests
       - relay-tests
+      - luml-express-tests
     if: ${{ !cancelled() && needs.resolve.result == 'success' }}
     runs-on: ubuntu-latest
     environment: dev

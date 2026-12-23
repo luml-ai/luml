@@ -6,6 +6,7 @@ from uuid import UUID
 from sqlalchemy import Update, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 
+from luml.infra.agent_work import session_owner
 from luml.models import LiveSessionOrm
 from luml.models.live_session import (
     live_session_end,
@@ -117,7 +118,7 @@ class LiveSessionRepository(RepositoryBase):
                 select(LiveSessionOrm)
                 .where(
                     LiveSessionOrm.orbit_id == orbit_id,
-                    live_session_visible_to(user_id),
+                    live_session_visible_to(*session_owner(user_id)),
                     live_session_end() > now - LIVE_SESSION_LIST_RETENTION,
                 )
                 .order_by(LiveSessionOrm.started_at.desc())

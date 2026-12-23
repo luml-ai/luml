@@ -32,6 +32,7 @@ from luml.schemas.user import CreateUser
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from tests.support.builders import lift_organization_limits
 from tests.support.seeds import SatelliteFixtureData
 
 
@@ -106,6 +107,7 @@ class TestAccountDeletion:
             )
         )
         organization = (await repository.get_user_organizations(owner.id))[0]
+        await lift_organization_limits(engine, organization.id)
         if role == OrgRole.OWNER:
             await repository.create_owner(departing.id, organization.id)
         else:
@@ -134,6 +136,7 @@ class TestAccountDeletion:
             new_user.model_copy(update={"email": f"member_{uuid.uuid4()}@example.com"})
         )
         organization = (await repository.get_user_organizations(owner.id))[0]
+        await lift_organization_limits(engine, organization.id)
         member_organization = (await repository.get_user_organizations(member.id))[0]
         await repository.create_organization_member(
             OrganizationMemberCreate(
@@ -164,6 +167,7 @@ class TestAccountDeletion:
             )
         )
         organization = (await repository.get_user_organizations(owner.id))[0]
+        await lift_organization_limits(engine, organization.id)
         successor_member = await repository.create_organization_member(
             OrganizationMemberCreate(
                 user_id=successor.id,

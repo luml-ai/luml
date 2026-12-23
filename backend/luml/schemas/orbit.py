@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator
 
+from luml.schemas.agent import Agent
 from luml.schemas.base import BaseOrmConfig
 from luml.schemas.user import UserOut
 
@@ -40,6 +41,7 @@ class Orbit(BaseModel, BaseOrmConfig):
 
 class OrbitDetails(Orbit):
     members: list[OrbitMember] | None = None
+    agents: list[Agent] = Field(default_factory=list)
     collections_tags: list[str] | None = None
 
 
@@ -62,7 +64,14 @@ class OrbitCreateIn(BaseModel, BaseOrmConfig):
     bucket_secret_id: UUID
     relay_id: UUID | None = None
     members: list[OrbitMemberCreateSimple] | None = None
+    agent_ids: set[UUID] = Field(default_factory=set)
     notify: bool = False
+
+
+class AgentOrbit(BaseModel):
+    id: UUID
+    name: str
+    added_at: datetime
 
 
 class OrbitCreate(BaseModel, BaseOrmConfig):

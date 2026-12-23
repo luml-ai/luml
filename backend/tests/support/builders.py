@@ -14,7 +14,20 @@ from luml.schemas.artifacts import (
 from luml.schemas.collections import Collection, CollectionCreate, CollectionType
 from luml.schemas.orbit import OrbitCreateIn, OrbitDetails
 from luml.schemas.organization import OrganizationCreateIn
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy import update
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+
+from tests.support.seeds import TEST_ORGANIZATION_LIMITS
+
+
+async def lift_organization_limits(engine: AsyncEngine, organization_id: UUID) -> None:
+    async with AsyncSession(engine) as session:
+        await session.execute(
+            update(OrganizationOrm)
+            .where(OrganizationOrm.id == organization_id)
+            .values(**TEST_ORGANIZATION_LIMITS)
+        )
+        await session.commit()
 
 
 async def create_artifact(

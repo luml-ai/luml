@@ -12,7 +12,12 @@ from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from luml_satellite.authorization import AuthorizationVerdict, Authorizer, _VerdictCache
+from luml_satellite.authorization import (
+    AGENT_CREDENTIAL_PREFIXES,
+    AuthorizationVerdict,
+    Authorizer,
+    _VerdictCache,
+)
 from luml_satellite.tokens import TokenDeriver, TokenPurpose
 from luml_satellite.wire import InferenceAccessIn
 from luml_satellite.workload import DeploymentMetadata, LocalDeployment, RecordingPolicy
@@ -136,11 +141,7 @@ class CompanionClient:
             raise CompanionUnavailableError("invalid companion metadata") from error
 
     async def authorize(self, api_key: str) -> CompanionAuthorization:
-        payload = await self._request(
-            "POST",
-            "/inference-access",
-            json={"api_key": api_key},
-        )
+        payload = await self._request("POST", "/inference-access", json={"api_key": api_key})
         try:
             return CompanionAuthorization.model_validate(payload)
         except ValidationError as error:
@@ -225,6 +226,14 @@ class CompanionAuthorizer:
         self._unavailable_logged = False
 
     async def authorize(self, api_key: str) -> AuthorizationVerdict:
+        if api_key.startswith(AGENT_CREDENTIAL_PREFIXES):
+            try:
+                result = await self._companion.authorize(api_key)
+            except CompanionUnavailableError:
+                return AuthorizationVerdict.UNAVAILABLE
+            return (
+                AuthorizationVerdict.ALLOWED if result.authorized else AuthorizationVerdict.DENIED
+            )
         cache_key = hashlib.sha256(api_key.encode()).hexdigest()
         now = self._clock()
         cached = self._cache.get(cache_key, now)

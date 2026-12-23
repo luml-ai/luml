@@ -5,6 +5,8 @@ import type {
   OrganizationDetails,
   UpdateMemberPayload,
 } from '@/lib/api/api.interfaces'
+import { OrganizationRoleEnum } from '@/components/organizations/organization.interfaces'
+import type { CreateAgentPayload } from '@/lib/api/agents'
 import { defineStore } from 'pinia'
 import { api } from '@/lib/api'
 import { ref } from 'vue'
@@ -18,9 +20,20 @@ export const useOrganizationStore = defineStore('organization', () => {
   const organizationDetails = ref<OrganizationDetails | null>(null)
   const currentOrganizationId = ref<string | null>(null)
   const loading = ref(false)
+  const readOnlyReasons = ref(new Map<string, string>())
   let organizationsRequestId = 0
   let organizationRequestId = 0
   let detailsRequestId = 0
+
+  const usageLimits = computed(() => {
+    const details = organizationDetails.value
+    if (!details) return []
+    return details.usage_limits.map((row) =>
+      row.name === 'members'
+        ? { ...row, used: details.members.length + details.invites.length }
+        : row,
+    )
+  })
 
   const currentOrganization = computed(() => {
     return (
@@ -29,6 +42,20 @@ export const useOrganizationStore = defineStore('organization', () => {
       ) || null
     )
   })
+
+  const readOnlyReason = computed(() =>
+    currentOrganizationId.value
+      ? (readOnlyReasons.value.get(currentOrganizationId.value) ?? null)
+      : null,
+  )
+
+  function setReadOnly(organizationId: string, reason: string) {
+    readOnlyReasons.value.set(organizationId, reason)
+  }
+
+  function clearReadOnly(organizationId: string) {
+    readOnlyReasons.value.delete(organizationId)
+  }
 
   function setLoading(value: boolean) {
     loading.value = value
@@ -105,6 +132,10 @@ export const useOrganizationStore = defineStore('organization', () => {
         orbitsStore.setCurrentOrbitId(firstOrbit?.id ?? null, id)
       }
 
+      if (currentOrganization.value?.role === OrganizationRoleEnum.member) {
+        loading.value = false
+        return
+      }
       try {
         await getOrganizationDetails(id)
       } catch (e) {
@@ -117,10 +148,10 @@ export const useOrganizationStore = defineStore('organization', () => {
     }
   }
 
-  async function getOrganizationDetails(id: string) {
+  async function getOrganizationDetails(id: string, { background = false } = {}) {
     const requestId = ++detailsRequestId
     const organizationId = organizationRequestId
-    loading.value = true
+    if (!background) loading.value = true
     try {
       const details = await api.getOrganization(id)
       if (
@@ -137,6 +168,19 @@ export const useOrganizationStore = defineStore('organization', () => {
         loading.value = false
       }
     }
+  }
+
+  async function refreshOrganizationDetails(id: string) {
+    const requestId = detailsRequestId
+    const organizationId = organizationRequestId
+    const details = await api.getOrganization(id)
+    if (
+      organizationId !== organizationRequestId ||
+      requestId !== detailsRequestId ||
+      id !== currentOrganizationId.value
+    )
+      return
+    organizationDetails.value = details
   }
 
   async function setInitialOrganization() {
@@ -188,6 +232,15 @@ export const useOrganizationStore = defineStore('organization', () => {
     organizationDetails.value = { ...organizationDetails.value, members: members }
   }
 
+  async function createAgent(organizationId: string, payload: CreateAgentPayload) {
+    const response = await api.agents.create(organizationId, payload)
+    if (organizationDetails.value?.id === organizationId) {
+      const row = organizationDetails.value.usage_limits.find((row) => row.name === 'agents')
+      if (row && row.used !== null) row.used++
+    }
+    return response
+  }
+
   function removeInviteFromCurrentOrganization(inviteId: string) {
     if (!organizationDetails.value) return
     organizationDetails.value = {
@@ -215,6 +268,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     organizationsRequestId++
     availableOrganizationsRequest.value = null
     availableOrganizations.value = []
+    readOnlyReasons.value.clear()
     resetCurrentOrganization()
   }
 
@@ -224,9 +278,11 @@ export const useOrganizationStore = defineStore('organization', () => {
     currentOrganization,
     loading,
     organizationDetails,
+    usageLimits,
     switchOrganization,
     getAvailableOrganizations,
     createOrganization,
+    createAgent,
     updateOrganization,
     deleteOrganization,
     resetCurrentOrganization,
@@ -238,6 +294,10 @@ export const useOrganizationStore = defineStore('organization', () => {
     setCurrentOrganizationId,
     setLoading,
     getOrganizationDetails,
+    refreshOrganizationDetails,
+    readOnlyReason,
+    setReadOnly,
+    clearReadOnly,
     reset,
   }
 })

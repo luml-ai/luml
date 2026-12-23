@@ -18,7 +18,7 @@ Changelog = "https://docs.luml.ai/release-notes/relay"
 [project.optional-dependencies]
 server = [
     "starlette>=0.47.0,<2.0.0",
-    "uvicorn>=0.38.0,<1.0.0",
+    "uvicorn>=0.53.0,<1.0.0",
 ]
 luml = [
     "luml-api>=0.6.0,<0.7.0",

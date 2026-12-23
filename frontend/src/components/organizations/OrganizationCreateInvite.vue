@@ -1,5 +1,9 @@
 <template>
-  <Button v-tooltip.top="inviteButtonTooltip" @click="visible = true">
+  <Button
+    :disabled="!!organizationStore.readOnlyReason"
+    v-tooltip.top="organizationStore.readOnlyReason ?? inviteButtonTooltip"
+    @click="visible = true"
+  >
     <span>Invite member</span>
     <Plus :size="14" />
   </Button>

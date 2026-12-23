@@ -9,6 +9,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
+from fnnx.extras.reader import Reader
 from sklearn.compose import ColumnTransformer
 from sklearn.linear_model import LinearRegression, LogisticRegression
 from sklearn.pipeline import Pipeline
@@ -16,7 +17,12 @@ from sklearn.preprocessing import OneHotEncoder
 
 from luml.artifacts.model import ModelReference
 from luml.integrations.sklearn import save_sklearn
-from luml.utils.packaging import REFERENCE_PROFILE_FILENAME, TABULAR_MONITORING_TAG
+from luml.utils.packaging import (
+    REFERENCE_PROFILE_TAG,
+    TABULAR_MONITORING_TAG,
+    read_reference_profile,
+    reference_profile_member,
+)
 
 NUMERIC = ["age", "bmi"]
 CATEGORICAL = ["sex", "region"]
@@ -61,19 +67,8 @@ def _producer_tags(path: str) -> list[str]:
     return json.loads(raw)["producer_tags"]
 
 
-def _profile_bytes(path: str) -> bytes | None:
-    with tarfile.open(path, "r:*") as tar:
-        for member in tar.getmembers():
-            if member.name.endswith(REFERENCE_PROFILE_FILENAME):
-                extracted = tar.extractfile(member)
-                assert extracted is not None
-                return extracted.read()
-    return None
-
-
 def _read_profile(path: str) -> dict[str, Any] | None:
-    raw = _profile_bytes(path)
-    return None if raw is None else json.loads(raw)
+    return read_reference_profile(path)
 
 
 @pytest.fixture(scope="module")
@@ -111,22 +106,31 @@ def _member_names(path: str) -> list[str]:
         return tar.getnames()
 
 
-def test_profile_sits_at_the_archive_root_next_to_the_manifest(
+def test_profile_is_an_fnnx_metadata_entry_with_an_auxiliary_file(
     regression_artifact: str,
 ) -> None:
-    """The model server reads ``<artifact>/reference_profile.json``; a profile nested
-    under ``variant_artifacts/extra_files/`` (where the builder's file API puts it) is
-    never found, and the deployment ends up monitored without a baseline."""
     names = _member_names(regression_artifact)
+    entries = [
+        entry
+        for entry in Reader(regression_artifact).metadata
+        if REFERENCE_PROFILE_TAG in entry.producer_tags
+    ]
 
-    assert REFERENCE_PROFILE_FILENAME in names
-    assert "manifest.json" in names
-    assert not [
+    assert "reference_profile.json" not in names
+    assert not [name for name in names if name.startswith("meta-")]
+    assert names.count("manifest.json") == 1
+    assert len(entries) == 1
+    entry = entries[0]
+    assert entry.producer == "luml.ai"
+    assert entry.producer_version
+    assert entry.payload == {}
+    assert "/" not in entry.id
+    assert reference_profile_member(entry.id) in names
+    assert [
         name
         for name in names
-        if name.endswith(REFERENCE_PROFILE_FILENAME)
-        and name != REFERENCE_PROFILE_FILENAME
-    ]
+        if name.startswith("meta_artifacts/") and name.endswith(".json")
+    ] == [reference_profile_member(entry.id)]
 
 
 def test_embedded_profile_declares_task_type_and_monitored_output(
@@ -202,10 +206,9 @@ def test_presence_detected_by_tag_alone(
 
 
 def test_embedded_profile_parses_as_plain_json(classification_artifact: str) -> None:
-    raw = _profile_bytes(classification_artifact)
-    assert raw is not None
+    profile = _read_profile(classification_artifact)
+    assert profile is not None
 
-    profile = json.loads(raw)  # no custom decoder
     pca = profile["pca_profile"]
     assert all(isinstance(v, float) for v in pca["scaler"]["mean_"])
     assert all(isinstance(v, float) for row in pca["pca"]["components"] for v in row)

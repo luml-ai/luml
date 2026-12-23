@@ -26,6 +26,10 @@ model-server:
   - changed-files:
       - any-glob-to-any-file: "model_servers/**"
 
+gateway:
+  - changed-files:
+      - any-glob-to-any-file: "gateway/**"
+
 prisma:
   - changed-files:
       - any-glob-to-any-file: "prisma/**"
@@ -33,6 +37,10 @@ prisma:
 relay:
   - changed-files:
       - any-glob-to-any-file: "relay/**"
+
+runner:
+  - changed-files:
+      - any-glob-to-any-file: "runner/**"
 
 sdk-api:
   - changed-files:
@@ -77,13 +85,9 @@ wasm-jupyter:
   - changed-files:
       - any-glob-to-any-file: "wasm/jupyter/**"
 
-wasm-promptopt:
-  - changed-files:
-      - any-glob-to-any-file: "wasm/packages/promptopt/**"
-
 wasm-webworker:
   - changed-files:
-      - any-glob-to-any-file: "wasm/packages/dfs_webworker/**"
+      - any-glob-to-any-file: "wasm/packages/luml-express/**"
 
 documentation:
   - changed-files:

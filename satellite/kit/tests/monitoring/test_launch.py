@@ -61,6 +61,27 @@ class TestLaunch:
         assert body["deployment_id"] == str(deployment_id)
         assert body["scope"] == MONITORING_READ_SCOPE
 
+    async def test_revoked_work_cannot_read_telemetry_with_a_renewed_cookie(self) -> None:
+        open_work = True
+
+        async def introspect(token: str) -> MonitoringIntrospection:
+            if token == "launch":
+                return MonitoringIntrospection(
+                    active=True, claims=make_claims(), session_token="grant"
+                )
+            return MonitoringIntrospection(active=open_work and token == "grant")
+
+        async with client_for(build_app(introspect)) as client:
+            launch = await client.get("/monitoring/launch?token=launch")
+            cookie = launch.headers["set-cookie"].split(";")[0]
+            first = await client.get("/monitoring/api/runtime", headers={"cookie": cookie})
+            assert first.status_code == 200
+            open_work = False
+            renewed = first.headers["set-cookie"].split(";")[0]
+            denied = await client.get("/monitoring/api/runtime", headers={"cookie": renewed})
+            assert denied.status_code == 401
+            assert "set-cookie" not in denied.headers
+
     async def test_invalid_or_expired_token_is_denied(self) -> None:
         app = build_app(introspect_returning(MonitoringIntrospection(active=False)))
 

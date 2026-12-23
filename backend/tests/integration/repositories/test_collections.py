@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 from luml.repositories.collections import CollectionRepository
 from luml.schemas.collections import (
@@ -9,7 +11,7 @@ from luml.schemas.collections import (
 from luml.schemas.general import PaginationParams
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from tests.support.builders import create_sibling_orbit
+from tests.support.builders import create_collection, create_sibling_orbit
 from tests.support.seeds import CollectionFixtureData, OrbitFixtureData
 
 
@@ -33,6 +35,30 @@ class TestCollectionRepository:
         assert created.id
         assert created.orbit_id == seeded_orbit.orbit.id
         assert created.name == collection.name
+
+    async def test_other_types_collection_reuses_one_mixed_destination_in_the_orbit(
+        self, repository: CollectionRepository, seeded_collection: CollectionFixtureData
+    ) -> None:
+        data = seeded_collection
+        source = data.collection
+        name = f"{source.name} (other types)"
+        sibling = await create_sibling_orbit(
+            data.engine, data.organization.id, data.bucket_secret.id
+        )
+        await create_collection(data.engine, sibling.id, name, CollectionType.MIXED)
+        await create_collection(
+            data.engine, source.orbit_id, name, CollectionType.MODEL
+        )
+        first, second = await asyncio.gather(
+            repository.other_types_collection(source.orbit_id, source.id),
+            repository.other_types_collection(source.orbit_id, source.id),
+        )
+        assert first.id == second.id
+        assert (first.name, first.type, first.orbit_id) == (
+            name,
+            CollectionType.MIXED,
+            source.orbit_id,
+        )
 
     async def test_get_collection_returns_stored_collection(
         self,

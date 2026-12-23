@@ -26,6 +26,9 @@ class OrbitSecretCreate(_OrbitSecretBase):
 
 
 class OrbitSecret(_OrbitSecretBase, BaseOrmConfig):
+    created_by_agent: str | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     id: UUID
     orbit_id: UUID
     created_at: datetime
@@ -33,6 +36,9 @@ class OrbitSecret(_OrbitSecretBase, BaseOrmConfig):
 
 
 class OrbitSecretOut(BaseModel, BaseOrmConfig):
+    created_by_agent: str | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     id: UUID
     name: str
     value: str = Field(description="Always empty in user-facing responses.")

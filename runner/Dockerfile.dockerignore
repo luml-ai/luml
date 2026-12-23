@@ -1,0 +1,16 @@
+**
+!runner/pyproject.toml
+!runner/uv.lock
+!runner/capabilities.json
+!runner/prisma/**
+!runner/protocol/**
+!runner/luml_session_runner/**
+!prisma/pyproject.toml
+!prisma/README.md
+!prisma/src/**
+!sdk/python/*/pyproject.toml
+!sdk/python/*/README.md
+!sdk/python/api/luml_api/**
+!sdk/python/sdk/luml/**
+**/__pycache__
+**/.venv

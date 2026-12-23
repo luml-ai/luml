@@ -57,10 +57,11 @@ class ArtifactOrm(TimestampMixin, Base):
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid7
     )
-    collection_id: Mapped[uuid.UUID] = mapped_column(
+    # None for a skill of the organization: its track entry holds it.
+    collection_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("collections.id", ondelete="CASCADE"),
-        nullable=False,
+        nullable=True,
         index=True,
     )
     file_name: Mapped[str] = mapped_column(String, nullable=False)
@@ -76,6 +77,9 @@ class ArtifactOrm(TimestampMixin, Base):
         _has_experiment_snapshot(file_index), deferred=True
     )
     bucket_location: Mapped[str] = mapped_column(String, nullable=False)
+    # Work IDs must outlive the work row so closing work never transfers ownership.
+    multipart_owner_id: Mapped[uuid.UUID | None]
+    multipart_upload_id: Mapped[str | None]
     size: Mapped[int] = mapped_column(BigInteger, nullable=False)
     unique_identifier: Mapped[str] = mapped_column(String, nullable=False)
     tags: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True, default=list)
@@ -87,7 +91,7 @@ class ArtifactOrm(TimestampMixin, Base):
     )
     type: Mapped[str] = mapped_column(String, nullable=False)
 
-    collection: Mapped[CollectionOrm] = relationship(
+    collection: Mapped[CollectionOrm | None] = relationship(
         "CollectionOrm", back_populates="artifacts", lazy="selectin"
     )
     deployments = relationship("DeploymentOrm", back_populates="artifacts")

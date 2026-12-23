@@ -1,14 +1,5 @@
 import type { TaskData } from '@/components/homepage-tasks/interfaces'
-import {
-  Zap,
-  File,
-  MessageCircleCode,
-  Folders,
-  Pyramid,
-  Rocket,
-  Satellite,
-  ChartSpline,
-} from '@lucide/vue'
+import { Zap, File, MessageCircleCode, Folders, Rocket, Satellite, ChartSpline } from '@lucide/vue'
 import TabularClassificationIcon from '@/assets/img/cards-icons/tabular-classification.svg'
 import TabularRegressionIcon from '@/assets/img/cards-icons/tabular-regression.svg'
 import ForecastingIcon from '@/assets/img/cards-icons/forecasting.svg'
@@ -66,16 +57,6 @@ export const SIDEBAR_SECTIONS = [
     id: 'apps',
     label: 'Apps',
     items: [
-      {
-        id: 5,
-        label: 'Prisma',
-        icon: Pyramid,
-        route: 'prisma-board',
-        disabled: false,
-        tooltipMessage: null,
-        analyticsOption: 'prisma',
-        authRequired: false,
-      },
       {
         id: 9,
         label: 'Flow',
@@ -155,10 +136,6 @@ const appTasks: IAppTaskData[] = [
       'Define and automatically optimize generic LLM-based NLP pipelines using a no-code builder. Optimization can be performed either based on the task structure and description or on the provided labeled input-output pairs. ',
     isAvailable: true,
     analyticsTaskName: 'prompt_optimization',
-    dropdownOptions: [
-      { label: 'Train new model' },
-      { label: 'Upload for inference', route: 'runtime' },
-    ],
   },
   {
     id: 4,

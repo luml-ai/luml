@@ -17,6 +17,7 @@ from luml.schemas.organization import (
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from tests.support.builders import lift_organization_limits
 from tests.support.seeds import OrganizationWithMembersFixtureData
 
 
@@ -247,6 +248,7 @@ async def test_recipient_can_receive_requests_from_multiple_organizations(
     other = await users.create_organization(
         data.user.id, OrganizationCreateIn(name="Other organization")
     )
+    await lift_organization_limits(data.engine, other.id)
     other_membership = await users.create_organization_member(
         OrganizationMemberCreate(
             user_id=recipient.user.id, organization_id=other.id, role=OrgRole.MEMBER
@@ -366,6 +368,7 @@ async def test_a_new_request_removes_expired_rows_of_other_organizations(
     other = await users.create_organization(
         data.user.id, OrganizationCreateIn(name="Other organization")
     )
+    await lift_organization_limits(data.engine, other.id)
     membership = await users.create_organization_member(
         OrganizationMemberCreate(
             user_id=data.members[1].user.id,

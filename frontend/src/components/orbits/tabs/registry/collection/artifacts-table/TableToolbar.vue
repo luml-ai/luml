@@ -43,8 +43,8 @@
         v-if="showDeployButton"
         variant="text"
         severity="secondary"
-        v-tooltip="'Deploy'"
-        :disabled="loadingSelection || deployButtonDisabled"
+        v-tooltip="organizationStore.readOnlyReason ?? 'Deploy'"
+        :disabled="loadingSelection || deployButtonDisabled || !!organizationStore.readOnlyReason"
         @click="onDeployClick"
       >
         <template #icon>
@@ -65,7 +65,7 @@
         </template>
       </Button>
     </div>
-    <div class="toolbar-right">
+    <div v-if="!isSkillCollection" class="toolbar-right">
       <MetricsSelect v-model="selectedMetrics" :metrics="metrics" />
     </div>
   </div>
@@ -97,6 +97,7 @@
 <script setup lang="ts">
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import { useOrbitsStore } from '@/stores/orbits'
+import { useOrganizationStore } from '@/stores/organization'
 import { Bolt, Download, Repeat, Rocket, Trash2 } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import {
@@ -133,6 +134,7 @@ type Emits = {
 }
 
 const orbitsStore = useOrbitsStore()
+const organizationStore = useOrganizationStore()
 const collectionsStore = useCollectionsStore()
 const artifactsStore = useArtifactsStore()
 const router = useRouter()
@@ -184,8 +186,15 @@ const showDeployButton = computed(() => {
   )
 })
 
+const isSkillCollection = computed(
+  () => collectionsStore.currentCollection?.type === OrbitCollectionTypeEnum.skill,
+)
+
 const showCompareButton = computed(() => {
-  return collectionsStore.currentCollection?.type !== OrbitCollectionTypeEnum.dataset
+  return (
+    collectionsStore.currentCollection?.type !== OrbitCollectionTypeEnum.dataset &&
+    !isSkillCollection.value
+  )
 })
 
 function onDeleteClick(): void {
