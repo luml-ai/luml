@@ -36,7 +36,7 @@ class Settings(BaseSettings):
 
     AGENT_GATEWAY_URL: str | None = None
     AGENT_GATEWAY_SECRET: SecretStr | None = None
-    PRISMA_CLIENT_VERSION: str = "0.2.0"
+    PRISMA_CLIENT_VERSION: str = "0.3.0"
 
     SENDGRID_API_KEY: str
     SENDER_EMAIL: str
