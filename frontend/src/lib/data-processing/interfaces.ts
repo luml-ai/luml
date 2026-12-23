@@ -19,9 +19,6 @@ export enum WEBWORKER_ROUTES_ENUM {
   PROMPT_OPTIMIZATION_TRAIN = '/prompt_optimization/train',
   PROMPT_OPTIMIZATION_PREDICT = '/prompt_optimization/predict',
   STORE_DEALLOCATE = '/store/deallocate',
-  PYFUNC_INIT = '/pyfunc/init',
-  PYFUNC_COMPUTE = '/pyfunc/compute',
-  PYFUNC_DEINIT = '/pyfunc/deinit',
 }
 
 export enum Tasks {
@@ -30,16 +27,21 @@ export enum Tasks {
   FORECASTING = 'forecasting',
 }
 
+export type TabularPreset = 'fast' | 'balanced' | 'best'
+
 export interface TaskPayload {
   data: object
+  columns?: string[]
   target: string
   groups?: string[]
+  preset?: TabularPreset
+  time_limit?: number
   task: Tasks.TABULAR_CLASSIFICATION | Tasks.TABULAR_REGRESSION
 }
 
 export interface TrainingData<T extends ClassificationMetrics | RegressionMetrics> {
   importances: TrainingImportance[]
-  model: object
+  model: Uint8Array<ArrayBuffer>
   model_id: string
   predicted_data: Record<string, []>
   predicted_data_type: PredictedDataType
@@ -202,7 +204,7 @@ export interface ForecastingTrainingData {
   test_metrics: ForecastingMetrics
   model_config: ForecastingModelConfig
   chart: ForecastingChart
-  model: object
+  model: Uint8Array<ArrayBuffer>
 }
 
 export type ForecastingTrainResponse = ForecastingTrainingData

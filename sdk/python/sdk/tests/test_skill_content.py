@@ -32,6 +32,8 @@ from luml.flow import RelayedFlow
 
 SKILL_DIR = Path(__file__).resolve().parents[1] / "luml/skills/luml-sdk"
 PYTHON_BLOCK = re.compile(r"```python\n(.*?)```", re.DOTALL)
+# The Express suite runs its examples with the separate training extras.
+SDK_PACKAGES = {"luml", "luml_api"}
 OBJECT_TYPES: dict[str, type] = {
     "tracker": ExperimentTracker,
     "model_ref": ModelReference,
@@ -72,10 +74,12 @@ def test_block_parses(where: str, block: str) -> None:
 @pytest.mark.parametrize(("where", "block"), BLOCKS, ids=[b[0] for b in BLOCKS])
 def test_luml_imports_exist(where: str, block: str) -> None:
     for node in ast.walk(ast.parse(block)):
-        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith(
-            ("luml", "fnnx")
+        if (
+            isinstance(node, ast.ImportFrom)
+            and node.module
+            and node.module.partition(".")[0] in SDK_PACKAGES | {"fnnx"}
         ):
-            module = importlib.import_module(node.module or "")
+            module = importlib.import_module(node.module)
             for alias in node.names:
                 assert hasattr(module, alias.name), f"{node.module}.{alias.name}"
 
@@ -114,10 +118,12 @@ def test_imported_functions_accept_keywords() -> None:
         tree = ast.parse(block)
         imported: dict[str, Any] = {}
         for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and (node.module or "").startswith(
-                "luml"
+            if (
+                isinstance(node, ast.ImportFrom)
+                and node.module
+                and node.module.partition(".")[0] in SDK_PACKAGES
             ):
-                module = importlib.import_module(node.module or "")
+                module = importlib.import_module(node.module)
                 for alias in node.names:
                     imported[alias.asname or alias.name] = getattr(module, alias.name)
         for node in ast.walk(tree):

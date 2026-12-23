@@ -1253,7 +1253,7 @@ dev = [
 
 [[package]]
 name = "luml-sdk"
-version = "0.1.0"
+version = "0.7.0"
 source = { editable = "../../../sdk/python/sdk" }
 dependencies = [
     { name = "cloudpickle" },

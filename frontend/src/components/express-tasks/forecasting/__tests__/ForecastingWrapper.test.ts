@@ -144,7 +144,7 @@ const trainSuccess = {
   test_metrics: { MAE: 2, RMSE: 2, MAPE: 0.2, R2: 0.7, SC_SCORE: 0.7 },
   model_config: {},
   chart: { split_date: null, series: {} },
-  model: { 0: 1, 1: 2, 2: 3 },
+  model: new Uint8Array([1, 2, 3]),
 }
 
 function mountWrapper() {

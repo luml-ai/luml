@@ -55,16 +55,10 @@ const entries = [
     () =>
       service.startPredict({ data: {}, model_id: 'model' }, WEBWORKER_ROUTES_ENUM.TABULAR_PREDICT),
   ],
-  ['python model initialization', () => service.initPythonModel(new ArrayBuffer(1))],
-  [
-    'python model computation',
-    () => service.computePythonModel({ model_id: 'model', inputs: {}, dynamic_attributes: {} }),
-  ],
   [
     'model deallocation',
     () => service.deallocateModels(['model'], WEBWORKER_ROUTES_ENUM.STORE_DEALLOCATE),
   ],
-  ['python model deinitialization', () => service.deinitPythonModel('model')],
   ['interruption', () => service.interrupt()],
   [
     'direct messages',
@@ -262,19 +256,6 @@ describe('model cleanup contracts', () => {
     await expect(pending).resolves.toEqual([response])
   })
 
-  it('sends the Python model ID keyword when deinitializing', async () => {
-    const pending = service.deinitPythonModel('model')
-    await flushPromises()
-    workers[0].respond(true)
-    await flushPromises()
-    expect(workers[0].postMessage.mock.calls.at(-1)![0].payload).toEqual({
-      route: WEBWORKER_ROUTES_ENUM.PYFUNC_DEINIT,
-      data: { model_id: 'model' },
-    })
-    workers[0].respond({ status: 'success' })
-    await pending
-  })
-
   it.each([
     ['store', () => service.deallocateModels(['model'], WEBWORKER_ROUTES_ENUM.STORE_DEALLOCATE)],
     [
@@ -285,7 +266,6 @@ describe('model cleanup contracts', () => {
       'forecasting',
       () => service.deallocateModels(['model'], WEBWORKER_ROUTES_ENUM.FORECASTING_DEALLOCATE),
     ],
-    ['pyfunc', () => service.deinitPythonModel('model')],
   ])('rejects Python error responses for %s cleanup', async (_name, invoke) => {
     const pending = invoke()
     const rejected = expect(pending).rejects.toThrow('Model not found')

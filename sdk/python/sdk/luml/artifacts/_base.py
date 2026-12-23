@@ -154,6 +154,9 @@ class DiskReference:
         data: list[FileMap],
         prefix: str | None = None,
     ) -> None:
+        from luml import __version__ as luml_sdk_version
+        from luml._constants import FNNX_PRODUCER_NAME
+
         idx = idx or uuid.uuid4().hex
         if prefix is not None:
             prefix = prefix.replace(":", PathSeparators.COLON.value).replace(
@@ -163,6 +166,9 @@ class DiskReference:
 
         body = {
             "id": idx,
+            "producer": FNNX_PRODUCER_NAME,
+            "producer_version": luml_sdk_version,
+            "producer_tags": tags,
             "tags": tags,
             "payload": payload,
         }

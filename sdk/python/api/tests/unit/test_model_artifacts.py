@@ -128,6 +128,31 @@ def test_extra_values_tabular_eval_cv_fallback(tmp_path: Path) -> None:
     assert details.extra_values == {"rmse": 1.5}
 
 
+def test_tabular_metrics_in_metadata_sidecars(tmp_path: Path) -> None:
+    def metrics(rmse: float) -> bytes:
+        entry = {
+            "producer_tags": ["falcon.beastbyte.ai::tabular_regression_metrics:v1"],
+            "payload": {"metrics": {"performance": {"eval_cv": {"rmse": rmse}}}},
+        }
+        return json.dumps([entry]).encode()
+
+    file_path = _build_tar(
+        tmp_path / "model.fnnx",
+        manifest={"producer_tags": ["dataforce.studio::tabular_regression:v1"]},
+        meta=[],
+        extra_files={
+            "meta-z.json": metrics(9.0),
+            "meta-0.json": b"invalid",
+            "meta-1.json": b"{}",
+            "meta-1a.json": b'[null, {"producer_tags": null, "payload": {}}]',
+            "meta-2/nested.json": metrics(3.0),
+            "meta-falcon.json": metrics(1.5),
+        },
+    )
+
+    assert ModelFileHandler(file_path).artifact_details().extra_values == {"rmse": 1.5}
+
+
 def test_extra_values_custom_registry_metrics(tmp_path: Path) -> None:
     manifest = {"producer_tags": ["some-other-tag"]}
     meta = [

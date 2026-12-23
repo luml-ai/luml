@@ -37,6 +37,7 @@ PACKAGES = {
     ),
     "sdk/python/api": ("api-client", ["luml_api"]),
     "sdk/python/sdk": ("sdk", ["luml"]),
+    "wasm/packages/luml-express": ("wasm", ["luml_express", "tests"]),
 }
 
 
