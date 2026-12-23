@@ -2,6 +2,7 @@
 name = "luml-express"
 version = "0.1.0"
 description = "Train and export LUML Express models in Python and Pyodide"
+readme = "README.md"
 requires-python = ">=3.12"
 dependencies = ["fnnx>=0.2.0,<0.3.0"]
 
