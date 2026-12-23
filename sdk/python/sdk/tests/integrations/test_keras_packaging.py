@@ -159,6 +159,55 @@ def test_unresolved_object(local_project: LocalProject, keras_path: str) -> None
     np.testing.assert_allclose(actual["output"], SAMPLE**2)
 
 
+def test_ambiguous_layers(keras_path: str, local_project: LocalProject) -> None:
+    def scale(factor: int) -> keras.layers.Layer:
+        class Scale(keras.layers.Layer):
+            def call(self, x: object) -> object:
+                return x * factor
+
+        return Scale()
+
+    model = keras.Sequential([keras.Input((2,)), scale(2), scale(3)])
+    with pytest.raises(ValueError, match="Scale.*custom_objects"):
+        save_keras(model, SAMPLE, path=keras_path)
+    assert not Path(keras_path).exists()
+
+
+def test_explicit_registered_override(
+    keras_path: str, local_project: LocalProject
+) -> None:
+    class FirstColumn(keras.layers.Layer):
+        def call(self, x: object) -> object:
+            return x[:, :1]
+
+    with patch.dict(keras.saving.get_custom_objects()):
+
+        @keras.saving.register_keras_serializable()
+        class KeepColumns(keras.layers.Layer):
+            def call(self, x: object) -> object:
+                return x
+
+        model = keras.Sequential([keras.Input((2,)), KeepColumns()])
+        key = "Custom>KeepColumns"
+        ref = save_keras(
+            model, SAMPLE, custom_objects={key: FirstColumn}, path=keras_path
+        )
+        assert ref.get_manifest()["outputs"][0]["shape"] == ["batch", 1]
+        result = Runtime(ref.path).compute({"input": SAMPLE}, {})
+        np.testing.assert_array_equal(result["output"], SAMPLE[:, :1])
+        assert keras.saving.get_registered_object(key) is KeepColumns
+    _fresh(ref, SAMPLE[:, :1])
+
+
+def test_mixed_bfloat16(keras_path: str, local_project: LocalProject) -> None:
+    layer = keras.layers.Dense(1, kernel_initializer="ones", dtype="mixed_bfloat16")
+    model = keras.Sequential([keras.Input((2,)), layer])
+    ref = save_keras(model, SAMPLE, path=keras_path)
+    assert ref.get_manifest()["outputs"][0]["dtype"] == "Array[float]"
+    result = Runtime(ref.path).compute({"input": SAMPLE}, {})
+    np.testing.assert_array_equal(result["output"], SAMPLE.sum(axis=1, keepdims=True))
+
+
 def test_backend_conflict() -> None:
     other = "jax" if BACKEND == "torch" else "torch"
     context = SimpleNamespace(accelerator="cpu", get_value=lambda key: other)

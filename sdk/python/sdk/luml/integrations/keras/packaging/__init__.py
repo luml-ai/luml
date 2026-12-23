@@ -1,6 +1,6 @@
 import json
 import tempfile
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from pathlib import Path
 from typing import Any, Literal
 from zipfile import ZipFile
@@ -41,10 +41,22 @@ def _custom_names(config: object) -> Iterator[str]:
                 yield from _custom_names(value)
 
 
+def _unique_objects(candidates: Iterable[Callable]) -> dict[str, Callable | None]:
+    objects = {}
+    for value in candidates:
+        name = keras.saving.get_registered_name(value)
+        if objects.setdefault(name, value) is not value:
+            # a single config key cannot represent distinct objects
+            objects[name] = None
+    return objects
+
+
 def _tensor_spec(name: str, array: np.ndarray) -> NDJSON:
     if array.ndim == 0 or array.shape[0] == 0:
         raise ValueError("inputs and outputs must have a nonempty batch dimension")
     dtype = {"b": "bool", "i": "int", "u": "int", "f": "float"}.get(array.dtype.kind)
+    if array.dtype.name == "bfloat16":
+        dtype = "float"
     if dtype is None:
         raise TypeError(f"unsupported tensor dtype: {array.dtype}")
     return NDJSON(
@@ -118,13 +130,13 @@ def save_keras(
         with ZipFile(model_path) as archive:
             names = set(_custom_names(json.loads(archive.read("config.json"))))
         layers = model._flatten_layers()
-        candidates = {
-            value.__name__: value
+        candidates = _unique_objects(
+            value
             for layer in layers
             for value in vars(layer).values()
             if callable(value) and hasattr(value, "__name__")
-        }
-        candidates.update({type(layer).__name__: type(layer) for layer in layers})
+        )
+        candidates.update(_unique_objects(type(layer) for layer in layers))
         objects = {}
         custom_objects = custom_objects or {}
         for name in sorted(names):

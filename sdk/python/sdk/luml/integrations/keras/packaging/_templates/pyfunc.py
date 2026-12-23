@@ -9,6 +9,8 @@ import cloudpickle
 import numpy as np
 from fnnx.variants.pyfunc import SyncPyFunc
 
+_load_lock = threading.RLock()
+
 
 def resolve_device(context: Any) -> str:  # noqa: ANN401
     accelerator = context.accelerator
@@ -59,9 +61,17 @@ def load_model(path: str, objects_path: str) -> Any:  # noqa: ANN401
 
     with open(objects_path, "rb") as file:
         custom_objects = cloudpickle.load(file)
-    return keras.saving.load_model(
-        path, custom_objects=custom_objects, compile=False, safe_mode=False
-    )
+    # keras merges the global registry last when deserializing nested layers
+    with _load_lock, keras.saving.custom_object_scope(custom_objects):
+        registry = keras.saving.get_custom_objects()
+        previous = {key: registry[key] for key in custom_objects if key in registry}
+        try:
+            registry.update({key: custom_objects[key] for key in previous})
+            return keras.saving.load_model(
+                path, custom_objects=custom_objects, compile=False, safe_mode=False
+            )
+        finally:
+            registry.update(previous)
 
 
 def named_arrays(values: Any, prefix: str) -> dict[str, np.ndarray]:  # noqa: ANN401
