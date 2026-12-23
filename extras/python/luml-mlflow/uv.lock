@@ -1282,7 +1282,7 @@ requires-dist = [
     { name = "polars", marker = "extra == 'datasets-polars'", specifier = ">=1.0.0,<2.0.0" },
     { name = "pyarrow", marker = "extra == 'datasets'", specifier = ">=17.0.0,<27.0.0" },
     { name = "pydantic", specifier = ">=2.11.7,<3.0.0" },
-    { name = "pyyaml", specifier = ">=6.0.3,<7.0.0" },
+    { name = "pyyaml", specifier = ">=6.0.2,<7.0.0" },
     { name = "sqlparse", specifier = ">=0.4.4,<1.0.0" },
 ]
 provides-extras = ["tracing", "datasets", "datasets-hf", "datasets-polars", "llm", "flow", "inspect"]
