@@ -8,6 +8,10 @@ on:
     branches: [main, staging, production]
     paths:
       - "backend/**"
+      - "gateway/**"
+      - "prisma/src/**"
+      - "prisma/tests/probe.py"
+      - "prisma/pyproject.toml"
   workflow_dispatch:
 
 concurrency:

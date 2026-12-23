@@ -37,8 +37,10 @@ class MonitoringTokenClaims(BaseModel):
 
 class MonitoringTokenIntrospectIn(BaseModel):
     token: str = Field(max_length=4096)
+    supports_work_sessions: bool = False
 
 
 class MonitoringTokenIntrospectOut(BaseModel):
     active: bool
+    session_token: str | None = Field(default=None, exclude_if=lambda v: v is None)
     claims: MonitoringTokenClaims | None = None

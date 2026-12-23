@@ -109,7 +109,7 @@ class OrganizationHandler:
             raise NotFoundError("Organization not found")
 
         organization_details = await self.__user_repository.get_organization_details(
-            organization_id
+            organization_id, include_usage_limits=True
         )
 
         if not organization_details:
@@ -150,7 +150,7 @@ class OrganizationHandler:
         )
 
         organization = await self.__user_repository.get_organization_details(
-            organization_id
+            organization_id, include_usage_limits=True
         )
         if not organization:
             raise NotFoundError("Organization not found")

@@ -7,7 +7,7 @@
   >
     <div>
       <nav class="nav">
-        <div v-for="section in SIDEBAR_SECTIONS" :key="section.id" class="section">
+        <div v-for="section in sections" :key="section.id" class="section">
           <div class="section-label">{{ section.label }}</div>
           <div class="section-divider" aria-hidden="true" />
           <ul class="list">
@@ -23,8 +23,8 @@
               </div>
 
               <router-link
-                v-else-if="getRouteParams(item.route)"
-                :to="getRouteParams(item.route)!"
+                v-else-if="linkTarget(item)"
+                :to="linkTarget(item)!"
                 class="menu-link"
                 :class="{ active: isActive(item.route) }"
                 @click="sendAnalytics(item.analyticsOption)"
@@ -95,8 +95,8 @@
 import type { Theme } from '@/stores/theme'
 import { ArrowLeftToLine, Star } from '@lucide/vue'
 import { GithubIcon } from '@/components/icons/github-icon'
-import { computed, onBeforeMount, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, inject, onBeforeMount, onMounted, ref, watch, type Component } from 'vue'
+import { useRoute, type RouteLocationRaw } from 'vue-router'
 import { SIDEBAR_SECTIONS, SIDEBAR_MENU_BOTTOM } from '@/constants/constants'
 import { AnalyticsService, AnalyticsTrackKeysEnum } from '@/lib/analytics/AnalyticsService'
 import { useWindowSize } from '@/hooks/useWindowSize'
@@ -104,6 +104,8 @@ import { useOrganizationStore } from '@/stores/organization'
 import { GitHubService } from '@/lib/github/GitHubService'
 import { useLayout } from '@/hooks/useLayout'
 import { useOrbitsStore } from '@/stores/orbits'
+import { useAuthStore } from '@/stores/auth'
+import { sidebarRegistryKey, type SidebarEntry } from '@/extensions'
 import {
   TAB_TO_ROUTE,
   ROUTE_TO_TAB,
@@ -112,6 +114,17 @@ import {
 import { useThemeStore } from '@/stores/theme'
 import UiThemeToggle from '../ui/UiThemeToggle.vue'
 import { useLocalStorage } from '@vueuse/core'
+
+interface SidebarItem {
+  id: number | string
+  label: string
+  icon: Component
+  route: string
+  disabled: boolean
+  tooltipMessage: string | null
+  analyticsOption: string
+  to?: RouteLocationRaw | null
+}
 
 interface Props {
   mobileSidebarOpened?: boolean
@@ -125,6 +138,8 @@ const { headerSizes } = useLayout()
 const { width } = useWindowSize()
 const organizationsStore = useOrganizationStore()
 const themeStore = useThemeStore()
+const authStore = useAuthStore()
+const extensionEntries = inject(sidebarRegistryKey, [])
 
 const isSidebarOpened = useLocalStorage<boolean>('isSidebarOpened', true)
 const githubStarsCount = ref(null)
@@ -164,6 +179,48 @@ function isActive(routeName: string): boolean {
     route.meta.sidebarRoute === routeName ||
     route.matched.some((record) => record.name === routeName)
   )
+}
+
+function extensionItem(entry: SidebarEntry): SidebarItem {
+  const orgId = organizationsStore.currentOrganization?.id
+  const orbitId = orbitsStore.currentOrbitId
+  const noOrbit = !!entry.orbit && !(orgId && orbitId)
+  return {
+    id: entry.id,
+    label: entry.label,
+    icon: entry.icon,
+    route: entry.route,
+    disabled: noOrbit,
+    tooltipMessage: noOrbit ? 'Open an orbit first' : null,
+    analyticsOption: entry.id,
+    to: entry.orbit
+      ? noOrbit
+        ? null
+        : { name: entry.route, params: { organizationId: orgId, id: orbitId } }
+      : { name: entry.route },
+  }
+}
+
+function isShown(entry: SidebarEntry): boolean {
+  if (entry.auth === 'signed-in') return authStore.isAuth
+  if (entry.auth === 'signed-out') return !authStore.isAuth
+  return true
+}
+
+const sections = computed(() =>
+  SIDEBAR_SECTIONS.map((section) => ({
+    ...section,
+    items: [
+      ...(section.items as SidebarItem[]),
+      ...extensionEntries
+        .filter((entry) => entry.section === section.id && isShown(entry))
+        .map(extensionItem),
+    ],
+  })),
+)
+
+function linkTarget(item: SidebarItem): RouteLocationRaw | null {
+  return item.to !== undefined ? item.to : getRouteParams(item.route)
 }
 
 function requiresOrgId(routeName: string): boolean {

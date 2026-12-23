@@ -92,6 +92,7 @@ def _grant(**overrides: Any) -> LiveSessionToken:  # noqa: ANN401
 
 INACTIVE_TOKENS: dict[str, tuple[LiveSessionToken, LiveSession] | None] = {
     "unknown": None,
+    "missing-owner": (_token(user_id=None), _session()),
     "expired": (
         _token(expires_at=datetime.now(UTC) - timedelta(seconds=1)),
         _session(),

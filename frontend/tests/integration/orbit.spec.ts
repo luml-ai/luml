@@ -24,6 +24,7 @@ async function mockAuthenticatedBaseline(apiMocks: ApiMocks) {
   await apiMocks.get('**/v1/users/me/invitations', [])
 
   await apiMocks.get(`**/v1/organizations/${ORG_ID}/orbits`, [makeOrbit()])
+  await apiMocks.get(`**/v1/organizations/${ORG_ID}/agents`, [])
 
   await apiMocks.get(
     `**/v1/organizations/${ORG_ID}`,
@@ -218,7 +219,11 @@ test.describe('Orbits', () => {
       await expect(createBtn).toBeDisabled()
     })
 
-    test('assigns members with roles on create', async ({ page, apiMocks }) => {
+    test('creates an orbit with a person and a role-free agent', async ({ page, apiMocks }) => {
+      const agentId = '3d9c47a2-6b1e-4f08-9c52-a17e04d6b8f3'
+      await apiMocks.get(`**/v1/organizations/${ORG_ID}/agents`, [
+        { id: agentId, name: 'Orbie', status: 'offline', character: 'orbie', color: 'blue', harness: 'mock' },
+      ])
       const SECOND_MEMBER_USER = {
         ...USER_FIXTURE,
         id: USER_ID_2,
@@ -251,8 +256,7 @@ test.describe('Orbits', () => {
       const dialog = page.getByRole('dialog', { name: /CREATE A NEW ORBIT/i })
       await dialog.getByLabel('Orbit name').fill('With Members')
 
-      const membersField = dialog.locator('#members')
-      await membersField.click()
+      await dialog.getByText('Select users and agents to add to this Orbit').click()
 
       const memberOption = page
         .locator('.p-multiselect-overlay, .p-multiselect-panel, [role="listbox"]')
@@ -260,6 +264,7 @@ test.describe('Orbits', () => {
         .first()
       await memberOption.waitFor({ state: 'visible', timeout: 5000 })
       await memberOption.click()
+      await page.getByRole('option', { name: /Orbie/ }).click()
       await page.keyboard.press('Escape')
 
       const bucketField = dialog.locator('#bucket')
@@ -276,6 +281,7 @@ test.describe('Orbits', () => {
       await expect.poll(() => createPayload).toMatchObject({
         name: 'With Members',
         members: [{ user_id: USER_ID_2, role: OrbitRole.member }],
+        agent_ids: [agentId],
       })
     })
   })

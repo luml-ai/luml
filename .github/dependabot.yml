@@ -8,8 +8,10 @@ updates:
     directories:
       - /backend
       - /dev
+      - /gateway
       - /model_servers/default
       - /relay
+      - /runner
       - /satellite/implementations/docker
       - /satellite/implementations/kubernetes
       - /satellite/kit

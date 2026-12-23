@@ -8,6 +8,7 @@ vi.mock('@/stores/orbits', () => ({ useOrbitsStore: () => reactive(stores.orbits
 vi.mock('@/stores/organization', () => ({ useOrganizationStore: () => ({}) }))
 vi.mock('@/stores/buckets', () => ({ useBucketsStore: () => ({ buckets: [] }) }))
 vi.mock('@/stores/relays', () => ({ useRelaysStore: () => ({ relays: [] }) }))
+vi.mock('@/lib/api', () => ({ api: { agents: { list: async () => [] } } }))
 vi.mock('@/stores/user', () => ({ useUserStore: () => ({}) }))
 vi.mock('primevue', async (original) => ({
   ...(await original<typeof import('primevue')>()),

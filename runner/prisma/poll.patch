@@ -1,0 +1,25 @@
+diff --git a/src/luml_prisma/messages.py b/src/luml_prisma/messages.py
+index c544f5ac..09d43aa2 100644
+--- a/src/luml_prisma/messages.py
++++ b/src/luml_prisma/messages.py
+@@ -52,4 +52,5 @@ class Message:
+
+ type MessageHandler = Callable[[MockHarness, Message], Awaitable[None]]
++type PollHandler = Callable[[MockHarness, list[Message]], Awaitable[None]]
+
+
+@@ -119,4 +120,7 @@ class MessageQueue:
+                 raise ValueError(f"Duplicate Prisma message handler: {entry.name}")
+             self.handlers[entry.name] = entry.load()
++        self.poll_handlers: list[PollHandler] = [
++            entry.load()() for entry in entry_points(group="luml_prisma.poll_handlers")
++        ]
+         self.processing: set[UUID] = set()
+         self.by_key: dict[str | UUID, OrderedDict[UUID, Message]] = {}
+@@ -190,4 +194,6 @@ class MessageQueue:
+         already_processing = self.processing.copy()
+         messages = await self.fetch_messages()
++        for on_poll in self.poll_handlers:
++            await on_poll(self.harness, messages)
+         waiting = {message.id for message in messages}
+         for pending in self.by_key.values():

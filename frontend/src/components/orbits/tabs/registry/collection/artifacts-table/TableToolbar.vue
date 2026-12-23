@@ -65,7 +65,7 @@
         </template>
       </Button>
     </div>
-    <div class="toolbar-right">
+    <div v-if="!isSkillCollection" class="toolbar-right">
       <MetricsSelect v-model="selectedMetrics" :metrics="metrics" />
     </div>
   </div>
@@ -186,8 +186,15 @@ const showDeployButton = computed(() => {
   )
 })
 
+const isSkillCollection = computed(
+  () => collectionsStore.currentCollection?.type === OrbitCollectionTypeEnum.skill,
+)
+
 const showCompareButton = computed(() => {
-  return collectionsStore.currentCollection?.type !== OrbitCollectionTypeEnum.dataset
+  return (
+    collectionsStore.currentCollection?.type !== OrbitCollectionTypeEnum.dataset &&
+    !isSkillCollection.value
+  )
 })
 
 function onDeleteClick(): void {

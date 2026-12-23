@@ -44,6 +44,7 @@ class ActiveToken:
     expires_at: datetime
     grant: str | None = None
     destination: str | None = None
+    work_scoped: bool = False
 
 
 @dataclass(frozen=True)
@@ -51,6 +52,7 @@ class ActiveGrant:
     session: str
     user: str
     expires_at: datetime
+    work_scoped: bool = False
 
 
 class RelayApi:
@@ -98,7 +100,11 @@ class RelayApi:
 
         A launch consumes a `view` token at LUML and answers the grant it became.
         """
-        answer = await self._request("POST", "/tokens/validate", {"token": token, "launch": launch})
+        answer = await self._request(
+            "POST",
+            "/tokens/validate",
+            {"token": token, "launch": launch, "supports_work_sessions": True},
+        )
         if answer.get("active") is not True:
             return None
         try:
@@ -107,6 +113,7 @@ class RelayApi:
                 raise KeyError("grant_id")
             return ActiveToken(
                 kind=str(answer["kind"]),
+                work_scoped=answer.get("work_scoped", False) is not False,
                 session=str(answer["session_id"]),
                 user=str(answer["user_id"]),
                 expires_at=_aware(datetime.fromisoformat(answer["expires_at"])),
@@ -120,11 +127,14 @@ class RelayApi:
 
     async def check_grant(self, grant: str) -> ActiveGrant | None:
         """The grant's claims while it is active for this relay, otherwise None."""
-        answer = await self._request("POST", "/grants/check", {"grant_id": grant})
+        answer = await self._request(
+            "POST", "/grants/check", {"grant_id": grant, "supports_work_sessions": True}
+        )
         if answer.get("active") is not True:
             return None
         try:
             return ActiveGrant(
+                work_scoped=answer.get("work_scoped", False) is not False,
                 session=str(answer["session_id"]),
                 user=str(answer["user_id"]),
                 expires_at=_aware(datetime.fromisoformat(answer["expires_at"])),

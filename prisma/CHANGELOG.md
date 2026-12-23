@@ -1,5 +1,9 @@
 # Changelog
 
+The current `luml-inspect` command ships with `luml-sdk`. It reads the local
+experiment store and local experiment, model, dataset and skill files.
+Run `luml-inspect --help` for commands and `luml-inspect list` for local IDs.
+
 ## 0.2.2
 
 ### Changed

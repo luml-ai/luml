@@ -11,9 +11,9 @@ const orbits = vi.hoisted(() => ({
 
 vi.mock('@/stores/organization', () => ({ useOrganizationStore: () => organization }))
 vi.mock('@/stores/orbits', () => ({ useOrbitsStore: () => orbits }))
-vi.mock('@/stores/collections', () => ({
-  useCollectionsStore: () => ({ currentCollection: { type: 'model' } }),
-}))
+const collections = vi.hoisted(() => ({ currentCollection: { type: 'model' } }))
+
+vi.mock('@/stores/collections', () => ({ useCollectionsStore: () => collections }))
 vi.mock('@/stores/artifacts', () => ({
   useArtifactsStore: () => ({ downloadArtifact: mocks.downloadArtifact }),
 }))
@@ -23,6 +23,35 @@ vi.mock('primevue', async (importOriginal) => ({
   useConfirm: () => ({ require: vi.fn() }),
   useToast: () => ({ add: mocks.toast }),
 }))
+
+afterEach(() => {
+  collections.currentCollection.type = 'model'
+})
+
+describe('toolbar of a skill collection', () => {
+  function mountIn(type: string) {
+    collections.currentCollection.type = type
+    return shallowMount(TableToolbar, {
+      props: { selectedArtifacts: [], metrics: [] },
+      global: { directives: { tooltip: () => {} } },
+    })
+  }
+
+  it('has no Compare, no Deploy and no metrics select', () => {
+    const wrapper = mountIn('skill')
+    expect(wrapper.find('[aria-label="Compare"]').exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'MetricsSelect' }).exists()).toBe(false)
+    expect(wrapper.html()).not.toContain('Deploy')
+    wrapper.unmount()
+  })
+
+  it('keeps Compare and the metrics select in a model collection', () => {
+    const wrapper = mountIn('model')
+    expect(wrapper.find('[aria-label="Compare"]').exists()).toBe(true)
+    expect(wrapper.findComponent({ name: 'MetricsSelect' }).exists()).toBe(true)
+    wrapper.unmount()
+  })
+})
 
 describe('artifact comparison selection', () => {
   it.each([

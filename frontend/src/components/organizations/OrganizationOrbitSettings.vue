@@ -1,9 +1,4 @@
 <template>
-  <Button severity="secondary" @click="visible = true">
-    <template #icon>
-      <UserCog :size="14" />
-    </template>
-  </Button>
   <Dialog
     :visible="visible"
     :draggable="false"
@@ -15,32 +10,42 @@
   >
     <div class="dialog-content">
       <p class="text">
-        Click Add members to add selected users immediately. Role changes require Save changes.
+        Click Add members to add selected {{ offersPeople ? 'users and agents' : 'agents' }}
+        immediately. Role changes require Save changes.
       </p>
       <div class="form">
         <AutoComplete
           v-model="searchModel"
-          placeholder="Search users in organization"
+          :placeholder="
+            offersPeople
+              ? 'Search users and agents in organization'
+              : 'Search agents in organization'
+          "
           inputId="multiple-ac-1"
           multiple
           fluid
           :suggestions="searchedMembers"
           :disabled="loading"
           class="autocomplete"
-          optionLabel="user.email"
+          :option-label="optionLabel"
           @complete="onComplete"
-        />
+        >
+          <template #option="{ option }">
+            <AgentName v-if="!('user' in option)" :agent="option" harness />
+            <span v-else>{{ option.user.email }}</span>
+          </template>
+        </AutoComplete>
         <Button
           class="add-button"
           :disabled="loading || !searchModel.length || !!organizationsStore.readOnlyReason"
           v-tooltip.top="organizationsStore.readOnlyReason"
           :loading="loading"
-          @click="addUsers"
+          @click="addMembers"
           >Add members</Button
         >
       </div>
       <div class="body">
-        <div v-if="!orbitMembers.length" class="placeholder">
+        <div v-if="!orbitMembers.length && !orbitAgents.length" class="placeholder">
           There are currently no active members for this Orbit.
         </div>
         <div v-else class="table-wrapper">
@@ -56,13 +61,13 @@
               <div v-for="member in orbitMembers" :key="member.id" class="table-row">
                 <div class="cell cell-user">
                   <Avatar
-                    :label="member.user.photo ? undefined : member.user.full_name[0]"
+                    :label="member.user.photo ? undefined : personName(member)[0]"
                     shape="circle"
                     :image="member.user.photo"
                     class="avatar"
                   />
                   <div>
-                    <h4>{{ member.user.full_name }}</h4>
+                    <h4>{{ personName(member) }}</h4>
                   </div>
                 </div>
                 <div class="cell">
@@ -73,7 +78,7 @@
                     option-label="label"
                     option-value="value"
                     name="role"
-                    id="role"
+                    :aria-label="`Orbit role for ${personName(member)}`"
                     fluid
                   ></Select>
                 </div>
@@ -82,15 +87,47 @@
                     severity="secondary"
                     variant="outlined"
                     :disabled="loading"
+                    :aria-label="`Remove ${personName(member)} from orbit`"
                     @click="onTrashClick(member.id)"
                   >
                     <template #icon>
-                      <Trash2 :size="12" />
+                      <X :size="12" />
                     </template>
                   </Button>
                 </div>
               </div>
             </div>
+            <template v-if="orbitAgents.length">
+              <div class="table-header agent-header">Agents</div>
+              <div class="table-body">
+                <div v-for="agent in orbitAgents" :key="agent.id" class="table-row agent-row">
+                  <div class="cell cell-user">
+                    <AgentAvatar
+                      :agent="agent.character"
+                      :color="agent.color"
+                      :state="agent.status === 'online' ? 'idle' : 'offline'"
+                      :size="32"
+                    />
+                    <h4>{{ agent.name }}</h4>
+                  </div>
+                  <Button
+                    v-if="agent.level !== 'orbit'"
+                    severity="secondary"
+                    variant="outlined"
+                    :aria-label="`Remove ${agent.name} from orbit`"
+                    :disabled="
+                      loading ||
+                      agent.status === 'not_paired' ||
+                      agent.status === 'retired' ||
+                      !!organizationsStore.readOnlyReason
+                    "
+                    @click="confirmAgentRemoval(agent)"
+                  >
+                    <template #icon><X :size="12" /></template>
+                  </Button>
+                </div>
+              </div>
+            </template>
           </div>
         </div>
       </div>
@@ -111,10 +148,16 @@ import type { Member, OrbitMember } from '@/lib/api/api.interfaces'
 import { computed, ref, watch } from 'vue'
 import { useOrbitsStore } from '@/stores/orbits'
 import { useOrganizationStore } from '@/stores/organization'
-import { UserCog, Trash2 } from '@lucide/vue'
+import { X } from '@lucide/vue'
+import { api } from '@/lib/api'
+import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
+import AgentAvatar from '@/components/agents/AgentAvatar.vue'
+import AgentName from '@/components/agents/AgentName.vue'
+import { useOrbitAgentOptions } from '@/components/orbits/useOrbitAgentOptions'
 import { Dialog, AutoComplete, Button, useToast, Avatar, Select, useConfirm } from 'primevue'
 import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
 import { OrbitRoleEnum } from '../orbits/orbits.interfaces'
+import { OrganizationRoleEnum } from './organization.interfaces'
 import { deleteUserConfirmOptions } from '@/lib/primevue/data/confirm'
 import { useUserStore } from '@/stores/user'
 import { getErrorMessage } from '@/helpers/helpers'
@@ -154,12 +197,32 @@ const toast = useToast()
 const confirm = useConfirm()
 const userStore = useUserStore()
 
-const visible = ref(false)
+const visible = defineModel<boolean>('visible', { default: false })
+const agentOptions = useOrbitAgentOptions(
+  () => organizationsStore.currentOrganization?.id,
+  () => visible.value,
+  () => props.orbitId,
+)
+const orbitAgents = ref<OrganizationAgent[]>([])
+const orbitName = ref('')
 const loading = ref(false)
 const initialOrbitMembers = ref<OrbitMember[]>([])
 const orbitMembers = ref<OrbitMember[]>([])
-const searchModel = ref<Member[]>([])
-const searchedMembers = ref<Member[]>([])
+// The organization's people list is admin-only; an orbit admin who is a plain member can add agents only.
+const offersPeople = computed(
+  () => organizationsStore.currentOrganization?.role !== OrganizationRoleEnum.member,
+)
+type MemberOption = Member | OrganizationAgent
+const searchModel = ref<MemberOption[]>([])
+const searchedMembers = ref<MemberOption[]>([])
+
+function personName(member: Member | OrbitMember): string {
+  return member.user.full_name || member.user.email
+}
+
+function optionLabel(option: MemberOption): string {
+  return 'user' in option ? option.user.email : option.name
+}
 
 const changedMembers = computed(() =>
   orbitMembers.value.filter(
@@ -170,49 +233,61 @@ const changedMembers = computed(() =>
 )
 
 function onComplete(event: AutoCompleteCompleteEvent) {
-  if (!organizationsStore.organizationDetails?.members?.length) return
-  searchedMembers.value = organizationsStore.organizationDetails.members.filter((member) => {
-    if (orbitMembers.value.find((memberInOrbit) => memberInOrbit.user.id === member.user.id))
+  const query = event.query.toLowerCase()
+  const people = (organizationsStore.organizationDetails?.members ?? []).filter((member) => {
+    if (
+      member.user.id === userStore.getUserId ||
+      orbitMembers.value.some(({ user }) => user.id === member.user.id)
+    )
       return false
-    if (member.user.id === userStore.getUserId) return false
-
     return (
-      member.user.email.toLowerCase().includes(event.query.toLowerCase()) ||
-      member.user.full_name.toLowerCase().includes(event.query.toLowerCase())
+      member.user.email.toLowerCase().includes(query) ||
+      personName(member).toLowerCase().includes(query)
     )
   })
+  const agents = agentOptions.value.filter(
+    (agent) =>
+      !orbitAgents.value.some((current) => current.id === agent.id) &&
+      agent.name.toLowerCase().includes(query),
+  )
+  searchedMembers.value = [...people, ...agents]
 }
 
-async function addUsers() {
-  if (loading.value || !searchModel.value.length) return
-  const organizationId = organizationsStore.organizationDetails?.id
-  if (!organizationId) return
-
-  const payloads = searchModel.value.map((member) => {
-    return {
-      role: OrbitRoleEnum.member,
-      orbit_id: props.orbitId,
-      user_id: member.user.id,
-    }
-  })
+async function addMembers() {
+  const organizationId = organizationsStore.currentOrganization?.id
+  if (
+    !organizationId ||
+    loading.value ||
+    !searchModel.value.length ||
+    organizationsStore.readOnlyReason
+  )
+    return
 
   try {
     loading.value = true
     const results = await Promise.allSettled(
-      payloads.map((payload) => orbitsStore.addMemberToOrbit(organizationId, payload)),
+      searchModel.value.map(async (option) => {
+        if ('user' in option) {
+          const member = await orbitsStore.addMemberToOrbit(organizationId, {
+            role: OrbitRoleEnum.member,
+            orbit_id: props.orbitId,
+            user_id: option.user.id,
+          })
+          orbitMembers.value.push({ ...member })
+          initialOrbitMembers.value.push({ ...member })
+        } else {
+          await api.agents.addToOrbit(organizationId, option.id, props.orbitId)
+          orbitAgents.value.push(option)
+        }
+      }),
     )
-    for (const result of results) {
-      if (result.status === 'fulfilled') {
-        orbitMembers.value.push({ ...result.value })
-        initialOrbitMembers.value.push({ ...result.value })
-      }
-    }
     searchModel.value = searchModel.value.filter(
       (_, index) => results[index]?.status === 'rejected',
     )
     searchedMembers.value = []
     if (results.some((result) => result.status === 'fulfilled')) {
       toast.add(simpleSuccessToast('Members added to orbit'))
+      await refreshCount(organizationId)
     }
     if (searchModel.value.length) {
       toast.add(simpleErrorToast('Failed to add selected members to orbit. Please try again.'))
@@ -230,10 +305,46 @@ async function getOrbitDetails() {
     const organizationId = organizationsStore.currentOrganization?.id
     if (!organizationId) throw new Error('Current organization not found')
     const details = await orbitsStore.getOrbitDetails(organizationId, props.orbitId)
+    orbitName.value = details.name
+    orbitAgents.value = details.agents ?? []
     orbitMembers.value = details.members.map((member) => ({ ...member }))
     initialOrbitMembers.value = details.members.map((member) => ({ ...member }))
   } catch {
     toast.add(simpleErrorToast('Failed to load orbit details'))
+  } finally {
+    loading.value = false
+  }
+}
+
+async function refreshCount(organizationId: string) {
+  try {
+    await orbitsStore.refreshMemberCount(organizationId, props.orbitId)
+  } catch (error) {
+    toast.add(simpleErrorToast(getErrorMessage(error, 'Failed to refresh the orbit member count')))
+  }
+}
+
+function confirmAgentRemoval(agent: OrganizationAgent) {
+  confirm.require({
+    header: `Remove ${agent.name} from ${orbitName.value}?`,
+    message: `${agent.name} can no longer be assigned tasks in ${orbitName.value}.`,
+    rejectProps: { label: 'Cancel' },
+    acceptProps: { label: 'Remove', severity: 'warn', outlined: true },
+    accept: () => removeAgent(agent),
+  })
+}
+
+async function removeAgent(agent: OrganizationAgent) {
+  const organizationId = organizationsStore.currentOrganization?.id
+  if (!organizationId || loading.value || organizationsStore.readOnlyReason) return
+  loading.value = true
+  try {
+    await api.agents.removeFromOrbit(organizationId, agent.id, props.orbitId)
+    orbitAgents.value = orbitAgents.value.filter((member) => member.id !== agent.id)
+    toast.add(simpleSuccessToast(`${agent.name} removed from orbit`))
+    await refreshCount(organizationId)
+  } catch (error) {
+    toast.add(simpleErrorToast(getErrorMessage(error, 'Failed to remove agent from orbit')))
   } finally {
     loading.value = false
   }
@@ -257,6 +368,7 @@ async function deleteMember(memberId: string) {
     orbitMembers.value = orbitMembers.value.filter((member) => member.id !== memberId)
     initialOrbitMembers.value = initialOrbitMembers.value.filter((member) => member.id !== memberId)
     toast.add(simpleSuccessToast('The user has been successfully removed.'))
+    await refreshCount(organizationId)
   } catch (e: unknown) {
     toast.add(simpleErrorToast(getErrorMessage(e, 'Failed to delete member')))
   } finally {
@@ -282,16 +394,21 @@ async function saveChanges() {
   }
 }
 
-watch(visible, (val) => {
-  if (val) {
-    getOrbitDetails()
-  } else {
-    orbitMembers.value = []
-    initialOrbitMembers.value = []
-    searchModel.value = []
-    searchedMembers.value = []
-  }
-})
+watch(
+  visible,
+  (val) => {
+    if (val) {
+      getOrbitDetails()
+    } else {
+      orbitAgents.value = []
+      orbitMembers.value = []
+      initialOrbitMembers.value = []
+      searchModel.value = []
+      searchedMembers.value = []
+    }
+  },
+  { immediate: true },
+)
 </script>
 
 <style scoped>
@@ -351,6 +468,17 @@ watch(visible, (val) => {
   grid-template-columns: 1fr 160px 35px;
   align-items: center;
   gap: 24px;
+}
+.agent-header {
+  margin-top: 20px;
+}
+.agent-row {
+  grid-template-columns: minmax(0, 1fr) 35px;
+}
+.cell-user h4 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .cell {
   overflow: hidden;

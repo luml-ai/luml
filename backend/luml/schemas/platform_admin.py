@@ -6,7 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
 from luml.schemas.base import BaseOrmConfig
-from luml.schemas.organization import OrgRole
+from luml.schemas.organization import OrganizationLimitUsage, OrgRole
 from luml.schemas.user import AuthProvider
 
 PKCE_PATTERN = r"^[A-Za-z0-9\-._~]{43,128}$"
@@ -120,6 +120,10 @@ class OrganizationLimitsUpdate(BaseModel):
     satellites_limit: int | None = Field(default=None, ge=0)
     artifacts_limit: int | None = Field(default=None, ge=0)
 
+    registered_limits: dict[str, Annotated[int, Field(ge=0, strict=True)]] | None = (
+        Field(default=None, min_length=1)
+    )
+
     @model_validator(mode="after")
     def require_any_limit(self) -> Self:
         if not self.model_dump(exclude_none=True):
@@ -143,6 +147,7 @@ class PlatformAdminOrganizationMember(BaseModel):
 
 
 class PlatformAdminOrganizationDetails(PlatformAdminOrganization):
+    registered_limits: list[OrganizationLimitUsage] = Field(default_factory=list)
     members: list[PlatformAdminOrganizationMember]
 
 

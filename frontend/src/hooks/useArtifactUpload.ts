@@ -121,7 +121,7 @@ export const useArtifactUpload = () => {
   async function getArtifactData(file: File, type: ArtifactTypeEnum): Promise<ArtifactData> {
     if (type === ArtifactTypeEnum.model) {
       return getModelArtifactData(file)
-    } else if (type === ArtifactTypeEnum.dataset) {
+    } else if (type === ArtifactTypeEnum.dataset || type === ArtifactTypeEnum.skill) {
       return getDatasetArtifactData(file)
     } else if (type === ArtifactTypeEnum.experiment) {
       return getExperimentArtifactData(file)

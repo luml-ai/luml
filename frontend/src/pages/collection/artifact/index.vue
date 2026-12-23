@@ -44,10 +44,11 @@
       :card-disabled="!isCardAvailable"
       :experiment-snapshot-disabled="!isExperimentSnapshotCardAvailable"
       :show-data-tab="isDataTabVisible"
-      :show-card="true"
+      :show-card="!isSkill"
       :show-experiment-snapshot="isExperimentSnapshotVisible"
       :model-attachments-disabled="!isModelAttachmentsAvailable"
       :show-model-attachments="isModelAttachmentsVisible"
+      :show-files="isSkill"
     ></ArtifactTabs>
     <div class="view-wrapper">
       <RouterView></RouterView>
@@ -109,6 +110,8 @@ const modelForEdit = ref<Artifact | null>(null)
 const isDeployButtonVisible = computed(() => {
   return artifactsStore.currentArtifact?.type === ArtifactTypeEnum.model
 })
+
+const isSkill = computed(() => artifactsStore.currentArtifact?.type === ArtifactTypeEnum.skill)
 
 const isDataTabVisible = computed(() => {
   if (!artifactsStore.currentArtifact) return false

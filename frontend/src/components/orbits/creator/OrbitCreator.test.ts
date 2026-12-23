@@ -74,6 +74,7 @@ vi.mock('@/stores/orbits', () => ({
   }),
 }))
 
+vi.mock('@/lib/api', () => ({ api: { agents: { list: async () => [] } } }))
 vi.mock('@/stores/user', () => ({
   useUserStore: () => ({
     getUserId: 'cccccccc-cccc-cccc-cccc-cccccccccccc',

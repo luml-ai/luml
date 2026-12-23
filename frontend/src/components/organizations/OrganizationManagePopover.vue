@@ -107,6 +107,7 @@ const popover = ref()
 const isCreateMode = ref(false)
 const isSettingsDisabled = computed(
   () =>
+    !organizationStore.currentOrganization?.permissions?.agent?.includes(PermissionEnum.list) &&
     !organizationStore.currentOrganization?.permissions?.organization?.includes(
       PermissionEnum.read,
     ),

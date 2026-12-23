@@ -3,12 +3,15 @@ from typing import Any
 from uuid import UUID
 
 from pydantic import EmailStr
-from sqlalchemy import case, delete, func, select, update
+from sqlalchemy import case, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
+from luml.infra import agent_transports
+from luml.infra.agent_gateway import disconnect_organization
+from luml.infra.agent_transports import AgentTarget
 from luml.infra.exceptions import (
     AccountDeleteError,
     AuthError,
@@ -18,14 +21,20 @@ from luml.infra.exceptions import (
     OrganizationDeleteError,
 )
 from luml.models import (
+    AgentOrm,
+    ArtifactOrm,
+    BeltOrm,
     OrbitMembersOrm,
     OrbitOrm,
     OrganizationInviteOrm,
     OrganizationMemberOrm,
     OrganizationOrm,
     TokenBlackListOrm,
+    TrackArtifactOrm,
+    TrackOrm,
     UserOrm,
 )
+from luml.repositories.agents import gateway_unreached_agents, retire_agents
 from luml.repositories.base import (
     CrudMixin,
     RepositoryBase,
@@ -33,6 +42,8 @@ from luml.repositories.base import (
 )
 from luml.repositories.limits import (
     OrganizationResource,
+    organization_usage_query,
+    registered_limit_usage,
     reserve_organization_slot,
     reserve_user_membership_slot,
 )
@@ -41,6 +52,7 @@ from luml.schemas.organization import (
     OrganizationCreate,
     OrganizationCreateIn,
     OrganizationDetails,
+    OrganizationLimitUsage,
     OrganizationMember,
     OrganizationMemberCreate,
     OrganizationOwnerCreate,
@@ -62,6 +74,46 @@ from luml.utils.organizations import (
     generate_organization_name,
     get_members_roles_count,
 )
+
+
+async def _delete_organization_with_skills(
+    session: AsyncSession, organization: OrganizationOrm
+) -> None:
+    agents = select(AgentOrm.id).where(AgentOrm.organization_id == organization.id)
+    artifact_ids = (
+        await session.scalars(
+            select(TrackArtifactOrm.artifact_id)
+            .join(TrackOrm, TrackOrm.id == TrackArtifactOrm.track_id)
+            .where(
+                or_(
+                    TrackOrm.organization_id == organization.id,
+                    TrackOrm.agent_id.in_(agents),
+                )
+            )
+        )
+    ).all()
+    await session.delete(organization)
+    await session.flush()
+    if artifact_ids:
+        await session.execute(
+            delete(ArtifactOrm).where(
+                ArtifactOrm.id.in_(artifact_ids),
+                ArtifactOrm.collection_id.is_(None),
+                ~select(TrackArtifactOrm.id)
+                .where(TrackArtifactOrm.artifact_id == ArtifactOrm.id)
+                .exists(),
+                ~ArtifactOrm.deployments.any(),
+            )
+        )
+
+
+async def _organization_has_belts(session: AsyncSession, organization_id: UUID) -> bool:
+    belts = (
+        select(BeltOrm.id)
+        .join(OrbitOrm, OrbitOrm.id == BeltOrm.orbit_id)
+        .where(OrbitOrm.organization_id == organization_id)
+    )
+    return bool(await session.scalar(select(belts.exists())))
 
 
 class UserRepository(RepositoryBase, CrudMixin):
@@ -139,6 +191,9 @@ class UserRepository(RepositoryBase, CrudMixin):
             return db_user.to_public_user() if db_user else None
 
     async def delete_user(self, user_id: UUID) -> None:
+        deleted_organizations: list[UUID] = []
+        retired: list[AgentTarget] = []
+        released: list[AgentTarget] = []
         async with self._get_session() as session, session.begin():
             if (
                 await session.scalar(select(UserOrm.id).where(UserOrm.id == user_id))
@@ -188,10 +243,21 @@ class UserRepository(RepositoryBase, CrudMixin):
                     is_owner
                     and not any(member.role == OrgRole.OWNER for member in remaining)
                 ):
-                    await session.delete(organization)
+                    if await _organization_has_belts(session, organization.id):
+                        raise AccountDeleteError(
+                            f"Delete all belts in {organization.name} "
+                            "before deleting your account"
+                        )
+                    deleted_organizations.append(organization.id)
+                    released += await gateway_unreached_agents(session, organization.id)
+                    await _delete_organization_with_skills(session, organization)
 
-            await session.flush()
+            retired = await retire_agents(session, AgentOrm.user_id == user_id)
             await session.execute(delete(UserOrm).where(UserOrm.id == user_id))
+        for organization_id in deleted_organizations:
+            await disconnect_organization(organization_id)
+        for target in [*released, *retired]:
+            await agent_transports.release(target)
 
     async def delete_signup(self, user_id: UUID) -> None:
         async with self._get_session() as session, session.begin():
@@ -383,10 +449,18 @@ class UserRepository(RepositoryBase, CrudMixin):
                 raise OrganizationDeleteError(
                     "Organization has members and cant be deleted"
                 )
+            if await _organization_has_belts(session, organization_id):
+                raise OrganizationDeleteError(
+                    "Delete all belts before deleting the organization"
+                )
 
-            await session.delete(organization)
+            released = await gateway_unreached_agents(session, organization_id)
+            await _delete_organization_with_skills(session, organization)
             await session.commit()
-            return True
+        await disconnect_organization(organization_id)
+        for target in released:
+            await agent_transports.release(target)
+        return True
 
     async def get_organization_members_count(self, organization_id: UUID) -> int:
         async with self._get_session() as session:
@@ -489,7 +563,7 @@ class UserRepository(RepositoryBase, CrudMixin):
             ]
 
     async def get_organization_details(
-        self, organization_id: UUID
+        self, organization_id: UUID, *, include_usage_limits: bool = False
     ) -> OrganizationDetails | None:
         async with self._get_session() as session:
             result = await session.execute(
@@ -519,11 +593,51 @@ class UserRepository(RepositoryBase, CrudMixin):
             details.total_satellites = sum(
                 orbit.total_satellites for orbit in db_organization.orbits
             )
-            details.total_artifacts = sum(
-                orbit.total_artifacts for orbit in db_organization.orbits
+            details.total_artifacts = (
+                await session.scalar(
+                    organization_usage_query(
+                        OrganizationResource.ARTIFACTS, organization_id
+                    )
+                )
+                or 0
             )
             details.members_by_role = get_members_roles_count(db_organization.members)
 
+            if not include_usage_limits:
+                return details
+
+            details.usage_limits = [
+                OrganizationLimitUsage(
+                    name=name,
+                    label=f"{label} limit per organization",
+                    used=used,
+                    limit=limit,
+                )
+                for name, label, used, limit in (
+                    (
+                        "members",
+                        "users",
+                        details.total_members + len(details.invites),
+                        details.members_limit,
+                    ),
+                    ("orbits", "orbits", details.total_orbits, details.orbits_limit),
+                    (
+                        "satellites",
+                        "satellites",
+                        details.total_satellites,
+                        details.satellites_limit,
+                    ),
+                    (
+                        "artifacts",
+                        "artifacts",
+                        details.total_artifacts,
+                        details.artifacts_limit,
+                    ),
+                )
+            ]
+            details.usage_limits.extend(
+                await registered_limit_usage(session, db_organization)
+            )
             return details
 
     async def get_organization_users(
@@ -574,6 +688,7 @@ class UserRepository(RepositoryBase, CrudMixin):
         )
 
     async def delete_organization_member_where(self, *where_conditions: Any) -> None:  # noqa: ANN401
+        retired: list[AgentTarget] = []
         async with self._get_session() as session:
             result = await session.execute(
                 select(OrganizationMemberOrm).where(*where_conditions)
@@ -601,8 +716,18 @@ class UserRepository(RepositoryBase, CrudMixin):
                         ),
                     )
                 )
+                personal_agents = (
+                    AgentOrm.organization_id == member.organization_id,
+                    AgentOrm.user_id == member.user_id,
+                )
+                retired = await retire_agents(session, *personal_agents)
+                await session.execute(
+                    update(AgentOrm).where(*personal_agents).values(user_id=None)
+                )
                 await session.delete(member)
                 await session.commit()
+        for target in retired:
+            await agent_transports.release(target)
 
     async def delete_organization_member_by_user_id(
         self, user_id: UUID, organization_id: UUID

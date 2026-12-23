@@ -5,7 +5,7 @@ import posixpath
 import socket
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from urllib.parse import parse_qs, urlsplit
@@ -198,6 +198,7 @@ class Relay:
         try:
             await websocket.accept(SUBPROTOCOL)
             connection = RelayConnection(_AsgiWebSocketTransport(websocket), self.settings.limits)
+            connection.work_token = token if claims.work_scoped else None
             previous = self.agents.get(claims.session)
             self.agents.register(claims.session, connection)
         finally:
@@ -246,7 +247,9 @@ class Relay:
             except (TokenRejectedError, TokenCheckUnavailableError) as error:
                 logger.info("Ignored a renewed token for session %s: %s", claims.session, error)
                 continue
-            expires_at = max(expires_at, renewed.expires_at)
+            if renewed.expires_at >= expires_at:
+                connection.work_token = token if renewed.work_scoped else None
+                expires_at = renewed.expires_at
 
     async def _run_lifespan(self, receive: Receive, send: Send) -> None:
         reporting: asyncio.Task[None] | None = None
@@ -305,8 +308,10 @@ class Relay:
         response.headers["referrer-policy"] = "no-referrer"
         await response(scope, receive, send)
 
-    async def _authorize(self, scope: Scope, session: str) -> tuple[str, ViewerCookie | None]:
-        """Return the viewer's user and, when access is by cookie, the renewed cookie.
+    async def _authorize(
+        self, scope: Scope, session: str
+    ) -> tuple[SessionClaims, ViewerCookie | None]:
+        """Return the viewer's claims and, when access is by cookie, the renewed cookie.
 
         The header carries only `view` tokens and the cookie only grants. Raises
         TokenRejectedError without valid access and _CrossSiteError for a request with a
@@ -315,7 +320,7 @@ class Relay:
         token = _header(scope, TOKEN_HEADER)
         if token is not None:
             claims = await self._verifier.verify(token, TokenKind.VIEW, session)
-            return claims.user, None
+            return claims, None
         value = cookie_value(decode_raw_headers(scope["headers"]), COOKIE_NAME)
         cookie = self._cookies.renew(value, session) if value is not None else None
         if cookie is None:
@@ -325,7 +330,7 @@ class Relay:
         grant = await self._verifier.check_grant(cookie.grant, session)
         if grant.user != cookie.user:
             raise TokenRejectedError("the grant is another user's")
-        return cookie.user, cookie
+        return grant, cookie
 
     async def _access_needed(
         self, scope: Scope, receive: Receive, send: Send, session: str
@@ -340,7 +345,7 @@ class Relay:
 
     async def _serve_viewer(self, scope: Scope, receive: Receive, send: Send, session: str) -> None:
         try:
-            user, cookie = await self._authorize(scope, session)
+            claims, cookie = await self._authorize(scope, session)
         except TokenRejectedError:
             await self._access_needed(scope, receive, send, session)
             return
@@ -357,11 +362,21 @@ class Relay:
         if _declared_length(scope) > limits.max_request_body_bytes:
             await PlainTextResponse(*_REFUSALS[_BODY_TOO_LARGE])(scope, receive, send)
             return
-        stream = await self._open_stream(scope, receive, send, session, user)
+        connection = self.agents.get(session)
+        stream = await self._open_stream(scope, receive, send, session, claims.user, connection)
         if stream is None:
             return
         if scope["type"] == "websocket":
-            await _pass_websocket(stream, scope, receive, send, limits.idle_timeout_seconds)
+
+            async def check_work() -> None:
+                if claims.work_scoped:
+                    await self._authorize(scope, session)
+                if connection is not None and connection.work_token is not None:
+                    await self._verifier.verify(connection.work_token, TokenKind.EXPOSE, session)
+
+            await _pass_websocket(
+                stream, scope, receive, send, limits.idle_timeout_seconds, check_work
+            )
             return
         watching_idle = asyncio.create_task(_reset_when_idle(stream, limits.idle_timeout_seconds))
         try:
@@ -370,17 +385,28 @@ class Relay:
             watching_idle.cancel()
 
     async def _open_stream(
-        self, scope: Scope, receive: Receive, send: Send, session: str, user: str
+        self,
+        scope: Scope,
+        receive: Receive,
+        send: Send,
+        session: str,
+        user: str,
+        connection: RelayConnection | None,
     ) -> Stream | None:
         """Open a stream for the viewer's request, or answer it when that is not possible."""
-        connection = self.agents.get(session)
         target, headers = _request_target(scope), _forwarded_headers(scope, user)
         try:
             if connection is None:
                 raise StreamResetError("no agent")
+            if connection.work_token is not None:
+                await self._verifier.verify(connection.work_token, TokenKind.EXPOSE, session)
             if scope["type"] == "websocket":
                 return await connection.open_websocket(target, headers)
             return await connection.open_http(scope["method"], target, headers)
+        except TokenRejectedError:
+            await _not_connected(scope, receive, send)
+        except TokenCheckUnavailableError:
+            await _respond_text(scope, receive, send, TRY_AGAIN, 503)
         except TooManyStreamsError:
             await _respond_text(scope, receive, send, "The session has too many open requests", 503)
         except StreamResetError:
@@ -389,7 +415,12 @@ class Relay:
 
 
 async def _pass_websocket(
-    stream: Stream, scope: Scope, receive: Receive, send: Send, handshake_timeout: float
+    stream: Stream,
+    scope: Scope,
+    receive: Receive,
+    send: Send,
+    handshake_timeout: float,
+    check_work: Callable[[], Awaitable[None]],
 ) -> None:
     """Answer the viewer's handshake as the service answered the agent's, then pass messages."""
     try:
@@ -408,7 +439,13 @@ async def _pass_websocket(
     if head.status == 101:
         websocket = WebSocket(scope, receive, send)
         await websocket.accept(header_value(head.headers, "sec-websocket-protocol"))
-        await pass_messages(stream, _ViewerWebSocket(websocket))
+        peer = _ViewerWebSocket(websocket)
+        try:
+            await pass_messages(stream, peer, check_work)
+        except (TokenRejectedError, TokenCheckUnavailableError):
+            await peer.close(1008, "access ended")
+            with contextlib.suppress(StreamResetError):
+                await stream.reset("access ended")
         return
     try:
         if _supports_denial_response(scope):

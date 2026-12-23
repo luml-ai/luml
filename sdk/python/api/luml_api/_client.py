@@ -3,7 +3,7 @@ from abc import ABC, abstractmethod
 from functools import cached_property
 from typing import TYPE_CHECKING
 
-from httpx2 import URL
+from httpx2 import URL, Request
 
 from luml_api._base_client import AsyncBaseClient, SyncBaseClient
 from luml_api._exceptions import (
@@ -16,6 +16,10 @@ from luml_api._exceptions import (
 from luml_api._types import is_uuid
 
 if TYPE_CHECKING:
+    from luml_api.resources.agent_secrets import (
+        AgentSecretResource,
+        AsyncAgentSecretResource,
+    )
     from luml_api.resources.artifacts import (
         ArtifactResource,
         AsyncArtifactResource,
@@ -47,6 +51,7 @@ if TYPE_CHECKING:
         AsyncSatelliteResource,
         SatelliteResource,
     )
+    from luml_api.resources.skills import AsyncSkillResource, SkillResource
     from luml_api.resources.tracks import AsyncTrackResource, TrackResource
 
 
@@ -177,6 +182,16 @@ class LumlClientBase(ABC):
 
     @cached_property
     @abstractmethod
+    def skills(self) -> "SkillResource | AsyncSkillResource":
+        raise NotImplementedError()
+
+    @cached_property
+    @abstractmethod
+    def agent_secrets(self) -> "AgentSecretResource | AsyncAgentSecretResource":
+        raise NotImplementedError()
+
+    @cached_property
+    @abstractmethod
     def deployments(self) -> "DeploymentResource | AsyncDeploymentResource":
         raise NotImplementedError()
 
@@ -224,6 +239,9 @@ class AsyncLumlClient(LumlClientBase, AsyncBaseClient):
             bucket_secrets: Interface for managing bucket secrets.
             artifacts: Interface for managing Artifacts.
             tracks: Interface for managing Tracks.
+            skills: Interface for managing skills of the organization and agents.
+            agent_secrets: Interface for managing secrets of the organization's
+                agents.
 
         Raises:
             AuthenticationError: If API key is invalid or missing.
@@ -445,6 +463,24 @@ class AsyncLumlClient(LumlClientBase, AsyncBaseClient):
         return AsyncTrackResource(self)
 
     @cached_property
+    def skills(  # ty: ignore[incompatible-mutable-override]
+        self,
+    ) -> "AsyncSkillResource":
+        """Skills of the organization and of its agents."""
+        from luml_api.resources.skills import AsyncSkillResource
+
+        return AsyncSkillResource(self)
+
+    @cached_property
+    def agent_secrets(  # ty: ignore[incompatible-mutable-override]
+        self,
+    ) -> "AsyncAgentSecretResource":
+        """Secrets of the organization for agents, and agents' own secrets."""
+        from luml_api.resources.agent_secrets import AsyncAgentSecretResource
+
+        return AsyncAgentSecretResource(self)
+
+    @cached_property
     def deployments(  # ty: ignore[incompatible-mutable-override]
         self,
     ) -> "AsyncDeploymentResource":
@@ -496,6 +532,8 @@ class LumlClient(LumlClientBase, SyncBaseClient):
         organization: str | None = None,
         orbit: str | None = None,
         collection: str | None = None,
+        *,
+        scope_to_orbit: bool = False,
     ) -> None:
         """
         Client for interacting with the Luml platform API.
@@ -512,6 +550,8 @@ class LumlClient(LumlClientBase, SyncBaseClient):
                 Can be set by organization ID or name.
             collection: Default collection to use for operations.
                 Can be set by organization ID or name.
+            scope_to_orbit: Use explicit IDs without account discovery and
+                restrict requests to this orbit. Always on for Prisma work tokens.
 
         Attributes:
             organizations: Interface for managing experiments.
@@ -520,6 +560,9 @@ class LumlClient(LumlClientBase, SyncBaseClient):
             bucket_secrets: Interface for managing bucket secrets.
             artifacts: Interface for managing Artifacts.
             tracks: Interface for managing Tracks.
+            skills: Interface for managing skills of the organization and agents.
+            agent_secrets: Interface for managing secrets of the organization's
+                agents.
 
         Raises:
             AuthenticationError: If API key is invalid or missing.
@@ -569,6 +612,31 @@ class LumlClient(LumlClientBase, SyncBaseClient):
         SyncBaseClient.__init__(self, base_url=self._base_url)
 
         try:
+            if scope_to_orbit or self._api_key.startswith("work_"):
+                if not is_uuid(organization) or not is_uuid(orbit):
+                    raise LumlAPIError("Organization and orbit IDs are required")
+                if collection is not None and not is_uuid(collection):
+                    raise LumlAPIError("Expected a collection ID")
+                self._organization = organization
+                self._orbit = orbit
+                self._collection = collection
+                base = self._client.build_request(
+                    "GET", f"/v1/organizations/{organization}/orbits/{orbit}"
+                ).url
+
+                def check_orbit(request: Request) -> None:
+                    path = request.url.path
+                    if (
+                        request.url.origin != base.origin
+                        or not (path == base.path or path.startswith(base.path + "/"))
+                        or ".." in path.split("/")
+                        or "\\" in path
+                    ):
+                        raise LumlAPIError("Request outside the assigned orbit")
+
+                self._client.event_hooks["request"].append(check_orbit)
+                return
+
             validated_org = self._validate_organization(organization)
             self._organization = validated_org
 
@@ -710,6 +778,22 @@ class LumlClient(LumlClientBase, SyncBaseClient):
         from luml_api.resources.tracks import TrackResource
 
         return TrackResource(self)
+
+    @cached_property
+    def skills(self) -> "SkillResource":  # ty: ignore[incompatible-mutable-override]
+        """Skills of the organization and of its agents."""
+        from luml_api.resources.skills import SkillResource
+
+        return SkillResource(self)
+
+    @cached_property
+    def agent_secrets(  # ty: ignore[incompatible-mutable-override]
+        self,
+    ) -> "AgentSecretResource":
+        """Secrets of the organization for agents, and agents' own secrets."""
+        from luml_api.resources.agent_secrets import AgentSecretResource
+
+        return AgentSecretResource(self)
 
     @cached_property
     def deployments(  # ty: ignore[incompatible-mutable-override]

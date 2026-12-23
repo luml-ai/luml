@@ -4,7 +4,7 @@ import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { installExtensions, type AppExtension } from '@/extensions'
-import type { OrganizationDetails } from '@/lib/api/api.interfaces'
+import type { OrganizationDetails, OrganizationLimitUsage } from '@/lib/api/api.interfaces'
 import { useOrganizationStore } from '@/stores/organization'
 import OrganizationLimits from './OrganizationLimits.vue'
 
@@ -13,25 +13,22 @@ const Action = defineComponent({
   setup: (props) => () => h('button', { class: 'action' }, `Action for ${props.organizationId}`),
 })
 
-const details = {
-  id: 'org-1',
-  members: [{ id: 'owner' }],
-  invites: [],
-  members_limit: 3,
-  orbits_limit: 1,
-  total_orbits: 0,
-  satellites_limit: 2,
-  total_satellites: 0,
-  artifacts_limit: 50,
-  total_artifacts: 0,
-} as unknown as OrganizationDetails
+const details = { id: 'org-1' } as OrganizationDetails
 
-function mountLimits(extensions: AppExtension[], organization = details) {
+const [members, orbits, satellites, artifacts] = [
+  { name: 'members', label: 'users limit per organization', used: 1, limit: 3 },
+  { name: 'orbits', label: 'orbits limit per organization', used: 0, limit: 1 },
+  { name: 'satellites', label: 'satellites limit per organization', used: 0, limit: 2 },
+  { name: 'artifacts', label: 'artifacts limit per organization', used: 0, limit: 50 },
+] satisfies OrganizationLimitUsage[]
+
+function mountLimits(extensions: AppExtension[], rows = [members, orbits, satellites, artifacts]) {
   const router = createRouter({ history: createMemoryHistory(), routes: [] })
   const pinia = createPinia()
   setActivePinia(pinia)
-  useOrganizationStore().organizationDetails = organization
+  useOrganizationStore().organizationDetails = details
   return mount(OrganizationLimits, {
+    props: { rows },
     global: {
       plugins: [pinia, { install: (app) => installExtensions(app, router, pinia, extensions) }],
       stubs: { UiCircleProgress: true },
@@ -47,12 +44,15 @@ describe('OrganizationLimits', () => {
   })
 
   it('shows a limit of 9,999,999 or more as unlimited', () => {
-    const wrapper = mountLimits([], {
-      ...details,
-      members_limit: 9_999_999,
-      orbits_limit: 9_999_999,
-      total_orbits: 4,
-    } as OrganizationDetails)
+    const wrapper = mountLimits(
+      [],
+      [
+        { ...members, limit: 9_999_999 },
+        { ...orbits, used: 4, limit: 9_999_999 },
+        satellites,
+        artifacts,
+      ],
+    )
     expect(wrapper.findAll('.item-values').map((item) => item.text())).toEqual([
       '1/Unlimited',
       '4/Unlimited',

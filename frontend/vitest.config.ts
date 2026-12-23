@@ -18,7 +18,7 @@ test: {
   globals: true,
   environment: 'jsdom',
   setupFiles: './tests/setup.ts',
-  include: ['src/**/*.{test,spec}.{ts,tsx}'],
+  include: ['src/**/*.{test,spec}.{ts,tsx}', 'tests/unit/**/*.test.ts'],
   exclude: ['**/node_modules/**', 'tests/integration/**'],
     server: {
       deps: {

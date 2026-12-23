@@ -80,7 +80,9 @@ export const useOrbitsStore = defineStore('orbit', () => {
   }
 
   async function createOrbit(organizationId: string, payload: CreateOrbitPayload) {
+    const activeOrganizationId = organizationStore.currentOrganization?.id
     const orbit = await api.createOrbit(organizationId, payload)
+    if (organizationStore.currentOrganization?.id !== activeOrganizationId) return orbit
     orbitsList.value.push(orbit)
     const details = organizationStore.organizationDetails
     if (!details) return orbit
@@ -140,6 +142,20 @@ export const useOrbitsStore = defineStore('orbit', () => {
     return api.getOrbitDetails(organizationId, orbitId)
   }
 
+  async function refreshMemberCount(organizationId: string, orbitId: string) {
+    const details = await getOrbitDetails(organizationId, orbitId)
+    if (organizationStore.currentOrganization?.id !== organizationId) return
+    for (const list of [orbitsList.value, organizationStore.organizationDetails?.orbits]) {
+      const orbit = list?.find((item) => item.id === orbitId)
+      if (orbit) orbit.total_members = details.total_members
+    }
+    if (currentOrbitDetails.value?.id === orbitId) {
+      currentOrbitDetails.value.total_members = details.total_members
+      currentOrbitDetails.value.agents = details.agents
+      currentOrbitDetails.value.members = details.members
+    }
+  }
+
   async function deleteMember(organizationId: string, orbitId: string, memberId: string) {
     return api.deleteOrbitMember(organizationId, orbitId, memberId)
   }
@@ -178,6 +194,7 @@ export const useOrbitsStore = defineStore('orbit', () => {
     createOrbit,
     addMemberToOrbit,
     getOrbitDetails,
+    refreshMemberCount,
     deleteMember,
     updateMember,
     loadOrbitsList,

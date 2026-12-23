@@ -1,0 +1,186 @@
+# Apply into a dedicated namespace, after creating the Secret luml-prisma with the
+# agent's pairing key under the key pairing-key and the harness login under the
+# key harness-login (here for claude, an Anthropic API key):
+#   kubectl create namespace luml-prisma
+#   kubectl -n luml-prisma create secret generic luml-prisma \
+#     --from-file=pairing-key=./pairing-key \
+#     --from-file=harness-login=./anthropic-api-key
+#   kubectl -n luml-prisma apply -f start-kubernetes.yaml
+# Point both images at the registry holding the two Dockerfile targets.
+# The client args name the harness it starts with. The harness can later be changed
+# from the agent's profile; a start with another --harness-name replaces that choice.
+# A client can hold logins for several harnesses: add an env entry for each.
+# The client image can be changed from the agent's profile: the client checks the
+# image in a probe pod, then switches the image of its own Deployment (named in
+# LUML_RUNNER_DEPLOYMENT). The Recreate strategy keeps two clients from running
+# together; the client refuses the change without it. A new client that does not
+# confirm within LUML_RUNNER_CLIENT_UPDATE_SECONDS (default 300), or at its third
+# start, switches the Deployment back to the previous image. The new client
+# confirms only after it has run and polled the platform for
+# LUML_RUNNER_CLIENT_PROVING_SECONDS (default 30, less than the update limit).
+# Before the switch the client starts a guard Job (luml-guard-..., previous image,
+# this service account): it switches back a new client that never confirms, also
+# one that never starts; the Job replaces its pod if the pod is lost. The update and
+# its outcome are kept in the annotation ai.luml.prisma/client-update on the
+# Deployment, written with the image.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: luml-prisma
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: luml-prisma
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["create", "get", "list", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/exec", "pods/attach"]
+    verbs: ["get", "create"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  # For client image changes from the agent's profile: the client reads its own
+  # Deployment and switches its image. Without this rule, the profile offers none.
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["luml-prisma"]
+    verbs: ["get", "patch"]
+  # For the guard of a client image change: a Job that switches the Deployment back
+  # if the new client does not confirm, and is replaced if its pod is lost.
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: luml-prisma
+subjects:
+  - kind: ServiceAccount
+    name: luml-prisma
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: luml-prisma
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: luml-prisma
+spec:
+  # Session pods mount this claim next to the client, on any node: it needs a
+  # ReadWriteMany storage class (NFS, CephFS, EFS, Azure Files, ...). Name it here
+  # unless it is the cluster's default class.
+  # storageClassName: shared-files
+  accessModes: [ReadWriteMany]
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: luml-prisma
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: luml-prisma
+  template:
+    metadata:
+      labels:
+        app: luml-prisma
+    spec:
+      serviceAccountName: luml-prisma
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+        # The images run as uid 10001 with gid 0, and OpenShift runs any user with
+        # gid 0, so a volume writable for group 0 serves both. On OpenShift delete
+        # fsGroup: its restricted SCC sets the namespace's group and rejects 0.
+        # If the storage driver ignores fsGroup, make the volume root writable for
+        # group 0 on the storage side.
+        fsGroup: 0
+        fsGroupChangePolicy: OnRootMismatch
+      containers:
+        - name: client
+          image: registry.example.com/prisma/luml-client:0.1.0
+          # Harness logins are set here, on the client, and never stored on the
+          # platform; see the env entry ANTHROPIC_API_KEY below.
+          args:
+            - --harness-name
+            - claude
+            # Only for a platform other than https://api.luml.ai:
+            # - --platform-url
+            # - https://luml.example.com
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: LUML_RUNNER_RUNTIME
+              value: kubernetes
+            - name: LUML_RUNNER_VOLUME
+              value: luml-prisma
+            - name: LUML_RUNNER_SERVICE_ACCOUNT
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.serviceAccountName
+            # The client's own Deployment and pod, for client image changes.
+            - name: LUML_RUNNER_DEPLOYMENT
+              value: luml-prisma
+            - name: LUML_RUNNER_POD
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: LUML_RUNNER_SESSION_IMAGE
+              value: registry.example.com/prisma/luml-session:0.1.0
+            - name: LUML_PRISMA_PAIRING_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: luml-prisma
+                  key: pairing-key
+            # Harness logins, passed on to each session pod. Add one entry for
+            # each harness the client may run, under a name that harness accepts:
+            #   claude:   ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN or
+            #             CLAUDE_CODE_OAUTH_TOKEN
+            #   codex:    CODEX_AUTH_JSON (the content of ~/.codex/auth.json) or
+            #             OPENAI_API_KEY
+            #   opencode: OPENCODE_API_KEY, OPENCODE_GO_API_KEY, ANTHROPIC_API_KEY,
+            #             OPENAI_API_KEY, GOOGLE_GENERATIVE_AI_API_KEY or
+            #             OPENROUTER_API_KEY
+            - name: ANTHROPIC_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: luml-prisma
+                  key: harness-login
+            # A second login, here for codex from the Secret's key codex-login:
+            # - name: OPENAI_API_KEY
+            #   valueFrom:
+            #     secretKeyRef:
+            #       name: luml-prisma
+            #       key: codex-login
+            # A platform with a certificate from a private CA: mount a CA bundle
+            # (here the ConfigMap platform-ca, key ca.crt). It replaces the default
+            # trust store, so it must also hold the public CAs the client needs.
+            # - name: SSL_CERT_FILE
+            #   value: /platform-ca/ca.crt
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            # - name: platform-ca
+            #   mountPath: /platform-ca
+            #   readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: luml-prisma
+        # - name: platform-ca
+        #   configMap:
+        #     name: platform-ca
