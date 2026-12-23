@@ -75,7 +75,7 @@ class DataProcessingWorkerClass {
         }
         const timeout = setTimeout(() => {
           this.resetWorker(new Error('Pyodide initialization timed out. Please try again.'), worker)
-        }, 120_000)
+        }, 300_000)
         try {
           const ready = await this.postMessage<boolean>(WebworkerMessage.LOAD_PYODIDE)
           if (!ready) throw new Error('Webworker is not ready')

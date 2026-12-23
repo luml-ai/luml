@@ -169,7 +169,7 @@ describe('lazy Pyodide initialization', () => {
   it('times out a stalled initialization, rejects all callers, and allows retry', async () => {
     vi.useFakeTimers()
     const pending = Promise.allSettled([service.checkPyodideReady(), entries[0][1]()])
-    await vi.advanceTimersByTimeAsync(120_000)
+    await vi.advanceTimersByTimeAsync(300_000)
     const results = await pending
     for (const result of results) {
       expect(result.status).toBe('rejected')
