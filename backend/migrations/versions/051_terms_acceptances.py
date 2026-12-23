@@ -1,7 +1,7 @@
 """terms acceptances
 
-Revision ID: 050
-Revises: 049
+Revision ID: 051
+Revises: 050
 Create Date: 2026-12-11 20:25:15.442685
 
 """
@@ -11,8 +11,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "050"
-down_revision: str | None = "049"
+revision: str = "051"
+down_revision: str | None = "050"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
