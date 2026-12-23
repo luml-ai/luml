@@ -520,15 +520,18 @@ dependencies = [
     { name = "fnnx" },
     { name = "numpy" },
     { name = "pydantic" },
+    { name = "pyyaml" },
     { name = "sqlparse" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "apsw", marker = "extra == 'inspect'", specifier = ">=3.46,<4" },
     { name = "cloudpickle", specifier = ">=3.1.2,<4.0.0" },
     { name = "datasets", marker = "extra == 'datasets-hf'", specifier = ">=2.14.0,<6.0.0" },
     { name = "fnnx", specifier = ">=0.2.0,<0.3.0" },
     { name = "luml-api", marker = "extra == 'flow'", editable = "../sdk/python/api" },
+    { name = "luml-api", marker = "extra == 'inspect'", editable = "../sdk/python/api" },
     { name = "luml-relay", extras = ["luml"], marker = "extra == 'flow'", editable = "../relay" },
     { name = "numpy", specifier = ">=2.0.0,<3.0.0" },
     { name = "openai", marker = "extra == 'llm'", specifier = ">=1.0.0,<3.0.0" },
@@ -539,12 +542,14 @@ requires-dist = [
     { name = "polars", marker = "extra == 'datasets-polars'", specifier = ">=1.0.0,<2.0.0" },
     { name = "pyarrow", marker = "extra == 'datasets'", specifier = ">=17.0.0,<27.0.0" },
     { name = "pydantic", specifier = ">=2.11.7,<3.0.0" },
+    { name = "pyyaml", specifier = ">=6.0.3,<7.0.0" },
     { name = "sqlparse", specifier = ">=0.4.4,<1.0.0" },
 ]
-provides-extras = ["tracing", "datasets", "datasets-hf", "datasets-polars", "llm", "flow"]
+provides-extras = ["tracing", "datasets", "datasets-hf", "datasets-polars", "llm", "flow", "inspect"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "apsw", specifier = ">=3.46,<4" },
     { name = "catboost", specifier = ">=1.2.10" },
     { name = "cloudpickle", specifier = ">=3.1.2" },
     { name = "datasets", specifier = ">=2.14.0,<6.0.0" },
@@ -581,8 +586,19 @@ function = [
     { name = "pandas", specifier = ">=2.0.0,<3.0.0" },
     { name = "scikit-learn", specifier = ">=1.8.0" },
 ]
+onnx = [
+    { name = "onnx", specifier = ">=1.18.0,<2.0.0" },
+    { name = "onnxruntime", specifier = ">=1.30.0,<1.31.0" },
+]
 pydantic-ai = [{ name = "pydantic-ai-slim", extras = ["openai"], specifier = ">=1.107.12,<2.0.0" }]
 torch = [{ name = "torch", specifier = ">=2.5.1" }]
+transformers = [
+    { name = "sacremoses", specifier = ">=0.1.1" },
+    { name = "safetensors", specifier = ">=0.4.3" },
+    { name = "sentencepiece", specifier = ">=0.2.0" },
+    { name = "torch", specifier = ">=2.5.1" },
+    { name = "transformers", specifier = "==4.57.6" },
+]
 
 [[package]]
 name = "lumlflow"
