@@ -26,9 +26,13 @@ jobs:
       actions: write
       contents: write
       pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPOSITORY: ${{ github.repository }}
+      PULL_REQUEST: ${{ github.event.pull_request.number || github.event.issue.number }}
     steps:
       # The action is archived, so the pin is final. It records the signatures and
-      # posts the instructions; the step after it decides the result, so a failure
+      # posts the instructions; the steps after it decide the result, so a failure
       # of the action alone does not fail the job. On a closed pull request the
       # action only locks the conversation, which keeps the signature comment as
       # signed. Pull requests from the internal team and from bots hold no signature.
@@ -57,20 +61,21 @@ jobs:
       # at who opened the pull request. The author of a commit is unverified text,
       # so the account that opened the pull request must be covered as well.
       # A team member vouches for a commit by committing it, and for a commit
-      # without any GitHub account by opening the pull request.
+      # without any GitHub account by opening the pull request. An app opens a
+      # pull request from a branch of this repository, where only the app and the
+      # team can push. The step also runs on a closed pull request: a job that
+      # skips it passes, and that result would show on every pull request with
+      # the same head commit.
       - name: Verify the author and every commit
-        if: ${{ !cancelled() && github.event.action != 'closed' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          PULL_REQUEST: ${{ github.event.pull_request.number || github.event.issue.number }}
         run: |
           query='
             query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
               repository(owner: $owner, name: $name) {
                 pullRequest(number: $number) {
+                  isCrossRepository
                   author { __typename login ... on User { databaseId } }
                   commits(first: 100, after: $endCursor) {
+                    totalCount
                     pageInfo { hasNextPage endCursor }
                     nodes {
                       commit {
@@ -83,44 +88,75 @@ jobs:
                 }
               }
             }'
-          pages=$(gh api graphql --paginate -f query="$query" \
-            -f owner="${REPOSITORY%/*}" -f name="${REPOSITORY#*/}" -F number="$PULL_REQUEST")
-          signatures=$(gh api -H "Accept: application/vnd.github.raw+json" \
-            "repos/$REPOSITORY/contents/$SIGNATURES_PATH?ref=$SIGNATURES_BRANCH")
-          problems=$(jq -rs --arg internal "$INTERNAL_CONTRIBUTORS" --argjson signatures "$signatures" '
+          pages=$(mktemp)
+          signatures=$(mktemp)
+          gh api graphql --paginate -f query="$query" -f owner="${REPOSITORY%/*}" \
+            -f name="${REPOSITORY#*/}" -F number="$PULL_REQUEST" > "$pages"
+          gh api -H "Accept: application/vnd.github.raw+json" \
+            "repos/$REPOSITORY/contents/$SIGNATURES_PATH?ref=$SIGNATURES_BRANCH" > "$signatures"
+          problems=$(jq -rs --arg internal "$INTERNAL_CONTRIBUTORS" --slurpfile signatures "$signatures" '
             ($internal | split(",")) as $team
-            | [$signatures.signedContributors[].id] as $signed
+            | [$signatures[0].signedContributors[].id] as $signed
             | def internal: .login | IN($team[]);
               def covered: internal or (.login | endswith("[bot]")) or (.databaseId | IN($signed[]));
-            .[0].data.repository.pullRequest.author as $opener
+            .[0].data.repository.pullRequest as $pull
+            | $pull.author as $opener
             | [.[].data.repository.pullRequest.commits.nodes[].commit] as $commits
             | [
-                (if $opener == null then
-                  "The account that opened this pull request no longer exists."
-                elif $opener.__typename == "Bot" or ($opener | covered) then
+                if $opener.__typename == "Bot" and ($pull.isCrossRepository | not) then
                   empty
-                elif any($commits[]; .author.user.login == $opener.login) then
-                  "\($opener.login) has not signed the CLA."
                 else
-                  "\($opener.login) opened this pull request and has not signed the CLA. To sign, \($opener.login) must be the author of a commit in it."
-                end),
-                ($commits[]
-                  | if .committer.user | internal then
-                      empty
-                    elif .author.user == null then
-                      if $opener | internal then empty
-                      else "Commit \(.oid[0:7]) is not linked to a GitHub account."
-                      end
-                    elif .author.user | covered then
-                      empty
-                    else
-                      "\(.author.user.login) has not signed the CLA."
-                    end)
+                  (if $opener == null then
+                    "The account that opened this pull request no longer exists."
+                  elif $opener.__typename == "Bot" or ($opener | covered) then
+                    empty
+                  elif any($commits[]; .author.user.login == $opener.login) then
+                    "\($opener.login) has not signed the CLA."
+                  else
+                    "\($opener.login) opened this pull request and has not signed the CLA. To sign, \($opener.login) must be the author of a commit in it."
+                  end),
+                  # GitHub returns at most 250 commits of a pull request.
+                  (if ($commits | length) == $pull.commits.totalCount or ($opener | internal) then
+                    empty
+                  else
+                    "This pull request has \($pull.commits.totalCount) commits and the check can read only \($commits | length) of them."
+                  end),
+                  ($commits[]
+                    | if .committer.user | internal then
+                        empty
+                      elif .author.user == null then
+                        if $opener | internal then empty
+                        else "Commit \(.oid[0:7]) is not linked to a GitHub account."
+                        end
+                      elif .author.user | covered then
+                        empty
+                      else
+                        "\(.author.user.login) has not signed the CLA."
+                      end)
+                end
               ]
             | unique[]
             | "::error::\(.)"
-          ' <<< "$pages")
+          ' "$pages")
           if [ -n "$problems" ]; then
             echo "$problems"
             exit 1
+          fi
+
+      # Only a pull_request_target run shows on the pull request. The action
+      # reruns it by its own rules and finds it by branch name, which forks share.
+      - name: Rerun the check on the pull request
+        if: github.event_name == 'issue_comment'
+        run: |
+          pull=$(gh api "repos/$REPOSITORY/pulls/$PULL_REQUEST")
+          head=$(jq -r .head.sha <<< "$pull")
+          runs=$(gh api -X GET "repos/$REPOSITORY/actions/runs" \
+            -f event=pull_request_target -f head_sha="$head")
+          run=$(jq -r --arg workflow "$GITHUB_WORKFLOW" '
+            first(.workflow_runs[] | select(.name == $workflow))
+            | select(.conclusion == "failure")
+            | .id
+          ' <<< "$runs")
+          if [ -n "$run" ]; then
+            gh api -X POST "repos/$REPOSITORY/actions/runs/$run/rerun"
           fi

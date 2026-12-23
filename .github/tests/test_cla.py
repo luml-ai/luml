@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,28 +14,34 @@ WORKFLOW = "[repo] cla.yml"
 DOCUMENT_URL_PREFIX = "https://github.com/luml-ai/luml/blob/main/"
 SIGN_PHRASE = "I have read the CLA Document and I hereby sign the CLA"
 REPOSITORY = "luml-ai/luml"
+HEAD = "c" * 40
 
 Account = dict[str, Any]
+Commit = dict[str, Any]
 
 OUTSIDER: Account = {"login": "outsider", "databaseId": 501}
 SIGNER: Account = {"login": "signer", "databaseId": 502}
 DEPENDABOT: Account = {"login": "dependabot[bot]", "databaseId": 49699333}
-FAKE_GH = """#!/bin/bash
+COPILOT: Account = {"login": "Copilot", "databaseId": 198982749}
+APP: Account = {"__typename": "Bot", "login": "copilot-swe-agent"}
+FAKE_GH = r"""#!/bin/bash
 echo "${*//$'\n'/ }" >> "$GH_CALLS"
 case "$*" in
   *graphql*) cat "$GH_PAGES" ;;
-  *) cat "$GH_SIGNATURES" ;;
+  */contents/*) cat "$GH_SIGNATURES" ;;
+  */pulls/*) cat "$GH_PULL" ;;
+  *"/actions/runs "*) cat "$GH_RUNS" ;;
 esac
 """
 
 
-def opener(account: Account, kind: str = "User") -> Account:
-    return {"__typename": kind, **account}
+def opener(account: Account) -> Account:
+    return {"__typename": "User", **account}
 
 
 def commit(
     author: Account | None, committer: Account | None = None, oid: str = "a" * 40
-) -> dict[str, Any]:
+) -> Commit:
     return {
         "oid": oid,
         "author": {"user": author},
@@ -54,11 +61,40 @@ def must_author_a_commit(account: Account) -> str:
     )
 
 
+def run_with_fake_gh(
+    script: str, env: dict[str, str], responses: dict[str, str]
+) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        gh = root / "gh"
+        gh.write_text(FAKE_GH)
+        gh.chmod(0o755)
+        calls = root / "calls"
+        calls.touch()
+        for name, body in responses.items():
+            (root / name).write_text(body)
+        result, _ = run_step(
+            script,
+            {
+                **env,
+                "PATH": f"{root}:{os.environ['PATH']}",
+                "GH_CALLS": str(calls),
+                "GH_PAGES": str(root / "pages"),
+                "GH_SIGNATURES": str(root / "signatures"),
+                "GH_PULL": str(root / "pull"),
+                "GH_RUNS": str(root / "runs"),
+                "REPOSITORY": REPOSITORY,
+                "PULL_REQUEST": "7",
+            },
+        )
+        return result, calls.read_text().splitlines()
+
+
 class ClaWorkflowTests(unittest.TestCase):
     def setUp(self) -> None:
         self.workflow = load(WORKFLOW)
         self.job = self.workflow["jobs"]["cla"]
-        self.action, self.verify = self.job["steps"]
+        self.action, self.verify, self.rerun = self.job["steps"]
         self.inputs = self.action["with"]
 
     def test_job_never_runs_code_or_text_from_the_pull_request(self) -> None:
@@ -70,10 +106,13 @@ class ClaWorkflowTests(unittest.TestCase):
         self.assertTrue(
             self.action["uses"].startswith("contributor-assistant/github-action@")
         )
-        self.assertNotIn("uses", self.verify)
-        self.assertNotIn("${{", self.verify["run"])
+        for step in (self.verify, self.rerun):
+            with self.subTest(step=step["name"]):
+                self.assertNotIn("uses", step)
+                self.assertNotIn("env", step)
+                self.assertNotIn("${{", step["run"])
         self.assertEqual(
-            self.verify["env"],
+            self.job["env"],
             {
                 "GH_TOKEN": "${{ github.token }}",
                 "REPOSITORY": "${{ github.repository }}",
@@ -89,19 +128,22 @@ class ClaWorkflowTests(unittest.TestCase):
         )
 
     def test_reopened_pull_requests_are_checked_again(self) -> None:
-        # A closed pull request skips both steps, which leaves a passed job behind.
         self.assertEqual(
             set(self.workflow["on"]["pull_request_target"]["types"]),
             {"opened", "synchronize", "reopened", "closed"},
         )
 
-    def test_verification_decides_the_result(self) -> None:
+    def test_verification_decides_the_result_of_every_run(self) -> None:
+        # A run that skips the verification passes, and its result shows on
+        # every pull request with the same head commit, closed or not.
         self.assertEqual(self.action["continue-on-error"], "true")
-        self.assertNotIn("continue-on-error", self.verify)
-        self.assertEqual(
-            self.verify["if"],
-            "${{ !cancelled() && github.event.action != 'closed' }}",
-        )
+        for key in ("if", "continue-on-error"):
+            with self.subTest(key=key):
+                self.assertNotIn(key, self.verify)
+
+    def test_only_a_comment_reruns_the_check(self) -> None:
+        self.assertEqual(self.rerun["if"], "github.event_name == 'issue_comment'")
+        self.assertNotIn("continue-on-error", self.rerun)
 
     def test_internal_contributors_are_exact_logins(self) -> None:
         logins = self.workflow["env"]["INTERNAL_CONTRIBUTORS"].split(",")
@@ -161,70 +203,59 @@ class ClaVerificationTests(unittest.TestCase):
         login = self.env["INTERNAL_CONTRIBUTORS"].split(",")[0]
         self.team: Account = {"login": login, "databaseId": 1}
 
-    def problems(
+    def verify(
         self,
         author: Account | None,
-        *pages: list[dict[str, Any]],
+        *pages: list[Commit],
         signed: tuple[Account, ...] = (SIGNER,),
-    ) -> list[str]:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            gh = root / "gh"
-            gh.write_text(FAKE_GH)
-            gh.chmod(0o755)
-            (root / "pages").write_text(
-                "".join(
-                    json.dumps(
-                        {
-                            "data": {
-                                "repository": {
-                                    "pullRequest": {
-                                        "author": author,
-                                        "commits": {
-                                            "nodes": [
-                                                {"commit": entry} for entry in page
-                                            ]
-                                        },
-                                    }
+        from_fork: bool = True,
+        total: int | None = None,
+    ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+        count = sum(len(page) for page in pages) if total is None else total
+        responses = {
+            "pages": "".join(
+                json.dumps(
+                    {
+                        "data": {
+                            "repository": {
+                                "pullRequest": {
+                                    "isCrossRepository": from_fork,
+                                    "author": author,
+                                    "commits": {
+                                        "totalCount": count,
+                                        "nodes": [{"commit": entry} for entry in page],
+                                    },
                                 }
                             }
                         }
-                    )
-                    for page in pages
-                )
-            )
-            (root / "signatures").write_text(
-                json.dumps(
-                    {
-                        "signedContributors": [
-                            {"name": account["login"], "id": account["databaseId"]}
-                            for account in signed
-                        ]
                     }
                 )
-            )
-            result, _ = run_step(
-                self.script,
+                for page in pages
+            ),
+            "signatures": json.dumps(
                 {
-                    **self.env,
-                    "PATH": f"{root}:{os.environ['PATH']}",
-                    "GH_CALLS": str(root / "calls"),
-                    "GH_PAGES": str(root / "pages"),
-                    "GH_SIGNATURES": str(root / "signatures"),
-                    "REPOSITORY": REPOSITORY,
-                    "PULL_REQUEST": "7",
+                    "signedContributors": [
+                        {"name": account["login"], "id": account["databaseId"]}
+                        for account in signed
+                    ]
                 },
-            )
-            self.calls = (root / "calls").read_text().splitlines()
+                indent=3,
+            ),
+        }
+        return run_with_fake_gh(self.script, self.env, responses)
+
+    def problems(
+        self, author: Account | None, *pages: list[Commit], **pull: Any
+    ) -> list[str]:
+        result, _ = self.verify(author, *pages, **pull)
         lines = result.stdout.splitlines()
         self.assertEqual(result.returncode, 1 if lines else 0, result.stderr)
         return lines
 
     def test_covered_pull_requests_pass(self) -> None:
-        team, bot = self.team, opener({"login": "dependabot"}, "Bot")
-        cases: dict[str, tuple[Account, list[dict[str, Any]]]] = {
+        team = self.team
+        cases: dict[str, tuple[Account, list[Commit]]] = {
             "team": (opener(team), [commit(team, team)]),
-            "bot": (bot, [commit(DEPENDABOT)]),
             "signed contributor": (opener(SIGNER), [commit(SIGNER, SIGNER)]),
             "bot commit of a signed contributor": (
                 opener(SIGNER),
@@ -236,6 +267,18 @@ class ClaVerificationTests(unittest.TestCase):
         for name, (author, commits) in cases.items():
             with self.subTest(case=name):
                 self.assertEqual(self.problems(author, commits), [])
+
+    def test_app_vouches_for_its_branch_in_the_repository(self) -> None:
+        # The coding agent of Copilot commits as an account without "[bot]".
+        commits = [commit(COPILOT), commit(None)]
+        self.assertEqual(self.problems(APP, commits, from_fork=False), [])
+        self.assertEqual(
+            self.problems(APP, commits),
+            [
+                "::error::Commit aaaaaaa is not linked to a GitHub account.",
+                not_signed(COPILOT),
+            ],
+        )
 
     def test_contributor_must_sign(self) -> None:
         self.assertEqual(
@@ -283,6 +326,15 @@ class ClaVerificationTests(unittest.TestCase):
             [not_signed(OUTSIDER)],
         )
 
+    def test_unread_commits_need_a_team_member(self) -> None:
+        commits = [commit(SIGNER, SIGNER)] * 2
+        unread = (
+            "::error::This pull request has 3 commits and the check can read"
+            " only 2 of them."
+        )
+        self.assertEqual(self.problems(opener(SIGNER), commits, total=3), [unread])
+        self.assertEqual(self.problems(opener(self.team), commits, total=3), [])
+
     def test_contributor_commits_need_a_github_account(self) -> None:
         # The action would match its allowlist against the Git author name here.
         self.assertEqual(
@@ -299,9 +351,24 @@ class ClaVerificationTests(unittest.TestCase):
             ["::error::The account that opened this pull request no longer exists."],
         )
 
+    def test_signature_file_larger_than_one_argument(self) -> None:
+        # Linux limits one command line argument to 128 KiB.
+        signed = tuple(
+            {"login": f"contributor-{number}", "databaseId": 1000 + number}
+            for number in range(2000)
+        )
+        last = signed[-1]
+        self.assertEqual(
+            self.problems(opener(last), [commit(last, last)], signed=signed), []
+        )
+
+    def test_failed_api_call_fails_the_job(self) -> None:
+        result, _ = run_with_fake_gh(self.script, self.env, {})
+        self.assertNotEqual(result.returncode, 0)
+
     def test_reads_the_signatures_the_action_writes(self) -> None:
-        self.problems(opener(self.team), [commit(self.team, self.team)])
-        graphql, signatures = self.calls
+        _, calls = self.verify(opener(self.team), [commit(self.team, self.team)])
+        graphql, signatures = calls
         self.assertIn("--paginate", graphql)
         self.assertIn("number=7", graphql)
         self.assertTrue(
@@ -310,6 +377,53 @@ class ClaVerificationTests(unittest.TestCase):
                 f"?ref={self.env['SIGNATURES_BRANCH']}"
             )
         )
+
+
+class ClaRerunTests(unittest.TestCase):
+    def setUp(self) -> None:
+        workflow = load(WORKFLOW)
+        self.name: str = workflow["name"]
+        self.script: str = named_step(
+            workflow["jobs"]["cla"], "Rerun the check on the pull request"
+        )["run"]
+
+    def rerun_calls(self, *runs: dict[str, Any]) -> list[str]:
+        result, calls = run_with_fake_gh(
+            self.script,
+            {"GITHUB_WORKFLOW": self.name},
+            {
+                "pull": json.dumps({"head": {"sha": HEAD}, "body": "'$(exit 1)'"}),
+                "runs": json.dumps({"workflow_runs": list(runs)}),
+            },
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        pull, listing, *rest = calls
+        self.assertTrue(pull.endswith(f"repos/{REPOSITORY}/pulls/7"))
+        self.assertIn("event=pull_request_target", listing)
+        self.assertIn(f"head_sha={HEAD}", listing)
+        return rest
+
+    def test_reruns_the_latest_failed_run_of_this_workflow(self) -> None:
+        calls = self.rerun_calls(
+            {"id": 9, "name": "PR Labeler", "conclusion": "failure"},
+            {"id": 8, "name": self.name, "conclusion": "failure"},
+            {"id": 7, "name": self.name, "conclusion": "failure"},
+        )
+        self.assertEqual(
+            calls, [f"api -X POST repos/{REPOSITORY}/actions/runs/8/rerun"]
+        )
+
+    def test_leaves_a_run_that_did_not_fail(self) -> None:
+        for conclusion in ("success", None):
+            with self.subTest(conclusion=conclusion):
+                calls = self.rerun_calls(
+                    {"id": 8, "name": self.name, "conclusion": conclusion},
+                    {"id": 7, "name": self.name, "conclusion": "failure"},
+                )
+                self.assertEqual(calls, [])
+
+    def test_pull_request_without_a_run(self) -> None:
+        self.assertEqual(self.rerun_calls(), [])
 
 
 if __name__ == "__main__":
