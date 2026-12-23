@@ -3938,6 +3938,7 @@ async def test_ingress_failure_retries_the_same_report(
         if kind == "heartbeat":
             await agent.next("started")
             await agent.next("heartbeat")
+            monkeypatch.setattr(runner, "HEARTBEAT_SECONDS", 30)
             assert runner.LocalRuntime(
                 agent.registry.root / "sessions" / run.hex
             ).running()
