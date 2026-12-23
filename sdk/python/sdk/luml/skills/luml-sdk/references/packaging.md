@@ -14,6 +14,7 @@ Either way, check the result in a fresh environment
 | XGBoost | `luml.integrations.xgboost.save_xgboost(estimator, inputs, ...)` | sklearn-API estimators go through `save_sklearn`. |
 | LightGBM | `luml.integrations.lightgbm.save_lightgbm(estimator, inputs, ...)` | Same. |
 | CatBoost | `luml.integrations.catboost.save_catboost(estimator, inputs, ...)` | |
+| Keras 3 | `luml.integrations.keras.save_keras(model, inputs, custom_objects=None, ...)` | Takes a batched sample and keeps the active TensorFlow, PyTorch or JAX backend. Supply any unresolved layers or functions in `custom_objects`. Only load trusted artifacts because custom objects and Lambda layers can execute Python code. |
 | PyTorch | `luml.integrations.torch.save_torch(model, inputs, ...)` | Module by default; `format="exported"` requires eval mode and a dynamic batch. CPU and CUDA inference. |
 | Transformers | `luml.integrations.transformers.save_transformers(pipeline, inputs=..., ...)` | Offline safetensors, task-derived human data signatures and request-scoped inference overrides. Also accepts a model with `tokenizer` and `task`. CPU and CUDA retain saved precision. |
 | ONNX | `luml.integrations.onnx.save_onnx(model, ...)` | An `.onnx` path or `onnx.ModelProto`; tensor names, types and dynamic dimensions come from the graph. Portable pipeline, with external weights bundled. Always declares conditional CPU and CUDA dependencies, including CUDA/cuDNN runtime libraries. `cuda_runtime="13.0"` adds CUDA tags for ONNX Runtime 1.27–1.32 (`"12.8"` for 1.21–1.26), and a later version is declared unchecked with a warning; omitting it leaves only the CPU accelerator tag. Runtime versions follow the default PyPI GPU builds in the [ONNX Runtime CUDA documentation](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html#requirements). The artifact pins the installed ONNX Runtime, so saving fails if that version cannot load the model, for example when `onnx` writes a newer IR version or opset: set `ir_version` and the opset to ones the runtime reads. Tensors of float32, float64, int32, int64, bool and string only. An output that has the name of an input is declared as `<name>_output`. No Python modules or custom operators. Use `flavor="onnx"` for file paths with the tracker. |
@@ -54,7 +55,7 @@ and passes the arguments below through.
   name that in a list.
 - `extra_code_modules=None` or `[]`: bundle nothing. A local class that is not
   bundled is the most common reason an artifact fails elsewhere.
-- The default is `"auto"` for `save_function`, `save_torch`, `save_langgraph`, `save_pydantic_ai` and `save_dspy`,
+- The default is `"auto"` for `save_function`, `save_torch`, `save_keras`, `save_langgraph`, `save_pydantic_ai` and `save_dspy`,
   and `None` for the other functions. Through `tracker.log_model`, `None` keeps the
   function's default; pass `[]` to bundle nothing.
 

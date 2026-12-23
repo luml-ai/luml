@@ -107,6 +107,37 @@ jobs:
       - name: Run torch integration tests
         run: uv run --no-sync pytest tests/integrations/test_torch_packaging.py
 
+  keras:
+    strategy:
+      matrix:
+        backend: [tensorflow, torch, jax]
+    runs-on: ubuntu-latest
+    env:
+      KERAS_BACKEND: ${{ matrix.backend }}
+      UV_DEFAULT_INDEX: https://download.pytorch.org/whl/cpu
+      UV_INDEX: https://pypi.org/simple
+      UV_INDEX_STRATEGY: unsafe-best-match
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          python-version: '3.12'
+          enable-cache: true
+          cache-dependency-glob: sdk/python/sdk/uv.lock
+
+      - name: Install dependencies with uv
+        run: |
+          uv sync --frozen --group dev
+          uv pip install --group keras --default-index "$UV_DEFAULT_INDEX"
+
+      - name: Type check with Keras installed
+        run: uv run --no-sync ty check
+
+      - name: Run Keras integration tests
+        run: uv run --no-sync pytest tests/integrations/test_keras_packaging.py
+
   transformers:
     runs-on: ubuntu-latest
     env:
