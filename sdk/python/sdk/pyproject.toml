@@ -57,6 +57,13 @@ packages = ["luml"]
 
 
 [dependency-groups]
+transformers = [
+    "transformers==4.57.6",
+    "torch>=2.5.1",
+    "safetensors>=0.4.3",
+    "sentencepiece>=0.2.0",
+    "sacremoses>=0.1.1",
+]
 onnx = [
     "onnx>=1.18.0,<2.0.0",
     "onnxruntime>=1.30.0,<1.31.0",
@@ -173,6 +180,7 @@ error-on-warning = true
 [[tool.ty.overrides]]
 include = [
     "luml/integrations/torch/**",
+    "luml/integrations/transformers/**",
     "luml/integrations/onnx/**",
     "luml/integrations/pydantic_ai/**",
     "luml/integrations/dspy/**",

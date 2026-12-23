@@ -6,6 +6,7 @@ import sys
 import sysconfig
 from importlib.metadata import version
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -326,6 +327,25 @@ class TestLocalityGuards:
         local_project.write({"mypkg/__init__.py": "", "mypkg/m.py": ""})
         local_project.load("mypkg.m")
         monkeypatch.chdir(local_project.root / "mypkg")
+
+        assert find_local_modules() == []
+
+    @pytest.mark.parametrize("stray_file", [False, True])
+    def test_installed_package_with_a_relative_module_file(
+        self,
+        local_project: LocalProject,
+        monkeypatch: pytest.MonkeyPatch,
+        stray_file: bool,
+    ) -> None:
+        # torch registers torch.ops with the file "_ops.py", which does not exist
+        site_packages = ".venv/lib/python3.12/site-packages"
+        local_project.write({f"{site_packages}/fakepkg/__init__.py": ""})
+        if stray_file:
+            local_project.write({"_ops.py": ""})
+        local_project.load("fakepkg", path_entry=site_packages)
+        module = ModuleType("fakepkg.ops")
+        module.__file__ = "_ops.py"
+        monkeypatch.setitem(sys.modules, "fakepkg.ops", module)
 
         assert find_local_modules() == []
 
