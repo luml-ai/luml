@@ -35,6 +35,8 @@ PUBLISHERS = {
     "[model-server] publish-image.yml": {
         "tests": "[model-server] tests-and-linters.yml"
     },
+    "[runner] publish-images.yml": {"tests": "[runner] tests-and-linters.yml"},
+    "[gateway] publish-image.yml": {"tests": "[prisma] tests-and-linters.yml"},
 }
 RELEASES = {**DEPLOYS, **PUBLISHERS}
 IMAGE_TAGS = {
@@ -48,6 +50,11 @@ IMAGE_TAGS = {
     "[model-server] publish-image.yml": {
         "satellite/model-server/v*": "luml-model-server"
     },
+    "[runner] publish-images.yml": {
+        "runner/session/v*": "luml-session",
+        "runner/client/v*": "luml-client",
+    },
+    "[gateway] publish-image.yml": {"gateway/v*": "luml-agent-gateway"},
 }
 PROMOTION = "[images] promote.yml"
 PACKAGE_GATES = {
@@ -75,6 +82,7 @@ RELEASE_COVERED_SUITES = {
     "[satellite-monitoring-ui] tests-and-linters.yml",
     "[model-server] tests-and-linters.yml",
     "[relay] tests-and-linters.yml",
+    "[runner] tests-and-linters.yml",
 }
 SUITE_TESTS = {
     "[backend] tests-and-linters.yml": (
@@ -89,6 +97,7 @@ SUITE_TESTS = {
     "[lumlflow-frontend] tests-and-linters.yml": ("npm run test:ci", "vite build"),
     "[extras-js] tests-and-linters.yml": ("npm run test:ci", "npm run build-only"),
     "[satellite-monitoring-ui] tests-and-linters.yml": ("npm test", "npm run build"),
+    "[prisma] tests-and-linters.yml": ("uv run --frozen pytest",),
 }
 
 
@@ -386,6 +395,45 @@ class ReleaseGateTests(unittest.TestCase):
         self.assertEqual(build["with"]["context"], "${{ matrix.context }}")
         self.assertEqual(build["with"]["file"], "${{ matrix.file }}")
         self.assertIn("${{ matrix.name }}:${{ github.sha }}", build["with"]["tags"])
+
+    def test_runner_images_build_both_targets_for_both_architectures(self):
+        name = "[runner] publish-images.yml"
+        publish = load(name)["jobs"]["push-image"]
+        self.assertEqual(
+            publish["strategy"]["matrix"],
+            "${{ fromJSON(needs.resolve-image-tag.outputs.images) }}",
+        )
+        build = next(
+            step
+            for step in publish["steps"]
+            if step.get("uses", "").startswith("docker/build-push-action@")
+        )
+        self.assertEqual(build["with"]["context"], "${{ matrix.context }}")
+        self.assertEqual(build["with"]["file"], "${{ matrix.file }}")
+        self.assertEqual(build["with"]["target"], "${{ matrix.target }}")
+        self.assertEqual(build["with"]["platforms"], "linux/amd64,linux/arm64")
+        self.assertIn("${{ matrix.name }}:${{ github.sha }}", build["with"]["tags"])
+        actions = [step.get("uses", "").split("@")[0] for step in publish["steps"]]
+        for action in ("docker/setup-qemu-action", "docker/setup-buildx-action"):
+            self.assertLess(
+                actions.index(action), actions.index("docker/build-push-action")
+            )
+
+        result, values = run_step(render(resolve_script(name), "branch", "main"), {})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        targets = {
+            entry["name"]: entry["target"]
+            for entry in json.loads(values["images"])["include"]
+        }
+        self.assertEqual(targets, {"luml-session": "session", "luml-client": "client"})
+        dockerfile = (ROOT / "runner/Dockerfile").read_text()
+        protocol = (
+            ROOT / "runner/protocol/luml_runner_protocol/__init__.py"
+        ).read_text()
+        for image, target in targets.items():
+            with self.subTest(image=image):
+                self.assertRegex(dockerfile, rf"(?m)^FROM \S+ AS {target}$")
+                self.assertRegex(protocol, rf'(?m)^{target.upper()}_IMAGE = "{image}:')
 
     def test_promotion_retags_the_main_build_instead_of_rebuilding(self):
         workflow = load(PROMOTION)
