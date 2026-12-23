@@ -23,15 +23,19 @@ gives does not resolve, pass that path to `context` instead.
   `dataset`, `experiment` and `asset`. They classify the output; lumlflow infers
   the rendered kind from the value itself.
 - A `model` output is what "Upload to LUML" packages. Return the fitted model
-  object as is, from sklearn, xgboost, lightgbm, catboost or langgraph. The
-  `ModelReference` that `ctx.tracker.log_model` returns works too. Packaging
-  uses a sample of the model's inputs: sklearn needs one, xgboost and
-  lightgbm use one when there is one, catboost and langgraph take none. It is
+  object as is, from sklearn, xgboost, lightgbm, catboost or langgraph, or
+  an `onnx.ModelProto`. The `ModelReference` that `ctx.tracker.log_model`
+  returns works too. Packaging uses a sample of the model's inputs: sklearn
+  needs one, xgboost and lightgbm use one when there is one, catboost,
+  langgraph and onnx take none. It is
   taken from the first rows of a dataframe the cell consumes, so consume the
   training frame as an input instead of loading it inside the cell. A torch
   model takes tensors or arrays, not a dataframe, and only a module built
   from `torch.nn` classes alone is recognised as is: package it in the cell
   with `ctx.tracker.log_model(model, inputs=sample, flavor="torch")` and
+  return that `ModelReference`. A transformers pipeline takes texts, not a
+  dataframe: package it in the cell with
+  `ctx.tracker.log_model(pipeline, inputs=texts, flavor="transformers")` and
   return that `ModelReference`. Anything
   else, such as a dict of weights, numpy arrays, a custom class or metrics, is
   an `asset`. A cell that declares `model` and returns something else fails.
