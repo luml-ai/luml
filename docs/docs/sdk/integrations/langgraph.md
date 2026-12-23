@@ -31,12 +31,15 @@ and metadata for production deployment or model registry.
 - `graph` - LangGraph Pregel instance, callable returning Pregel, or import path string.
 - `path` - Output file path. Auto-generated if not provided.
 - `dependencies` - Dependency management strategy:
-  - "default": Auto-detect dependencies
-  - "all": Include all detected dependencies
+  - "default" or "all": Include dependencies of loaded packages
   - list: Custom dependency list
 - `extra_dependencies` - Additional pip packages to include.
 - `extra_code_modules` - Local code modules to bundle.
-  - "auto": Auto-detect local dependencies (default)
+  - "auto": Auto-detect loaded local modules (default). The calling
+  script is included only when a graph instance is restored from it.
+  In that case, protect packaging code with an
+  ``if __name__ == "__main__":`` guard, because the script is imported
+  at runtime. Factories defined in the script are serialized by value.
   - list: Specific modules to include
   - None: Don't include local modules
 - `env_vars` - List of environment variable names to mark as runtime secrets.
