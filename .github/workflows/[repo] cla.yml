@@ -4,13 +4,15 @@ on:
   issue_comment:
     types: [created]
   pull_request_target:
-    types: [opened, synchronize, closed]
+    types: [opened, synchronize, reopened, closed]
 
 permissions: {}
 
 env:
   # Exact GitHub logins, case-sensitive, separated by commas without spaces.
   INTERNAL_CONTRIBUTORS: codie-dfs,iryna-kondr,K-Krut,limanski-valera,NehelDesign,Niek23,OKUA1,olha-poliuliakkh,orbie-dfs
+  SIGNATURES_BRANCH: cla-signatures
+  SIGNATURES_PATH: signatures/v1/cla.json
 
 jobs:
   cla:
@@ -25,10 +27,13 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      # The action is archived, so the pin is final. On a closed pull request it
-      # only locks the conversation, which keeps the signature comment as signed.
-      # Pull requests from the internal team and from bots hold no signature.
+      # The action is archived, so the pin is final. It records the signatures and
+      # posts the instructions; the step after it decides the result, so a failure
+      # of the action alone does not fail the job. On a closed pull request the
+      # action only locks the conversation, which keeps the signature comment as
+      # signed. Pull requests from the internal team and from bots hold no signature.
       - uses: contributor-assistant/github-action@ca4a40a7d1004f18d9960b404b97e5f30a505a08 # v2.6.1
+        continue-on-error: true
         if: >-
           github.event.action != 'closed'
           || (github.event.pull_request.merged
@@ -38,8 +43,84 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           path-to-document: https://github.com/luml-ai/luml/blob/main/CLA.md
-          path-to-signatures: signatures/v1/cla.json
-          branch: cla-signatures
+          path-to-signatures: ${{ env.SIGNATURES_PATH }}
+          branch: ${{ env.SIGNATURES_BRANCH }}
+          # Without this input the action accepts any one-line comment that
+          # contains the phrase; with it the whole comment must be the phrase.
+          custom-pr-sign-comment: I have read the CLA Document and I hereby sign the CLA
           # A wildcard is an unanchored regex in the action: "bot*" would also
           # exempt any login that contains "bot". Brackets occur only in bot logins.
           allowlist: "${{ env.INTERNAL_CONTRIBUTORS }},*[bot]"
+
+      # The action reads only the first 100 commits, matches its allowlist against
+      # the Git author name of a commit without a GitHub account, and never looks
+      # at who opened the pull request. The author of a commit is unverified text,
+      # so the account that opened the pull request must be covered as well.
+      # A team member vouches for a commit by committing it, and for a commit
+      # without any GitHub account by opening the pull request.
+      - name: Verify the author and every commit
+        if: ${{ !cancelled() && github.event.action != 'closed' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PULL_REQUEST: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: |
+          query='
+            query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
+              repository(owner: $owner, name: $name) {
+                pullRequest(number: $number) {
+                  author { __typename login ... on User { databaseId } }
+                  commits(first: 100, after: $endCursor) {
+                    pageInfo { hasNextPage endCursor }
+                    nodes {
+                      commit {
+                        oid
+                        author { user { login databaseId } }
+                        committer { user { login databaseId } }
+                      }
+                    }
+                  }
+                }
+              }
+            }'
+          pages=$(gh api graphql --paginate -f query="$query" \
+            -f owner="${REPOSITORY%/*}" -f name="${REPOSITORY#*/}" -F number="$PULL_REQUEST")
+          signatures=$(gh api -H "Accept: application/vnd.github.raw+json" \
+            "repos/$REPOSITORY/contents/$SIGNATURES_PATH?ref=$SIGNATURES_BRANCH")
+          problems=$(jq -rs --arg internal "$INTERNAL_CONTRIBUTORS" --argjson signatures "$signatures" '
+            ($internal | split(",")) as $team
+            | [$signatures.signedContributors[].id] as $signed
+            | def internal: .login | IN($team[]);
+              def covered: internal or (.login | endswith("[bot]")) or (.databaseId | IN($signed[]));
+            .[0].data.repository.pullRequest.author as $opener
+            | [.[].data.repository.pullRequest.commits.nodes[].commit] as $commits
+            | [
+                (if $opener == null then
+                  "The account that opened this pull request no longer exists."
+                elif $opener.__typename == "Bot" or ($opener | covered) then
+                  empty
+                elif any($commits[]; .author.user.login == $opener.login) then
+                  "\($opener.login) has not signed the CLA."
+                else
+                  "\($opener.login) opened this pull request and has not signed the CLA. To sign, \($opener.login) must be the author of a commit in it."
+                end),
+                ($commits[]
+                  | if .committer.user | internal then
+                      empty
+                    elif .author.user == null then
+                      if $opener | internal then empty
+                      else "Commit \(.oid[0:7]) is not linked to a GitHub account."
+                      end
+                    elif .author.user | covered then
+                      empty
+                    else
+                      "\(.author.user.login) has not signed the CLA."
+                    end)
+              ]
+            | unique[]
+            | "::error::\(.)"
+          ' <<< "$pages")
+          if [ -n "$problems" ]; then
+            echo "$problems"
+            exit 1
+          fi

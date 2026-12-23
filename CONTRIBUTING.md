@@ -14,4 +14,4 @@ Before we can merge your pull request, you must sign the [Contributor License Ag
 
 The check then passes. If it does not, post the comment `recheck`.
 
-The check identifies you by the author of each commit. Make sure the email address of your commits is linked to your GitHub account.
+The check covers the account that opens the pull request and the author of each commit. Make sure the email address of your commits is linked to your GitHub account.
