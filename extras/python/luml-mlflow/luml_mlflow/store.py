@@ -192,8 +192,8 @@ class LumlTrackingStore(AbstractStore):
     ) -> PagedList[Experiment]:
         if view_type == ViewType.DELETED_ONLY:
             logger.warning(
-                "The LUML tracking store does not retain deleted experiments. "
-                "DELETED_ONLY always returns an empty result."
+                "The LUML tracking store does not support soft-deleting experiments. "
+                "DELETED_ONLY returns an empty result."
             )
             groups = []
         else:

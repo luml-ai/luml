@@ -123,7 +123,10 @@ def test_search_experiments_deleted_only_excludes_active_groups(
 
     assert page == []
     assert page.token is None
-    assert "does not retain deleted experiments" in caplog.text
+    assert (
+        "The LUML tracking store does not support soft-deleting experiments. "
+        "DELETED_ONLY returns an empty result."
+    ) in caplog.messages
 
 
 def test_search_experiments_applies_filter_string(store: LumlTrackingStore) -> None:
