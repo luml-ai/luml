@@ -79,7 +79,7 @@ def store(tmp_path: Path) -> Path:
 
 @pytest.fixture()
 def tracker(store: Path) -> Iterator[ExperimentTracker]:
-    tracker = ExperimentTracker(f"sqlite://{store}")
+    tracker = ExperimentTracker(f"sqlite://{store}", system_metrics=False)
     yield tracker
     tracker.backend.close()
 
@@ -167,6 +167,24 @@ def test_buckets_have_the_contract_shape(
             }
         ],
     }
+
+
+def test_system_metrics_are_available_as_timed_panels(store: Path) -> None:
+    with ExperimentTracker(f"sqlite://{store}") as tracker:
+        experiment_id = tracker.start_experiment()
+    client = serve(tracker)
+    base = f"/api/experiments/{experiment_id}"
+    catalog = client.get(base + "/metric-catalog", params={"order": "logged"}).json()
+    keys = ["system/cpu_utilization", "system/memory_gb"]
+    assert [metric["key"] for metric in catalog["metrics"]][:2] == keys
+    timed = client.post(
+        base + "/metric-buckets", json={"keys": keys, "level": 0, "include_time": True}
+    ).json()
+    assert [series["key"] for series in timed["series"]] == keys
+    for series in timed["series"]:
+        first, last = series["logged_ms"][0]
+        assert first == last >= timed["start_ms"]
+        assert series["buckets"][0][-1] >= 0
 
 
 def test_time_is_opt_in_and_aligned_with_whole_buckets(
@@ -568,7 +586,7 @@ def test_a_revision_2_experiment_is_served_unmigrated_with_the_same_buckets(
     old_id, old_db = revision2_experiment(store, "m", sample_points())
     before = schema_snapshot(old_db)
     assert before[1] == 2
-    tracker = ExperimentTracker(f"sqlite://{store}")
+    tracker = ExperimentTracker(f"sqlite://{store}", system_metrics=False)
     new_id = tracker.start_experiment(name="current")
     log_points(tracker, new_id, "m", sample_points())
     client = serve(tracker)

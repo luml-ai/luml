@@ -107,9 +107,10 @@ def _rows_of(path: Path) -> dict[str, list[tuple[Any, ...]]]:
         rows = table_rows(conn)
     finally:
         conn.close()
-    # The live rows are unchanged. Snapshot-only layout values are checked separately.
+    # Snapshot-only layout values and the time origin are checked separately.
     if "experiment_info" in rows:
         exported = {
+            "start_ms",
             "layout",
             "group_id",
             "group_name",

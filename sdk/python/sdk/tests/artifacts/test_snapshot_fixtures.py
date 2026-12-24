@@ -264,7 +264,7 @@ def _extracted(name: str, dest: Path) -> Path:
 def test_a_fresh_export_has_the_frozen_format(tmp_path: Path) -> None:
     """Changing what an export writes must come with new fixtures."""
     transport = _expected("p_gen2_rev4_sdk_0_6_0")
-    tracker = ExperimentTracker(f"sqlite://{tmp_path / 'store'}")
+    tracker = ExperimentTracker(f"sqlite://{tmp_path / 'store'}", system_metrics=False)
     exp_id = tracker.start_experiment(name="fresh", tags=["fixture"])
     tracker.log_dynamic("loss", 0.5, step=0)
     tracker.log_attachment("notes.txt", "hello")

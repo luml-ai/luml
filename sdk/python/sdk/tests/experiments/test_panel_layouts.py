@@ -15,7 +15,9 @@ EXP_ID = "exp"
 
 
 def test_metric_panel_order_survives_buffered_writes(tmp_path: Path) -> None:
-    tracker = ExperimentTracker(f"sqlite://{tmp_path}", flush_interval=3600)
+    tracker = ExperimentTracker(
+        f"sqlite://{tmp_path}", flush_interval=3600, system_metrics=False
+    )
     tracker.start_experiment(experiment_id=EXP_ID)
     keys = ["train/loss", "acc", "eval/loss", "train/acc"]
     for key in [*keys, keys[1]]:

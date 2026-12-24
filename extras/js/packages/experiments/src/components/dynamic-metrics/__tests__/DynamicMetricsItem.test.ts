@@ -761,6 +761,33 @@ describe('line chart axes and overlays', () => {
     expect(lineOf('m1', element).y).toEqual([4, null, 1])
   })
 
+  it('aligns system samples with training points by time when added to a step chart', async () => {
+    const { wrapper, element } = await mountChart({
+      data: {
+        m1: {
+          loss: [
+            { step: 0, value: 2, loggedMs: 1000 },
+            { step: 50, value: 1, loggedMs: 31000 },
+          ],
+          'system/gpu_utilization': [
+            { step: 0, value: 30, loggedMs: 1000 },
+            { step: 1, value: 95, loggedMs: 11000 },
+          ],
+        },
+      },
+      fullRange: { first: 0, last: 50 },
+    })
+    await wrapper.setProps({ added: ['system/gpu_utilization'] })
+    await settle()
+    expect(traces(element).map((line) => line.x)).toEqual([
+      [0, 0.5],
+      [0, 1 / 6],
+    ])
+    await wrapper.setProps({ added: [] })
+    await settle()
+    expect(lineOf('m1', element).x).toEqual([0, 50])
+  })
+
   it('uses color per experiment, dash per metric, and draws only available series', async () => {
     const { wrapper, element } = await mountChart({
       data: { m1: { loss: points(0, 2), val: points(0, 2) }, m2: { loss: points(1, 2) } },

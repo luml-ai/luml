@@ -837,7 +837,7 @@ describes the tools.
 - [x] Log distributions and show them as heatmaps
   Both SDK calls feed heatmaps, step histograms and exports; steps with NaN or infinite
   values stay marked in long runs.
-- [ ] Collect system metrics and draw them over time
+- [x] Collect system metrics and draw them over time
 - [ ] Update panels during a run and warn about heavy logging
   Live updates recover after interrupted heartbeats. Heavy logging warnings appear in Flow
   and the SDK; finished runs show logged size.

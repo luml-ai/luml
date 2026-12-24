@@ -157,7 +157,7 @@ def new_experiment(
 ) -> Path:
     if CACHE and out.exists():
         return out
-    tracker = ExperimentTracker(f"sqlite://{store}")
+    tracker = ExperimentTracker(f"sqlite://{store}", system_metrics=False)
     experiment_id = tracker.start_experiment(name=name, group="e2e")
     tracker.log_static("seed", series[0][2])
     for key, steps, seed in series:
@@ -208,7 +208,7 @@ def trace_experiments(work: Path, python: str | None) -> dict[str, Path]:
     if not (CACHE and outputs["traces_new"].exists()):
         store = work / "traces-store"
         shutil.rmtree(store, ignore_errors=True)
-        tracker = ExperimentTracker(f"sqlite://{store}")
+        tracker = ExperimentTracker(f"sqlite://{store}", system_metrics=False)
         experiment_id = tracker.start_experiment(name="traces_new", group="e2e")
         trace_data.log_all(tracker)
         tracker.end_experiment()

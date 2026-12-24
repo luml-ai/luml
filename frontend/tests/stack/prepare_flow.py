@@ -163,7 +163,7 @@ def main() -> None:
     # Recorded before this SDK opens the store: nothing it does may migrate these.
     old_versions = {db.parent.name: user_version(db) for db in store.glob("*/exp.db")}
 
-    tracker = ExperimentTracker(f"sqlite://{store}")
+    tracker = ExperimentTracker(f"sqlite://{store}", system_metrics=False)
     old = [item for item in tracker.list_experiments() if item.name == "old"]
     traces_old = [
         item for item in tracker.list_experiments() if item.name == "traces_old"

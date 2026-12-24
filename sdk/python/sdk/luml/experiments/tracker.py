@@ -54,6 +54,7 @@ from luml.utils.naming import generate_random_name
 
 if TYPE_CHECKING:
     from luml.artifacts.experiment import ExperimentReference
+    from luml.experiments._system_metrics import SystemMetrics
 
 _FLAVOR_REGISTRY: dict[str, tuple[str, str]] = {
     "function": ("luml.integrations.function.packaging", "save_function"),
@@ -80,17 +81,24 @@ _MODULE_PREFIX_TO_FLAVOR: dict[str, str] = {
 
 
 class _ActiveExperiment:
-    __slots__ = ("id",)
+    __slots__ = ("id", "samplers")
 
     def __init__(self) -> None:
         self.id: str | None = None
+        self.samplers: dict[str, SystemMetrics] = {}
+
+    def stop_sampling(self, experiment_id: str) -> None:
+        if sampler := self.samplers.pop(experiment_id, None):
+            sampler.stop()
 
 
 def _fail_active_experiment(backend: Backend, active: _ActiveExperiment) -> None:
-    if active.id is None:
-        return
     # A finalizer can run on a thread that is inside the backend's locks.
     if defer_while_locked(functools.partial(_fail_active_experiment, backend, active)):
+        return
+    for sampler in active.samplers.values():
+        sampler.stop()
+    if active.id is None:
         return
     with contextlib.suppress(Exception):
         backend.fail_experiment(active.id)
@@ -109,6 +117,10 @@ class ExperimentTracker:
             Default is 'sqlite://./experiments' for local SQLite storage.
         flush_interval: Seconds between background commits of buffered metrics,
             spans and eval samples. 0 commits every call immediately.
+        system_metrics: Sample system-wide CPU utilization (%) and used memory
+            (GB) at startup and every 10 seconds. With nvidia-ml-py and an NVIDIA
+            GPU, also log average GPU utilization (%) and total used GPU memory
+            (GB). Set to False to disable automatic sampling.
 
     Example:
     ```python
@@ -126,10 +138,12 @@ class ExperimentTracker:
         self,
         connection_string: str = "sqlite://./experiments",
         flush_interval: float = DEFAULT_FLUSH_INTERVAL,
+        system_metrics: bool = True,
     ) -> None:
         self.backend = self._parse_connection_string(connection_string, flush_interval)
         self._next_model_steps: dict[str, int] = {}
         self._active_experiment = _ActiveExperiment()
+        self._system_metrics = system_metrics
         weakref.finalize(
             self, _fail_active_experiment, self.backend, self._active_experiment
         )
@@ -227,6 +241,14 @@ class ExperimentTracker:
             experiment_id, group, name, tags, source=self._detect_source()
         )
         self.current_experiment_id = experiment_id
+        if self._system_metrics:
+            with contextlib.suppress(Exception):
+                from luml.experiments._system_metrics import SystemMetrics
+
+                sampler = SystemMetrics(self.backend, experiment_id)
+                sampler.sample(initial=True)
+                sampler.start()
+                self._active_experiment.samplers[experiment_id] = sampler
         return experiment_id
 
     def end_experiment(self, experiment_id: str | None = None) -> None:
@@ -248,6 +270,7 @@ class ExperimentTracker:
         if exp_id is None:
             raise ValueError("No active experiment to end.")
 
+        self._active_experiment.stop_sampling(exp_id)
         self.backend.end_experiment(exp_id)
 
         if exp_id == self.current_experiment_id:
@@ -259,6 +282,7 @@ class ExperimentTracker:
         if exp_id is None:
             raise ValueError("No active experiment to fail.")
 
+        self._active_experiment.stop_sampling(exp_id)
         self.backend.fail_experiment(exp_id)
 
         if exp_id == self.current_experiment_id:
@@ -809,6 +833,7 @@ class ExperimentTracker:
         tracker.delete_experiment("old-experiment-id")
         ```
         """
+        self._active_experiment.stop_sampling(experiment_id)
         self.backend.delete_experiment(experiment_id)
         self._next_model_steps.pop(experiment_id, None)
 
