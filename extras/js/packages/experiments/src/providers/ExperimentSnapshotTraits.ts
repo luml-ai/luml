@@ -35,6 +35,7 @@ export interface SnapshotTraits {
   hasKeyCatalogs: boolean
   hasExperimentInfo?: boolean
   hasMedia?: boolean
+  hasCheckpoints?: boolean
   hasDistributions?: boolean
 }
 
@@ -172,6 +173,7 @@ export function readSnapshotTraits(database: Database): SnapshotTraits {
   if (traits.metricLayout === 'metric-points' && tables.has('metric_buckets')) {
     traits.bucketLevels = storedBucketLevels(info)
   }
+  if (tables.has('checkpoints')) traits.hasCheckpoints = true
   if (tables.has('distribution_keys') && tables.has('distribution_points'))
     traits.hasDistributions = true
   if (tables.has('media_keys') && tables.has('media_items')) traits.hasMedia = true

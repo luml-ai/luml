@@ -42,6 +42,7 @@
 <script setup lang="ts">
 import type { ModelInfo } from '@/interfaces/interfaces'
 import type { MetricBucketStore } from '@/metric-buckets/MetricBucketStore'
+import type { ExperimentMetricCatalog } from '@/metric-buckets/types'
 import type { StepRange } from '@/lib/metric-charts/bucketTraces'
 import { ref } from 'vue'
 import { ProgressSpinner } from 'primevue'
@@ -52,6 +53,7 @@ import PlotStatusIcons from './PlotStatusIcons.vue'
 
 type Props = {
   store: MetricBucketStore
+  catalog?: ExperimentMetricCatalog
   metricName: string
   added?: string[]
   smoothing?: number

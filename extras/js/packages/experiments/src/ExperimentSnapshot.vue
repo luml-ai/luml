@@ -1,5 +1,9 @@
 <template>
   <div class="content">
+    <p v-if="rerun" class="rerun-note">
+      <Flag :size="14" /> Re-run of {{ rerun.name }} from its checkpoint at step
+      {{ rerun.step.toLocaleString('en-US') }}
+    </p>
     <ExperimentStatusNotices :statuses="dynamicMetricsStore.statuses" :models-info="modelsInfo" />
     <TracesWrapper
       v-if="modelsIds[0] && modelsIds.length === 1"
@@ -52,6 +56,7 @@ import type {
   ExperimentSnapshotStaticParams,
   ModelsInfo,
 } from './interfaces/interfaces'
+import { Flag } from '@lucide/vue'
 import { useToast, Skeleton } from 'primevue'
 import { showReadErrorToast } from './lib/primevue/data/toasts'
 import { useEvalsStore } from './store/evals'
@@ -83,6 +88,11 @@ const toast = useToast()
 const evalsStore = useEvalsStore()
 // The statuses come with the catalogs the metrics section loads.
 const dynamicMetricsStore = useDynamicMetricsStore()
+const rerun = computed(() =>
+  props.modelsIds.length === 1
+    ? dynamicMetricsStore.catalogs?.catalogs.get(props.modelsIds[0]!)?.rerun
+    : undefined,
+)
 
 let staticParamsController: AbortController | null = null
 
@@ -147,6 +157,13 @@ watch(
 </script>
 
 <style scoped>
+.rerun-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--p-text-muted-color);
+  font-size: 14px;
+}
 .content {
   display: flex;
   flex-direction: column;

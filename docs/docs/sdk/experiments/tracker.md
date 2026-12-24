@@ -251,6 +251,93 @@ Use `tracker.get_distribution_panels(exp_id)` to list names in logging order
 and `tracker.get_distribution_points(exp_id, "activations/encoder.out")` to
 read the histograms in step order.
 
+#### Logging checkpoints and re-running a range
+
+Save a checkpoint **after** the optimizer update for its step. Use a different
+path for each state you want to keep. This PyTorch example saves every 250 steps
+and logs distributions every 100 steps.
+
+```python
+tracker = ExperimentTracker()
+run_id = tracker.start_experiment("tts-ft-v2", group="tts")
+try:
+    for step, batch in enumerate(batches):
+        optimizer.zero_grad()
+        loss = training_loss(model, batch)
+        loss.backward()
+        tracker.log_dynamic("train/loss", loss.item(), step=step)
+        tracker.log_distributions(model, step=step)
+        optimizer.step()
+        if step % 250 == 0:
+            tracker.save_checkpoint(
+                f"step_{step}.pt", model, optimizer, step=step, epoch=epoch
+            )
+except Exception:
+    tracker.fail_experiment()
+    raise
+else:
+    tracker.end_experiment()
+```
+
+If training fails near step 800, find the first spike in the loss chart or
+the first NaN marker on a heatmap. In **Metrics**, open **Checkpoints** and
+choose **Re-run from this checkpoint** at step 750. Copy the code into your
+training script. Restore any other state your loop needs, including the data
+position, then log the suspect layers at every step through 800.
+
+```python
+ckpt = tracker.resume_from("tts-ft-v2", step=750)
+state = ckpt.load(map_location="cpu")
+model.load_state_dict(state["model"])
+optimizer.load_state_dict(state["optimizer"])
+epoch = state["epoch"]
+for step in range(ckpt.step + 1, 801):
+    optimizer.zero_grad()
+    loss = training_loss(model, batches[step])
+    loss.backward()
+    tracker.log_dynamic("train/loss", loss.item())
+    tracker.log_distributions(
+        model, layers=["encoder.embed", "decoder.proj"], every_n_steps=1
+    )
+    optimizer.step()
+tracker.end_experiment()
+```
+
+The new experiment starts in the same group. Compare the two runs in Flow
+to see where their curves diverge. The re-run alone shows the copied metrics
+and distributions through step 750 and its own points from step 751. Media,
+system metrics and checkpoint files stay out of the copy. Pass
+`copy_history=False` to skip copying a long history. Implicit steps still
+continue from the checkpoint. Pass `group` or `name` to choose another group
+or a name for the new run.
+
+Use an experiment ID or a unique local name for `resume_from`. Omit `step` to
+use the highest checkpoint step. `tracker.get_checkpoints(run_id)` lists
+references in step order. Each has `step`, `path`, `format`, `size` in bytes,
+`logged_ms` and `exists`. Only call `load()` on trusted files. Arguments go
+to the framework loader. For Keras, use
+`tracker.save_checkpoint("step_750.keras", model, step=750, epoch=epoch)`.
+The native model includes its compiled optimizer. Keras serializes extra
+values inside a `.keras` file, including arrays and tensors. Access them as
+`ckpt.load().checkpoint_extra`.
+
+If your code saves the file, call `tracker.log_checkpoint(path, step=750)`
+and use your own loader on `ckpt.path`. The tracker records the path as given.
+Logging the same step again replaces its reference. Use absolute local paths
+when Flow and your script run from different directories. A bucket address
+has unknown size and availability. On another machine without the original
+experiment, supply its ID, step, path and optionally its name.
+
+```python
+ckpt = tracker.resume_from(
+    run_id, step=750, path="s3://checkpoints/step_750.pt", experiment_name="tts-ft-v2"
+)
+```
+
+The new run retains the reference to the original experiment without copying
+history. Exported experiments include recorded paths, so keep credentials
+out of them. Checkpoint files stay where you saved them.
+
 #### How to log less
 
 After the first 10 minutes, the SDK and Flow estimate daily growth from

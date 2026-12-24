@@ -795,3 +795,48 @@ it('reads ordered distributions from raw and zipped snapshots and rejects malfor
   expect(valueOf(results[2])).toEqual([])
   expect((await provider.getDistributionPoints('bad', ['raw']))[0]?.ok).toBe(false)
 })
+
+it('reads checkpoint paths without a local file check and removes both gaps in a re-run chain', async () => {
+  const db = await revision2Database(
+    [],
+    `
+    INSERT INTO exp_schema_migrations (version) VALUES (3), (4), (5);
+    CREATE TABLE checkpoints (step INTEGER PRIMARY KEY, path TEXT, size INTEGER, format TEXT, logged_ms INTEGER);
+    INSERT INTO checkpoints VALUES (9, 'bucket://state', NULL, NULL, 10100), (6, 'saved.pt', 42, 'torch', 10015);
+    CREATE TABLE experiment_info (key TEXT, value TEXT);
+    INSERT INTO experiment_info VALUES ('rerun_of_id', 'b'), ('rerun_of_name', 'Second'),
+      ('rerun_step', '5'), ('start_ms', '10000'), ('rerun_origin_ms', '1000'),
+      ('rerun_time_shift_ms', '7800'), ('rerun_previous_shifts', '[[2,1000]]');
+    CREATE TABLE metric_keys (id INTEGER PRIMARY KEY, key TEXT);
+    INSERT INTO metric_keys VALUES (1,'loss'), (2,'system/cpu');
+    CREATE TABLE metric_points (metric_id INTEGER, step INTEGER, value REAL, logged_ms INTEGER);
+    INSERT INTO metric_points VALUES (1, 0, 3, 1010), (1, 3, 2, 2110), (1, 6, 1, 10010), (2, 0, 9, 10005);
+  `,
+  )
+  const instance = await providerFor([
+    { modelId: 'raw', db },
+    { modelId: 'zip', db, zip: true },
+  ])
+  for (const result of await instance.getMetricCatalogs()) {
+    const catalog = valueOf(result)
+    expect(catalog.rerun).toMatchObject({ name: 'Second', step: 5, copied_ms: { loss: 110 } })
+    expect(catalog.checkpoints).toEqual([
+      { step: 6, path: 'saved.pt', size: 42, format: 'torch', logged_ms: 10015 },
+      { step: 9, path: 'bucket://state', size: null, format: null, logged_ms: 10100 },
+    ])
+  }
+  for (const result of await instance.getMetricBuckets({
+    keys: ['loss', 'system/cpu'],
+    level: 0,
+    include_time: true,
+  })) {
+    const data = valueOf(result)
+    expect(seriesOf(data, 'loss').buckets.map((b) => b.last_logged_ms! - b.start_ms!)).toEqual([
+      10, 110, 210,
+    ])
+    expect(seriesOf(data, 'system/cpu').buckets[0]).toMatchObject({
+      start_ms: 10000,
+      last_logged_ms: 10005,
+    })
+  }
+})

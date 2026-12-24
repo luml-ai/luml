@@ -723,6 +723,66 @@ def test_media_catalog_and_item_files(
     assert client.get("/api/experiments/missing/media?key=unknown").status_code == 404
 
 
+def test_checkpoint_links_and_deleting_the_source(
+    tracker: ExperimentTracker, client: TestClient, tmp_path: Path
+) -> None:
+    source = tracker.start_experiment(name="tts-ft-v2")
+    file = tmp_path / "weights.pt"
+    file.write_bytes(b"state")
+    tracker.log_dynamic("loss", 2, step=750)
+    tracker.log_checkpoint(file, step=750)
+    tracker.log_checkpoint("s3://bucket/other", step=800)
+    tracker.end_experiment()
+    children = {}
+    for name in ("Decoder", "Projection"):
+        tracker.resume_from(source, step=750, name=name, group="investigation")
+        child = tracker.current_experiment_id
+        assert child
+        children[child] = name
+        tracker.log_dynamic("loss", 1)
+        tracker.end_experiment()
+    parent_url = f"/api/experiments/{source}"
+    catalog = "/metric-catalog?order=logged"
+    assert "checkpoints" not in client.get(parent_url + "/metric-catalog").json()
+    local, remote = client.get(parent_url + catalog).json()["checkpoints"]
+    assert local["path"] == str(file)
+    assert local["size"] == 5 and local["logged_ms"] > 0
+    assert local["exists"] is True and local["format"] is None
+    assert remote["exists"] is None and not remote["reruns"]
+    assert local["reruns"] == client.get(parent_url + "/reruns").json()
+    assert len(local["reruns"]) == 2
+    for child, name in children.items():
+        details = client.get(f"/api/experiments/{child}").json()
+        assert {
+            "id": child,
+            "name": name,
+            "step": 750,
+            "group_id": details["group_id"],
+        } in local["reruns"]
+        assert details["rerun"]["group_id"] == client.get(parent_url).json()["group_id"]
+        assert details["rerun"]["group_id"] != details["group_id"]
+
+    file.unlink()
+    missing = client.get(parent_url + catalog).json()["checkpoints"][0]
+    assert missing == {**local, "exists": False}
+    client.patch(parent_url, json={"name": "renamed"})
+    for child in children:
+        rerun = client.get(f"/api/experiments/{child}" + catalog).json()["rerun"]
+        assert rerun["name"] == "renamed" and rerun["step"] == 750
+        assert rerun["time_shift_ms"] is not None
+    assert client.delete(parent_url).status_code == 204
+    assert client.get(parent_url + "/reruns").status_code == 404
+    for child in children:
+        child_url = f"/api/experiments/{child}"
+        assert client.get(child_url).json()["rerun"] == {
+            "id": source,
+            "name": "tts-ft-v2",
+            "step": 750,
+            "group_id": None,
+        }
+        assert client.get(child_url + catalog).json()["metrics"][0]["count"] == 2
+
+
 def test_distribution_catalog_and_points(
     tracker: ExperimentTracker, client: TestClient
 ) -> None:

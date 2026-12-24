@@ -1,4 +1,4 @@
-export type { DistributionPoint, MediaItem } from './metric-buckets/types'
+export type { Checkpoint, Rerun, DistributionPoint, MediaItem } from './metric-buckets/types'
 import type {
   ModelSnapshot,
   ExperimentSnapshotProvider,

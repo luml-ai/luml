@@ -12,11 +12,18 @@
       v-if="runs.length"
       ref="plot"
       :runs="runs"
+      :rerun="rerun"
       @stride="every = $event"
       @error="error = $event"
     />
     <template #scaled>
-      <DistributionPlot v-if="runs.length" :runs="runs" scaled @error="error = $event" />
+      <DistributionPlot
+        v-if="runs.length"
+        :runs="runs"
+        :rerun="rerun"
+        scaled
+        @error="error = $event"
+      />
     </template>
   </DynamicMetricsItemContent>
 </template>
@@ -25,6 +32,7 @@
 import { ref, shallowRef, watch } from 'vue'
 import { from } from 'arquero'
 import type { ModelsInfo } from '@/interfaces/interfaces'
+import type { Rerun } from '@/metric-buckets/types'
 import type { DistributionRun } from '@/lib/metric-charts/distributions'
 import { useEvalsStore } from '@/store/evals'
 import { downloadFileFromBlob, spreadsheetText } from '@/helpers/files'
@@ -32,7 +40,12 @@ import type { ExportFormat } from './dynamic-metrics.interface'
 import DistributionPlot from './DistributionPlot.vue'
 import DynamicMetricsItemContent from './DynamicMetricsItemContent.vue'
 
-const props = defineProps<{ name: string; modelIds: string[]; modelsInfo: ModelsInfo }>()
+const props = defineProps<{
+  name: string
+  modelIds: string[]
+  modelsInfo: ModelsInfo
+  rerun?: Rerun
+}>()
 const store = useEvalsStore()
 const runs = shallowRef<DistributionRun[]>([])
 const plot = ref<InstanceType<typeof DistributionPlot>>()

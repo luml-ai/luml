@@ -70,6 +70,7 @@ from lumlflow.schemas.experiments import (
     PaginatedEvals,
     PaginatedExperiments,
     PaginatedTraces,
+    RerunLink,
     SearchValidationResult,
     Span,
     TraceColumns,
@@ -366,6 +367,9 @@ class DataFacade:
 
     def get_experiment(self, experiment_id: str) -> Result[ExperimentDetails]:
         return self._read(lambda: self.experiments.get_experiment(experiment_id))
+
+    def get_reruns(self, experiment_id: str) -> Result[list[RerunLink]]:
+        return self._read(lambda: self.experiments.get_reruns(experiment_id))
 
     def update_experiment(
         self, experiment_id: str, body: UpdateExperiment

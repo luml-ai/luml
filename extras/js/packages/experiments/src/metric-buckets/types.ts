@@ -90,7 +90,31 @@ export interface DistributionPoint {
   logged_ms: number | null
 }
 
+export interface Checkpoint {
+  step: number
+  path: string
+  size: number | null
+  logged_ms: number | null
+  format: string | null
+  exists?: boolean | null
+  reruns?: { id: string; name: string; group_id: string }[]
+}
+
+export interface Rerun {
+  id: string
+  name: string
+  step: number
+  group_id?: string | null
+  time_shift_ms?: number | null
+  origin_ms?: number | null
+  previous_shifts?: [number, number][]
+  /** Elapsed milliseconds at each metric's last copied point. */
+  copied_ms?: Record<string, number>
+}
+
 export interface ExperimentMetricCatalog {
+  checkpoints?: Checkpoint[]
+  rerun?: Rerun
   distributions?: { position: number; key: string }[]
   media?: { position: number; key: string; kind: MediaKind }[]
   layoutCopy?: LayoutCopy

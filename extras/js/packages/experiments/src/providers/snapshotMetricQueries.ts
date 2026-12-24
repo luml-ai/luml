@@ -1,8 +1,10 @@
+import { alignRerunTimes, shiftedTime } from '../metric-buckets/rerun'
 import { parseLayout } from '../panels/layout'
 import type { SnapshotDatabase as Database, SqlValue } from './snapshot-source/SnapshotDatabase'
 import { readMetricTimeColumns, type SnapshotTraits } from './ExperimentSnapshotTraits'
 import type {
   ExperimentMetricCatalog,
+  Rerun,
   DistributionPoint,
   MediaItem,
   MetricBucket,
@@ -340,6 +342,28 @@ export function readMetricCatalog(
     }
   }
 
+  if (traits.hasCheckpoints) {
+    const checkpoints = rows(
+      database,
+      'SELECT step, path, size, format, logged_ms FROM checkpoints ORDER BY step',
+      [],
+    )
+    if (checkpoints.length)
+      catalog.checkpoints = checkpoints.map(([step, path, size, format, logged_ms]) => {
+        if (
+          typeof step !== 'number' ||
+          !Number.isSafeInteger(step) ||
+          typeof path !== 'string' ||
+          (size !== null &&
+            (typeof size !== 'number' || !Number.isSafeInteger(size) || size < 0)) ||
+          (logged_ms !== null &&
+            (typeof logged_ms !== 'number' || !Number.isSafeInteger(logged_ms))) ||
+          (format !== null && typeof format !== 'string')
+        )
+          throw new Error('Invalid checkpoint')
+        return { step, path, size, format, logged_ms }
+      })
+  }
   if (traits.hasDistributions) {
     const panels = rows(database, 'SELECT id, key FROM distribution_keys ORDER BY id', [])
     if (panels.length)
@@ -367,10 +391,47 @@ export function readMetricCatalog(
     for (const [key, value] of rows(
       database,
       `SELECT key, value FROM experiment_info
-       WHERE key IN ('layout','group_id','group_name','group_layout','group_layout_ms')`,
+       WHERE key IN ('layout','group_id','group_name','group_layout','group_layout_ms','start_ms') OR key GLOB 'rerun_*'`,
       [],
     )) {
       if (typeof key === 'string' && typeof value === 'string') info.set(key, value)
+    }
+    const id = info.get('rerun_of_id')
+    if (id) {
+      const step = Number(info.get('rerun_step'))
+      if (!Number.isSafeInteger(step)) throw new Error('Invalid re-run step')
+      const run: Rerun = { id, name: info.get('rerun_of_name') || id, step }
+      if (info.has('rerun_time_shift_ms')) {
+        run.time_shift_ms = Number(info.get('rerun_time_shift_ms'))
+        const origin = Number(info.get('rerun_origin_ms') ?? info.get('start_ms'))
+        const shifts = JSON.parse(info.get('rerun_previous_shifts') ?? '[]')
+        if (
+          !Number.isSafeInteger(run.time_shift_ms) ||
+          !Number.isSafeInteger(origin) ||
+          !Array.isArray(shifts) ||
+          !shifts.every(
+            (pair) => Array.isArray(pair) && pair.length === 2 && pair.every(Number.isSafeInteger),
+          )
+        )
+          throw new Error('Invalid re-run times')
+        run.origin_ms = origin
+        run.previous_shifts = shifts
+        const copied = rows(
+          database,
+          `SELECT k.key, p.step, p.logged_ms FROM metric_keys k
+          CROSS JOIN metric_points p ON p.metric_id = k.id AND p.step = (
+            SELECT max(step) FROM metric_points WHERE metric_id = k.id AND step <= ?
+          ) WHERE k.key NOT GLOB 'system/*' AND p.logged_ms IS NOT NULL`,
+          [step],
+        )
+        run.copied_ms = Object.fromEntries(
+          copied.map(([key, last, logged]) => [
+            key,
+            shiftedTime(run, Number(last), Number(logged)) - origin,
+          ]),
+        )
+      }
+      catalog.rerun = run
     }
     function layout(key: string) {
       try {
@@ -736,5 +797,5 @@ export function readMetricBuckets(
       skipped_rows: read?.skippedRows ?? 0,
     }
   })
-  return { level, series }
+  return alignRerunTimes({ level, series }, catalog.rerun)
 }

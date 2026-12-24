@@ -1,4 +1,5 @@
 import re
+from collections import defaultdict
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
@@ -21,6 +22,7 @@ from lumlflow.schemas.base import SortOrder
 from lumlflow.schemas.experiments import (
     AttachmentRecord,
     BatchEval,
+    CheckpointInfo,
     Eval,
     EvalColumns,
     EvalTypedColumns,
@@ -39,6 +41,8 @@ from lumlflow.schemas.experiments import (
     PaginatedBatchEvals,
     PaginatedEvals,
     PaginatedTraces,
+    Rerun,
+    RerunLink,
     SearchValidationResult,
     Span,
     Trace,
@@ -85,6 +89,7 @@ class ExperimentsHandler:
 
         try:
             models = self.tracker.get_models(experiment_id)
+            parent = self.tracker.get_rerun(experiment_id)
         except Exception as e:
             raise ApplicationError(str(e), status_code=500) from e
 
@@ -103,7 +108,16 @@ class ExperimentsHandler:
             group_name=experiment.group_name,
             source=experiment.source if hasattr(experiment, "source") else "",
             models=[Model.model_validate(m) for m in models],
+            rerun=RerunLink.model_validate(parent) if parent else None,
         )
+
+    def get_reruns(self, experiment_id: str) -> list[RerunLink]:
+        if not self.tracker.get_experiment_record(experiment_id):
+            raise NotFound("Experiment not found")
+        return [
+            RerunLink.model_validate(run)
+            for run in self.tracker.get_reruns(experiment_id)
+        ]
 
     def get_run_status(self, experiment_id: str) -> RunStatus:
         with _metric_read_errors():
@@ -182,7 +196,11 @@ class ExperimentsHandler:
             catalog = self.tracker.get_metric_catalog(experiment_id)
             media = []
             distributions = []
+            checkpoints = []
+            parent = None
             if logged:
+                parent = self.tracker.get_rerun(experiment_id)
+                checkpoints = self.tracker.get_checkpoints(experiment_id)
                 distributions = self.tracker.get_distribution_panels(experiment_id)
                 media = self.tracker.get_media_panels(experiment_id)
                 keys = self.tracker.get_metric_panel_keys(experiment_id)
@@ -202,6 +220,16 @@ class ExperimentsHandler:
             result.distributions = distributions
         if media:
             result.media = media
+        if parent:
+            result.rerun = Rerun.model_validate(parent)
+        if checkpoints:
+            by_step: dict[int, list[RerunLink]] = defaultdict(list)
+            for run in self.get_reruns(experiment_id):
+                by_step[run.step].append(run)
+            result.checkpoints = [
+                CheckpointInfo(**asdict(c), exists=c.exists, reruns=by_step[c.step])
+                for c in checkpoints
+            ]
         return result
 
     def get_media_items(self, experiment_id: str, key: str) -> list[MediaItem]:

@@ -66,6 +66,8 @@ import { Button } from 'primevue'
 import { plotlyService } from '@/services/PlotlyService'
 import { useVariableValue } from '@/hooks/useVariableValue'
 import { useTheme } from '@/lib/theme/ThemeProvider'
+import type { Rerun } from '@/metric-buckets/types'
+import { checkpointMarks } from '@/lib/metric-charts/checkpoints'
 import {
   column,
   distributionStats,
@@ -74,7 +76,7 @@ import {
   type DistributionRun,
 } from '@/lib/metric-charts/distributions'
 
-const props = defineProps<{ runs: DistributionRun[]; scaled?: boolean }>()
+const props = defineProps<{ runs: DistributionRun[]; scaled?: boolean; rerun?: Rerun }>()
 const emit = defineEmits<{ stride: [number]; error: [string] }>()
 const theme = useTheme()
 const { getVariablesValues } = useVariableValue()
@@ -152,6 +154,22 @@ function figure(exportTitle?: string) {
   const gap = Math.min(0.5 / shown.length, 60 / (width.value || 640))
   const annotations = []
   const bars = []
+  const { rerun } = props
+  if (shown.length === 1 && rerun?.time_shift_ms != null) {
+    const all = props.runs[0]!.points
+    const later = all.findIndex((point) => point.step > rerun.step)
+    const copied = all[(later < 0 ? all.length : later) - 1]
+    const { points, stride } = shown[0]!
+    const index = copied ? points.indexOf(copied) : -1
+    if (index >= 0) {
+      // The sampled column containing the last copied point ends half a step before the next.
+      const x = Math.min(points.length, (Math.floor(index / stride) + 1) * stride) - 0.5
+      const marks = checkpointMarks(base.font.color, [-0.5, points.length - 0.5], [], { x, rerun })
+      layout.shapes = marks.shapes
+      layout.margin = { ...base.margin, t: 21 }
+      annotations.push(...marks.annotations)
+    }
+  }
   for (const [i, run] of shown.entries()) {
     const { points, columns, stride, marks } = run
     const runColor = getVariablesValues([run.color])[0]?.trim() || '#2673fd'
@@ -289,8 +307,8 @@ function figure(exportTitle?: string) {
         showarrow: false,
       })
     }
-    layout.annotations = annotations
   }
+  layout.annotations = annotations
   return { data, layout, bars, barLayout: { ...base, xaxis: valueAxis, yaxis: shareAxis } }
 }
 
@@ -353,7 +371,7 @@ defineExpose({ exportImage })
 let attached = false
 let generation = 0
 watch(
-  [heatmap, width, height, sample, open, theme],
+  [heatmap, width, height, sample, open, theme, () => props.rerun],
   async () => {
     const element = heatmap.value
     if (!element) return

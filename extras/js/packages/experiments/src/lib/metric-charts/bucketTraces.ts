@@ -88,7 +88,7 @@ export function timeRange(series: ChartSeries[]): StepRange | null {
   return first <= last ? { first, last } : null
 }
 
-type ChartOptions = { byTime?: boolean; logScale?: boolean; smoothing?: number }
+type ChartOptions = { byTime?: boolean; logScale?: boolean; smoothing?: number; rerunStep?: number }
 
 export function smoothValues(values: (number | null)[], smoothing = 0) {
   if (!smoothing) return values
@@ -236,6 +236,19 @@ function lineTrace(series: ChartSeries, style: SeriesStyle, options: ChartOption
         })
       : hoverDataOf(series),
     hovertemplate: LINE_HOVER_TEMPLATE,
+  }
+  const step = options.rerunStep
+  if (step != null && !series.key.startsWith('system/')) {
+    const index = series.buckets.findIndex((b) => b.first_step <= step && step <= b.last_step)
+    if (index >= 0) {
+      const data = [...trace.customdata!]
+      const [value, details] = data[index]!
+      data[index] = [
+        value,
+        details + '<br>Re-run started from the checkpoint at step ' + formatCount(step),
+      ]
+      trace.customdata = data
+    }
   }
   if (!isolated.includes(true)) return trace
   // A line needs two drawn points, so an isolated value would be invisible without a marker.

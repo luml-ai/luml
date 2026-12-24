@@ -1,3 +1,4 @@
+import type { Rerun } from '@luml/experiments'
 import type { AnnotationSummary } from '@/api/api.interface'
 
 export enum TraceStateEnum {
@@ -21,6 +22,7 @@ export interface Experiment {
   source: string | null
   group_name: string | null
   group_id: string | null
+  rerun?: Rerun | null
   metadata: Record<string, unknown>
 }
 

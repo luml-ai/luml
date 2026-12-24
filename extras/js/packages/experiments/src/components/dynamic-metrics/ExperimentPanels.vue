@@ -1,10 +1,12 @@
 <template>
   <DynamicMetricsLoader v-if="metrics.loading || initializing" />
-  <template v-else-if="bucketStore && metrics.metricsNames.length">
+  <template
+    v-else-if="bucketStore && (metrics.metricsNames.length || singleCatalog?.checkpoints?.length)"
+  >
     <h2 v-if="showTitle" class="title">Dynamic Metrics</h2>
     <div class="panels">
       <div class="toolbar">
-        <IconField>
+        <IconField v-if="metrics.metricsNames.length">
           <InputIcon><Search :size="12" /></InputIcon>
           <InputText
             v-model="query"
@@ -13,7 +15,7 @@
             data-testid="metric-filter"
           />
         </IconField>
-        <LineChartSettings :view="view" @change="saveSettings" />
+        <LineChartSettings v-if="metrics.entries.length" :view="view" @change="saveSettings" />
         <div class="toolbar-actions">
           <Button
             v-if="canShare"
@@ -23,6 +25,58 @@
             size="small"
             @click="copyLink"
           />
+          <template v-if="singleCatalog?.checkpoints?.length">
+            <Button
+              :label="`Checkpoints · ${singleCatalog.checkpoints.length}`"
+              severity="secondary"
+              variant="text"
+              size="small"
+              @click="checkpointList?.toggle($event)"
+            >
+              <template #icon><Flag :size="14" /></template>
+            </Button>
+            <Popover ref="checkpointList">
+              <ul class="checkpoint-list">
+                <li
+                  v-for="checkpoint in singleCatalog.checkpoints"
+                  :key="checkpoint.step"
+                  class="checkpoint-row"
+                >
+                  <strong>Step {{ checkpoint.step.toLocaleString('en-US') }}</strong>
+                  <span v-if="checkpoint.exists === false">File not found</span>
+                  <span v-else>
+                    {{
+                      checkpoint.size == null
+                        ? '–'
+                        : formatBytes(checkpoint.size).replace('.0 ', ' ')
+                    }}
+                    <template v-if="checkpoint.logged_ms != null">
+                      · saved {{ clock.format(checkpoint.logged_ms) }}
+                    </template>
+                  </span>
+                  <code>{{ checkpoint.path }}</code>
+                  <template v-if="experimentUrl">
+                    <small v-for="run in checkpoint.reruns" :key="run.id">
+                      Re-run: <a :href="experimentUrl(run.id, run.group_id)">{{ run.name }}</a>
+                    </small>
+                    <Button
+                      v-if="checkpoint.exists !== false"
+                      label="Re-run from this checkpoint"
+                      variant="link"
+                      size="small"
+                      @click="
+                        () => {
+                          checkpointList?.hide()
+                          emit('rerun', checkpoint)
+                        }
+                      "
+                    />
+                  </template>
+                </li>
+                <li>Flow keeps where each file is, not a copy of it.</li>
+              </ul>
+            </Popover>
+          </template>
           <template v-if="hidden.length">
             <Button
               :label="`Hidden · ${hidden.length}`"
@@ -111,6 +165,7 @@
                 v-if="metric.distributions"
                 :class="{ wide: wide.has(metric.key) }"
                 :name="metric.key"
+                :rerun="singleCatalog?.rerun"
                 :model-ids="metric.distributions"
                 :models-info="modelsInfo"
               >
@@ -129,6 +184,7 @@
               <DynamicMetricsItem
                 v-if="metric.range"
                 :class="{ wide: wide.has(metric.key) }"
+                :catalog="singleCatalog"
                 :store="bucketStore"
                 :metric-name="metric.key"
                 :model-ids="metrics.modelIds"
@@ -186,7 +242,10 @@
           </li>
         </ul>
       </section>
-      <p v-if="!sections.length && !hiddenFound.length" class="empty-message">
+      <p
+        v-if="metrics.metricsNames.length && !sections.length && !hiddenFound.length"
+        class="empty-message"
+      >
         No panels match the search.
       </p>
       <Menu ref="panelMenu" :model="panelItems" popup>
@@ -267,6 +326,7 @@ import {
   ChevronRight,
   EllipsisVertical,
   EyeOff,
+  Flag,
   Pin,
   Search,
 } from '@lucide/vue'
@@ -286,7 +346,8 @@ import {
 } from '@/panels/layout'
 import { openView, saveView, type PanelView } from '@/panels/storage'
 import { makeLayoutLink, readLayoutLink } from '@/panels/link'
-import type { MediaKind } from '@/metric-buckets/types'
+import { formatBytes } from '../ui/largeValue'
+import type { Checkpoint, MediaKind } from '@/metric-buckets/types'
 import DistributionPanel from './DistributionPanel.vue'
 import MediaPanel from './MediaPanel.vue'
 import LineChartSettings from './LineChartSettings.vue'
@@ -297,13 +358,21 @@ const props = withDefaults(
   defineProps<{
     modelsInfo: ModelsInfo
     showTitle?: boolean
+    experimentUrl?: (id: string, groupId: string) => string
     /** Without a source, show the read-only copy from the archive. */
     panelSource?: PanelSource
   }>(),
   { showTitle: true },
 )
 
+const emit = defineEmits<{ rerun: [checkpoint: Checkpoint] }>()
 const metrics = useDynamicMetricsStore()
+const singleCatalog = computed(() => {
+  const ids = Object.keys(props.modelsInfo)
+  return ids.length === 1 ? metrics.catalogs?.catalogs.get(ids[0]!) : undefined
+})
+const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
+const checkpointList = ref<InstanceType<typeof Popover>>()
 const evalsStore = useEvalsStore()
 const bucketStore = computed(() => evalsStore.metricBucketStore)
 const toast = useToast()
@@ -874,5 +943,42 @@ button.section-header {
 .empty-message {
   text-align: center;
   padding: 20px;
+}
+.checkpoint-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(320px, 75vw);
+  max-height: 60vh;
+  overflow: auto;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  color: var(--p-text-muted-color);
+  font-size: 12px;
+}
+.checkpoint-row {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 12px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.checkpoint-row strong {
+  font-weight: 500;
+  color: var(--p-text-color);
+}
+.checkpoint-row code,
+.checkpoint-row small,
+.checkpoint-row button {
+  grid-column: 1 / -1;
+  font-size: 12px;
+}
+.checkpoint-row a {
+  color: var(--p-primary-color);
+}
+.checkpoint-row button {
+  justify-self: start;
+  padding: 2px 0;
 }
 </style>

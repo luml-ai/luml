@@ -18,6 +18,7 @@ from lumlflow.schemas.experiments import (
     MetricBuckets,
     MetricBucketsRequest,
     MetricCatalog,
+    RerunLink,
     UpdateExperiment,
 )
 from lumlflow.schemas.layouts import ExperimentLayout, UpdateLayout
@@ -35,6 +36,12 @@ models_handler = ModelsHandler()
 @experiments_router.get("/{experiment_id}", response_model=ExperimentDetails)
 def get_experiment(experiment_id: str) -> ExperimentDetails:
     return experiments_handler.get_experiment(experiment_id)
+
+
+@experiments_router.get("/{experiment_id}/reruns")
+def get_reruns(experiment_id: str, response: Response) -> list[RerunLink]:
+    response.headers["Cache-Control"] = "no-store"
+    return experiments_handler.get_reruns(experiment_id)
 
 
 @experiments_router.get("/{experiment_id}/run-status")

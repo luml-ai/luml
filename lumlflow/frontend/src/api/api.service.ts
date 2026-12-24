@@ -38,6 +38,7 @@ import type {
   MetricBucketsRequestWire,
   MetricBucketsWire,
   MetricCatalogWire,
+  Rerun,
   DistributionPoint,
   MediaItem,
 } from '@luml/experiments'
@@ -105,6 +106,11 @@ export const apiService = {
 
   getExperiment: async (experimentId: string) => {
     const { data } = await api.get<Experiment>(`/experiments/${experimentId}`)
+    return data
+  },
+
+  getReruns: async (experimentId: string) => {
+    const { data } = await api.get<Rerun[]>(`/experiments/${experimentId}/reruns`)
     return data
   },
 

@@ -981,3 +981,42 @@ it('compares distributions at exact steps, switches range, and exports the panel
   await action(view, 'Hide')
   expect(view.find('.heatmap').exists()).toBe(false)
 })
+
+it('lists checkpoints even without panels and only offers local tracker actions on available files', async () => {
+  const available = {
+    step: 750,
+    path: 's3://bucket/model',
+    size: null,
+    logged_ms: 10000,
+    format: null,
+    exists: null,
+    reruns: [{ id: 'b', group_id: 'tts', name: 'Second' }],
+  }
+  const checkpoints = [
+    { ...available, step: 250, path: 'missing.pt', exists: false, reruns: [] },
+    available,
+  ]
+  const { wrapper: view } = await mountMetrics({ a: {} }, (source) => {
+    const read = source.getMetricCatalogs.getMockImplementation()!
+    source.getMetricCatalogs.mockImplementation(async (...args) => {
+      const results = await read(...args)
+      for (const r of results) if (r.ok) r.value.checkpoints = checkpoints
+      return results
+    })
+  })
+  await view
+    .findAll('button')
+    .find((b) => b.text() === 'Checkpoints · 2')!
+    .trigger('click')
+  await settle()
+  expect(view.text()).toContain('s3://bucket/model')
+  expect(view.text()).not.toContain('Re-run from this checkpoint')
+  expect(view.find('a').exists()).toBe(false)
+  await view.setProps({ experimentUrl: (id: string, group: string) => '/' + group + '/' + id })
+  const rows = view.findAll('.checkpoint-row')
+  expect(rows[0]!.text()).toContain('File not found')
+  expect(rows[0]!.find('button').exists()).toBe(false)
+  expect(rows[1]!.get('a').attributes('href')).toBe('/tts/b')
+  await rows[1]!.get('button').trigger('click')
+  expect(view.emitted('rerun')).toEqual([[available]])
+})

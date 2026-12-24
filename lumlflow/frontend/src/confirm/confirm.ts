@@ -24,6 +24,7 @@ export const deleteGroupConfirmOptions = (
 export const deleteExperimentConfirmOptions = (
   accept: () => void,
   experiments: Experiment[] = [],
+  reruns: Pick<Experiment, 'id' | 'name'>[] = [],
 ): ConfirmationOptions => {
   const multiple = experiments.length > 1
   const flowOrigins = experiments
@@ -33,9 +34,17 @@ export const deleteExperimentConfirmOptions = (
     ? ` ${flowOrigins.length === 1 ? 'This experiment was' : 'These experiments were'} produced by lumlflow: ${flowOrigins.join('; ')}.`
     : ''
 
+  const selected = new Set(experiments.map((experiment) => experiment.id))
+  const names = reruns.filter((run) => !selected.has(run.id)).map((run) => run.name)
+  const noun = names.length === 1 ? 're-run' : 're-runs'
+  const source = multiple ? 'the deleted experiments' : 'this experiment'
+  const rerunWarning = names.length
+    ? ` ${names.length} ${noun} (${names.join(', ')}) will keep copied metrics and distributions. You will no longer be able to view media from ${source} or compare with ${multiple ? 'them' : 'it'}.`
+    : ''
+
   return {
     group: 'delete',
-    message: `${PERMANENT_ACTION_MESSAGE}${flowWarning}`,
+    message: `${PERMANENT_ACTION_MESSAGE}${flowWarning}${rerunWarning}`,
     header: multiple ? 'Delete selected experiments?' : 'Delete experiment?',
     acceptProps: {
       label: multiple ? 'delete experiments' : 'delete experiment',

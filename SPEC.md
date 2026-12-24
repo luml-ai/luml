@@ -841,7 +841,7 @@ describes the tools.
 - [x] Update panels during a run and warn about heavy logging
   Live updates recover after interrupted heartbeats. Heavy logging warnings appear in Flow
   and the SDK; finished runs show logged size.
-- [ ] Log checkpoints and re-runs and mark them on charts
+- [x] Log checkpoints and re-runs and mark them on charts
   The SDK saves, logs, lists and loads checkpoints. They feed chart marks and the
   checkpoint list. The list offers the code for a re-run, and a re-run started with it is
   linked to its first experiment. The link travels with exported experiments. A re-run

@@ -2,10 +2,11 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Rerun } from '@luml/experiments'
 import ExperimentDetailsPage from '../ExperimentDetailsPage.vue'
 
 const harness = vi.hoisted(() => ({
-  experiment: null as { id: string; name: string; status: string } | null,
+  experiment: null as { id: string; name: string; status: string; rerun?: Rerun } | null,
   status: vi.fn(),
   refresh: vi.fn().mockResolvedValue(new Map()),
   fetchExperiment: vi.fn(),
@@ -68,7 +69,7 @@ describe('ExperimentDetailsPage', () => {
       history: createMemoryHistory(),
       routes: [
         {
-          path: '/details/:experimentId?/:tab?',
+          path: '/details/:experimentId?/:tab?/:groupId?',
           name: 'experiment-metrics',
           component: ExperimentDetailsPage,
         },
@@ -80,6 +81,7 @@ describe('ExperimentDetailsPage', () => {
     wrapper = mount(
       routed ? defineComponent({ render: () => h(RouterView) }) : ExperimentDetailsPage,
       {
+        attachTo: document.body,
         global: { plugins: [router] },
       },
     )
@@ -100,6 +102,45 @@ describe('ExperimentDetailsPage', () => {
     wrapper?.unmount()
     harness.experiment = null
     vi.useRealTimers()
+  })
+
+  it('links to the parent experiment in its own group', async () => {
+    harness.experiment = {
+      id: 'first',
+      name: 'Run',
+      status: 'completed',
+      rerun: { id: 'source', name: 'Training', step: 1200, group_id: 'other' },
+    }
+    await mountPage()
+    const note = wrapper!.get('p')
+    expect(note.text()).toContain('Re-run of Training from its checkpoint at step 1,200')
+    expect(note.get('a').attributes('href')).toContain('source/other')
+  })
+
+  it.each([
+    ['first', 'Decoder'],
+    ['second', 'Projection'],
+  ])('shows the deleted parent as plain text with a tooltip on the %s re-run', async (id, name) => {
+    harness.experiment = {
+      id,
+      name,
+      status: 'completed',
+      rerun: { id: 'source', name: 'tts-ft-v2', step: 750, group_id: null },
+    }
+    await mountPage(`/details/${id}/overview`)
+    expect(wrapper!.get('h1').text()).toBe(name)
+    const note = wrapper!.get('p')
+    expect(note.text()).toBe('Re-run of tts-ft-v2 from its checkpoint at step 750')
+    expect(note.find('a').exists()).toBe(false)
+    const parent = note.get('span')
+    expect(parent.text()).toBe('tts-ft-v2')
+    await parent.trigger('mouseenter')
+    await vi.waitFor(() => {
+      expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(
+        'This experiment is not in this tracker',
+      )
+    })
+    await parent.trigger('mouseleave')
   })
 
   it('pauses stale panels, recovers after a disconnect and reads the final flush', async () => {

@@ -265,6 +265,21 @@ def _points_in_key_order(rows: list[PendingRow]) -> list[PendingRow]:
     return ordered
 
 
+def rerun_step(conn: sqlite3.Connection) -> int | None:
+    row = conn.execute(
+        "SELECT value FROM experiment_info WHERE key = 'rerun_step'"
+    ).fetchone()
+    return int(row[0]) if row else None
+
+
+def highest_step(stored: int | None, boundary: int | None) -> int:
+    if boundary is not None and (
+        stored is None or isinstance(stored, int) and stored < boundary
+    ):
+        return boundary
+    return -1 if stored is None else stored
+
+
 def _number_points(
     conn: sqlite3.Connection,
     db_path: str,
@@ -279,11 +294,12 @@ def _number_points(
     """
     # As SQLite's MAX orders them: numbers by value, below any text or blob.
     highest: dict[int, int | float | str | bytes] = {}
+    floor = rerun_step(conn)
     for metric_id in metric_ids:
         (stored,) = conn.execute(
             "SELECT MAX(step) FROM metric_points WHERE metric_id = ?", (metric_id,)
         ).fetchone()
-        highest[metric_id] = -1 if stored is None else stored
+        highest[metric_id] = highest_step(stored, floor)
     numbered: list[PendingRow] = []
     for sql, params in rows:
         if sql == METRIC_POINT_SQL and params[0] in highest:

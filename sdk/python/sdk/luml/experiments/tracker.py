@@ -4,6 +4,7 @@ import functools
 import importlib
 import inspect
 import os
+import re
 import sys
 import uuid
 import weakref
@@ -17,6 +18,7 @@ from luml.experiments._distributions import histogram, model_histograms
 from luml.experiments.backends import Backend, BackendRegistry
 from luml.experiments.backends._write_buffer import (
     DEFAULT_FLUSH_INTERVAL,
+    check_bindable,
     defer_while_locked,
 )
 from luml.experiments.backends.data_types import (
@@ -50,6 +52,7 @@ from luml.experiments.backends.data_types import (
     TraceState,
     TraceTypedColumns,
 )
+from luml.experiments.checkpoints import Checkpoint, checkpoint_size, save_checkpoint
 from luml.experiments.utils import metric_step
 from luml.utils.naming import generate_random_name
 
@@ -241,6 +244,10 @@ class ExperimentTracker:
         self.backend.initialize_experiment(
             experiment_id, group, name, tags, source=self._detect_source()
         )
+        self._activate(experiment_id)
+        return experiment_id
+
+    def _activate(self, experiment_id: str) -> None:
         self.current_experiment_id = experiment_id
         with contextlib.suppress(Exception):
             from luml.experiments._system_metrics import SystemMetrics
@@ -251,7 +258,6 @@ class ExperimentTracker:
                 sampler.sample(initial=True)
             sampler.start()
             self._active_experiment.samplers[experiment_id] = sampler
-        return experiment_id
 
     def end_experiment(self, experiment_id: str | None = None) -> None:
         """
@@ -572,6 +578,132 @@ class ExperimentTracker:
             }
         """
         return self.backend.get_evals_annotation_summaries(experiment_id, eval_ids)
+
+    def log_checkpoint(
+        self,
+        path: str | Path,
+        step: int | None = None,
+        experiment_id: str | None = None,
+    ) -> None:
+        """Reference a local file or bucket address without copying the file."""
+        self._checkpoint(path, step, experiment_id)
+
+    def save_checkpoint(
+        self,
+        path: str | Path,
+        model: object,
+        optimizer: object | None = None,
+        step: int | None = None,
+        *,
+        experiment_id: str | None = None,
+        **extra,
+    ) -> None:
+        """Save PyTorch training state or a Keras model and record its path."""
+        self._checkpoint(path, step, experiment_id, (model, optimizer, extra))
+
+    def _checkpoint(
+        self,
+        path: str | Path,
+        step: int | None,
+        experiment_id: str | None,
+        state: tuple[object, object, dict[str, Any]] | None = None,
+    ) -> None:
+        exp_id = experiment_id or self.current_experiment_id
+        if exp_id is None:
+            raise ValueError("No active experiment. Call start_experiment() first.")
+        path = os.fspath(path)
+        if not isinstance(path, str) or not path or "\0" in path:
+            raise ValueError("Expected a nonempty checkpoint path")
+        if step is not None:
+            step = metric_step(step)
+            check_bindable((step,))
+        fmt = None
+        if state is not None:
+            self.check_experiments_exists([exp_id])
+            fmt = save_checkpoint(path, *state)
+        self.backend.log_checkpoint(exp_id, path, step, fmt)
+
+    def get_checkpoints(self, experiment_id: str | None = None) -> list[Checkpoint]:
+        """List checkpoint references by step, without loading training state."""
+        exp_id = experiment_id or self.current_experiment_id
+        if exp_id is None:
+            raise ValueError("No active experiment. Call start_experiment() first.")
+        return self.backend.get_checkpoints(exp_id)
+
+    def get_rerun(self, experiment_id: str) -> dict[str, Any] | None:
+        """Return the immediate parent and the boundary of the copied history."""
+        return self.backend.get_rerun(experiment_id)
+
+    def get_reruns(self, experiment_id: str) -> list[dict[str, Any]]:
+        """List the experiments started from this experiment's checkpoints."""
+        return self.backend.get_reruns(experiment_id)
+
+    def resume_from(
+        self,
+        experiment_id: str,
+        step: int | None = None,
+        path: str | Path | None = None,
+        *,
+        experiment_name: str | None = None,
+        group: str | None = None,
+        name: str | None = None,
+        copy_history: bool = True,
+    ) -> Checkpoint:
+        """Start a new run from an experiment ID or unique local name.
+
+        For an experiment on another machine supply its ID, step, path and
+        optionally experiment_name. The returned reference loads no state.
+        """
+        if not isinstance(experiment_id, str) or not experiment_id:
+            raise ValueError("Expected an experiment ID or name")
+        if step is not None:
+            step = metric_step(step)
+        parent = self.backend.find_experiment(experiment_id)
+        if parent is not None:
+            experiment_id = parent.id
+            experiment_name = parent.name
+            group = group or parent.group_name
+            checkpoints = self.get_checkpoints(experiment_id)
+            matches = [c for c in checkpoints if step is None or c.step == step]
+            if not matches:
+                raise ValueError(f"No matching checkpoint in {experiment_id}")
+            checkpoint = matches[-1]
+        else:
+            if (
+                step is None
+                or not path
+                or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", experiment_id)
+            ):
+                raise ValueError(
+                    "A nonlocal checkpoint requires an experiment ID, step and path"
+                )
+            path = os.fspath(path)
+            if not isinstance(path, str) or "\0" in path:
+                raise ValueError("Invalid checkpoint path")
+            checkpoint = Checkpoint(step, path, checkpoint_size(path), None, None)
+        check_bindable((checkpoint.step, checkpoint.step + 1))
+        child = str(uuid.uuid4())
+        parent_name = experiment_name or experiment_id
+        self.backend.initialize_experiment(
+            child,
+            group or "default",
+            name or f"{parent_name}-rerun-{checkpoint.step}",
+            source=self._detect_source(),
+        )
+        try:
+            self.backend.record_rerun(
+                child,
+                experiment_id,
+                parent_name,
+                checkpoint,
+                parent if copy_history else None,
+            )
+        except BaseException:
+            self.backend.delete_experiment(child)
+            raise
+        self._next_model_steps[child] = checkpoint.step + 1
+        self._activate(child)
+        return checkpoint
 
     def log_image(
         self,

@@ -18,6 +18,7 @@
   <Skeleton v-else-if="!archive" height="16rem" />
   <template v-else>
     <h1 class="text-2xl font-medium mb-3">{{ name }}</h1>
+    <RerunNote v-if="rerun" :rerun="rerun" />
     <DetailsTabs v-model="tab" class="mb-4" />
     <div v-if="tab === 'Overview'" class="grid grid-cols-2 gap-6">
       <ParametersCard :parameters="parameters" />
@@ -79,6 +80,7 @@ import { computed, markRaw, onUnmounted, provide, ref, shallowRef, toRef, watch 
 import { useRouter } from 'vue-router'
 import { Button, Card, Message, Skeleton } from 'primevue'
 import {
+  type Rerun,
   ExperimentPanels,
   MarkdownRendererKey,
   EvalsDatasetsList,
@@ -98,6 +100,7 @@ import { ArchiveChangedError, workspaceApi } from '@/api/slices/workspace/worksp
 import type { ArchiveInspection } from '@/api/slices/workspace/workspace.interface'
 import ArchiveAttachments from '@/components/workspace/ArchiveAttachments.vue'
 import WorkspacePath from '@/components/workspace/WorkspacePath.vue'
+import RerunNote from '@/components/experiments/details/RerunNote.vue'
 import DetailsTabs from '@/components/experiments/details/DetailsTabs.vue'
 import { getErrorMessage } from '@/helpers/errors'
 import { findSnapshotMember, loadSnapshotSource } from '@/helpers/experimentSnapshot'
@@ -114,6 +117,7 @@ const annotations = useAnnotationsStore()
 const dynamicMetrics = useDynamicMetricsStore()
 provideTheme(toRef(useThemeStore(), 'theme'))
 provide(MarkdownRendererKey, renderMarkdown)
+const rerun = shallowRef<Rerun>()
 const archive = shallowRef<ArchiveInspection>()
 const parameters = shallowRef<{ name: string; value: string }[]>([])
 const error = ref('')
@@ -132,7 +136,8 @@ const metricsEmpty = computed(
     !dynamicMetrics.loading &&
     dynamicMetrics.catalogs !== null &&
     dynamicMetrics.catalogs.errors.size === 0 &&
-    dynamicMetrics.metricsNames.length === 0,
+    dynamicMetrics.metricsNames.length === 0 &&
+    !dynamicMetrics.catalogs.catalogs.get(props.path)?.checkpoints?.length,
 )
 const name = computed(() =>
   typeof archive.value?.manifest?.name === 'string'
@@ -174,6 +179,7 @@ watch(
       provider?.terminate()
     }
     annotations.disallowEdit()
+    rerun.value = undefined
     archive.value = undefined
     tab.value = 'Overview'
     error.value = ''
@@ -228,6 +234,9 @@ watch(
       parameters.value = params
       evals.setProvider(provider)
       archive.value = result
+      // Reuse the same catalog when the Metrics tab opens.
+      const loaded = await evals.metricBucketStore?.loadCatalogs().catch(() => undefined)
+      if (!controller.signal.aborted) rerun.value = loaded?.catalogs.get(path)?.rerun
     } catch (failure) {
       provider?.terminate()
       if (failure instanceof ArchiveChangedError && !controller.signal.aborted) invalidate()

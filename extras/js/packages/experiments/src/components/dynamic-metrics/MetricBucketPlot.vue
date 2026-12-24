@@ -66,7 +66,8 @@ import { useTheme } from '@/lib/theme/ThemeProvider'
 import { plotlyLineChartLayout } from '@/lib/plotly/layouts'
 import { cutStringOnMiddle } from '@/helpers/helpers'
 import { plotlyService } from '@/services/PlotlyService'
-import type { ExperimentReadErrorCode } from '@/metric-buckets/types'
+import type { ExperimentMetricCatalog, ExperimentReadErrorCode } from '@/metric-buckets/types'
+import { checkpointMarks, type CopiedBoundary } from '@/lib/metric-charts/checkpoints'
 import { readErrorText } from '@/components/experiment-status/readErrorText'
 import {
   axisStepRange,
@@ -90,6 +91,7 @@ const DRAW_ERROR_TEXT = 'Data could not be loaded.'
 
 type Props = {
   store: MetricBucketStore
+  catalog?: ExperimentMetricCatalog
   metricName: string
   added?: string[]
   smoothing?: number
@@ -147,6 +149,16 @@ let resizeTimeout: ReturnType<typeof setTimeout> | null = null
 const keys = computed(() => [props.metricName, ...props.added])
 const byTime = computed(() => props.byTime || keys.value.some((key) => key.startsWith('system/')))
 const comparison = computed(() => props.modelIds.length > 1)
+const copied = computed<CopiedBoundary | undefined>(() => {
+  const rerun = props.catalog?.rerun
+  if (comparison.value || rerun?.time_shift_ms == null || props.fullRange.first > rerun.step)
+    return undefined
+  if (!byTime.value) return { x: rerun.step, rerun }
+  // Use the last copied point across the panel, even if a bucket spans the boundary.
+  const times = keys.value.map((key) => rerun.copied_ms?.[key] ?? -Infinity)
+  const x = Math.max(...times.filter(Number.isFinite)) / 60000
+  return Number.isFinite(x) ? { x, rerun } : undefined
+})
 const drawnModels = computed(() => [
   ...new Set(shown.value.filter((s) => s.buckets.length).map((s) => s.modelId)),
 ])
@@ -160,13 +172,24 @@ const noTime = computed(
 )
 const axisRange = computed<[number, number]>(() => {
   if (zoomRange.value) return zoomRange.value
-  if (!byTime.value) return axisStepRange(props.fullRange)
+  if (!byTime.value) {
+    let { first, last } = props.fullRange
+    if (!comparison.value) {
+      for (const checkpoint of props.catalog?.checkpoints ?? []) {
+        if (checkpoint.exists === false) continue
+        first = Math.min(first, checkpoint.step)
+        last = Math.max(last, checkpoint.step)
+      }
+    }
+    return axisStepRange({ first, last: Math.max(last, copied.value?.x ?? -Infinity) })
+  }
   return axisStepRange(elapsed.value ?? { first: 0, last: 1 })
 })
 const options = computed(() => ({
   byTime: byTime.value,
   logScale: props.logScale,
   smoothing: props.smoothing,
+  rerunStep: copied.value?.rerun.step,
 }))
 
 // The store reads steps. On a time zoom refine the buckets that intersect the selected minutes.
@@ -288,8 +311,16 @@ function buildLayout() {
   })
   const [first, last] = axisRange.value
   const values = visibleValueRange(shown.value, { first, last }, options.value)
+  const marks = checkpointMarks(
+    textColor?.trim() || '#64748b',
+    axisRange.value,
+    comparison.value || byTime.value ? [] : props.catalog?.checkpoints,
+    copied.value,
+  )
   return {
     ...base,
+    ...marks,
+    ...(marks.annotations.length && { margin: { ...base.margin, t: 21, r: 10 } }),
     uirevision: byTime.value ? 'time:' + props.metricName : props.metricName,
     dragmode: 'zoom',
     xaxis: {
@@ -454,7 +485,7 @@ watch(
   syncSubscription,
 )
 
-watch([zoomRange, options], render)
+watch([zoomRange, options, () => props.catalog], render)
 watch(theme, render)
 
 onMounted(() => {

@@ -227,6 +227,8 @@ export interface GetBatchExperimentsEvalsParams {
 export type WireNumber = number | 'Infinity' | '-Infinity' | null
 
 export interface MetricCatalogWire {
+  checkpoints?: ExperimentMetricCatalog['checkpoints']
+  rerun?: ExperimentMetricCatalog['rerun']
   distributions?: ExperimentMetricCatalog['distributions']
   media?: ExperimentMetricCatalog['media']
   revision: number

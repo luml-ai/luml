@@ -429,3 +429,27 @@ it('routes distribution reads to the requested runs and isolates failures', asyn
   ])
   expect(getDistributionPoints).toHaveBeenNthCalledWith(1, 'e2', 'weights/linear', undefined)
 })
+
+it('aligns a bucket spanning a re-run boundary and keeps checkpoints during comparison', async () => {
+  const rerun = { id: 'first', name: 'First', step: 50, origin_ms: 1000, time_shift_ms: 8000 }
+  const checkpoints = [
+    { step: 60, path: 'ref', format: null, size: null, logged_ms: null, exists: false },
+  ]
+  const api = await provider({
+    getExperimentMetricCatalog: vi.fn().mockResolvedValue({ ...catalogWire, rerun, checkpoints }),
+    getExperimentMetricBuckets: vi.fn().mockResolvedValue({
+      level: 4,
+      start_ms: 9500,
+      series: [{ ...lossWire, buckets: [lossWire.buckets[0]], logged_ms: [[1050, 9600]] }],
+    }),
+  })
+  for (const result of await api.getMetricCatalogs())
+    expect(result).toMatchObject({ ok: true, value: { rerun, checkpoints } })
+  for (const result of await api.getMetricBuckets({ keys: ['loss'], level: 4, include_time: true }))
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        series: [{ buckets: [{ first_logged_ms: 1050, last_logged_ms: 1600, start_ms: 1000 }] }],
+      },
+    })
+})

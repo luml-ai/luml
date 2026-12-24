@@ -25,6 +25,7 @@
       <span v-else-if="status?.status === 'active'" class="live-note">Not responding</span>
       <span v-else-if="status?.logged_size" class="live-note">{{ status.logged_size }} logged</span>
     </div>
+    <RerunNote v-if="experimentStore.experiment.rerun" :rerun="experimentStore.experiment.rerun" />
     <DetailsTabs class="mb-4" />
     <Message
       v-if="route.name === ROUTE_NAMES.EXPERIMENT_METRICS && status?.running && status.per_day"
@@ -100,6 +101,7 @@ import DetailsBreadcrumbs from '@/components/experiments/details/DetailsBreadcru
 import DetailsTabs from '@/components/experiments/details/DetailsTabs.vue'
 import type { Experiment } from '@/store/experiments/experiments.interface'
 import RefreshButton from '@/components/experiments/details/RefreshButton.vue'
+import RerunNote from '@/components/experiments/details/RerunNote.vue'
 
 const route = useRoute()
 const toast = useToast()

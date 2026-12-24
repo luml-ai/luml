@@ -76,12 +76,16 @@ from luml.experiments.backends.data_types import (
     TraceState,
     TraceTypedColumns,
 )
+from luml.experiments.backends.metric_schema import BUCKET_MIN_LEVEL
 from luml.experiments.backends.metric_store import (
     METRIC_POINT_SQL,
     MetricWriteHook,
     fetch_metric_buckets,
     fetch_metric_catalog,
     first_metric_time_ms,
+    highest_step,
+    refresh_buckets,
+    rerun_step,
 )
 from luml.experiments.backends.migration_runner import (
     KNOWN_EXPERIMENT_REVISION,
@@ -91,6 +95,7 @@ from luml.experiments.backends.migration_runner import (
     MetaDBMigrationRunner,
     read_experiment_schema,
 )
+from luml.experiments.checkpoints import Checkpoint, checkpoint_size
 from luml.experiments.utils import guess_span_type, metric_step
 from luml.utils.tar import create_and_index_tar
 
@@ -876,6 +881,243 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
         ):
             raise ValueError(f"Experiment {experiment_id} not initialized")
 
+    def log_checkpoint(
+        self, experiment_id: str, path: str, step: int | None, fmt: str | None
+    ) -> None:
+        self._ensure_experiment_initialized(experiment_id, metrics=True)
+        with self._get_experiment_connection(experiment_id, write=True) as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO checkpoints (step, path, size, format, logged_ms)
+                SELECT coalesce(?, max(step) + 1, 0), ?, ?, ?, ?
+                FROM (SELECT max(step) AS step FROM checkpoints UNION ALL
+                      SELECT CAST(value AS INTEGER) FROM experiment_info WHERE key = 'rerun_step')
+                """,
+                (step, path, checkpoint_size(path), fmt, _utc_now_ms()),
+            )
+            conn.commit()
+
+    def get_checkpoints(self, experiment_id: str) -> list[Checkpoint]:
+        with self._open_experiment(experiment_id) as (conn, schema):
+            if schema.revision < 5:
+                return []
+            return [
+                Checkpoint(*row)
+                for row in conn.execute(
+                    "SELECT step, path, size, format, logged_ms FROM checkpoints ORDER BY step"
+                )
+            ]
+
+    def find_experiment(self, identifier: str) -> Experiment | None:
+        if experiment := self.get_experiment(identifier):
+            return experiment
+        with self._get_meta_connection() as conn:
+            matches = conn.execute(
+                "SELECT id FROM experiments WHERE name = ? LIMIT 2", (identifier,)
+            ).fetchall()
+        if len(matches) > 1:
+            raise ValueError("Ambiguous experiment name. Use the experiment ID.")
+        return self.get_experiment(matches[0][0]) if matches else None
+
+    def get_reruns(self, experiment_id: str) -> list[dict[str, Any]]:
+        with self._get_meta_connection() as conn:
+            return [
+                {"id": child, "name": name, "group_id": group, "step": step}
+                for child, name, group, step in conn.execute(
+                    "SELECT id, name, group_id, rerun_step FROM experiments WHERE rerun_of = ? ORDER BY created_at",
+                    (experiment_id,),
+                )
+            ]
+
+    def get_rerun(self, experiment_id: str) -> dict[str, Any] | None:
+        with self._get_meta_connection() as conn:
+            row = conn.execute(
+                """
+                SELECT e.rerun_of, e.rerun_step, p.name, p.group_id
+                FROM experiments e LEFT JOIN experiments p ON e.rerun_of = p.id
+                WHERE e.id = ? AND e.rerun_of IS NOT NULL
+                """,
+                (experiment_id,),
+            ).fetchone()
+        if not row:
+            return None
+        parent, step, name, group_id = row
+        with self._get_experiment_connection(experiment_id) as conn:
+            info = dict(conn.execute("SELECT key, value FROM experiment_info"))
+            result = {
+                "id": parent,
+                "step": step,
+                "group_id": group_id,
+                "name": name or info.get("rerun_of_name") or parent,
+            }
+            if "rerun_time_shift_ms" in info:
+                origin = int(info["rerun_origin_ms"])
+                shifts = json.loads(info.get("rerun_previous_shifts", "[]"))
+                # The last copied timestamp is needed even if the boundary
+                # falls inside a single aggregated bucket on the time axis.
+                copied = {
+                    key: logged - origin - sum(gap for end, gap in shifts if last > end)
+                    for key, last, logged in conn.execute(
+                        """
+                        SELECT k.key, p.step, p.logged_ms FROM metric_keys k
+                        CROSS JOIN metric_points p ON p.metric_id = k.id AND p.step = (
+                            SELECT max(step) FROM metric_points WHERE metric_id = k.id AND step <= ?
+                        ) WHERE k.key NOT GLOB 'system/*' AND p.logged_ms IS NOT NULL
+                        """,
+                        (step,),
+                    )
+                }
+                result.update(
+                    origin_ms=origin,
+                    previous_shifts=shifts,
+                    copied_ms=copied,
+                    time_shift_ms=int(info["rerun_time_shift_ms"]),
+                )
+        return result
+
+    def record_rerun(
+        self,
+        experiment_id: str,
+        parent_id: str,
+        parent_name: str,
+        checkpoint: Checkpoint,
+        source: Experiment | None,
+    ) -> None:
+        step = checkpoint.step
+        info = {
+            "rerun_of_id": parent_id,
+            "rerun_of_name": parent_name,
+            "rerun_step": str(step),
+        }
+        # A separate connection keeps the source read-only and detaches it
+        # on close even when the copy fails. No checkpoint files are opened.
+        path = self._get_experiment_db_path(experiment_id)
+        with (
+            contextlib.closing(
+                sqlite3.connect(path.absolute().as_uri() + "?mode=rw", uri=True)
+            ) as db,
+            db,
+        ):
+            if source is not None:
+                parent = self._get_experiment_db_path(parent_id)
+                db.execute(
+                    "ATTACH DATABASE ? AS original",
+                    (parent.absolute().as_uri() + "?mode=ro",),
+                )
+                db.execute("BEGIN")
+                db.execute(
+                    """
+                    INSERT INTO metric_keys (id, key)
+                    SELECT id, key FROM original.metric_keys k
+                    WHERE key NOT GLOB 'system/*' AND EXISTS (
+                        SELECT 1 FROM original.metric_points WHERE metric_id = k.id AND step <= ?
+                    )
+                """,
+                    (step,),
+                )
+                points = db.execute(
+                    """
+                    INSERT INTO metric_points (metric_id, step, value, logged_ms)
+                    SELECT metric_id, step, value, logged_ms FROM original.metric_points
+                    WHERE step <= ? AND metric_id IN (SELECT id FROM metric_keys)
+                """,
+                    (step,),
+                ).rowcount
+                # Copy intact buckets directly. Only the bucket containing
+                # the checkpoint can be cut at each level.
+                db.execute(
+                    """
+                    INSERT INTO metric_buckets
+                    SELECT level, metric_id, bucket, count, finite_count, min, max, sum,
+                           first_step, last_step, first_logged_ms, last_logged_ms
+                    FROM original.metric_buckets
+                    WHERE last_step <= ? AND metric_id IN (SELECT id FROM metric_keys)
+                """,
+                    (step,),
+                )
+                refresh_buckets(
+                    db,
+                    {
+                        (key, step >> (2 * BUCKET_MIN_LEVEL))
+                        for (key,) in db.execute("SELECT id FROM metric_keys")
+                    },
+                )
+
+                # Distribution IDs are positions in the combined panel list.
+                # Compact it around omitted media, system metrics and later keys.
+                metrics = iter(
+                    db.execute("""
+                    SELECT id IN (SELECT id FROM metric_keys) FROM original.metric_keys ORDER BY id
+                """)
+                )
+                media = {
+                    row[0] for row in db.execute("SELECT id FROM original.media_keys")
+                }
+                position = 0
+                previous = 0
+                for old_id, key, keep in db.execute(
+                    """
+                    SELECT id, key, EXISTS (
+                        SELECT 1 FROM original.distribution_points WHERE distribution_id = k.id AND step <= ?
+                    ) FROM original.distribution_keys k ORDER BY id
+                """,
+                    (step,),
+                ):
+                    for index in range(previous + 1, old_id):
+                        if index not in media:
+                            position += next(metrics)[0]
+                    previous = old_id
+                    if keep:
+                        position += 1
+                        db.execute(
+                            "INSERT INTO distribution_keys VALUES (?, ?)",
+                            (position, key),
+                        )
+                        points += db.execute(
+                            """
+                            INSERT INTO distribution_points
+                            SELECT ?, step, min, max, counts, nan_count, inf_count, logged_ms
+                            FROM original.distribution_points WHERE distribution_id = ? AND step <= ?
+                        """,
+                            (position, old_id, step),
+                        ).rowcount
+                if points and checkpoint.logged_ms is not None:
+                    prior = dict(
+                        db.execute("SELECT key, value FROM original.experiment_info")
+                    )
+                    info["rerun_origin_ms"] = prior.get(
+                        "rerun_origin_ms",
+                        str(int(source.created_at.timestamp() * 1000)),
+                    )
+                    if "rerun_time_shift_ms" in prior:
+                        shifts = json.loads(prior.get("rerun_previous_shifts", "[]"))
+                        shifts.append(
+                            [
+                                int(prior["rerun_step"]),
+                                int(prior["rerun_time_shift_ms"]),
+                            ]
+                        )
+                        info["rerun_previous_shifts"] = json.dumps(shifts)
+            start = _utc_now_ms()
+            if "rerun_origin_ms" in info and checkpoint.logged_ms is not None:
+                info["rerun_time_shift_ms"] = str(start - checkpoint.logged_ms)
+            db.executemany(
+                "INSERT INTO experiment_info (key, value) VALUES (?, ?)", info.items()
+            )
+        with self._get_meta_connection(write=True) as conn:
+            conn.execute(
+                "UPDATE experiments SET rerun_of = ?, rerun_step = ?, created_at = ? WHERE id = ?",
+                (
+                    parent_id,
+                    step,
+                    datetime.fromtimestamp(start / 1000, UTC).strftime(
+                        "%Y-%m-%d %H:%M:%S.%f"
+                    ),
+                    experiment_id,
+                ),
+            )
+            conn.commit()
+
     def log_media(
         self,
         experiment_id: str,
@@ -935,7 +1177,7 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
                         "SELECT max(step) FROM media_items WHERE media_id = ?",
                         (media_id,),
                     ).fetchone()[0]
-                    step = 0 if last is None else last + 1
+                    step = highest_step(last, rerun_step(conn)) + 1
                 old = conn.execute(
                     "SELECT file_path FROM media_items WHERE media_id=? AND step=? AND item=?",
                     (media_id, step, item),
@@ -1005,6 +1247,8 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
         self._ensure_experiment_initialized(experiment_id, metrics=True)
         logged_ms = _utc_now_ms()
         with self._get_experiment_connection(experiment_id, write=True) as conn:
+            if step is None and (floor := rerun_step(conn)) is not None:
+                minimum_step = max(minimum_step, floor + 1)
             for key, data in histograms.items():
                 conn.execute(
                     f"""
@@ -3281,16 +3525,19 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
         with self._get_meta_connection() as conn:
             row = conn.execute(
                 """
-                SELECT e.layout, g.id, g.name, g.layout, e.created_at
+                SELECT e.layout, g.id, g.name, g.layout, e.created_at, p.name
                 FROM experiments e LEFT JOIN experiment_groups g ON e.group_id = g.id
+                LEFT JOIN experiments p ON p.id = e.rerun_of
                 WHERE e.id = ?
                 """,
                 (experiment_id,),
             ).fetchone()
         if row is None:
             raise ValueError(f"Experiment {experiment_id} not found")
-        own, group_id, group_name, group_layout, created_at = row
+        own, group_id, group_name, group_layout, created_at, parent_name = row
         info = {"layout": own or group_layout or "{}"}
+        if parent_name:
+            info["rerun_of_name"] = parent_name
         if created_at is not None:
             info["start_ms"] = str(int(created_at.timestamp() * 1000))
         if group_id is not None:

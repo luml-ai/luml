@@ -1,3 +1,4 @@
+import { alignRerunTimes } from '../metric-buckets/rerun'
 import type {
   EvalsInfo,
   ExperimentSnapshotDynamicMetric,
@@ -60,6 +61,8 @@ function decodeSum(value: number | null): number | null {
 
 function decodeCatalog(wire: MetricCatalogWire): ExperimentMetricCatalog {
   return {
+    ...(wire.rerun && { rerun: wire.rerun }),
+    ...(wire.checkpoints?.length && { checkpoints: wire.checkpoints }),
     ...(wire.distributions?.length && { distributions: wire.distributions }),
     ...(wire.media?.length && { media: wire.media }),
     revision: wire.revision,
@@ -273,7 +276,11 @@ export class ExperimentSnapshotApiProvider implements ExperimentSnapshotProvider
       artifacts.map(({ id }) =>
         this.apiResult(id, signal, async () => {
           if (!fetchBuckets) throw new Error('The API does not serve metric buckets')
-          return decodeBuckets(await fetchBuckets(id, body, signal))
+          const catalog = this.catalogResults.get(id)
+          return alignRerunTimes(
+            decodeBuckets(await fetchBuckets(id, body, signal)),
+            catalog?.ok ? catalog.value.rerun : undefined,
+          )
         }),
       ),
     )

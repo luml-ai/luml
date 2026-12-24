@@ -39,6 +39,7 @@ from luml.experiments.backends.data_types import (
     TraceState,
     TraceTypedColumns,
 )
+from luml.experiments.checkpoints import Checkpoint
 
 
 class Backend(ABC):
@@ -169,6 +170,33 @@ class Backend(ABC):
 
     def get_run_status(self, experiment_id: str) -> RunStatus | None:
         raise NotImplementedError
+
+    def log_checkpoint(
+        self, experiment_id: str, path: str, step: int | None, fmt: str | None
+    ) -> None:
+        raise NotImplementedError
+
+    def get_checkpoints(self, experiment_id: str) -> list[Checkpoint]:
+        return []
+
+    def find_experiment(self, identifier: str) -> Experiment | None:
+        return self.get_experiment(identifier)
+
+    def record_rerun(
+        self,
+        experiment_id: str,
+        parent_id: str,
+        parent_name: str,
+        checkpoint: Checkpoint,
+        source: Experiment | None,
+    ) -> None:
+        raise NotImplementedError
+
+    def get_rerun(self, experiment_id: str) -> dict[str, Any] | None:
+        return None
+
+    def get_reruns(self, experiment_id: str) -> list[dict[str, Any]]:
+        return []
 
     def log_media(
         self,
