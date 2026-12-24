@@ -1,7 +1,7 @@
 import json
 import tempfile
 from collections.abc import Mapping
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from pathlib import Path
 from typing import Any, Literal
 
@@ -135,7 +135,8 @@ def _export(path: str, sample: dict, style: str, outputs: dict, target: str) -> 
     batch = next(iter(sample.values())).shape[0]
     second = {name: torch.cat((value, value[:1])) for name, value in sample.items()}
     # export cannot generalize a dimension whose example size is one
-    example = second if batch == 1 else sample
+    # The original sample is also used for the fixed-shape preview graph.
+    example = second if batch == 1 else {name: x.clone() for name, x in sample.items()}
     dimension = torch.export.Dim("batch", min=1)
     shapes = {name: {0: dimension} for name in example}
     try:
@@ -295,6 +296,16 @@ def save_torch(
                 "weights_summary.json": json.dumps({"layers": layers}, allow_nan=False)
             },
         )
+        # Graph capture is optional, even when dynamic export succeeded.
+        with suppress(Exception):
+            from luml.integrations.torch.packaging._graph import capture_graph
+
+            graph = capture_graph(module_path, sample, style, outputs)
+            builder.add_metadata(
+                FNNX_PRODUCER_NAME + "::model_graph:v1",
+                {},
+                files={"model_graph.json": json.dumps(graph)},
+            )
         path = path or f"torch_model_{get_epoch()}.luml"
         builder.save(path)
     return ModelReference(path)

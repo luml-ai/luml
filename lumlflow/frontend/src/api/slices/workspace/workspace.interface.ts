@@ -1,4 +1,4 @@
-import type { WeightsSummary } from '@luml/experiments'
+import type { ModelGraphData, WeightsSummary } from '@luml/experiments'
 import type { AgentSessionRecord, KernelReport, PresentAgent } from '@/flow/api/types'
 
 export type { KernelState, OpenFlow, OpenFlowsListing, OpenFlowsTotals } from '@/flow/api/types'
@@ -31,6 +31,7 @@ export interface ArchiveInspection {
   manifest: Record<string, unknown> | null
   files: ArchiveFile[]
   weights_summary?: WeightsSummary
+  model_graph?: ModelGraphData
   /** The version of the archive the listing describes; absent when it is not a tar. */
   version?: string
   splits?: {

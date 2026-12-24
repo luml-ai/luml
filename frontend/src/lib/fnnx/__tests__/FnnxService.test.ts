@@ -197,6 +197,42 @@ describe('reading a tagged model summary', () => {
     expect(calls).toEqual(['meta-z.json', path])
   })
 
+  it('selects graph and summary tags independently without reading the model', async () => {
+    const graphPath = 'meta_artifacts/opaque/model_graph.json'
+    const graphIndex: FileIndex = { ...index, [graphPath]: [40, 10] }
+    const graph = {
+      nodes: [
+        { id: 'x', type: 'input' },
+        { id: 'y', type: 'Linear', module: '' },
+      ],
+      edges: [{ from: 'x', to: 'y', shape: [2, 1] }],
+      modules: { '': 'Linear' },
+    }
+    const graphTag = 'luml.ai::model_graph:v1'
+    const files = {
+      'meta-z.json': [{ id: 'selected', producer_tags: [tag] }],
+      'meta.json': [{ id: 'opaque', producer_tags: [graphTag] }],
+      [graphPath]: graph,
+      [path]: summary,
+    }
+    const { calls, result } = await read(files, graphIndex)
+    expect(result).toEqual({ ...summary, graph })
+    expect(calls).not.toContain('model.pt')
+    expect((await read({ ...files, 'meta.json': [] }, graphIndex)).calls).not.toContain(graphPath)
+    expect((await read(files, { ...graphIndex, [graphPath]: [99, 2] })).calls).not.toContain(
+      graphPath,
+    )
+    for (const damaged of [
+      null,
+      { ...graph, nodes: [graph.nodes[0], graph.nodes[0]] },
+      { ...graph, edges: [{ from: 'missing', to: 'x' }] },
+      { ...graph, edges: [{ from: 'x', to: 'y', shape: [-1] }] },
+      { ...graph, modules: { x: 1 } },
+    ]) {
+      expect((await read({ ...files, [graphPath]: damaged }, graphIndex)).result).toEqual(summary)
+    }
+  })
+
   it('ignores a file without a tag and rejects invalid members and ranges', async () => {
     expect((await read({ [path]: summary })).calls).not.toContain(path)
     const files = { 'meta.json': [{ id: 'selected', producer_tags: [tag] }], [path]: summary }

@@ -136,9 +136,16 @@ TOOLS: tuple[_Tool, ...] = (
     _Tool(
         "file-inspect",
         "file.inspect",
-        "Read the kind, manifest, file list and any model weights summary "
-        "of a local .luml archive.",
-        (_Arg("path", "string", "Absolute path to the .luml file.", required=True),),
+        "Read the kind, manifest, file list, model weights summary and graph "
+        "node and edge counts when available in a local .luml archive.",
+        (
+            _Arg("path", "string", "Absolute path to the .luml file.", required=True),
+            _Arg(
+                "include_graph",
+                "boolean",
+                "Return the full model_graph instead of model_graph_summary counts.",
+            ),
+        ),
         scope="workspace",
     ),
     _Tool(
@@ -592,6 +599,9 @@ class Server:
             if not _blank(given.get(argument.name))
         }
         if tool.scope == "workspace":
+            if tool.name == "file-inspect":
+                # The file viewer needs the full graph, but agents opt in.
+                params.setdefault("include_graph", False)
             return self._call(tool.method, _as_wire(params))
         flow = self._touch(params.get("flow"))
         params["flow"] = flow.path

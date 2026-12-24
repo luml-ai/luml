@@ -32,7 +32,10 @@ vi.mock('@/helpers/helpers', () => ({ getArtifactColorByIndex: vi.fn() }))
 vi.mock('@/stores/theme', () => ({ useThemeStore: () => ({}) }))
 vi.mock('../RerunParent.vue', () => ({ default: { template: '<span />' } }))
 vi.mock('@luml/experiments', () => ({
-  ModelWeights: { props: ['summary'], template: '<div>{{summary.layers[0].name}}</div>' },
+  ModelWeights: {
+    props: ['summary', 'graph'],
+    template: '<div>{{summary.layers[0].name}} {{graph?.nodes[0].id}}</div>',
+  },
   ExperimentSnapshot: { template: '<div>Experiment</div>' },
 }))
 
@@ -41,12 +44,16 @@ it.each([true, false])(
   async (snapshot) => {
     harness.artifact.file_index = {
       'meta.json': [0, 20],
-      'meta_artifacts/opaque/weights_summary.json': [20, 30],
+      'meta_artifacts/opaque/weights_summary.json': [20, 20],
+      'meta_artifacts/trace/model_graph.json': [40, 10],
     }
     if (snapshot) harness.artifact.file_index['exp.db'] = [50, 50]
     harness.init.mockResolvedValue(undefined)
     harness.getFile
-      .mockResolvedValueOnce([{ id: 'opaque', producer_tags: ['luml.ai::weights_summary:v1'] }])
+      .mockResolvedValueOnce([
+        { id: 'opaque', producer_tags: ['luml.ai::weights_summary:v1'] },
+        { id: 'trace', producer_tags: ['luml.ai::model_graph:v1'] },
+      ])
       .mockResolvedValueOnce({
         layers: [
           {
@@ -61,9 +68,11 @@ it.each([true, false])(
           },
         ],
       })
+      .mockResolvedValueOnce({ nodes: [{ id: 'text', type: 'input' }], edges: [] })
     const wrapper = mount(SnapshotView, { global: { stubs: { Skeleton: true } } })
     await flushPromises()
     expect(wrapper.text()).toContain('decoder.weight')
+    expect(wrapper.text()).toContain('text')
     expect(harness.init).toHaveBeenCalledTimes(snapshot ? 1 : 0)
     wrapper.unmount()
   },

@@ -31,7 +31,7 @@ const bundledForBrowser = {
     'hyparquet-compressors',
     ...Object.keys(packageJson.dependencies),
   ],
-  '@luml/experiments': ['@lucide/vue'],
+  '@luml/experiments': ['@lucide/vue', '@vue-flow/core', '@vue-flow/background'],
 }[packageJson.name]
 
 for (const format of ['es', 'umd']) {

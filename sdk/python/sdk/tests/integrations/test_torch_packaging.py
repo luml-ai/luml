@@ -17,6 +17,7 @@ from fnnx.handlers.local import LocalHandlerConfig  # noqa: E402
 from fnnx.runtime import Runtime  # noqa: E402
 from torch import nn  # noqa: E402
 
+from luml.artifacts.model import ModelReference  # noqa: E402
 from luml.experiments.tracker import ExperimentTracker  # noqa: E402
 from luml.integrations.torch import save_torch  # noqa: E402
 from luml.integrations.torch.packaging._templates.pyfunc import (  # noqa: E402
@@ -567,3 +568,137 @@ def test_nonfinite_weights(artifact_path: str, torch_project: LocalProject) -> N
     assert weight["counts"] == [1]
     assert sum(bias["counts"]) == 0
     assert all(bias[key] is None for key in ("mean", "std", "min", "max"))
+
+
+def _model_graph(ref: ModelReference) -> dict:
+    tag = "luml.ai::model_graph:v1"
+    assert tag not in ref.get_manifest()["producer_tags"]
+    (entry,) = [item for item in ref.read().metadata if tag in item.producer_tags]
+    return _json(ref.path, f"meta_artifacts/{entry.id}/model_graph.json")
+
+
+def test_same_model_graph_in_both_formats(
+    torch_project: LocalProject, artifact_path: str
+) -> None:
+    class Scale(nn.Module):
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            return x.sin() * 2
+
+    class Block(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.scale = Scale()
+            self.skip = nn.Identity()
+            self.unused = nn.Linear(3, 3)
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            return self.scale(self.scale(x)) + self.skip(x)
+
+    model = nn.Sequential(Block(), nn.Linear(3, 2)).eval()
+    sample = torch.ones(1, 3)
+    graph = _model_graph(save_torch(model, sample, path=artifact_path))
+    exported = save_torch(model, sample, path=artifact_path, format="exported")
+    assert _model_graph(exported) == graph
+    assert graph["modules"]["0"] == "Block"
+    assert graph["nodes"] == [
+        {"id": "input", "type": "input"},
+        {"id": "0.scale", "type": "Scale", "module": "0.scale"},
+        {"id": "0.scale_1", "type": "Scale", "module": "0.scale"},
+        {"id": "0.skip", "type": "Identity", "module": "0.skip"},
+        {"id": "add", "type": "add", "scope": "0"},
+        {"id": "1", "type": "Linear", "module": "1"},
+        {"id": "output", "type": "output"},
+    ]
+    assert graph["edges"] == [
+        {"from": "input", "to": "0.scale", "shape": [1, 3]},
+        {"from": "0.scale", "to": "0.scale_1", "shape": [1, 3]},
+        {"from": "input", "to": "0.skip", "shape": [1, 3]},
+        {"from": "0.scale_1", "to": "add", "shape": [1, 3]},
+        {"from": "0.skip", "to": "add", "shape": [1, 3]},
+        {"from": "add", "to": "1", "shape": [1, 3]},
+        {"from": "1", "to": "output", "shape": [1, 2]},
+    ]
+
+
+def test_graph_attention_operations(
+    torch_project: LocalProject, artifact_path: str
+) -> None:
+    class Attention(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.attn = nn.MultiheadAttention(4, 2, batch_first=True)
+
+        def forward(self, x: torch.Tensor) -> tuple:
+            output, weights = self.attn(x, x, x)
+            return output + x, weights
+
+    graph = _model_graph(
+        save_torch(Attention(), torch.ones(2, 3, 4), path=artifact_path)
+    )
+    operations = [node for node in graph["nodes"] if node.get("scope") == "attn"]
+    assert {"linear", "softmax"} <= {node["type"] for node in operations}
+    assert not any("module" in node for node in graph["nodes"])
+    assert {"id": "add", "type": "add", "scope": ""} in graph["nodes"]
+    assert graph["edges"][-2]["shape"] == [2, 3, 4]
+    assert graph["edges"][-1]["shape"] == [2, 3, 3]
+
+
+def test_graph_root_leaf_and_mapping(
+    torch_project: LocalProject, artifact_path: str
+) -> None:
+    ref = save_torch(
+        PairModel(),
+        {"left": torch.ones(2, 3), "right": torch.ones(2, 3)},
+        path=artifact_path,
+    )
+    graph = _model_graph(ref)
+    assert graph["nodes"] == [
+        {"id": "left", "type": "input"},
+        {"id": "right", "type": "input"},
+        {"id": "PairModel", "type": "PairModel", "module": ""},
+        {"id": "output_0", "type": "output"},
+        {"id": "output_1", "type": "output"},
+    ]
+    assert [edge["from"] for edge in graph["edges"]] == [
+        "left",
+        "right",
+        "PairModel",
+        "PairModel",
+    ]
+
+
+@pytest.mark.parametrize("packaging", ["module", "exported"])
+def test_failed_graph_keeps_model_and_weights(
+    packaging: Literal["module", "exported"],
+    torch_project: LocalProject,
+    artifact_path: str,
+) -> None:
+    with patch(
+        "luml.integrations.torch.packaging._graph.capture_graph",
+        side_effect=RuntimeError("cannot trace"),
+    ):
+        ref = save_torch(
+            nn.Linear(2, 2).eval(),
+            torch.ones(2, 2),
+            path=artifact_path,
+            format=packaging,
+        )
+    tags = {tag for item in ref.read().metadata for tag in item.producer_tags}
+    assert "luml.ai::weights_summary:v1" in tags
+    assert "luml.ai::model_graph:v1" not in tags
+
+
+def test_graph_shared_layer_paths(
+    torch_project: LocalProject, artifact_path: str
+) -> None:
+    layer = nn.Linear(3, 3)
+    model = nn.Sequential(layer, layer)
+    graph = _model_graph(save_torch(model, torch.ones(2, 3), path=artifact_path))
+    first, second = [node for node in graph["nodes"] if "module" in node]
+    assert first["module"] == second["module"] == "0"
+    assert first["id"] != second["id"]
+    assert graph["edges"][1] == {
+        "from": first["id"],
+        "to": second["id"],
+        "shape": [2, 3],
+    }

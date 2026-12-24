@@ -1,24 +1,27 @@
 <template>
   <section v-if="summary.layers.length" class="weights">
     <h3>Weights</h3>
-    <SelectButton
-      v-model="view"
-      :options="['Layers', 'Graph']"
-      :allow-empty="false"
-      size="small"
-      aria-label="View"
-    />
-    <div v-if="view === 'Graph'" class="empty-message">
+    <div class="head">
+      <SelectButton
+        v-model="view"
+        :options="['Layers', 'Graph']"
+        :allow-empty="false"
+        size="small"
+        aria-label="View"
+      />
+      <ModelGraph
+        v-if="view === 'Graph' && graph"
+        :graph="graph"
+        :layers="summary.layers"
+        @select="paths = $event"
+      />
+    </div>
+    <div v-if="view === 'Graph' && !graph" class="empty-message">
       <span>No graph for this model</span>
       <span>It could not be read from the model's code when the model was saved.</span>
     </div>
-    <template v-else>
-      <DataTable
-        :value="summary.layers"
-        size="small"
-        data-key="name"
-        @row-click="toggle($event.data)"
-      >
+    <template v-if="layers.length">
+      <DataTable :value="layers" size="small" data-key="name" @row-click="toggle($event.data)">
         <Column field="name" header="Layer" sortable>
           <template #body="{ data }">
             <button type="button" :aria-expanded="open === data" @click.stop="toggle(data)">
@@ -76,9 +79,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { ChevronDown, ChevronRight } from '@lucide/vue'
 import { Column, DataTable, SelectButton } from 'primevue'
+
+import ModelGraph from './ModelGraph.vue'
+import type { ModelGraphData } from '../lib/modelGraph'
 
 export interface WeightLayer {
   name: string
@@ -95,9 +101,24 @@ export interface WeightsSummary {
   layers: WeightLayer[]
 }
 
-defineProps<{ summary: WeightsSummary }>()
+const props = defineProps<{ summary: WeightsSummary; graph?: ModelGraphData }>()
 const view = ref('Layers')
 const open = shallowRef<WeightLayer>()
+const paths = ref<string[]>([])
+const layers = computed(() => {
+  if (view.value === 'Layers') return props.summary.layers
+  return props.summary.layers.filter((layer) =>
+    paths.value.some((path) =>
+      path ? layer.name.startsWith(path + '.') : !layer.name.includes('.'),
+    ),
+  )
+})
+watch(view, () => {
+  paths.value = []
+})
+watch(layers, () => {
+  open.value = undefined
+})
 const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
 function statistic(value: number | null) {
   return value == null ? '—' : Number(value.toPrecision(3))
@@ -126,6 +147,13 @@ const ticks = computed(() => {
   border: 1px solid var(--p-content-border-color);
   border-radius: 8px;
   font-size: 14px;
+}
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  width: 100%;
+  align-items: center;
+  gap: 24px 12px;
 }
 h3,
 h4 {

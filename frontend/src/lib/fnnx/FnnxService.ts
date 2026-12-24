@@ -9,7 +9,7 @@ import {
 } from '../data-processing/interfaces'
 import type { Manifest, MetaEntry, Var } from '@fnnx-ai/common/dist/interfaces'
 import { fixNumber, getFormattedMetric, toPercent } from '@/helpers/helpers'
-import type { WeightsSummary } from '@luml/experiments'
+import type { ModelGraphData, WeightsSummary } from '@luml/experiments'
 import type { ModelDownloader } from '../bucket-service'
 import type { FileIndex } from '../api/artifacts/interfaces'
 
@@ -207,7 +207,7 @@ class FnnxServiceClass {
     index: FileIndex,
     size: number,
     signal: AbortSignal,
-  ): Promise<WeightsSummary | undefined> {
+  ): Promise<(WeightsSummary & { graph?: ModelGraphData }) | undefined> {
     async function read(name: string) {
       const range = index[name]
       if (!range?.[1] || !FnnxService.isValidAttachmentsIndex({ [name]: range }, size)) return
@@ -219,25 +219,33 @@ class FnnxServiceClass {
       .filter((name) => /^meta-[^/]+\.json$/.test(name))
       .sort()
       .reverse()
+    let summaryPath: string | undefined
+    let graphPath: string | undefined
+    const hasGraph = Object.keys(index).some((name) => name.endsWith('/model_graph.json'))
     for (const file of [...files, 'meta.json']) {
       const entries = await read(file)
       if (!Array.isArray(entries)) continue
-      const entry = entries
-        .reverse()
-        .find(
-          (item) =>
-            typeof item?.id === 'string' &&
-            !['', '.', '..'].includes(item.id) &&
-            !item.id.includes('/') &&
-            Array.isArray(item.producer_tags) &&
-            item.producer_tags.includes('luml.ai::weights_summary:v1'),
+      for (const entry of entries.reverse()) {
+        const id = entry?.id
+        if (
+          typeof id !== 'string' ||
+          ['', '.', '..'].includes(id) ||
+          id.includes('/') ||
+          !Array.isArray(entry.producer_tags)
         )
-      if (!entry) continue
-      const data = (await read(`meta_artifacts/${entry.id}/weights_summary.json`)) as
-        | WeightsSummary
-        | undefined
-      const natural = (n: number) => Number.isSafeInteger(n) && n >= 0
-      if (
+          continue
+        if (entry.producer_tags.includes('luml.ai::weights_summary:v1'))
+          summaryPath ??= `meta_artifacts/${id}/weights_summary.json`
+        if (entry.producer_tags.includes('luml.ai::model_graph:v1'))
+          graphPath ??= `meta_artifacts/${id}/model_graph.json`
+      }
+      if (summaryPath && (graphPath || !hasGraph)) break
+    }
+    if (!summaryPath) return
+    const data = (await read(summaryPath)) as WeightsSummary | undefined
+    const natural = (n: number) => Number.isSafeInteger(n) && n >= 0
+    if (
+      !(
         Array.isArray(data?.layers) &&
         data.layers.every(
           (layer) =>
@@ -254,9 +262,47 @@ class FnnxServiceClass {
             (layer.std === null || layer.std >= 0),
         )
       )
-        return data
+    )
       return
+
+    const summary: WeightsSummary & { graph?: ModelGraphData } = { layers: data.layers }
+    if (!graphPath) return summary
+    // A missing or unreadable optional graph must leave the layer table usable.
+    const graph = (await read(graphPath).catch(() => undefined)) as ModelGraphData | undefined
+    if (!Array.isArray(graph?.nodes) || !graph.nodes.length || !Array.isArray(graph.edges))
+      return summary
+    const ids = new Set<string>()
+    for (const node of graph.nodes) {
+      if (
+        typeof node?.id !== 'string' ||
+        !node.id ||
+        ids.has(node.id) ||
+        typeof node.type !== 'string' ||
+        !node.type ||
+        (node.module !== undefined && typeof node.module !== 'string') ||
+        (node.scope !== undefined && typeof node.scope !== 'string')
+      )
+        return summary
+      ids.add(node.id)
     }
+    if (
+      graph.modules !== undefined &&
+      (!graph.modules ||
+        typeof graph.modules !== 'object' ||
+        Array.isArray(graph.modules) ||
+        Object.values(graph.modules).some((name) => typeof name !== 'string'))
+    )
+      return summary
+    if (
+      graph.edges.every(
+        (edge) =>
+          ids.has(edge?.from) &&
+          ids.has(edge.to) &&
+          (edge.shape === undefined || (Array.isArray(edge.shape) && edge.shape.every(natural))),
+      )
+    )
+      summary.graph = graph
+    return summary
   }
 
   findExperimentSnapshotArchiveName(fileIndex: FileIndex) {

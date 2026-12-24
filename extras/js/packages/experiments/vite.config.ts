@@ -7,7 +7,7 @@ import { dependencies, peerDependencies } from './package.json'
 
 const externals = [...Object.keys(peerDependencies), ...Object.keys(dependencies)]
 
-const bundledForBrowser = new Set(['@lucide/vue'])
+const bundledForBrowser = new Set(['@lucide/vue', '@vue-flow/core', '@vue-flow/background'])
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {

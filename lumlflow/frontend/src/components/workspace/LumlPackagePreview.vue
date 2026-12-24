@@ -59,6 +59,7 @@
       v-if="inspection.kind === 'model' && inspection.weights_summary"
       :key="revision"
       :summary="inspection.weights_summary"
+      :graph="inspection.model_graph"
     />
 
     <section class="section">

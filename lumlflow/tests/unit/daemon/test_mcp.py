@@ -1014,7 +1014,7 @@ def test_retired_variant_arguments_are_not_lane_aliases(
     assert "`lanes`" in failed(answers, 6)
 
 
-def test_file_inspect_returns_model_weights_summary(
+def test_file_inspect_returns_weights_and_only_includes_graph_on_request(
     talk: Talk, workspace: Path
 ) -> None:
     from luml.integrations.sklearn.packaging._template import SKlearnPyFunc
@@ -1042,6 +1042,36 @@ def test_file_inspect_returns_model_weights_summary(
         {},
         files={"weights_summary.json": json.dumps(summary)},
     )
+    graph = {
+        "nodes": [
+            {"id": "x", "type": "input"},
+            {"id": "layer", "type": "Linear", "module": ""},
+            {"id": "out", "type": "output"},
+        ],
+        "edges": [
+            {"from": "x", "to": "layer", "shape": [1, 2]},
+            {"from": "layer", "to": "out"},
+        ],
+    }
+    builder.add_metadata(
+        "luml.ai::model_graph:v1",
+        {},
+        files={"model_graph.json": json.dumps(graph)},
+    )
     builder.save(str(path))
-    answers = talk(hello(), tool(1, "file-inspect", {"path": str(path)}))
-    assert answered(answers, 1)["weights_summary"] == summary
+    args = {"path": str(path)}
+    answers = talk(
+        hello(),
+        tool(1, "file-inspect", args),
+        tool(2, "file-inspect", args | {"include_graph": False}),
+        tool(3, "file-inspect", args | {"include_graph": True}),
+    )
+    for index in (1, 2):
+        compact = answered(answers, index)
+        assert compact["weights_summary"] == summary
+        assert compact["model_graph_summary"] == {"nodes": 3, "edges": 2}
+        assert "model_graph" not in compact
+    full = answered(answers, 3)
+    assert full["weights_summary"] == summary
+    assert full["model_graph"] == graph
+    assert "model_graph_summary" not in full

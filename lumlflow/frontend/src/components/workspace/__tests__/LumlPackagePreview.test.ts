@@ -22,8 +22,9 @@ it('shows weights before the manifest only for models carrying a summary', async
     std: 0,
     counts: [1],
   }
+  const graph = { nodes: [{ id: 'input', type: 'input' }], edges: [] }
   inspectFile
-    .mockResolvedValueOnce({ ...model, weights_summary: { layers: [layer] } })
+    .mockResolvedValueOnce({ ...model, model_graph: graph, weights_summary: { layers: [layer] } })
     .mockResolvedValueOnce(model)
   const wrapper = mount(LumlPackagePreview, {
     props: {
@@ -40,6 +41,7 @@ it('shows weights before the manifest only for models carrying a summary', async
   await flushPromises()
   expect(wrapper.findAll('h3').map((h) => h.text())).toEqual(['Weights', 'Manifest', 'Contents'])
   expect(wrapper.get('tbody').text()).toContain('weight')
+  expect(wrapper.getComponent({ name: 'ModelWeights' }).props('graph')).toEqual(graph)
   await wrapper.setProps({ refreshKey: 1 })
   await flushPromises()
   expect(wrapper.findAll('h3').map((h) => h.text())).toEqual(['Manifest', 'Contents'])

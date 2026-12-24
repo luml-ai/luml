@@ -877,7 +877,11 @@ class Api:
         from lumlflow.flow.daemon.archives import inspect_archive, luml_file
 
         path = luml_file(params.get("path", ""))
-        return await asyncio.to_thread(inspect_archive, path)
+        return await asyncio.to_thread(
+            inspect_archive,
+            path,
+            include_graph=params.get("include_graph", True) is True,
+        )
 
     async def file_publish(self, params: dict[str, Any]) -> dict[str, Any]:
         from lumlflow.flow.daemon.archives import luml_file

@@ -9,7 +9,7 @@
     </div>
     <Skeleton style="height: 210px; margin-bottom: 20px"></Skeleton>
   </div>
-  <ModelWeights v-if="summary" :summary="summary" class="mb-5" />
+  <ModelWeights v-if="summary" :summary="summary" :graph="summary.graph" class="mb-5" />
   <p v-if="summaryError" role="alert">Could not read the weights summary.</p>
   <ExperimentSnapshot
     v-if="
@@ -29,7 +29,7 @@
 
 <script setup lang="ts">
 import RerunParent from './RerunParent.vue'
-import type { ModelInfo } from '@luml/experiments'
+import type { ModelInfo, ModelGraphData } from '@luml/experiments'
 import { ExperimentSnapshot, ModelWeights, type WeightsSummary } from '@luml/experiments'
 import { ModelDownloader } from '@/lib/bucket-service'
 import { ArtifactTypeEnum } from '@/lib/api/artifacts/interfaces'
@@ -45,7 +45,7 @@ const artifactsStore = useArtifactsStore()
 const { init } = useExperimentSnapshotsDatabaseProvider()
 const themeStore = useThemeStore()
 
-const summary = shallowRef<WeightsSummary>()
+const summary = shallowRef<WeightsSummary & { graph?: ModelGraphData }>()
 const summaryError = ref(false)
 const controller = new AbortController()
 onUnmounted(() => controller.abort())
