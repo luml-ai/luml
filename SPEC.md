@@ -864,3 +864,6 @@ describes the tools.
   open folded by module, with stacks, search and a limit on "Expand all".
 - [ ] Add MCP tools for reading experiment data
   Read-only tools expose panel data and the Flow agent skill documents their use.
+- [ ] Remove the design assets
+  Delete the `SPEC-assets/` folder once every other task is done. It is a reference for the
+  look only, and no code imports from it.
