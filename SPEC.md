@@ -858,9 +858,9 @@ describes the tools.
 - [ ] Add a weights summary to saved PyTorch models and show it
   Both packaging formats feed previews in Flow and the LUML app and MCP file inspection.
   LUML's backend flags a model that carries a summary.
-- [ ] Add a model graph to saved PyTorch models and show it Both packaging formats feed
-  the graph in the Weights section in Flow and the LUML app and MCP file inspection; a
-  model whose graph can't be captured still saves. Large graphs open folded by module,
-  with stacks, search and a limit on "Expand all".
+- [ ] Add a model graph to saved PyTorch models and show it
+  Both packaging formats feed the graph in the Weights section in Flow and the LUML app
+  and MCP file inspection; a model whose graph can't be captured still saves. Large graphs
+  open folded by module, with stacks, search and a limit on "Expand all".
 - [ ] Add MCP tools for reading experiment data
   Read-only tools expose panel data and the Flow agent skill documents their use.
