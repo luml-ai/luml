@@ -59,6 +59,8 @@ from luml.experiments.backends.data_types import (
     FeedbackSummaryItem,
     FileNode,
     Group,
+    MediaItem,
+    MediaPanel,
     MetricBuckets,
     MetricCatalog,
     MetricTimes,
@@ -462,9 +464,9 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
         """Returns the database path and the generation that log calls hand to the
         write buffer, which refuses their rows once the experiment is deleted.
 
-        Only a metric write (`metrics=True`) migrates past revision 2, which released
-        SDKs also bring older databases to: a process with an older SDK may still be
-        logging metrics to this one, and revision 3 changes only the metric tables.
+        Metric and media writes (`metrics=True`) require the current revision.
+        Other writes stop at revision 2 so a released SDK can keep logging
+        metrics to an older experiment.
         """
         if metrics:
             ready = self._metric_writable_experiment_dbs
@@ -865,6 +867,125 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
         ):
             raise ValueError(f"Experiment {experiment_id} not initialized")
 
+    def log_media(
+        self,
+        experiment_id: str,
+        key: str,
+        kind: str,
+        data: bytes | str | Path,
+        step: int | None,
+        item: str,
+    ) -> None:
+        formats = {
+            "image": ("png", "jpg", "jpeg", "gif", "webp"),
+            "audio": ("wav", "mp3", "ogg"),
+            "video": ("mp4", "webm", "ogv"),
+        }
+        if not isinstance(key, str) or not key or not isinstance(item, str):
+            raise ValueError("Expected a nonempty media name and a string item")
+        step = _metric_step(step) if step is not None else None
+        check_bindable((key, item, step))
+        source = None if isinstance(data, bytes) else Path(data)
+        extension = source.suffix.lower().lstrip(".") if source else formats[kind][0]
+        if extension not in formats[kind]:
+            raise ValueError(f"Unsupported {kind} file extension: {extension}")
+        if source and not source.is_file():
+            raise FileNotFoundError(source)
+
+        self._ensure_experiment_initialized(experiment_id, metrics=True)
+        attachment_id = str(uuid.uuid4())
+        name = f"_media/panels/{attachment_id}.{extension}"
+        path = self._get_attachment_path(experiment_id, name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # Write a fresh attachment before publishing it. A failed replacement
+        # must leave both the old item and its file available.
+        with contextlib.ExitStack() as cleanup:
+            with path.open("xb") as target:
+                cleanup.callback(path.unlink, missing_ok=True)
+                if isinstance(data, bytes):
+                    target.write(data)
+                else:
+                    with Path(data).open("rb") as stream:
+                        shutil.copyfileobj(stream, target)
+                size = target.tell()
+            with self._get_experiment_connection(experiment_id, write=True) as conn:
+                # The media ID is its one-based position among all logged
+                # names. Opening the connection flushed pending metrics.
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO media_keys (id, key, kind)
+                    SELECT (SELECT count(*) FROM metric_keys) +
+                           (SELECT count(*) FROM media_keys) + 1, ?, ?
+                    """,
+                    (key, kind),
+                )
+                media_id, existing = conn.execute(
+                    "SELECT id, kind FROM media_keys WHERE key = ?", (key,)
+                ).fetchone()
+                if existing != kind:
+                    raise ValueError(f"{key!r} already holds {existing} items")
+                if step is None:
+                    last = conn.execute(
+                        "SELECT max(step) FROM media_items WHERE media_id = ?",
+                        (media_id,),
+                    ).fetchone()[0]
+                    step = 0 if last is None else last + 1
+                old = conn.execute(
+                    "SELECT file_path FROM media_items WHERE media_id=? AND step=? AND item=?",
+                    (media_id, step, item),
+                ).fetchone()
+                conn.execute(
+                    "INSERT INTO attachments (id, name, file_path, size) VALUES (?, ?, ?, ?)",
+                    (attachment_id, name, name, size),
+                )
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO media_items
+                        (media_id, step, item, file_path, size, logged_ms)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (media_id, step, item, name, size, _utc_now_ms()),
+                )
+                if old:
+                    if not re.fullmatch(
+                        r"_media/panels/[a-f0-9-]{36}\.[a-z0-9]+", old[0]
+                    ):
+                        raise ValueError("Invalid media attachment path")
+                    conn.execute("DELETE FROM attachments WHERE name = ?", old)
+                conn.commit()
+            cleanup.pop_all()
+        if old:
+            # Remove only a generated file in the same folder, never a path
+            # supplied by a caller or a symlink target.
+            (path.parent / Path(old[0]).name).unlink(missing_ok=True)
+
+    def get_media_panels(self, experiment_id: str) -> list[MediaPanel]:
+        with self._open_experiment(experiment_id) as (conn, schema):
+            if schema.revision < 5:
+                return []
+            return [
+                MediaPanel(*row)
+                for row in conn.execute(
+                    "SELECT id, key, kind FROM media_keys ORDER BY id"
+                )
+            ]
+
+    def get_media_items(self, experiment_id: str, key: str) -> list[MediaItem]:
+        with self._open_experiment(experiment_id) as (conn, schema):
+            if schema.revision < 5:
+                return []
+            return [
+                MediaItem(*row)
+                for row in conn.execute(
+                    """
+                    SELECT step, item, file_path, size, logged_ms FROM media_items
+                    WHERE media_id = (SELECT id FROM media_keys WHERE key = ?)
+                    ORDER BY step, item
+                    """,
+                    (key,),
+                )
+            ]
+
     def log_attachment(
         self, experiment_id: str, name: str, data: bytes | str, binary: bool = False
     ) -> None:
@@ -890,7 +1011,13 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
             raise ValueError("Attachment data must be bytes or str")
 
         file_path = self._get_attachment_path(experiment_id, name)
-        if file_path == self._get_attachments_dir(experiment_id).resolve():
+        relative = file_path.relative_to(
+            self._get_attachments_dir(experiment_id).resolve()
+        )
+        for parts in (PureWindowsPath(name).parts, relative.parts):
+            if parts and parts[0].casefold() == "_media":
+                raise ValueError("The _media folder is reserved for logged media")
+        if not relative.parts:
             raise ValueError("Attachment path must name a file")
         file_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -901,11 +1028,7 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
         with self._get_experiment_connection(experiment_id, write=True) as conn:
             cursor = conn.cursor()
 
-            relative_path = str(
-                file_path.relative_to(
-                    self._get_attachments_dir(experiment_id).resolve()
-                )
-            )
+            relative_path = str(relative)
             cursor.execute("SELECT id FROM attachments WHERE name = ?", (name,))
             existing = cursor.fetchone()
             if existing and existing[0] is not None:
@@ -1284,8 +1407,8 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
 
             if prefix:
                 cursor.execute(
-                    "SELECT name, size FROM attachments WHERE name LIKE ? ORDER BY name",
-                    (prefix + "%",),
+                    "SELECT name, size FROM attachments WHERE substr(name, 1, ?) = ? ORDER BY name",
+                    (len(prefix), prefix),
                 )
             else:
                 cursor.execute("SELECT name, size FROM attachments ORDER BY name")

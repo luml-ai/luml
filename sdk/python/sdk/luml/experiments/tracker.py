@@ -31,6 +31,8 @@ from luml.experiments.backends.data_types import (
     ExperimentData,
     FileNode,
     Group,
+    MediaItem,
+    MediaPanel,
     MetricBuckets,
     MetricCatalog,
     MetricTimes,
@@ -538,6 +540,59 @@ class ExperimentTracker:
             }
         """
         return self.backend.get_evals_annotation_summaries(experiment_id, eval_ids)
+
+    def log_image(
+        self,
+        key: str,
+        data: bytes | str | Path,
+        step: int | None = None,
+        item: str = "",
+        experiment_id: str | None = None,
+    ) -> None:
+        """Log image from a file or encoded bytes. Name items to share a step."""
+        self._log_media(key, "image", data, step, item, experiment_id)
+
+    def log_audio(
+        self,
+        key: str,
+        data: bytes | str | Path,
+        step: int | None = None,
+        item: str = "",
+        experiment_id: str | None = None,
+    ) -> None:
+        """Log audio from a file or encoded bytes. Name items to share a step."""
+        self._log_media(key, "audio", data, step, item, experiment_id)
+
+    def log_video(
+        self,
+        key: str,
+        data: bytes | str | Path,
+        step: int | None = None,
+        item: str = "",
+        experiment_id: str | None = None,
+    ) -> None:
+        """Log video from a file or encoded bytes. Name items to share a step."""
+        self._log_media(key, "video", data, step, item, experiment_id)
+
+    def _log_media(
+        self,
+        key: str,
+        kind: str,
+        data: bytes | str | Path,
+        step: int | None,
+        item: str,
+        experiment_id: str | None,
+    ) -> None:
+        exp_id = experiment_id or self.current_experiment_id
+        if exp_id is None:
+            raise ValueError("No active experiment. Call start_experiment() first.")
+        self.backend.log_media(exp_id, key, kind, data, step, item)
+
+    def get_media_panels(self, experiment_id: str) -> list[MediaPanel]:
+        return self.backend.get_media_panels(experiment_id)
+
+    def get_media_items(self, experiment_id: str, key: str) -> list[MediaItem]:
+        return self.backend.get_media_items(experiment_id, key)
 
     def log_attachment(
         self,

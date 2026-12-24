@@ -1,3 +1,4 @@
+export type { MediaItem } from './metric-buckets/types'
 import type {
   ModelSnapshot,
   ExperimentSnapshotProvider,

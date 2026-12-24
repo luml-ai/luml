@@ -1,6 +1,12 @@
 import { parseLayout, type PanelLayout } from './layout'
 
+export type MediaSettings = {
+  view: 'step' | 'grid' | 'compare'
+  picked: { modelId: string; item: string; step: number }[]
+}
+
 export type PanelView = {
+  media?: Record<string, MediaSettings>
   folded: string[]
   smoothing?: number
   xAxis?: 'step' | 'time'
@@ -76,6 +82,23 @@ export function openView(key: string): PanelView {
   if (entry.xAxis === 'time') view.xAxis = 'time'
   if (Number.isFinite(entry.smoothing) && entry.smoothing > 0 && entry.smoothing <= 0.99)
     view.smoothing = entry.smoothing
+  if (entry.media && typeof entry.media === 'object') {
+    const settings = Object.entries(entry.media as Record<string, MediaSettings>).filter(
+      ([, value]) =>
+        value &&
+        ['step', 'grid', 'compare'].includes(value.view) &&
+        Array.isArray(value.picked) &&
+        value.picked.length <= 4 &&
+        value.picked.every(
+          (p) =>
+            p &&
+            typeof p.modelId === 'string' &&
+            typeof p.item === 'string' &&
+            Number.isSafeInteger(p.step),
+        ),
+    )
+    if (settings.length) view.media = Object.fromEntries(settings)
+  }
   const archive = parseLayout(entry.archive)
   if (archive) view.archive = { log_scale: archive.log_scale, added: archive.added }
   return view
@@ -113,6 +136,7 @@ export function saveView(key: string, name: string, view: PanelView): PanelNotic
         !view.layout &&
         !view.folded.length &&
         !view.archive &&
+        !view.media &&
         !view.smoothing &&
         view.xAxis !== 'time'
       ) {

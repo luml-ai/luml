@@ -92,6 +92,7 @@ import {
   useDynamicMetricsStore,
   useEvalsStore,
 } from '@luml/experiments'
+import { archiveAttachments } from '@/helpers/archiveAttachments'
 import { renderMarkdown } from '@luml/attachments'
 import { ArchiveChangedError, workspaceApi } from '@/api/slices/workspace/workspace.api'
 import type { ArchiveInspection } from '@/api/slices/workspace/workspace.interface'
@@ -197,13 +198,26 @@ watch(
           throw failure
         }
       }
+      let attachments: ReturnType<typeof archiveAttachments> | undefined
       provider = markRaw(
         new ExperimentSnapshotWorkerProxy(
           new Worker(
             new URL('../../../../../extras/js/experimentSnapshotWorker.ts', import.meta.url),
             { type: 'module' },
           ),
-          { sourceUrls: { get: renewUrl, renew: renewUrl } },
+          {
+            sourceUrls: { get: renewUrl, renew: renewUrl },
+            async readAttachment(_modelId, name) {
+              attachments ??= archiveAttachments(
+                { path, files: result.files, version },
+                controller.signal,
+                invalidate,
+              )
+              const reader = await attachments
+              if (!reader) throw new Error('No attachments in this archive')
+              return (await reader.getAttachmentContent('attachments/' + name)).blob
+            },
+          },
         ),
       )
       await provider.init([{ modelId: path, source }], controller.signal)

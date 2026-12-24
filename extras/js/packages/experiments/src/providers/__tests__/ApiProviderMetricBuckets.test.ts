@@ -356,3 +356,28 @@ it('requests and decodes optional times alongside the original bucket tuples', a
     },
   })
 })
+
+it('routes media and attachment reads to the selected experiment', async () => {
+  const media = [{ position: 1, key: 'voice', kind: 'audio' as const }]
+  const item = {
+    item: 'sample',
+    step: 3,
+    file_path: '_media/panels/sample.wav',
+    size: 12,
+    logged_ms: 60,
+  }
+  const getMediaItems = vi.fn().mockResolvedValue([item])
+  const getAttachmentContent = vi.fn().mockResolvedValue(new Blob(['voice']))
+  const api = await provider({
+    getExperimentMetricCatalog: async () => ({ ...catalogWire, media }),
+    getMediaItems,
+    getAttachmentContent,
+  })
+  expect((await api.getMetricCatalogs())[1]).toMatchObject({ modelId: 'e2', value: { media } })
+  expect(await api.getMediaItems('voice', ['e2'])).toEqual([
+    { modelId: 'e2', ok: true, value: [item] },
+  ])
+  expect(getMediaItems).toHaveBeenCalledWith('e2', 'voice', undefined)
+  await api.readAttachment('e2', item.file_path)
+  expect(getAttachmentContent).toHaveBeenCalledWith('e2', { file_path: item.file_path })
+})

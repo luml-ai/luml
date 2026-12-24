@@ -831,7 +831,7 @@ describes the tools.
 - [x] Add smoothing, time axis, log scale, combined metrics and export to line charts
   Chart settings persist with the group layout or browser view as specified, including
   copied layouts in exported experiments.
-- [ ] Log images, audio and video per step and show them in media panels
+- [x] Log images, audio and video per step and show them in media panels
   SDK logging feeds all three views, linked sliders and image previews in experiments and
   comparisons, through both Flow and exported experiments.
 - [ ] Log distributions and show them as heatmaps

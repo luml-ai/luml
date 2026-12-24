@@ -1,6 +1,7 @@
 import dataclasses
 from abc import ABC, abstractmethod
 from contextlib import AbstractContextManager
+from pathlib import Path
 from typing import Any, Literal
 
 from luml.artifacts._base import _BaseFile
@@ -20,6 +21,8 @@ from luml.experiments.backends.data_types import (
     ExperimentData,
     FileNode,
     Group,
+    MediaItem,
+    MediaPanel,
     MetricBuckets,
     MetricCatalog,
     MetricTimes,
@@ -156,6 +159,23 @@ class Backend(ABC):
         tags: list[str] | None = None,
     ) -> Experiment | None:
         pass
+
+    def log_media(
+        self,
+        experiment_id: str,
+        key: str,
+        kind: str,
+        data: bytes | str | Path,
+        step: int | None,
+        item: str,
+    ) -> None:
+        raise NotImplementedError
+
+    def get_media_panels(self, experiment_id: str) -> list[MediaPanel]:
+        return []
+
+    def get_media_items(self, experiment_id: str, key: str) -> list[MediaItem]:
+        return []
 
     def get_metric_panel_keys(self, experiment_id: str) -> list[str]:
         return [metric.key for metric in self.get_metric_catalog(experiment_id).metrics]

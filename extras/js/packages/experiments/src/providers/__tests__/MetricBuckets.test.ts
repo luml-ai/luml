@@ -731,3 +731,36 @@ describe('mixed-generation comparison through the real provider', () => {
     )
   })
 })
+
+describe('snapshot media', () => {
+  it('reads named items at exact steps from zipped and raw snapshots, alongside older runs', async () => {
+    const db = await revision2Database(
+      [],
+      `
+      CREATE TABLE media_keys (id INTEGER PRIMARY KEY, key TEXT UNIQUE, kind TEXT);
+      CREATE TABLE media_items (media_id INTEGER, step INTEGER, item TEXT, file_path TEXT, size INTEGER, logged_ms INTEGER, PRIMARY KEY (media_id,step,item));
+      INSERT INTO media_keys VALUES (1,'samples/frame','image'),(2,'clip','audio');
+      INSERT INTO media_items VALUES (1,400,'a','_media/panels/a.png',5,1000),(1,300,'b','_media/panels/b.png',6,NULL),(2,0,'','_media/panels/c.wav',7,NULL);
+    `,
+    )
+    const provider = await providerFor([
+      { modelId: 'raw', db },
+      { modelId: 'old', db: await revision2Database([]) },
+      { modelId: 'zip', db, zip: true },
+    ])
+    const catalogs = await provider.getMetricCatalogs()
+    expect(valueOf(catalogs[0]).media).toEqual([
+      { position: 1, key: 'samples/frame', kind: 'image' },
+      { position: 2, key: 'clip', kind: 'audio' },
+    ])
+    expect(valueOf(catalogs[1]).media).toBeUndefined()
+    const result = await provider.getMediaItems('samples/frame', ['raw', 'old', 'zip'])
+    expect(valueOf(result[0])).toEqual([
+      { item: 'b', step: 300, file_path: '_media/panels/b.png', size: 6, logged_ms: null },
+      { item: 'a', step: 400, file_path: '_media/panels/a.png', size: 5, logged_ms: 1000 },
+    ])
+    expect(valueOf(result[1])).toEqual([])
+    expect(valueOf(result[2])).toEqual(valueOf(result[0]))
+    expect(valueOf((await provider.getMediaItems("' OR 1=1", ['zip']))[0])).toEqual([])
+  })
+})

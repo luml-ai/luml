@@ -37,6 +37,7 @@ import type {
   MetricBucketsRequestWire,
   MetricBucketsWire,
   MetricCatalogWire,
+  MediaItem,
 } from '@luml/experiments'
 import type {
   CollectionInfo,
@@ -125,6 +126,14 @@ export const apiService = {
       `/experiments/${experimentId}/metrics/${encodeURIComponent(metricKey)}`,
       { params: { max_points: maxPoints }, signal },
     )
+    return data
+  },
+
+  getMediaItems: async (experimentId: string, key: string, signal?: AbortSignal) => {
+    const { data } = await api.get<MediaItem[]>(`/experiments/${experimentId}/media`, {
+      params: { key },
+      signal,
+    })
     return data
   },
 

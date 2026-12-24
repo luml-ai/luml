@@ -674,3 +674,32 @@ def test_the_history_endpoint_keeps_its_output(
     assert all(
         set(point) == {"step", "value", "logged_at"} for point in body["history"]
     )
+
+
+def test_media_catalog_and_item_files(
+    tracker: ExperimentTracker, client: TestClient
+) -> None:
+    exp = tracker.start_experiment()
+    tracker.log_dynamic("loss", 1)
+    tracker.log_image("sample/frame", b"frame", step=300, item="a")
+    tracker.log_dynamic("val/loss", 2)
+    tracker.log_video("sample/video", b"video")
+    base = f"/api/experiments/{exp}"
+    assert "media" not in client.get(base + "/metric-catalog").json()
+    catalog = client.get(base + "/metric-catalog?order=logged").json()
+    assert catalog["media"] == [
+        {"key": "sample/frame", "kind": "image", "position": 2},
+        {"key": "sample/video", "kind": "video", "position": 4},
+    ]
+    response = client.get(base + "/media", params={"key": "sample/frame"})
+    assert response.headers["Cache-Control"] == "no-store"
+    (item,) = response.json()
+    assert (item["item"], item["step"], item["size"]) == ("a", 300, 5)
+    assert (
+        client.get(
+            base + "/attachments/content", params={"file_path": item["file_path"]}
+        ).content
+        == b"frame"
+    )
+    assert client.get(base + "/media?key=unknown").json() == []
+    assert client.get("/api/experiments/missing/media?key=unknown").status_code == 404

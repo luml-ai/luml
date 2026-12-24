@@ -21,7 +21,7 @@
     <UiScalable v-model="scaled" :title="title">
       <slot></slot>
       <template #scaled>
-        <slot name="scaled"></slot>
+        <slot name="scaled"><slot /></slot>
       </template>
     </UiScalable>
   </UiCard>

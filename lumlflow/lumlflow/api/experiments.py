@@ -5,6 +5,7 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import Response
+from luml.experiments.backends.data_types import MediaItem
 
 from lumlflow.file_response import file_bytes_response
 from lumlflow.handlers.experiments import ExperimentsHandler
@@ -69,7 +70,11 @@ def get_experiment_metric_history(
     )
 
 
-@experiments_router.get("/{experiment_id}/metric-catalog", response_model=MetricCatalog)
+@experiments_router.get(
+    "/{experiment_id}/metric-catalog",
+    response_model=MetricCatalog,
+    response_model_exclude_unset=True,
+)
 def get_metric_catalog(
     experiment_id: str, response: Response, order: Literal["name", "logged"] = "name"
 ) -> MetricCatalog:
@@ -78,6 +83,14 @@ def get_metric_catalog(
     return experiments_handler.get_metric_catalog(
         experiment_id, logged=order == "logged"
     )
+
+
+@experiments_router.get("/{experiment_id}/media")
+def get_media_items(
+    experiment_id: str, key: str, response: Response
+) -> list[MediaItem]:
+    response.headers["Cache-Control"] = "no-store"
+    return experiments_handler.get_media_items(experiment_id, key)
 
 
 @experiments_router.post(

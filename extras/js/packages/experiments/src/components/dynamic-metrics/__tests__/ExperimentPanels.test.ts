@@ -731,3 +731,152 @@ describe('line chart settings', () => {
     expect(csv).toContain('m1,lr,1,1,1,1,1,1,0.5')
   })
 })
+
+describe('media panels', () => {
+  async function mountMedia(withLines = false) {
+    const { default: ExperimentPanels } = await import('../ExperimentPanels.vue')
+    const { ExperimentSnapshotApiProvider } =
+      await import('@/providers/ExperimentSnapshotApiProvider')
+    const { ThemeKey } = await import('@/lib/theme/ThemeProvider')
+    const read = vi.fn(async () => new Blob(['frame']))
+    const service = {
+      getExperimentMetricCatalog: async (id: string) => ({
+        revision: 5,
+        bucket_min_level: 3,
+        bucket_max_level: 12,
+        skipped_rows: 0,
+        metrics: withLines
+          ? ['train/loss', 'val/loss'].map((key) => ({
+              key,
+              first_step: 0,
+              last_step: 1,
+              count: 2,
+              min: 0,
+              max: 1,
+              writes: 1,
+            }))
+          : [],
+        media:
+          id === 'a'
+            ? [
+                { key: 'samples/image', kind: 'image', position: withLines ? 2 : 1 },
+                { key: 'sound', kind: 'audio', position: withLines ? 4 : 2 },
+                { key: 'clip', kind: 'video', position: withLines ? 5 : 3 },
+              ]
+            : [{ key: 'samples/image', kind: 'image', position: withLines ? 2 : 1 }],
+      }),
+      getMediaItems: vi.fn(async (id: string, key: string) => {
+        const steps = key === 'sound' ? [200, 300, 400] : id === 'b' ? [300] : [300, 400]
+        return steps.map((step) => ({
+          item: 'one',
+          step,
+          file_path: `_media/panels/${id}-${key}-${step}.png`,
+          size: 5,
+          logged_ms: 1,
+        }))
+      }),
+      getAttachmentContent: read,
+    }
+    const provider = new ExperimentSnapshotApiProvider(
+      service as unknown as ConstructorParameters<typeof ExperimentSnapshotApiProvider>[0],
+    )
+    await provider.init({
+      artifacts: ['a', 'b'].map((id) => ({ id, dynamicMetrics: [], staticParams: {} })),
+    })
+    useEvalsStore().setProvider(provider)
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:frame')
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    wrapper = mount(ExperimentPanels, {
+      props: {
+        modelsInfo: { a: { name: 'First', color: 'blue' }, b: { name: 'Second', color: 'red' } },
+        panelSource: { kind: 'collection', name: 'test', id: 'test' },
+      },
+      global: {
+        plugins: [[PrimeVue, { unstyled: true }]],
+        provide: { [ThemeKey]: theme },
+        stubs: {
+          DynamicMetricsItemContent: ContentStub,
+          teleport: true,
+          Dialog: {
+            props: ['visible', 'header'],
+            template: '<div v-if="visible">{{header}}<slot/></div>',
+          },
+        },
+      },
+    })
+    await settle()
+    return { view: wrapper, service }
+  }
+
+  it('interleaves media with line charts and offers layout actions without chart options', async () => {
+    const { view } = await mountMedia(true)
+    expect(titles(view)).toEqual(['train', 'samples', 'val', 'No prefix'])
+    expect(chartNames(view)).toEqual(['train/loss', 'val/loss'])
+    await view.findAll('[aria-label="Panel menu"]')[1]!.trigger('click')
+    await settle()
+    expect(view.text()).not.toContain('Export PNG')
+    expect(view.text()).not.toContain('Add metric')
+    await click(view, 'Pin to top')
+    expect(titles(view)[0]).toBe('Pinned')
+    expect(view.get('.section').text()).toContain('First · one')
+  })
+
+  it('shows only exact steps across panels, names both experiments and downloads the selected image', async () => {
+    const { view, service } = await mountMedia()
+    expect(view.text()).toContain('First · one')
+    expect(view.text()).toContain('Second · one')
+    expect(view.text()).toContain('Not logged at step 400')
+    expect(view.findAll('img')).toHaveLength(1)
+    expect(view.find('audio').exists()).toBe(true)
+    expect(view.find('video').exists()).toBe(true)
+    const slider = view
+      .findAllComponents({ name: 'MediaPanel' })[1]!
+      .getComponent({ name: 'Slider' })
+    slider.vm.$emit('update:modelValue', 1)
+    await settle()
+    expect(view.findAll('img')).toHaveLength(2)
+    expect(view.findAll('.slider > span').map((s) => s.text())).toEqual(['300', '300', '300'])
+    expect(service.getAttachmentContent).toHaveBeenCalledWith('b', {
+      file_path: '_media/panels/b-samples/image-300.png',
+    })
+    await view.findAll('[aria-label="Open preview"]')[1]!.trigger('click')
+    expect(view.text()).toContain('samples/image · Second · one · step 300')
+    await view
+      .findAll('button')
+      .find((b) => b.text() === 'Download')!
+      .trigger('click')
+    expect(download).toHaveBeenCalledWith(expect.any(Blob), 'Second · one_step_300.png')
+    slider.vm.$emit('update:modelValue', 0)
+    await settle()
+    expect(view.findAll('img')).toHaveLength(0)
+    expect(view.text()).toContain('Not logged at step 200')
+  })
+
+  it('keeps grid gaps for linked steps, limits picks to four, and restores view and picks', async () => {
+    const { view } = await mountMedia()
+    const panel = view.findAllComponents({ name: 'MediaPanel' })[0]!
+    const mode = panel.getComponent({ name: 'SelectButton' })
+    mode.vm.$emit('update:modelValue', 'grid')
+    await settle()
+    const cells = panel
+      .findAll('.grid > *')
+      .map(
+        (cell) => cell.element.querySelector('button')?.getAttribute('aria-label') ?? cell.text(),
+      )
+    // Only the audio panel logged step 200.
+    expect(cells.slice(0, 4)).toEqual(['Step', '200', '300', '400'])
+    expect(cells.slice(4, 8)).toEqual(['First · one', '–', 'Open step 300', 'Open step 400'])
+    expect(cells.slice(8)).toEqual(['Second · one', '–', 'Open step 300', '–'])
+    mode.vm.$emit('update:modelValue', 'compare')
+    await settle()
+    expect(panel.text()).toContain('Pick two to four items to see them side by side.')
+    for (let i = 0; i < 4; i++) await panel.get('.add').trigger('click')
+    expect(panel.find('.add').exists()).toBe(false)
+    expect(panel.findAll('.pick')).toHaveLength(4)
+    await panel.get('[aria-label="Remove from compare"]').trigger('click')
+    const saved = openView('luml.experiments.view.collection.test').media?.['samples/image']
+    expect(saved?.view).toBe('compare')
+    expect(saved?.picked).toHaveLength(3)
+    expect(saved?.picked[0]).toEqual({ modelId: 'b', item: 'one', step: 300 })
+  })
+})

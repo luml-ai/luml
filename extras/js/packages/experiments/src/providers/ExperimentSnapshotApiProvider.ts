@@ -58,6 +58,7 @@ function decodeSum(value: number | null): number | null {
 
 function decodeCatalog(wire: MetricCatalogWire): ExperimentMetricCatalog {
   return {
+    ...(wire.media?.length && { media: wire.media }),
     revision: wire.revision,
     bucket_min_level: wire.bucket_min_level,
     bucket_max_level: wire.bucket_max_level,
@@ -200,6 +201,22 @@ export class ExperimentSnapshotApiProvider implements ExperimentSnapshotProvider
     )
     for (const result of results) this.catalogResults.set(result.modelId, result)
     return results
+  }
+
+  async getMediaItems(key: string, modelIds: string[], signal?: AbortSignal) {
+    return Promise.all(
+      modelIds.map((id) =>
+        this.apiResult(id, signal, async () => {
+          if (!this.apiService.getMediaItems) throw new Error('Media unavailable')
+          return this.apiService.getMediaItems(id, key, signal)
+        }),
+      ),
+    )
+  }
+
+  async readAttachment(id: string, path: string) {
+    if (!this.apiService.getAttachmentContent) throw new Error('Attachment unavailable')
+    return this.apiService.getAttachmentContent(id, { file_path: path })
   }
 
   /** One `POST metric-buckets` per experiment, all keys in its body. */

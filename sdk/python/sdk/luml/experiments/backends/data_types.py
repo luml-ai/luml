@@ -4,6 +4,22 @@ from enum import IntEnum, StrEnum
 from typing import Any, Literal
 
 
+@dataclass
+class MediaPanel:
+    position: int
+    key: str
+    kind: str
+
+
+@dataclass
+class MediaItem:
+    step: int
+    item: str
+    file_path: str
+    size: int | None
+    logged_ms: int | None
+
+
 class ColumnType(StrEnum):
     STRING = "string"
     NUMBER = "number"

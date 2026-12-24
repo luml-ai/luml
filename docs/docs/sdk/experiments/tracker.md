@@ -171,6 +171,35 @@ for epoch in range(10):
     tracker.log_dynamic("train_loss", loss, step=epoch)
 ```
 
+#### Logging media
+
+Use `log_image`, `log_audio` and `log_video` to follow generated samples during
+training. Give related panels the same prefix to group them in the Metrics tab.
+
+```python
+tracker = ExperimentTracker()
+tracker.start_experiment()
+tracker.log_image("samples/frame", "original.png", step=300, item="original")
+tracker.log_image("samples/frame", "generated.png", step=300, item="generated")
+tracker.log_audio("samples/voice", "output.wav", step=300)
+tracker.log_video("samples/clip", "output.mp4", step=300)
+tracker.end_experiment()
+```
+
+Pass a file path or encoded bytes. File paths support PNG, JPEG, GIF and WebP
+images, WAV, MP3 and Ogg audio, and MP4, WebM and Ogg video (`.ogv`). For bytes,
+use PNG, WAV or MP4 respectively. Each call stores a copy under the reserved
+`_media` attachment folder, which travels with the experiment.
+
+Use a separate name for each kind of media. Omit `step` to start at zero and
+advance one past the highest step for that name. To show several items side by
+side, give them different `item` names and the same explicit step. Logging the same
+item at that step again replaces it. Use `experiment_id` to target a specific run.
+
+In **Step**, moving a slider selects the same step across panels. **Grid** shows
+steps across the top and leaves a dash where a sample is missing. **Compare** lets
+you choose two to four items and a step for each. Open an image to download it.
+
 <a id="luml.experiments.tracker.ExperimentTracker.log_span"></a>
 
 #### log_span

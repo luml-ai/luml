@@ -3,6 +3,7 @@ import type { SnapshotDatabase as Database, SqlValue } from './snapshot-source/S
 import { readMetricTimeColumns, type SnapshotTraits } from './ExperimentSnapshotTraits'
 import type {
   ExperimentMetricCatalog,
+  MediaItem,
   MetricBucket,
   MetricBucketSeries,
   MetricBucketsRequest,
@@ -257,6 +258,19 @@ function readCatalogRows(database: Database, traits: SnapshotTraits): CatalogRea
   return { metrics: rows(database, sql, params).map(catalogEntry), skippedRows: 0 }
 }
 
+export function readMediaItems(database: Database, key: string): MediaItem[] {
+  return rows(
+    database,
+    `SELECT step, item, file_path, size, logged_ms FROM media_items
+    WHERE media_id = (SELECT id FROM media_keys WHERE key = ?) ORDER BY step, item`,
+    [key],
+  ).map(([step, item, file_path, size, logged_ms]) => {
+    if (typeof step !== 'number' || typeof item !== 'string' || typeof file_path !== 'string')
+      throw new Error('Invalid media item')
+    return { step, item, file_path, size: numberOrNull(size), logged_ms: numberOrNull(logged_ms) }
+  })
+}
+
 export function readMetricCatalog(
   database: Database,
   traits: SnapshotTraits,
@@ -286,6 +300,19 @@ export function readMetricCatalog(
     }
   }
 
+  if (traits.hasMedia) {
+    const media = rows(database, 'SELECT id, key, kind FROM media_keys ORDER BY id', [])
+    if (media.length)
+      catalog.media = media.map(([position, key, kind]) => {
+        if (
+          typeof position !== 'number' ||
+          typeof key !== 'string' ||
+          (kind !== 'audio' && kind !== 'video' && kind !== 'image')
+        )
+          throw new Error('Invalid media panel')
+        return { position, key, kind }
+      })
+  }
   if (traits.hasExperimentInfo) {
     const info = new Map<string, string>()
     for (const [key, value] of rows(

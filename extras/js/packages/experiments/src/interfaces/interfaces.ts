@@ -8,6 +8,7 @@ import type { Trace } from '@/providers/ExperimentSnapshotApiProvider.interface'
 import type { SnapshotDatabase as Database } from '../providers/snapshot-source/SnapshotDatabase'
 import type {
   ExperimentMetricCatalog,
+  MediaItem,
   ExperimentResult,
   ExperimentSnapshotStatus,
   MetricBucketsRequest,
@@ -18,6 +19,13 @@ import type {
 
 export interface ExperimentSnapshotProvider {
   init: (data: any) => Promise<unknown>
+
+  getMediaItems?: (
+    key: string,
+    modelIds: string[],
+    signal?: AbortSignal,
+  ) => Promise<ExperimentResult<MediaItem[]>[]>
+  readAttachment?: (modelId: string, path: string) => Promise<Blob>
 
   getDynamicMetricsNames: (signal?: AbortSignal) => Promise<string[]>
 

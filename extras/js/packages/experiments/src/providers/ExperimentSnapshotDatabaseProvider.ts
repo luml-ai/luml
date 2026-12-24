@@ -32,7 +32,12 @@ import {
   readSnapshotTraits,
   type SnapshotTraits,
 } from './ExperimentSnapshotTraits'
-import { readMetricBuckets, readMetricCatalog, readMetricKeys } from './snapshotMetricQueries'
+import {
+  readMediaItems,
+  readMetricBuckets,
+  readMetricCatalog,
+  readMetricKeys,
+} from './snapshotMetricQueries'
 import {
   DATASET_EVAL_IDS_SQL,
   EVAL_ANNOTATION_FIELDS_SQL,
@@ -438,6 +443,12 @@ export class ExperimentSnapshotDatabaseProvider implements ExperimentSnapshotPro
     signal?: AbortSignal,
   ): Promise<ExperimentResult<ExperimentMetricCatalog>[]> {
     return this.resultsFor(request.modelIds, signal, (snapshot) => this.catalogOf(snapshot))
+  }
+
+  async getMediaItems(key: string, modelIds: string[], signal?: AbortSignal) {
+    return this.resultsFor(modelIds, signal, ({ database }) =>
+      this.traitsOf(database).hasMedia ? readMediaItems(database, key) : [],
+    )
   }
 
   /** One SQL statement per experiment covers every requested key. */

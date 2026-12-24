@@ -31,7 +31,24 @@ export const useDynamicMetricsStore = defineStore('dynamicMetrics', () => {
     })
   })
 
-  const metricsNames = computed(() => entries.value.map((entry) => entry.key))
+  const metricsNames = computed(() => {
+    const names = new Set<string>()
+    const valid = new Set(entries.value.map(({ key }) => key))
+    for (const catalog of catalogs.value?.catalogs.values() ?? []) {
+      const keys = catalog.panelOrder ?? catalog.metrics.map(({ key }) => key)
+      let index = 0
+      // Media IDs count both line and media panels, starting at one.
+      for (const [i, panel] of (catalog.media ?? []).entries()) {
+        while (index < keys.length && index + i + 1 < panel.position) {
+          const key = keys[index++]!
+          if (valid.has(key)) names.add(key)
+        }
+        names.add(panel.key)
+      }
+      for (const key of keys.slice(index)) if (valid.has(key)) names.add(key)
+    }
+    return [...names]
+  })
 
   const modelIds = computed(() => (catalogs.value ? [...catalogs.value.catalogs.keys()] : []))
 

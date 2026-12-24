@@ -70,7 +70,18 @@ export interface MetricCatalogEntry {
   writes?: number | null
 }
 
+export type MediaKind = 'image' | 'audio' | 'video'
+
+export interface MediaItem {
+  step: number
+  item: string
+  file_path: string
+  size: number | null
+  logged_ms: number | null
+}
+
 export interface ExperimentMetricCatalog {
+  media?: { position: number; key: string; kind: MediaKind }[]
   layoutCopy?: LayoutCopy
   /** Present when the snapshot's first-seen order differs from catalog key order. */
   panelOrder?: string[]

@@ -1,6 +1,6 @@
 <template>
   <DynamicMetricsLoader v-if="metrics.loading || initializing" />
-  <template v-else-if="bucketStore && metrics.entries.length">
+  <template v-else-if="bucketStore && metrics.metricsNames.length">
     <h2 v-if="showTitle" class="title">Dynamic Metrics</h2>
     <div class="panels">
       <div class="toolbar">
@@ -83,33 +83,57 @@
         </button>
         <template v-if="!section.folded">
           <div class="panel-grid">
-            <DynamicMetricsItem
-              v-for="metric in section.entries"
-              :key="metric.key"
-              :class="{ wide: wide.has(metric.key) }"
-              :store="bucketStore"
-              :metric-name="metric.key"
-              :model-ids="metrics.modelIds"
-              :full-range="metric.range"
-              :models-info="modelsInfo"
-              :added="metric.added"
-              :log-scale="metric.logScale"
-              :smoothing="view.smoothing"
-              :by-time="view.xAxis === 'time'"
-              @remove="toggleMetric(metric.key, $event)"
-            >
-              <template #actions="{ exportChart }">
+            <template v-for="metric in section.entries" :key="metric.key">
+              <MediaPanel
+                v-if="metric.media"
+                :class="{ wide: wide.has(metric.key) }"
+                :name="metric.key"
+                :runs="metric.media"
+                :models-info="modelsInfo"
+                :settings="view.media?.[metric.key]"
+                :steps="linkedSteps"
+                v-model:step="step"
+                @steps="updateSteps(metric.key, $event)"
+                @settings="saveSettings({ media: { ...view.media, [metric.key]: $event } })"
+              >
                 <Button
+                  v-if="editable"
                   aria-label="Panel menu"
                   severity="secondary"
                   variant="text"
                   :disabled="saving"
-                  @click="openPanelMenu($event, metric.key, exportChart)"
+                  @click="openPanelMenu($event, metric.key)"
                 >
                   <template #icon><EllipsisVertical :size="14" /></template>
                 </Button>
-              </template>
-            </DynamicMetricsItem>
+              </MediaPanel>
+              <DynamicMetricsItem
+                v-if="metric.range"
+                :class="{ wide: wide.has(metric.key) }"
+                :store="bucketStore"
+                :metric-name="metric.key"
+                :model-ids="metrics.modelIds"
+                :full-range="metric.range"
+                :models-info="modelsInfo"
+                :added="metric.added"
+                :log-scale="metric.logScale"
+                :smoothing="view.smoothing"
+                :by-time="view.xAxis === 'time'"
+                @remove="toggleMetric(metric.key, $event)"
+              >
+                <template #actions="{ exportChart }">
+                  <Button
+                    aria-label="Panel menu"
+                    severity="secondary"
+                    variant="text"
+                    :disabled="saving"
+                    @click="openPanelMenu($event, metric.key, exportChart)"
+                  >
+                    <template #icon><EllipsisVertical :size="14" /></template>
+                  </Button>
+                </template>
+              </DynamicMetricsItem>
+            </template>
           </div>
           <Button
             v-if="section.left"
@@ -243,6 +267,8 @@ import {
 } from '@/panels/layout'
 import { openView, saveView, type PanelView } from '@/panels/storage'
 import { makeLayoutLink, readLayoutLink } from '@/panels/link'
+import type { MediaKind } from '@/metric-buckets/types'
+import MediaPanel from './MediaPanel.vue'
 import LineChartSettings from './LineChartSettings.vue'
 import DynamicMetricsItem from './DynamicMetricsItem.vue'
 import DynamicMetricsLoader from './DynamicMetricsLoader.vue'
@@ -285,6 +311,15 @@ const saved = computed(() => {
   return linked.value ?? view.value.layout ?? base.value
 })
 const layout = computed(() => (temporary.value ? automatic : saved.value))
+const step = ref<number>()
+const panelSteps = reactive(new Map<string, number[]>())
+function updateSteps(name: string, steps: number[]) {
+  if (steps.length) panelSteps.set(name, steps)
+  else panelSteps.delete(name)
+}
+const linkedSteps = computed(() =>
+  [...new Set([...panelSteps.values()].flat())].sort((a, b) => a - b),
+)
 const query = ref('')
 const limits = reactive(new Map<string, number>())
 const hiddenList = ref<InstanceType<typeof Popover>>()
@@ -342,6 +377,7 @@ watch(
       cancelled = true
     })
     initializing.value = true
+    step.value = undefined
     temporary.value = false
     tracker.value = undefined
     linked.value = null
@@ -458,9 +494,9 @@ const picker = ref<InstanceType<typeof Popover>>()
 const metricSearch = ref('')
 const candidates = computed(() => {
   const filter = metricSearch.value.trim().toLowerCase()
-  return metrics.metricsNames.filter(
-    (key) => key !== selected.value && key.toLowerCase().includes(filter),
-  )
+  return metrics.entries
+    .map(({ key }) => key)
+    .filter((key) => key !== selected.value && key.toLowerCase().includes(filter))
 })
 
 function additions(panel: string) {
@@ -477,10 +513,10 @@ function toggleMetric(panel: string, key: string) {
 }
 
 let anchor: HTMLElement
-let download: (format: ExportFormat) => Promise<void>
-function openPanelMenu(event: Event, panel: string, exportChart: typeof download) {
+const download = shallowRef<(format: ExportFormat) => Promise<void>>()
+function openPanelMenu(event: Event, panel: string, exportChart?: typeof download.value) {
   anchor = event.currentTarget as HTMLElement
-  download = exportChart
+  download.value = exportChart
   selected.value = panel
   panelMenu.value?.toggle(event)
 }
@@ -498,8 +534,9 @@ const panelItems = computed(() => {
         command: () => toggle('wide', selected.value),
       },
       { label: 'Hide', command: () => toggle('hidden', selected.value) },
-      { separator: true },
     )
+  if (!download.value) return items
+  if (items.length) items.push({ separator: true })
   if (!temporary.value)
     items.push(
       {
@@ -521,7 +558,7 @@ const panelItems = computed(() => {
       label: 'Export ' + format.toUpperCase(),
       command: async () => {
         try {
-          await download(format)
+          await download.value?.(format)
         } catch {
           toast.add(simpleErrorToast('Failed to export chart'))
         }
@@ -618,13 +655,25 @@ const hiddenFound = computed(() =>
 )
 
 const noAdditions: string[] = []
+const mediaPanels = computed(() => {
+  const media = new Map<string, Map<string, MediaKind>>()
+  for (const [id, catalog] of metrics.catalogs?.catalogs ?? []) {
+    for (const { key, kind } of catalog.media ?? []) {
+      if (!media.has(key)) media.set(key, new Map())
+      media.get(key)!.set(id, kind)
+    }
+  }
+  return media
+})
 const charts = computed(() => {
   const ranges = new Map(metrics.entries.map(({ key, range }) => [key, range]))
   const logs = new Set(layout.value.log_scale)
-  return metrics.entries.map(({ key, range }) => {
+  return metrics.metricsNames.map((key) => {
+    const range = ranges.get(key)
+    const runs = mediaPanels.value.get(key)
     const names = additions(key)
     const logScale = logs.has(key)
-    if (!names.length) return { key, added: noAdditions, logScale, range }
+    if (!range || !names.length) return { key, media: runs, added: noAdditions, logScale, range }
     const added = [...new Set(names)].filter((name) => name !== key && ranges.has(name))
     let { first, last } = range
     for (const name of added) {
@@ -632,7 +681,7 @@ const charts = computed(() => {
       first = Math.min(first, other.first)
       last = Math.max(last, other.last)
     }
-    return { key, added, logScale, range: { first, last } }
+    return { key, media: runs, added, logScale, range: { first, last } }
   })
 })
 
