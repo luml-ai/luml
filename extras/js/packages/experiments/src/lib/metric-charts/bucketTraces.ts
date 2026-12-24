@@ -13,6 +13,8 @@ export interface StepRange {
 export interface SeriesStyle {
   name: string
   color: string
+  dash?: string
+  id?: string
 }
 
 export interface ScatterTrace {
@@ -23,7 +25,8 @@ export interface ScatterTrace {
   x: (number | null)[]
   y: (number | null)[]
   mode: 'lines' | 'lines+markers'
-  line: { color: string; width: number; shape: 'linear' }
+  opacity?: number
+  line: { color: string; width: number; shape: 'linear'; dash?: string }
   /** Per point; only points with no drawn neighbour get a size above 0. */
   marker?: { color: string; size: number[] }
   connectgaps: false
@@ -64,8 +67,47 @@ export function bucketAverage(bucket: MetricBucket): number | null {
   return bucket.sum / bucket.finite_count
 }
 
-export function bucketMidpoint(bucket: MetricBucket): number {
-  return (bucket.first_step + bucket.last_step) / 2
+export function bucketBounds(bucket: MetricBucket, byTime: boolean): StepRange | null {
+  if (!byTime) return { first: bucket.first_step, last: bucket.last_step }
+  const { first_logged_ms: first, last_logged_ms: last, start_ms: start } = bucket
+  if (first == null || last == null || start == null) return null
+  return { first: (first - start) / 60000, last: (last - start) / 60000 }
+}
+
+export function timeRange(series: ChartSeries[]): StepRange | null {
+  let first = Infinity
+  let last = -Infinity
+  for (const item of series) {
+    for (const bucket of item.buckets) {
+      const bounds = bucketBounds(bucket, true)
+      if (!bounds) continue
+      first = Math.min(first, bounds.first)
+      last = Math.max(last, bounds.last)
+    }
+  }
+  return first <= last ? { first, last } : null
+}
+
+type ChartOptions = { byTime?: boolean; logScale?: boolean; smoothing?: number }
+
+export function smoothValues(values: (number | null)[], smoothing = 0) {
+  if (!smoothing) return values
+  let previous: number | null = null
+  return values.map((value) => {
+    previous =
+      value === null || previous === null ? value : previous * smoothing + value * (1 - smoothing)
+    return previous
+  })
+}
+
+export function lineValues(series: ChartSeries, { smoothing, logScale, byTime }: ChartOptions) {
+  const values = series.buckets.map((bucket) => {
+    const value = bucketAverage(bucket)
+    if (value === null || (byTime && !bucketBounds(bucket, true)) || (logScale && value <= 0))
+      return null
+    return value
+  })
+  return smoothValues(values, smoothing)
 }
 
 /** Every point is one logged value, so a band would only repeat the line. */
@@ -169,20 +211,30 @@ function isolatedPoints(y: (number | null)[]): boolean[] {
   )
 }
 
-function lineTrace(series: ChartSeries, style: SeriesStyle): ScatterTrace {
-  const y = series.buckets.map(bucketAverage)
+function lineTrace(series: ChartSeries, style: SeriesStyle, options: ChartOptions): ScatterTrace {
+  const y = lineValues(series, options)
   const isolated = isolatedPoints(y)
   const trace: ScatterTrace = {
     type: 'scatter',
-    uid: traceUid(series.modelId, 'line'),
+    uid: traceUid(style.id ?? series.modelId, 'line'),
     name: style.name,
-    x: series.buckets.map(bucketMidpoint),
+    x: series.buckets.map((bucket) => {
+      const bounds = bucketBounds(bucket, !!options.byTime)
+      return bounds && (bounds.first + bounds.last) / 2
+    }),
     y,
     mode: 'lines',
-    line: { color: style.color, width: 2, shape: 'linear' },
+    line: { color: style.color, width: 2, shape: 'linear', dash: style.dash },
     connectgaps: false,
     showlegend: false,
-    customdata: hoverDataOf(series),
+    customdata: options.smoothing
+      ? hoverDataOf(series).map(([raw, detail], i) => {
+          const value = y[i]
+          return value == null
+            ? [raw, detail]
+            : [formatMetricValue(value, false), ` · raw ${raw}${detail}`]
+        })
+      : hoverDataOf(series),
     hovertemplate: LINE_HOVER_TEMPLATE,
   }
   if (!isolated.includes(true)) return trace
@@ -224,7 +276,12 @@ interface BandStep {
  * buckets with a non-empty band; Plotly's `toself` closes each segment between nulls on its
  * own, so no fill crosses a gap.
  */
-function bandTrace(series: ChartSeries, style: SeriesStyle, alpha: number): ScatterTrace {
+function bandTrace(
+  series: ChartSeries,
+  style: SeriesStyle,
+  alpha: number,
+  options: ChartOptions,
+): ScatterTrace {
   const x: (number | null)[] = []
   const y: (number | null)[] = []
   let run: BandStep[] = []
@@ -248,16 +305,17 @@ function bandTrace(series: ChartSeries, style: SeriesStyle, alpha: number): Scat
     const [low, high] = bandEdges(bucket)
     const previous = run[run.length - 1]
     if (previous && previous.bucket !== bucket.bucket - 1) closeRun()
-    if (low === null || high === null || high <= low) {
+    const bounds = bucketBounds(bucket, !!options.byTime)
+    if (!bounds || low === null || high === null || high <= low || (options.logScale && low <= 0)) {
       closeRun()
       continue
     }
-    run.push({ bucket: bucket.bucket, first: bucket.first_step, last: bucket.last_step, low, high })
+    run.push({ bucket: bucket.bucket, ...bounds, low, high })
   }
   closeRun()
   return {
     type: 'scatter',
-    uid: traceUid(series.modelId, 'band'),
+    uid: traceUid(style.id ?? series.modelId, 'band'),
     name: style.name,
     x,
     y,
@@ -276,32 +334,54 @@ function bandTrace(series: ChartSeries, style: SeriesStyle, alpha: number): Scat
 /** Bands first, so every experiment's line is drawn above every band. */
 export function buildBucketTraces(
   series: ChartSeries[],
-  styleOf: (modelId: string) => SeriesStyle,
+  styleOf: (modelId: string, key: string) => SeriesStyle,
   bandAlpha = BAND_OPACITY,
+  options: ChartOptions = {},
 ): ScatterTrace[] {
   const drawn = series.filter((item) => item.buckets.length > 0)
   const bands = drawn
     .filter((item) => !isPlainSeries(item))
-    .map((item) => bandTrace(item, styleOf(item.modelId), bandAlpha))
-  const lines = drawn.map((item) => lineTrace(item, styleOf(item.modelId)))
-  return [...bands, ...lines]
+    .map((item) => bandTrace(item, styleOf(item.modelId, item.key), bandAlpha, options))
+  const lines = drawn.map((item) => lineTrace(item, styleOf(item.modelId, item.key), options))
+  if (!options.smoothing) return [...bands, ...lines]
+  const raw = lines.map(
+    (line, i): ScatterTrace => ({
+      ...line,
+      uid: line.uid + '-raw',
+      y: lineValues(drawn[i]!, { ...options, smoothing: 0 }),
+      line: { ...line.line, width: 1 },
+      opacity: 0.3,
+      hovertemplate: undefined,
+      hoverinfo: 'skip',
+      customdata: undefined,
+    }),
+  )
+  return [...bands, ...raw, ...lines]
 }
 
 /** Lowest and highest drawn value (band included) of the buckets that overlap `range`. */
 export function visibleValueRange(
   series: ChartSeries[],
   range: StepRange,
+  options: ChartOptions = {},
 ): [number, number] | null {
   let low = Infinity
   let high = -Infinity
   for (const item of series) {
     const plain = isPlainSeries(item)
-    for (const bucket of item.buckets) {
-      if (bucket.last_step < range.first || bucket.first_step > range.last) continue
-      const average = bucketAverage(bucket)
-      const [bandLow, bandHigh] = plain ? [average, average] : bandEdges(bucket)
-      if (bandLow !== null) low = Math.min(low, bandLow)
-      if (bandHigh !== null) high = Math.max(high, bandHigh)
+    const smoothed = options.smoothing ? lineValues(item, options) : null
+    for (const [i, bucket] of item.buckets.entries()) {
+      const bounds = bucketBounds(bucket, !!options.byTime)
+      if (!bounds || bounds.last < range.first || bounds.first > range.last) continue
+      const values = plain ? [bucketAverage(bucket)] : bandEdges(bucket)
+      if (!plain && options.logScale) values.push(bucketAverage(bucket))
+      if (smoothed) values.push(smoothed[i] ?? null)
+      for (const value of values) {
+        if (value == null || (options.logScale && value <= 0)) continue
+        const axisValue = options.logScale ? Math.log10(value) : value
+        low = Math.min(low, axisValue)
+        high = Math.max(high, axisValue)
+      }
     }
   }
   return low <= high ? [low, high] : null

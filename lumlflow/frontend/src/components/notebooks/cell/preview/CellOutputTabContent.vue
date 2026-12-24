@@ -6,6 +6,7 @@
   <CellPreviewBlocks
     v-else-if="content.status === 'ready'"
     :blocks="content.blocks"
+    :tracker="content.tracker"
     :truncated="content.truncated"
     :compact="compact"
     :slug="slug"

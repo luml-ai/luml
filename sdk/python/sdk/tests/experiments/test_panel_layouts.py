@@ -84,7 +84,12 @@ def test_export_and_model_keep_a_layout_and_group_copy(
     assert record is not None
     group = tracker.get_group(record.group_id)
     assert group is not None
-    layout = {"pinned": ["loss"], "hidden": ["other"]}
+    layout = {
+        "pinned": ["loss"],
+        "hidden": ["other"],
+        "log_scale": ["loss"],
+        "added": {"loss": ["val/loss"]},
+    }
     tracker.set_group_layout(group.id, layout)
     start_ms = time.time_ns() // 1_000_000
     artifact = tmp_path / "experiment.tar"
@@ -105,6 +110,7 @@ def test_export_and_model_keep_a_layout_and_group_copy(
         conn.close()
         assert info["group_id"] == group.id
         assert info["group_name"] == group.name
+        assert int(info["start_ms"]) == int(record.created_at.timestamp() * 1000)
         assert start_ms <= int(info["group_layout_ms"]) <= end_ms
         assert json.loads(info["group_layout"]) == layout
         assert json.loads(info["layout"]) == expected

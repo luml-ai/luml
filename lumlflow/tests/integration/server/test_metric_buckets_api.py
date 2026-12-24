@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from luml.experiments.backends.migration_runner import ExperimentMigrationRunner
 from luml.experiments.tracker import ExperimentTracker
 from lumlflow.handlers import experiments as experiments_handler_module
 from lumlflow.schemas.experiments import (
@@ -166,6 +167,120 @@ def test_buckets_have_the_contract_shape(
             }
         ],
     }
+
+
+def test_time_is_opt_in_and_aligned_with_whole_buckets(
+    tracker: ExperimentTracker, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    experiment_id = tracker.start_experiment(name="times")
+    experiment = tracker.get_experiment_record(experiment_id)
+    assert experiment is not None
+    start = int(experiment.created_at.timestamp() * 1000)
+    clock = iter([start + 90, start + 40, start + 160])
+    monkeypatch.setattr("luml.experiments.backends.sqlite._utc_now_ms", clock.__next__)
+    log_points(tracker, experiment_id, "loss", [(0, 3.0), (1, 2.0), (128, 1.0)])
+    url = f"/api/experiments/{experiment_id}/metric-buckets"
+    params = {"keys": ["loss", "missing"], "level": 3, "start_step": 1}
+    untimed = client.post(url, json=params).json()
+    timed = client.post(url, json={**params, "include_time": True}).json()
+    assert timed.pop("start_ms") == start
+    loss, missing = timed["series"]
+    assert loss.pop("logged_ms") == [
+        [start + 40, start + 90],
+        [start + 160, start + 160],
+    ]
+    assert missing.pop("logged_ms") == []
+    assert timed == untimed
+
+
+@pytest.mark.parametrize("revision", [3, 4])
+def test_sdk_06_sectioned_metrics_and_time_are_served_without_changing_the_file(
+    store: Path, revision: int
+) -> None:
+    experiment_id, path = revision2_experiment(store, "train/loss", [])
+    meta = sqlite3.connect(store / "meta.db")
+    meta.execute(
+        "UPDATE experiments SET created_at = ? WHERE id = ?",
+        ("1970-01-01 00:00:01.000000+00:00", experiment_id),
+    )
+    meta.commit()
+    meta.close()
+    db = sqlite3.connect(path)
+    db.executemany(
+        LEGACY_INSERT,
+        [
+            ("train/loss", 3, 0, "1970-01-01 00:00:02.100"),
+            ("eval/loss", 4, 0, "1970-01-01 00:00:02.200"),
+            ("train/loss", 2, 1, "1970-01-01 00:00:03.300"),
+            ("train/loss", 1, 64, "1970-01-01 00:01:04.400"),
+        ],
+    )
+    db.commit()
+    ExperimentMigrationRunner(db).migrate(revision)
+    db.close()
+    before = path.read_bytes()
+
+    tracker = ExperimentTracker(f"sqlite://{store}")
+    client = serve(tracker)
+    url = f"/api/experiments/{experiment_id}"
+    catalog = client.get(f"{url}/metric-catalog", params={"order": "logged"})
+    timed = client.post(
+        f"{url}/metric-buckets",
+        json={"keys": ["train/loss", "eval/loss"], "level": 3, "include_time": True},
+    )
+    tracker.backend.close()
+
+    assert catalog.status_code == 200, catalog.text
+    assert catalog.json()["revision"] == revision
+    assert [metric["key"] for metric in catalog.json()["metrics"]] == [
+        "train/loss",
+        "eval/loss",
+    ]
+    assert timed.status_code == 200, timed.text
+    assert timed.json()["start_ms"] == 1000
+    assert {s["key"]: s["logged_ms"] for s in timed.json()["series"]} == {
+        "train/loss": [[2100, 3300], [64400, 64400]],
+        "eval/loss": [[2200, 2200]],
+    }
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("revision", [0, 1, 2])
+def test_time_origin_falls_back_to_first_metric_across_all_keys(
+    store: Path, revision: int
+) -> None:
+    experiment_id, path = revision2_experiment(store, "m", [], revision=revision)
+    db = sqlite3.connect(path)
+    db.executemany(
+        LEGACY_INSERT,
+        [
+            ("m", 2, 0, "1970-01-01 00:00:00.202"),
+            ("m", 1, 1, None),
+            ("m", 2, 0.5, "1970-01-01 00:00:00.001"),
+            ("other", 0, 42, "1970-01-01 00:00:00.101"),
+        ],
+    )
+    db.commit()
+    db.close()
+    meta = sqlite3.connect(store / "meta.db")
+    meta.execute(
+        "UPDATE experiments SET created_at = NULL WHERE id = ?", (experiment_id,)
+    )
+    meta.commit()
+    meta.close()
+    before = path.read_bytes()
+    tracker = ExperimentTracker(f"sqlite://{store}")
+    response = serve(tracker).post(
+        f"/api/experiments/{experiment_id}/metric-buckets",
+        json={"keys": ["m"], "level": 0, "include_time": True},
+    )
+    tracker.backend.close()
+    assert response.status_code == 200, response.text
+    assert response.json()["start_ms"] == 101
+    series = response.json()["series"][0]
+    assert series["logged_ms"] == [[202, 202], [None, None]]
+    assert series["skipped_rows"] == 1
+    assert path.read_bytes() == before
 
 
 def test_infinities_survive_the_json_round_trip(

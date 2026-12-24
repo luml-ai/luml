@@ -122,6 +122,20 @@ function closestKnownRevision(revision: number): KnownSchemaRevision {
   return known[known.length - 1] ?? KNOWN_SCHEMA_REVISIONS[0]
 }
 
+/** Only time-axis reads need to probe for the optional timestamp columns. */
+export function readMetricTimeColumns(database: Database, traits: SnapshotTraits) {
+  const columns = (table: string) =>
+    new Set(database.exec(`PRAGMA table_info(${table})`)[0]?.values.map((row) => row[1]))
+  const legacy = traits.metricLayout === 'dynamic-metrics'
+  const buckets = traits.bucketLevels && columns('metric_buckets')
+  return {
+    points: legacy
+      ? columns('dynamic_metrics').has('logged_at')
+      : columns('metric_points').has('logged_ms'),
+    buckets: buckets?.has('first_logged_ms') && buckets.has('last_logged_ms'),
+  }
+}
+
 /** Decides what a snapshot DB contains; the only place that reads revisions or probes the schema. */
 export function readSnapshotTraits(database: Database): SnapshotTraits {
   const tableRows = database.exec("SELECT name FROM sqlite_master WHERE type = 'table'")

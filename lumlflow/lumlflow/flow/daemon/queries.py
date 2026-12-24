@@ -862,6 +862,7 @@ def _materialization_tracker(
     return {
         "id": ref.experiment_id,
         "group": group,
+        "group_id": group_id,
         "state": state.state,
         "url": url,
         "store": ref.store,

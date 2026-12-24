@@ -1,4 +1,5 @@
 import type {
+  AssetTracker,
   FileBlock,
   ImageBlock,
   MarkdownBlock,
@@ -11,6 +12,8 @@ import type { KvValue, PreviewSection } from './preview.helpers'
 export interface CellChartProps {
   section: Extract<PreviewSection, { kind: 'lines' | 'bars' }>
   hidden: Set<number>
+  smoothing?: number
+  byTime?: boolean
 }
 
 export interface CellChartFilterProps {
@@ -44,6 +47,7 @@ export interface CellPlotImageProps {
 
 export interface CellPreviewBlocksProps {
   blocks: PreviewBlock[]
+  tracker?: AssetTracker | null
   truncated: boolean
   compact?: boolean
   slug?: string

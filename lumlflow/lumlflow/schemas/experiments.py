@@ -139,6 +139,7 @@ class MetricBucketsRequest(BaseModel):
     start_step: int | None = None
     end_step: int | None = None
     level: int
+    include_time: bool = False
 
 
 class MetricBucket(NamedTuple):
@@ -161,11 +162,13 @@ class MetricBucketSeries(BaseModel):
     last_step: int | None
     buckets: list[MetricBucket]
     skipped_rows: int
+    logged_ms: list[tuple[int | None, int | None]] | None = None
 
 
 class MetricBuckets(BaseModel):
     level: int
     series: list[MetricBucketSeries]
+    start_ms: int | None = None
 
 
 class Span(BaseModel, BaseOrmConfig):

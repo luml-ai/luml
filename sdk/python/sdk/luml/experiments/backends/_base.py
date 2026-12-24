@@ -22,6 +22,7 @@ from luml.experiments.backends.data_types import (
     Group,
     MetricBuckets,
     MetricCatalog,
+    MetricTimes,
     Model,
     PaginatedResponse,
     SpanRecord,
@@ -607,6 +608,19 @@ class Backend(ABC):
     @abstractmethod
     def get_metric_catalog(self, experiment_id: str) -> MetricCatalog:
         pass
+
+    def get_first_metric_time_ms(self, experiment_id: str) -> int | None:
+        raise NotImplementedError
+
+    def get_timed_metric_buckets(
+        self,
+        experiment_id: str,
+        key: str,
+        level: int,
+        start_step: int | None = None,
+        end_step: int | None = None,
+    ) -> tuple[MetricBuckets, MetricTimes]:
+        raise NotImplementedError
 
     @abstractmethod
     def get_metric_buckets(

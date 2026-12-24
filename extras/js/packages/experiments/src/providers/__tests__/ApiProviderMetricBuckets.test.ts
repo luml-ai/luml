@@ -322,3 +322,37 @@ describe('ExperimentSnapshotApiProvider metric catalog and buckets', () => {
     ])
   })
 })
+
+it('requests and decodes optional times alongside the original bucket tuples', async () => {
+  const getExperimentMetricBuckets = vi.fn().mockResolvedValue({
+    level: 4,
+    start_ms: 100,
+    series: [
+      {
+        ...lossWire,
+        logged_ms: [
+          [120, 310],
+          [null, null],
+          [400, 440],
+        ],
+      },
+    ],
+  })
+  const instance = await provider({ getExperimentMetricBuckets }, ['e1'])
+  const [answer] = await instance.getMetricBuckets({ keys: ['loss'], level: 4, include_time: true })
+  expect(getExperimentMetricBuckets.mock.calls[0]?.[1]).toMatchObject({ include_time: true })
+  expect(answer).toMatchObject({
+    ok: true,
+    value: {
+      series: [
+        {
+          buckets: [
+            { start_ms: 100, first_logged_ms: 120, last_logged_ms: 310 },
+            { start_ms: 100, first_logged_ms: null, last_logged_ms: null },
+            { start_ms: 100, first_logged_ms: 400, last_logged_ms: 440 },
+          ],
+        },
+      ],
+    },
+  })
+})

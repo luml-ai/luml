@@ -238,6 +238,7 @@ export interface MetricCatalogWire {
 }
 
 export interface MetricBucketsRequestWire {
+  include_time?: boolean
   keys: string[]
   start_step: number | null
   end_step: number | null
@@ -257,12 +258,14 @@ export type MetricBucketWire = [
 ]
 
 export interface MetricBucketsWire {
+  start_ms?: number | null
   level: number
   series: {
     key: string
     first_step: number | null
     last_step: number | null
     buckets: MetricBucketWire[]
+    logged_ms?: [number | null, number | null][]
     skipped_rows: number
   }[]
 }

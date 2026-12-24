@@ -300,6 +300,9 @@ class MetricCatalog:
     skipped_rows: int = 0
 
 
+type MetricTimes = list[tuple[int | None, int | None]]
+
+
 @dataclass
 class MetricBucket:
     """`sum` covers finite values only, so the average is `sum / finite_count`."""

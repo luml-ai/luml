@@ -45,6 +45,7 @@ export function createPlotlyMock() {
   const plotly = {
     react,
     newPlot: vi.fn(),
+    downloadImage: vi.fn(),
     purge: vi.fn(),
     Plots: { resize: vi.fn() },
   }

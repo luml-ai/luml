@@ -2,6 +2,9 @@ import { parseLayout, type PanelLayout } from './layout'
 
 export type PanelView = {
   folded: string[]
+  smoothing?: number
+  xAxis?: 'step' | 'time'
+  archive?: Pick<PanelLayout, 'log_scale' | 'added'>
   layout: PanelLayout | null
 }
 
@@ -69,7 +72,13 @@ export function openView(key: string): PanelView {
       // Read access may still work when the browser refuses writes.
     }
   }
-  return { folded: entry.folded, layout: parseLayout(entry.layout) }
+  const view: PanelView = { folded: entry.folded, layout: parseLayout(entry.layout) }
+  if (entry.xAxis === 'time') view.xAxis = 'time'
+  if (Number.isFinite(entry.smoothing) && entry.smoothing > 0 && entry.smoothing <= 0.99)
+    view.smoothing = entry.smoothing
+  const archive = parseLayout(entry.archive)
+  if (archive) view.archive = { log_scale: archive.log_scale, added: archive.added }
+  return view
 }
 
 function entryBytes(key: string, raw: string) {
@@ -100,7 +109,13 @@ export function saveView(key: string, name: string, view: PanelView): PanelNotic
   const bytes = entryBytes(key, raw)
   if (bytes <= MAX_ENTRY_BYTES) {
     try {
-      if (!view.layout && !view.folded.length) {
+      if (
+        !view.layout &&
+        !view.folded.length &&
+        !view.archive &&
+        !view.smoothing &&
+        view.xAxis !== 'time'
+      ) {
         localStorage.removeItem(key)
         remember(key, '')
         return []

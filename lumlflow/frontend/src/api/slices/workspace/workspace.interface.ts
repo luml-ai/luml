@@ -288,6 +288,7 @@ export type AssetTrackerState = 'ok' | 'missing' | 'unreachable'
 
 export interface AssetTracker {
   id: string
+  group_id: string | null
   group: string
   state: AssetTrackerState
   url: string | null

@@ -13,6 +13,7 @@ import type {
 
 export interface Point {
   step: number
+  loggedMs?: number
   value: number | null
 }
 
@@ -44,7 +45,7 @@ export function aggregate(
   const firstBucket = Math.floor(start / width)
   const lastBucket = Math.floor(end / width)
   const buckets = new Map<number, MetricBucket>()
-  for (const { step, value } of [...series].sort((a, b) => a.step - b.step)) {
+  for (const { step, value, loggedMs } of [...series].sort((a, b) => a.step - b.step)) {
     const index = Math.floor(step / width)
     if (index < firstBucket || index > lastBucket) continue
     const bucket = buckets.get(index) ?? {
@@ -56,6 +57,11 @@ export function aggregate(
       min: null,
       max: null,
       sum: null,
+    }
+    if (loggedMs !== undefined) {
+      bucket.start_ms = 1000
+      bucket.first_logged_ms ??= loggedMs
+      bucket.last_logged_ms = loggedMs
     }
     bucket.count++
     bucket.last_step = step

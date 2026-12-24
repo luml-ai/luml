@@ -3,6 +3,7 @@
     <template #header-left>
       <div class="header-left">
         <h3 class="card__title" :title="title">{{ title }}</h3>
+        <Tag v-if="logScale" value="log scale" severity="secondary" class="scale-tag" />
         <PlotStatusIcons :aggregation-steps="aggregationSteps" :error="error" />
       </div>
     </template>
@@ -29,13 +30,14 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { Maximize2 } from '@lucide/vue'
-import { Button, ProgressSpinner } from 'primevue'
+import { Button, ProgressSpinner, Tag } from 'primevue'
 import UiCard from '../ui/UiCard.vue'
 import UiScalable from '../ui/UiScalable.vue'
 import PlotStatusIcons from './PlotStatusIcons.vue'
 
 type Props = {
   title: string
+  logScale?: boolean
   /** Shown as a small spinner: the chart keeps what it shows until the new data arrives. */
   loading: boolean
   /** Steps per bucket of the aggregated data on screen; null when nothing is aggregated. */
@@ -71,6 +73,10 @@ watch(scaled, (val) => {
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+.scale-tag {
+  flex-shrink: 0;
 }
 
 .header-spinner {

@@ -33,6 +33,7 @@ from luml.experiments.backends.data_types import (
     Group,
     MetricBuckets,
     MetricCatalog,
+    MetricTimes,
     Model,
     PaginatedResponse,
     SpanRecord,
@@ -1361,6 +1362,27 @@ class ExperimentTracker:
         ```
         """
         return self.backend.get_metric_catalog(experiment_id)
+
+    def get_first_metric_time_ms(self, experiment_id: str) -> int | None:
+        """Return the earliest known metric timestamp across all steps and keys."""
+        return self.backend.get_first_metric_time_ms(experiment_id)
+
+    def get_timed_metric_buckets(
+        self,
+        experiment_id: str,
+        key: str,
+        level: int,
+        start_step: int | None = None,
+        end_step: int | None = None,
+    ) -> tuple[MetricBuckets, MetricTimes]:
+        """Return the usual buckets and their earliest and latest logged times.
+
+        Times are epoch milliseconds in bucket order, or (None, None) for
+        a bucket with no timestamps. The step range is inclusive.
+        """
+        return self.backend.get_timed_metric_buckets(
+            experiment_id, key, level, start_step, end_step
+        )
 
     def get_metric_buckets(
         self,

@@ -81,7 +81,9 @@ def get_metric_catalog(
 
 
 @experiments_router.post(
-    "/{experiment_id}/metric-buckets", response_model=MetricBuckets
+    "/{experiment_id}/metric-buckets",
+    response_model=MetricBuckets,
+    response_model_exclude_unset=True,
 )
 def get_metric_buckets(experiment_id: str, body: MetricBucketsRequest) -> MetricBuckets:
     return experiments_handler.get_metric_buckets(experiment_id, body)

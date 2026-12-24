@@ -828,7 +828,7 @@ describes the tools.
   so, and remember browser view settings. Automatic order works as a temporary view. The
   browser's storage keeps to its limits and says what it cleared. The LUML app keeps a
   person's layout changes in the browser and copies a link to the current view.
-- [ ] Add smoothing, time axis, log scale, combined metrics and export to line charts
+- [x] Add smoothing, time axis, log scale, combined metrics and export to line charts
   Chart settings persist with the group layout or browser view as specified, including
   copied layouts in exported experiments.
 - [ ] Log images, audio and video per step and show them in media panels

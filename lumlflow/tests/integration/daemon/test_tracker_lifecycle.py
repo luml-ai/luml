@@ -110,6 +110,7 @@ async def test_materialized_experiment_records_identity_and_tracker_ref(
     tracker_view = {
         "id": experiment.id,
         "group": "churn",
+        "group_id": experiment.group_id,
         "state": "ok",
         "url": f"/experiments/{experiment.group_id}/{experiment.id}",
         "store": str(tracker.store_path),
@@ -163,6 +164,7 @@ async def test_failed_run_and_cell_show_keep_the_experiment_id(
     assert shown["tracker"] == {
         "id": experiment.id,
         "group": "churn",
+        "group_id": experiment.group_id,
         "state": "ok",
         "url": f"/experiments/{experiment.group_id}/{experiment.id}",
         "store": str(tracker.store_path),

@@ -266,3 +266,6 @@ export {
 }
 export { MarkdownRendererKey } from './helpers/texts'
 export type { PanelLayout, PanelSource, LayoutCopy } from './panels/layout'
+export { default as LineChartSettings } from './components/dynamic-metrics/LineChartSettings.vue'
+export { openView, saveView, type PanelView } from './panels/storage'
+export { smoothValues } from './lib/metric-charts/bucketTraces'

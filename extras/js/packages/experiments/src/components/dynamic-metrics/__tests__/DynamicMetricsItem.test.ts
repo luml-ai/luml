@@ -715,3 +715,82 @@ describe('DynamicMetricsItem draw state', () => {
     }
   })
 })
+
+describe('line chart axes and overlays', () => {
+  it('uses elapsed minutes per run and refines a time zoom by the underlying steps', async () => {
+    const data = {
+      m1: { loss: points(0, 999).map((p) => ({ ...p, loggedMs: 1000 + p.step * 60000 })) },
+      m2: { loss: points(0, 999).map((p) => ({ ...p, loggedMs: 1000 + p.step * 120000 })) },
+    }
+    const { wrapper, element, requests, source } = await mountChart({
+      data,
+      fullRange: { first: 0, last: 999 },
+    })
+    await wrapper.setProps({ byTime: true })
+    await settle()
+    expect(source.bucketCalls.at(-1)?.include_time).toBe(true)
+    expect(lineOf('m1', element).x[0]).toBe(7.5)
+    expect(lineOf('m2', element).x[0]).toBe(15)
+    expect(xRange(element)).toEqual([0, 1998])
+    mock.fire(element, 'plotly_relayout', { 'xaxis.range': [60, 64] })
+    await settle()
+    expect(requests.at(-1)).toMatchObject({ startStep: 16, endStep: 79 })
+    expect(lineOf('m1', element).x).toContain(61)
+    expect(lineOf('m2', element).x).toContain(62)
+    await wrapper.setProps({ byTime: false })
+    await settle()
+    expect(xRange(element)).toEqual([0, 999])
+    expect(lineOf('m1', element).x).toEqual(lineOf('m2', element).x)
+  })
+
+  it('keeps system data on time and leaves gaps in partially timed series', async () => {
+    const { element } = await mountChart({
+      data: {
+        m1: {
+          'system/cpu': [
+            { step: 0, value: 4, loggedMs: 1000 },
+            { step: 1, value: 2 },
+            { step: 2, value: 1, loggedMs: 61000 },
+          ],
+        },
+      },
+      metric: 'system/cpu',
+      fullRange: { first: 0, last: 2 },
+    })
+    expect(lineOf('m1', element).x).toEqual([0, null, 1])
+    expect(lineOf('m1', element).y).toEqual([4, null, 1])
+  })
+
+  it('uses color per experiment, dash per metric, and draws only available series', async () => {
+    const { wrapper, element } = await mountChart({
+      data: { m1: { loss: points(0, 2), val: points(0, 2) }, m2: { loss: points(1, 2) } },
+      fullRange: { first: 0, last: 2 },
+    })
+    await wrapper.setProps({ added: ['val'] })
+    await settle()
+    const lines = traces(element)
+    expect(new Set(lines.map((t) => t.uid)).size).toBe(3)
+    expect(lines.map((t) => t.name)).toEqual(['Model A · loss', 'Model A · val', 'Model B · loss'])
+    expect(lines[0]?.line).toMatchObject({ color: '#112233' })
+    expect(lines[1]?.line).toMatchObject({ color: '#112233', dash: '6 4' })
+    expect(lines[2]?.line).toMatchObject({ color: '#445566' })
+    expect(wrapper.findAll('.legend li').map((el) => el.text())).toEqual([
+      'Model A',
+      'Model B',
+      'loss',
+      'val',
+    ])
+  })
+
+  it('draws faint raw values and resets smoothing across gaps and nonpositive log values', async () => {
+    const { wrapper, element } = await mountChart({
+      data: { m1: { loss: points(0, 5, (i) => [4, 10, null, 0, 1, 100][i]!) } },
+      fullRange: { first: 0, last: 5 },
+    })
+    await wrapper.setProps({ smoothing: 0.5, logScale: true })
+    await settle()
+    expect(traces(element)[0]).toMatchObject({ y: [4, 10, null, null, 1, 100], opacity: 0.3 })
+    expect(lineOf('m1', element).y).toEqual([4, 7, null, null, 1, 50.5])
+    expect(mock.lastCall(element).layout.yaxis).toMatchObject({ type: 'log', range: [-0.1, 2.1] })
+  })
+})

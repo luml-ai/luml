@@ -13,6 +13,7 @@
             data-testid="metric-filter"
           />
         </IconField>
+        <LineChartSettings :view="view" @change="saveSettings" />
         <div class="toolbar-actions">
           <Button
             v-if="canShare"
@@ -68,7 +69,7 @@
           type="button"
           class="section-header"
           :aria-expanded="!section.folded"
-          @click="fold(section.id)"
+          @click="saveSettings({ folded: toggled(view.folded, section.id) })"
         >
           <component :is="section.folded ? ChevronRight : ChevronDown" :size="16" />
           <Pin v-if="section.id === 'pinned'" :size="14" />
@@ -91,15 +92,19 @@
               :model-ids="metrics.modelIds"
               :full-range="metric.range"
               :models-info="modelsInfo"
+              :added="metric.added"
+              :log-scale="metric.logScale"
+              :smoothing="view.smoothing"
+              :by-time="view.xAxis === 'time'"
+              @remove="toggleMetric(metric.key, $event)"
             >
-              <template #actions>
+              <template #actions="{ exportChart }">
                 <Button
-                  v-if="editable"
                   aria-label="Panel menu"
                   severity="secondary"
                   variant="text"
                   :disabled="saving"
-                  @click="openPanelMenu($event, metric.key)"
+                  @click="openPanelMenu($event, metric.key, exportChart)"
                 >
                   <template #icon><EllipsisVertical :size="14" /></template>
                 </Button>
@@ -141,7 +146,34 @@
       <p v-if="!sections.length && !hiddenFound.length" class="empty-message">
         No panels match the search.
       </p>
-      <Menu v-if="editable" ref="panelMenu" :model="panelItems" popup />
+      <Menu ref="panelMenu" :model="panelItems" popup>
+        <template #item="{ item, props: menu }">
+          <a v-bind="menu.action" class="menu-item">
+            {{ item.label }}
+            <Check v-if="item.checked" :size="14" />
+          </a>
+        </template>
+      </Menu>
+      <Popover ref="picker">
+        <div class="picker">
+          <InputText
+            v-model="metricSearch"
+            placeholder="Search metrics"
+            size="small"
+            fluid
+            autofocus
+          />
+          <label v-for="name in candidates" :key="name" class="picker-row">
+            <Checkbox
+              binary
+              :disabled="saving"
+              :model-value="selectedMetrics.includes(name)"
+              @update:model-value="toggleMetric(selected, name)"
+            />
+            {{ name }}
+          </label>
+        </div>
+      </Popover>
       <Dialog
         v-if="confirmation"
         visible
@@ -173,8 +205,28 @@ const automaticViews = new Set<string>()
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
-import { Button, Dialog, IconField, InputIcon, InputText, Menu, Popover, useToast } from 'primevue'
-import { ChevronDown, ChevronRight, EllipsisVertical, EyeOff, Pin, Search } from '@lucide/vue'
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  IconField,
+  InputIcon,
+  InputText,
+  Menu,
+  Popover,
+  useToast,
+} from 'primevue'
+import type { MenuItem } from 'primevue/menuitem'
+import type { ExportFormat } from './dynamic-metrics.interface'
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  EllipsisVertical,
+  EyeOff,
+  Pin,
+  Search,
+} from '@lucide/vue'
 import type { ModelsInfo } from '@/interfaces/interfaces'
 import { useDynamicMetricsStore } from '@/store/dynamic-metrics'
 import { useEvalsStore } from '@/store/evals'
@@ -191,6 +243,7 @@ import {
 } from '@/panels/layout'
 import { openView, saveView, type PanelView } from '@/panels/storage'
 import { makeLayoutLink, readLayoutLink } from '@/panels/link'
+import LineChartSettings from './LineChartSettings.vue'
 import DynamicMetricsItem from './DynamicMetricsItem.vue'
 import DynamicMetricsLoader from './DynamicMetricsLoader.vue'
 
@@ -227,7 +280,10 @@ const editable = computed(
   () =>
     !temporary.value && (!!tracker.value || canShare.value || props.panelSource?.kind === 'groups'),
 )
-const saved = computed(() => linked.value ?? view.value.layout ?? base.value)
+const saved = computed(() => {
+  if (!props.panelSource && view.value.archive) return { ...base.value, ...view.value.archive }
+  return linked.value ?? view.value.layout ?? base.value
+})
 const layout = computed(() => (temporary.value ? automatic : saved.value))
 const query = ref('')
 const limits = reactive(new Map<string, number>())
@@ -353,15 +409,21 @@ function persist() {
     toast.add({ ...notice, life: 5000 })
 }
 
-function fold(id: string) {
-  view.value.folded = toggled(view.value.folded, id)
+function saveSettings(settings: Partial<PanelView>) {
+  Object.assign(view.value, settings)
   if (linked.value && !temporary.value) view.value.layout = linked.value
   persist()
 }
 
 async function change(next: PanelLayout | null, personal = own.value) {
   confirmation.value = null
-  if (!editable.value || saving.value) return
+  if (temporary.value || saving.value) return
+  if (!props.panelSource && next) {
+    view.value.archive = { log_scale: next.log_scale, added: next.added }
+    persist()
+    return
+  }
+  if (!editable.value) return
   const source = props.panelSource
   const copy = tracker.value
   if (source?.kind !== 'tracker' || !copy) {
@@ -388,26 +450,86 @@ function toggled(list: string[], item: string) {
   return list.includes(item) ? list.filter((value) => value !== item) : [...list, item]
 }
 
-function toggle(field: 'hidden' | 'wide' | 'pinned', panel: string) {
+function toggle(field: 'hidden' | 'wide' | 'pinned' | 'log_scale', panel: string) {
   change({ ...layout.value, [field]: toggled(layout.value[field], panel) })
 }
 
-function openPanelMenu(event: Event, panel: string) {
+const picker = ref<InstanceType<typeof Popover>>()
+const metricSearch = ref('')
+const candidates = computed(() => {
+  const filter = metricSearch.value.trim().toLowerCase()
+  return metrics.metricsNames.filter(
+    (key) => key !== selected.value && key.toLowerCase().includes(filter),
+  )
+})
+
+function additions(panel: string) {
+  const { added } = layout.value
+  return Array.isArray(added[panel]) ? added[panel] : []
+}
+
+const selectedMetrics = computed(() => additions(selected.value))
+function toggleMetric(panel: string, key: string) {
+  const names = toggled(additions(panel), key)
+  const added = { ...layout.value.added, [panel]: names }
+  if (!names.length) delete added[panel]
+  change({ ...layout.value, added })
+}
+
+let anchor: HTMLElement
+let download: (format: ExportFormat) => Promise<void>
+function openPanelMenu(event: Event, panel: string, exportChart: typeof download) {
+  anchor = event.currentTarget as HTMLElement
+  download = exportChart
   selected.value = panel
   panelMenu.value?.toggle(event)
 }
 
-const panelItems = computed(() => [
-  {
-    label: layout.value.pinned.includes(selected.value) ? 'Unpin' : 'Pin to top',
-    command: () => toggle('pinned', selected.value),
-  },
-  {
-    label: wide.value.has(selected.value) ? 'Normal width' : 'Full width',
-    command: () => toggle('wide', selected.value),
-  },
-  { label: 'Hide', command: () => toggle('hidden', selected.value) },
-])
+const panelItems = computed(() => {
+  const items: MenuItem[] = []
+  if (editable.value)
+    items.push(
+      {
+        label: layout.value.pinned.includes(selected.value) ? 'Unpin' : 'Pin to top',
+        command: () => toggle('pinned', selected.value),
+      },
+      {
+        label: wide.value.has(selected.value) ? 'Normal width' : 'Full width',
+        command: () => toggle('wide', selected.value),
+      },
+      { label: 'Hide', command: () => toggle('hidden', selected.value) },
+      { separator: true },
+    )
+  if (!temporary.value)
+    items.push(
+      {
+        label: 'Log scale',
+        checked: layout.value.log_scale.includes(selected.value),
+        command: () => toggle('log_scale', selected.value),
+      },
+      {
+        label: 'Add metric…',
+        command: ({ originalEvent }) => {
+          metricSearch.value = ''
+          picker.value?.show(originalEvent, anchor)
+        },
+      },
+      { separator: true },
+    )
+  for (const format of ['png', 'svg', 'csv'] as const) {
+    items.push({
+      label: 'Export ' + format.toUpperCase(),
+      command: async () => {
+        try {
+          await download(format)
+        } catch {
+          toast.add(simpleErrorToast('Failed to export chart'))
+        }
+      },
+    })
+  }
+  return items
+})
 
 function showAutomatic(enabled: boolean) {
   temporary.value = enabled
@@ -495,12 +617,31 @@ const hiddenFound = computed(() =>
   search.value ? hidden.value.filter((key) => key.toLowerCase().includes(search.value)) : [],
 )
 
+const noAdditions: string[] = []
+const charts = computed(() => {
+  const ranges = new Map(metrics.entries.map(({ key, range }) => [key, range]))
+  const logs = new Set(layout.value.log_scale)
+  return metrics.entries.map(({ key, range }) => {
+    const names = additions(key)
+    const logScale = logs.has(key)
+    if (!names.length) return { key, added: noAdditions, logScale, range }
+    const added = [...new Set(names)].filter((name) => name !== key && ranges.has(name))
+    let { first, last } = range
+    for (const name of added) {
+      const other = ranges.get(name)!
+      first = Math.min(first, other.first)
+      last = Math.max(last, other.last)
+    }
+    return { key, added, logScale, range: { first, last } }
+  })
+})
+
 const sections = computed(() => {
-  type Section = { title: string; entries: typeof metrics.entries }
+  type Section = { title: string; entries: typeof charts.value }
   const groups = new Map<string, Section>()
   const pinned = new Map(layout.value.pinned.map((key, index) => [key, index]))
   groups.set('pinned', { title: 'Pinned', entries: [] })
-  for (const metric of metrics.entries) {
+  for (const metric of charts.value) {
     const { key } = metric
     const slash = key.indexOf('/')
     const title = slash > 0 ? key.slice(0, slash) : 'No prefix'
@@ -553,6 +694,29 @@ const sections = computed(() => {
 .toolbar {
   justify-content: space-between;
   gap: 12px;
+}
+.picker-row,
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.menu-item {
+  justify-content: space-between;
+}
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 216px;
+  max-width: min(420px, 80vw);
+  max-height: 50vh;
+  overflow: auto;
+}
+.picker-row {
+  cursor: pointer;
+  overflow-wrap: anywhere;
 }
 .toolbar-actions {
   gap: 4px;

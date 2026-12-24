@@ -61,6 +61,7 @@ from luml.experiments.backends.data_types import (
     Group,
     MetricBuckets,
     MetricCatalog,
+    MetricTimes,
     Model,
     PaginatedResponse,
     SpanRecord,
@@ -75,6 +76,7 @@ from luml.experiments.backends.metric_store import (
     MetricWriteHook,
     fetch_metric_buckets,
     fetch_metric_catalog,
+    first_metric_time_ms,
 )
 from luml.experiments.backends.migration_runner import (
     KNOWN_EXPERIMENT_REVISION,
@@ -2908,12 +2910,12 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
             conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
         return DiskFile(db_path)
 
-    def _snapshot_layout(self, experiment_id: str) -> dict[str, str]:
+    def _snapshot_info(self, experiment_id: str) -> dict[str, str]:
         # Resolve both layouts in one read, preserving an explicit empty override.
         with self._get_meta_connection() as conn:
             row = conn.execute(
                 """
-                SELECT e.layout, g.id, g.name, g.layout
+                SELECT e.layout, g.id, g.name, g.layout, e.created_at
                 FROM experiments e LEFT JOIN experiment_groups g ON e.group_id = g.id
                 WHERE e.id = ?
                 """,
@@ -2921,8 +2923,10 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
             ).fetchone()
         if row is None:
             raise ValueError(f"Experiment {experiment_id} not found")
-        own, group_id, group_name, group_layout = row
+        own, group_id, group_name, group_layout, created_at = row
         info = {"layout": own or group_layout or "{}"}
+        if created_at is not None:
+            info["start_ms"] = str(int(created_at.timestamp() * 1000))
         if group_id is not None:
             info.update(
                 group_id=group_id,
@@ -2960,7 +2964,7 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
         with self._open_experiment(experiment_id):
             pass
         db_path = self._get_experiment_db_path(experiment_id)
-        info = self._snapshot_layout(experiment_id)
+        info = self._snapshot_info(experiment_id)
         with snapshot_database(self.pool, experiment_id, db_path, info) as snapshot:
             yield snapshot
 
@@ -5171,6 +5175,25 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
         self._ensure_experiment_initialized(experiment_id)
         with self._open_experiment(experiment_id) as (conn, schema):
             return fetch_metric_catalog(conn, schema)
+
+    def get_first_metric_time_ms(self, experiment_id: str) -> int | None:
+        with self._open_experiment(experiment_id) as (conn, schema):
+            return first_metric_time_ms(conn, schema)
+
+    def get_timed_metric_buckets(
+        self,
+        experiment_id: str,
+        key: str,
+        level: int,
+        start_step: int | None = None,
+        end_step: int | None = None,
+    ) -> tuple[MetricBuckets, MetricTimes]:
+        logged_ms: MetricTimes = []
+        with self._open_experiment(experiment_id) as (conn, schema):
+            buckets = fetch_metric_buckets(
+                conn, schema, key, level, start_step, end_step, logged_ms=logged_ms
+            )
+        return buckets, logged_ms
 
     def get_metric_buckets(
         self,

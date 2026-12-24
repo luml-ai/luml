@@ -1,5 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { ExperimentSnapshotDatabaseProvider } from '../ExperimentSnapshotDatabaseProvider'
+import { readSnapshotTraits } from '../ExperimentSnapshotTraits'
+import { readMetricBuckets, readMetricCatalog } from '../snapshotMetricQueries'
+import { memoryDatabase } from './helpers/memoryDatabase'
 import {
   INVALID_LEVEL,
   NEEDS_NEWER_READER,
@@ -69,6 +72,106 @@ function seriesOf(response: MetricBucketsResponse, key: string) {
   if (!series) throw new Error(`no series ${key}`)
   return series
 }
+
+describe('metric bucket times', () => {
+  it('returns unknown times on a legacy table without a timestamp column', async () => {
+    const db = await revision2Database(
+      [{ key: 'loss', step: 0, value: 3 }],
+      'ALTER TABLE dynamic_metrics DROP COLUMN logged_at',
+    )
+    const provider = await providerFor([{ modelId: 'legacy', db }])
+    const [result] = await provider.getMetricBuckets({
+      keys: ['loss'],
+      level: 0,
+      include_time: true,
+    })
+    expect(seriesOf(valueOf(result), 'loss').buckets).toMatchObject([
+      { first_logged_ms: null, last_logged_ms: null, start_ms: null },
+    ])
+  })
+
+  it('uses the earliest log across keys in old raw and zipped exports, even for a subrange', async () => {
+    const start = 1_700_000_000_000
+    const provider = await providerFor([
+      {
+        modelId: 'legacy',
+        zip: true,
+        db: await revision2Database(
+          [],
+          `
+          INSERT INTO dynamic_metrics VALUES
+            ('first', 1, 0, '2023-11-14 22:13:20'),
+            ('loss', 2, 5, '2023-11-14T23:13:20.005999+01:00'),
+            ('loss', 3, 6, '2023-11-14 22:13:20.006'),
+            ('untimed', 4, 6, NULL);
+        `,
+        ),
+      },
+      {
+        modelId: 'raw',
+        db: await revision3Database([
+          { key: 'first', step: 0, value: 1 },
+          { key: 'loss', step: 5, value: 2 },
+          { key: 'loss', step: 6, value: 3 },
+        ]),
+      },
+    ])
+    for (const level of [1, 3, 13]) {
+      const results = await provider.getMetricBuckets({
+        keys: ['loss', 'untimed'],
+        start_step: 6,
+        level,
+        include_time: true,
+      })
+      for (const result of results) {
+        expect(seriesOf(valueOf(result), 'loss').buckets).toMatchObject([
+          { first_logged_ms: start + 5, last_logged_ms: start + 6, start_ms: start },
+        ])
+      }
+      expect(seriesOf(valueOf(results[0]), 'untimed').buckets).toMatchObject([
+        { first_logged_ms: null, last_logged_ms: null, start_ms: start },
+      ])
+    }
+  })
+
+  it('combines stored and migrated bucket times before aggregating and uses the exported start', async () => {
+    const db = await memoryDatabase()
+    db.run(`
+      PRAGMA user_version = 5;
+      CREATE TABLE experiment_info (key TEXT, value TEXT);
+      INSERT INTO experiment_info VALUES ('start_ms', '1000');
+      CREATE TABLE exp_schema_info (key TEXT, value TEXT);
+      INSERT INTO exp_schema_info VALUES ('bucket_min_level', '1'), ('bucket_max_level', '1');
+      CREATE TABLE metric_keys (id INTEGER PRIMARY KEY, key TEXT);
+      INSERT INTO metric_keys VALUES (1, 'loss');
+      CREATE TABLE metric_points (metric_id INTEGER, step INTEGER, value REAL, logged_ms INTEGER);
+      INSERT INTO metric_points VALUES (1, 0, 1, 1080), (1, 1, 2, 1030), (1, 4, 3, 1100);
+      CREATE TABLE metric_buckets (level, metric_id, bucket, count, finite_count, min, max, sum,
+                                   first_step, last_step, first_logged_ms, last_logged_ms);
+      INSERT INTO metric_buckets VALUES (1, 1, 0, 2, 2, 1, 2, 3, 0, 1, NULL, NULL),
+                                        (1, 1, 1, 1, 1, 3, 3, 3, 4, 4, 1100, 1100);
+    `)
+    const traits = readSnapshotTraits(db)
+    const catalog = readMetricCatalog(db, traits)
+    const buckets = (level: number, include_time = true) =>
+      readMetricBuckets(db, traits, 'run', catalog, { keys: ['loss'], level, include_time })
+        .series[0]!.buckets
+    expect(buckets(1, false)[0]).not.toHaveProperty('first_logged_ms')
+    expect(buckets(0)[0]).toMatchObject({
+      first_logged_ms: 1080,
+      last_logged_ms: 1080,
+      start_ms: 1000,
+    })
+    expect(buckets(1)).toMatchObject([
+      { first_logged_ms: 1030, last_logged_ms: 1080, start_ms: 1000 },
+      { first_logged_ms: 1100, last_logged_ms: 1100, start_ms: 1000 },
+    ])
+    expect(buckets(2)).toMatchObject([
+      { first_logged_ms: 1030, last_logged_ms: 1100, start_ms: 1000 },
+    ])
+    db.close()
+  })
+})
 
 describe('metric catalog and buckets on revision 2 and revision 3 databases', () => {
   const points = generatedMetrics()

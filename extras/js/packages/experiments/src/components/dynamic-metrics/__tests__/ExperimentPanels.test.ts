@@ -18,6 +18,9 @@ vi.mock('primevue', async (importOriginal) => ({
   useToast: () => ({ add: notify }),
 }))
 
+const download = vi.hoisted(() => vi.fn())
+vi.mock('@/helpers/files', () => ({ downloadFileFromBlob: download }))
+
 const notify = vi.hoisted(() => vi.fn())
 const plotlyMock = vi.hoisted(() => ({ current: null as unknown }))
 
@@ -38,6 +41,11 @@ let theme = ref('light')
 
 beforeEach(() => {
   setActivePinia(createPinia())
+  vi.stubGlobal('matchMedia', () => ({
+    matches: false,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }))
   mock = createPlotlyMock()
   plotlyMock.current = mock.plotly
   viewport = installIntersectionObserver()
@@ -419,7 +427,10 @@ describe('panel layouts', () => {
     await click(view, 'Show automatic order')
     expect(titles(view)).toEqual(['train', 'val', 'No prefix'])
     expect(view.find('.wide').exists()).toBe(false)
-    expect(view.find('[aria-label="Panel menu"]').exists()).toBe(false)
+    await view.get('[aria-label="Panel menu"]').trigger('click')
+    expect(view.text()).toContain('Export PNG')
+    expect(view.text()).not.toContain('Log scale')
+    expect(view.text()).not.toContain('Pin to top')
     expect(openView(key).layout?.pinned).toEqual(['val/loss'])
     await click(view, 'Layout · automatic')
     await click(view, 'Show saved layout')
@@ -536,7 +547,12 @@ describe('panel layouts', () => {
       source.layoutCopies.m1 = { ...copy, layout: initial }
     })
     expect(titles(view)[0]).toBe('Pinned')
-    expect(view.find('[aria-label="Panel menu"]').exists()).toBe(false)
+    await view.get('[aria-label="Panel menu"]').trigger('click')
+    expect(view.text()).toContain('Log scale')
+    expect(view.text()).toContain('Add metric…')
+    expect(view.text()).not.toContain('Unpin')
+    expect(view.text()).not.toContain('Full width')
+    expect(view.text()).not.toContain('Hide')
     await click(view, 'Layout')
     expect(view.text()).toContain('Show automatic order')
     expect(view.text()).not.toContain('Reset layout')
@@ -594,5 +610,124 @@ describe('LUML comparison layouts', () => {
     expect(chartNames(await compare(other))).not.toContain('train/loss')
     expect(chartNames(await compare(older, newer))).toContain('train/loss')
     expect(openView(artifactKey).layout).toBeNull()
+  })
+})
+
+describe('line chart settings', () => {
+  it('saves log scale locally on an artifact and keeps smoothing and time after a reload', async () => {
+    const { wrapper: view, source } = await mountMetrics(sample, undefined, artifact)
+    const first = plots(view)[0] as HTMLElement
+    viewport.setVisible(first, true)
+    await settle()
+    await action(view, 'Log scale')
+    expect(mock.lastCall(first).layout.yaxis).toMatchObject({ type: 'log' })
+    view.getComponent({ name: 'Slider' }).vm.$emit('update:modelValue', 60)
+    await settle()
+    expect(mock.lastCall(first).traces[0]?.opacity).toBe(0.3)
+    expect(mock.lastCall(first).traces[1]?.y).toEqual([null, 1, 1.4, 2.04, 2.824, 3.6944])
+    view.getComponent({ name: 'Select' }).vm.$emit('update:modelValue', 'time')
+    await settle()
+    expect(source.bucketCalls.at(-1)?.include_time).toBe(true)
+    expect(view.text()).toContain(
+      'No time was logged for this metric. Switch the X axis to Step to see it.',
+    )
+    view.unmount()
+    const { wrapper: reopened } = await mountMetrics(sample, undefined, artifact)
+    expect(reopened.get('.setting-value').text()).toBe('0.6')
+    expect(reopened.getComponent({ name: 'Select' }).props('modelValue')).toBe('time')
+    expect(
+      reopened.findAllComponents(DynamicMetricsItem).map((item) => item.props('logScale')),
+    ).toEqual([true, false, false])
+    expect(
+      reopened
+        .findAllComponents(DynamicMetricsItem)
+        .every((item) => item.props('smoothing') === 0.6),
+    ).toBe(true)
+    await click(reopened, 'Layout')
+    await click(reopened, 'Reset layout')
+    await click(reopened, 'Reset layout')
+    expect(openView(artifactKey)).toMatchObject({ layout: null, smoothing: 0.6, xAxis: 'time' })
+  })
+
+  it('searches and combines metrics, preserves absent names, and removes from the legend', async () => {
+    const save = vi.fn(async () => {})
+    const layout = { ...automatic, added: { 'val/loss': ['missing'] } }
+    const { wrapper: view } = await mountMetrics(sample, undefined, {
+      kind: 'tracker',
+      load: async () => ({ ...copy, group_layout: layout }),
+      save,
+    })
+    await action(view, 'Add metric…', 1)
+    await view.get('[placeholder="Search metrics"]').setValue('TRAIN')
+    expect(view.findAll('.picker-row').map((row) => row.text())).toEqual(['train/loss'])
+    await view.get('.picker-row input').setValue(true)
+    await settle()
+    const combined = view.findAllComponents(DynamicMetricsItem)[1]!
+    expect(combined.props('added')).toEqual(['train/loss'])
+    expect(combined.props('fullRange')).toEqual({ first: 0, last: 5 })
+    expect(save).toHaveBeenLastCalledWith('g', false, {
+      ...layout,
+      added: { 'val/loss': ['missing', 'train/loss'] },
+    })
+    await combined.get('[aria-label="Remove train/loss"]').trigger('click')
+    await settle()
+    expect(save).toHaveBeenLastCalledWith('g', false, layout)
+    expect(combined.props('added')).toEqual([])
+  })
+
+  it('keeps archive chart changes separate from the live group layout', async () => {
+    const archive = () =>
+      mountMetrics(sample, (source) => {
+        source.layoutCopies.m1 = {
+          ...copy,
+          layout: { ...initial, log_scale: ['train/loss'], added: { 'train/loss': ['lr'] } },
+        }
+      })
+    const { wrapper: view } = await archive()
+    expect(view.getComponent(DynamicMetricsItem).props('logScale')).toBe(true)
+    await action(view, 'Log scale')
+    await view.get('[aria-label="Remove lr"]').trigger('click')
+    view.unmount()
+    const { wrapper: reopened } = await archive()
+    expect(reopened.getComponent(DynamicMetricsItem).props('logScale')).toBe(false)
+    expect(reopened.getComponent(DynamicMetricsItem).props('added')).toEqual([])
+    expect(titles(reopened)[0]).toBe('Pinned')
+    reopened.unmount()
+    const { wrapper: live } = await mountMetrics(sample, undefined, {
+      kind: 'tracker',
+      load: async () => ({ ...copy, group_layout: { ...initial, log_scale: ['train/loss'] } }),
+      save: vi.fn(),
+    })
+    expect(live.getComponent(DynamicMetricsItem).props('logScale')).toBe(true)
+  })
+
+  it('exports the combined plot as a labeled figure and CSV data', async () => {
+    saveView(artifactKey, 'Run', {
+      folded: [],
+      layout: { ...automatic, added: { 'train/loss': ['lr'] } },
+      smoothing: 0.5,
+    })
+    const { wrapper: view } = await mountMetrics(sample, undefined, artifact)
+    viewport.setVisible(plots(view)[0]!, true)
+    await settle()
+    for (const format of ['PNG', 'SVG']) {
+      await action(view, 'Export ' + format)
+      expect(mock.plotly.downloadImage).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          layout: expect.objectContaining({ showlegend: true, title: { text: 'train/loss, lr' } }),
+        }),
+        expect.objectContaining({ format: format.toLowerCase(), filename: 'train_loss' }),
+      )
+    }
+    await action(view, 'Export CSV')
+    expect(download).toHaveBeenCalledWith(expect.any(Blob), 'train_loss.csv')
+    const csv = await new Promise<string>((resolve) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result))
+      reader.readAsText(download.mock.calls[0]![0])
+    })
+    expect(csv).toContain('experiment,metric,first_step,last_step,count,min,max,value,smoothed')
+    expect(csv).toContain('m1,train/loss,1,1,1,1,1,1,0.5')
+    expect(csv).toContain('m1,lr,1,1,1,1,1,1,0.5')
   })
 })

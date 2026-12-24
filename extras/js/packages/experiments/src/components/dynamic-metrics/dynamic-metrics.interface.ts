@@ -1,3 +1,5 @@
+export type ExportFormat = 'png' | 'svg' | 'csv'
+
 export type PlotState = 'loading' | 'provisional' | 'final' | 'error'
 
 export interface PlotStatus {

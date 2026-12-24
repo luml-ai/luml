@@ -189,37 +189,55 @@ class ExperimentsHandler:
     def get_metric_buckets(
         self, experiment_id: str, request: MetricBucketsRequest
     ) -> MetricBuckets:
-        if not self.tracker.get_experiment_record(experiment_id):
+        experiment = self.tracker.get_experiment_record(experiment_id)
+        if not experiment:
             raise NotFound("Experiment not found")
-        series: list[MetricBucketSeries] = []
+        response = MetricBuckets(level=request.level, series=[])
         total_buckets = 0
         with _metric_read_errors():
             # Checked up front so an empty key list still rejects a bad level.
             if not 0 <= request.level <= MAX_BUCKET_LEVEL:
                 raise InvalidBucketLevelError(request.level, MAX_BUCKET_LEVEL)
-            for key in dict.fromkeys(request.keys):
-                result = self.tracker.get_metric_buckets(
-                    experiment_id,
-                    key,
-                    level=request.level,
-                    start_step=request.start_step,
-                    end_step=request.end_step,
+            if request.include_time:
+                response.start_ms = (
+                    int(experiment.created_at.timestamp() * 1000)
+                    if experiment.created_at is not None
+                    else self.tracker.get_first_metric_time_ms(experiment_id)
                 )
+            for key in dict.fromkeys(request.keys):
+                logged_ms = None
+                if request.include_time:
+                    result, logged_ms = self.tracker.get_timed_metric_buckets(
+                        experiment_id,
+                        key,
+                        request.level,
+                        request.start_step,
+                        request.end_step,
+                    )
+                else:
+                    result = self.tracker.get_metric_buckets(
+                        experiment_id,
+                        key,
+                        level=request.level,
+                        start_step=request.start_step,
+                        end_step=request.end_step,
+                    )
                 total_buckets += len(result.buckets)
                 if total_buckets > MAX_BUCKETS_PER_REQUEST:
                     raise TooManyBucketsError(MAX_BUCKETS_PER_REQUEST)
-                series.append(
-                    MetricBucketSeries(
-                        key=key,
-                        first_step=result.first_step,
-                        last_step=result.last_step,
-                        buckets=[
-                            MetricBucket(**asdict(bucket)) for bucket in result.buckets
-                        ],
-                        skipped_rows=result.skipped_rows,
-                    )
+                series = MetricBucketSeries(
+                    key=key,
+                    first_step=result.first_step,
+                    last_step=result.last_step,
+                    buckets=[
+                        MetricBucket(**asdict(bucket)) for bucket in result.buckets
+                    ],
+                    skipped_rows=result.skipped_rows,
                 )
-        return MetricBuckets(level=request.level, series=series)
+                if logged_ms is not None:
+                    series.logged_ms = logged_ms
+                response.series.append(series)
+        return response
 
     def get_experiment_traces(
         self,

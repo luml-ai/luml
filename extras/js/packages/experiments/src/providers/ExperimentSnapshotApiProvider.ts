@@ -96,7 +96,27 @@ function decodeBucket([
 function decodeBuckets(wire: MetricBucketsWire): MetricBucketsResponse {
   return {
     level: wire.level,
-    series: wire.series.map((series) => ({ ...series, buckets: series.buckets.map(decodeBucket) })),
+    series: wire.series.map(({ logged_ms, ...series }) => ({
+      ...series,
+      buckets: series.buckets.map((tuple, i) => {
+        const bucket = decodeBucket(tuple)
+        if (!logged_ms) return bucket
+        const pair = logged_ms[i]
+        if (
+          !Array.isArray(pair) ||
+          pair.length !== 2 ||
+          ![...pair, wire.start_ms].every((t) => t === null || Number.isSafeInteger(t))
+        ) {
+          throw new TypeError('Invalid metric timestamps')
+        }
+        return {
+          ...bucket,
+          first_logged_ms: pair[0],
+          last_logged_ms: pair[1],
+          start_ms: wire.start_ms,
+        }
+      }),
+    })),
   }
 }
 
@@ -190,6 +210,7 @@ export class ExperimentSnapshotApiProvider implements ExperimentSnapshotProvider
       start_step: request.start_step ?? null,
       end_step: request.end_step ?? null,
       level: request.level,
+      ...(request.include_time && { include_time: true }),
     }
     const artifacts = request.modelIds
       ? this.artifacts.filter(({ id }) => request.modelIds?.includes(id))

@@ -107,6 +107,10 @@ export interface ReadCallOptions {
 
 /** Aggregate of the points whose step falls in `[bucket * 4^level, (bucket + 1) * 4^level)`. */
 export interface MetricBucket {
+  /** Requested only for time charts. All three are Unix milliseconds. */
+  first_logged_ms?: number | null
+  last_logged_ms?: number | null
+  start_ms?: number | null
   bucket: number
   first_step: number
   last_step: number
@@ -139,6 +143,7 @@ export interface MetricBucketsResponse {
 }
 
 export interface MetricBucketsRequest {
+  include_time?: boolean
   /** Experiments to read; all loaded experiments when omitted. */
   modelIds?: string[]
   keys: string[]
