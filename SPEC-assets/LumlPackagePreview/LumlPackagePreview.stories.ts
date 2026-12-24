@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { forecasterLuml } from '../../UIP-002-flow-file-viewer/WorkspacesPage/sample'
-import { weightLayers, WEIGHTS_RANGE } from '../ModelWeights/sample'
+import { weightLayers, weightsGraph, WEIGHTS_RANGE } from '../ModelWeights/sample'
 import LumlPackagePreview from './LumlPackagePreview.vue'
 
 const ttsLuml = {
@@ -31,7 +31,7 @@ inputs:
 const meta = {
   title: 'Proposals/UIP-006/LumlPackagePreview',
   component: LumlPackagePreview,
-  args: { luml: ttsLuml, weights: { layers: weightLayers, range: WEIGHTS_RANGE } },
+  args: { luml: ttsLuml, weights: { layers: weightLayers, range: WEIGHTS_RANGE, graph: weightsGraph } },
   parameters: { app: 'lumlflow', canvas: { width: 900 } },
 } satisfies Meta<typeof LumlPackagePreview>
 
@@ -43,6 +43,11 @@ export const ModelWithWeights: Story = { name: '.luml model with layers' }
 export const LayerOpen: Story = {
   name: 'histogram of one layer',
   args: { weights: { layers: weightLayers, range: WEIGHTS_RANGE, openLayer: 'decoder.proj.weight' } },
+}
+
+export const ModelGraphOpen: Story = {
+  name: 'graph of the model',
+  args: { weights: { layers: weightLayers, range: WEIGHTS_RANGE, graph: weightsGraph, view: 'Graph' } },
 }
 
 export const ModelWithoutLayers: Story = {

@@ -12,6 +12,7 @@
     :log-scale="panel.logScale"
     :time-only="panel.timeOnly"
     :checkpoints="checkpoints"
+    :rerun-of="rerunOf"
   />
   <DistributionPanelBody v-else-if="panel.kind === 'distribution'" :panel="panel" :models-info="modelsInfo" />
   <MediaPanelBody v-else :panel="panel" :models-info="modelsInfo" />
@@ -31,9 +32,11 @@ type Props = {
   chartSettings?: ChartSettings
   /** Steps that have a checkpoint, marked on line charts (product:PROP-005 B-62). */
   checkpoints?: number[]
+  /** A re-run: the experiment and the step its copied points come from. */
+  rerunOf?: { name: string; step: number }
 }
 
-withDefaults(defineProps<Props>(), { chartSettings: () => DEFAULT_CHART_SETTINGS, checkpoints: () => [] })
+withDefaults(defineProps<Props>(), { chartSettings: () => DEFAULT_CHART_SETTINGS, checkpoints: () => [], rerunOf: undefined })
 </script>
 
 <style scoped>

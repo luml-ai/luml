@@ -46,6 +46,8 @@
         :query="query"
         :hidden-open="hiddenOpen"
         :group-name="experiment.group_name"
+        :own-layout="ownLayout"
+          :rerun-of="rerunOf"
         :checkpoints="checkpoints"
         :checkpoints-open="checkpointsOpen"
       />
@@ -94,6 +96,8 @@ type Props = {
   /** The checkpoints the experiment has; passed to `ExperimentPanels`. */
   checkpoints?: Checkpoint[]
   checkpointsOpen?: boolean
+  /** Whether the experiment has its own layout instead of its group's. */
+  ownLayout?: boolean
   /** Set on a re-run: the experiment and the checkpoint step it continues from. */
   rerunOf?: { name: string; step: number }
   /** Set when the run logs so much that the experiment will be very heavy (product:PROP-005 B-64). */
@@ -111,6 +115,7 @@ withDefaults(defineProps<Props>(), {
   lastStep: undefined,
   checkpoints: () => [],
   checkpointsOpen: false,
+  ownLayout: false,
   rerunOf: undefined,
   heavyLogging: undefined,
   loggedSize: undefined,

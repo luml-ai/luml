@@ -42,7 +42,14 @@
     <!-- product:PROP-005 B-40: the layers of a model that has them; no section for a model without. -->
     <section v-if="luml.kind === 'model' && weights?.layers.length" class="section">
       <h3 class="section-title">Weights</h3>
-      <ModelWeights :layers="weights.layers" :range="weights.range" :open-layer="weights.openLayer" />
+      <ModelWeights
+        :layers="weights.layers"
+        :range="weights.range"
+        :open-layer="weights.openLayer"
+        :graph="weights.graph"
+        :view="weights.view"
+        :selected-node="weights.selectedNode"
+      />
     </section>
 
     <section class="section">
@@ -71,6 +78,7 @@ import { CloudUpload, File, FlaskConical, Folder } from 'lucide-vue-next'
 import { Button, Column, Tab, TabList, Tabs } from '@/ui'
 import AttachmentsPreviewDataTable from '@/ui/AttachmentsPreviewDataTable.vue'
 import { highlight } from '../../UIP-002-flow-file-viewer/WorkspacesPage/highlight'
+import type { ModelGraphData } from '../ModelWeights/ModelGraph.vue'
 import ModelWeights, { type WeightLayer } from '../ModelWeights/ModelWeights.vue'
 
 /** product:PROP-004 B-09 – B-11; the kind comes from `artifact_type` in manifest.json. */
@@ -103,7 +111,14 @@ const ACTIONS: Record<LumlPackage['kind'], Action[]> = {
 // gets a Weights section.
 defineProps<{
   luml: LumlPackage
-  weights?: { layers: WeightLayer[]; range: [number, number]; openLayer?: string }
+  weights?: {
+    layers: WeightLayer[]
+    range: [number, number]
+    openLayer?: string
+    graph?: ModelGraphData
+    view?: 'Layers' | 'Graph'
+    selectedNode?: string
+  }
 }>()
 </script>
 

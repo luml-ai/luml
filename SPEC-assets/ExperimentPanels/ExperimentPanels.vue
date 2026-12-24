@@ -56,9 +56,24 @@
             </li>
           </ul>
         </div>
-        <!-- The layout is kept per experiment group (product:PROP-005 B-28), so say whose it is. -->
-        <span v-if="arranged && groupName" class="layout-owner">Layout of all experiments in {{ groupName }}</span>
-        <Button v-if="arranged" label="Reset layout" severity="secondary" variant="text" size="small" />
+        <!-- The layout is the group's (product:PROP-005 B-28) or the experiment's own: the button
+             says whose it is, and its menu switches between the two and resets it. -->
+        <div v-if="layoutItems.length" class="hidden-anchor">
+          <Button
+            :label="layoutLabel"
+            severity="secondary"
+            variant="text"
+            size="small"
+            @click="layoutMenuShown = !layoutMenuShown"
+          />
+          <div v-if="layoutMenuShown" class="layout-menu">
+            <Menu :model="layoutItems">
+              <template #item="{ item }">
+                <a class="layout-menu-item">{{ item.label }}</a>
+              </template>
+            </Menu>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -78,6 +93,8 @@
           :chart-settings="chart"
           :metric-names="metricNames"
           :checkpoints="checkpointSteps"
+          :layout-locked="automaticOrder"
+          :rerun-of="rerunOf"
         />
       </div>
       <!-- product:PROP-005 B-47: a section loads 50 panels at a time, once it is unfolded. -->
@@ -111,19 +128,29 @@
     <LumlflowConfirmDialog
       v-if="resetConfirmOpen"
       header="Reset the layout?"
-      :message="`Pinned, hidden and full-width panels, log scales and metrics added to charts go back to the automatic layout${groupName ? ` for every experiment in ${groupName}` : ''}.`"
+      :message="`Pinned, hidden and full-width panels, log scales and metrics added to charts go back to the automatic layout${resetScope}.`"
       :accept-props="{ label: 'Reset layout' }"
       :reject-props="{ label: 'Cancel', severity: 'secondary', variant: 'outlined' }"
     />
+    <LumlflowConfirmDialog
+      v-if="backConfirmOpen"
+      header="Go back to the group layout?"
+      :message="`This experiment's own layout is removed. It shows the layout of ${groupName} again.`"
+      :accept-props="{ label: 'Back to group layout' }"
+      :reject-props="{ label: 'Cancel', severity: 'secondary', variant: 'outlined' }"
+    />
+    <!-- What the browser's storage and a link to a view tell the person. -->
+    <ToastShowcase v-if="notices.length" :messages="notices" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { ChevronDown, ChevronRight, EyeOff, Flag, Pin, Search } from 'lucide-vue-next'
-import { Button, IconField, InputIcon, InputText, Select, Slider } from '@/ui'
+import { Button, IconField, InputIcon, InputText, Menu, Select, Slider } from '@/ui'
 import LumlflowConfirmDialog from '@/ui/LumlflowConfirmDialog.vue'
 import type { ModelsInfo } from '@/blocks/DynamicMetrics/DynamicMetrics.vue'
+import ToastShowcase, { type ToastExample } from '@/components/Toast/ToastShowcase.vue'
 import PanelCard from './PanelCard.vue'
 import { DEFAULT_CHART_SETTINGS, hiddenMatches, panelSections, type Checkpoint, type ChartSettings, type Panel, type XAxis } from './panels'
 
@@ -139,14 +166,35 @@ type Props = {
   chart?: ChartSettings
   /** The experiment group whose layout this is; none in a comparison across groups (product:PROP-005 B-41). */
   groupName?: string
+  /**
+   * Whether the experiment has its own layout instead of its group's. Left out where an
+   * experiment can't have one: a comparison.
+   */
+  ownLayout?: boolean
+  /**
+   * The temporary view "Show automatic order" turns on: every panel in the automatic order,
+   * the saved layout untouched. Pass `panels` with nothing arranged.
+   */
+  automaticOrder?: boolean
+  /** Messages shown as toasts: a cleared layout, a layout that was not saved, a link. */
+  notices?: ToastExample[]
+  /** Shows the layout menu open. */
+  layoutMenuOpen?: boolean
   /** Shows the confirmation "Reset layout" asks for. */
   resetConfirmOpen?: boolean
+  /** Shows the confirmation "Back to group layout" asks for. */
+  backConfirmOpen?: boolean
   /** Panels a section has not loaded yet, by section title. */
   more?: Record<string, number>
   /** The checkpoints the experiment has (product:PROP-005 B-58). */
   checkpoints?: Checkpoint[]
   /** Shows the list of checkpoints open. */
   checkpointsOpen?: boolean
+  /**
+   * A re-run: the first experiment and the checkpoint step. Line charts mark the range
+   * copied from it.
+   */
+  rerunOf?: { name: string; step: number }
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -155,10 +203,16 @@ const props = withDefaults(defineProps<Props>(), {
   hiddenOpen: false,
   chart: () => DEFAULT_CHART_SETTINGS,
   groupName: undefined,
+  ownLayout: undefined,
+  automaticOrder: false,
+  notices: () => [],
+  layoutMenuOpen: false,
   resetConfirmOpen: false,
+  backConfirmOpen: false,
   more: () => ({}),
   checkpoints: () => [],
   checkpointsOpen: false,
+  rerunOf: undefined,
 })
 
 // The button toggles its list, as in the app; a story can show it open from the start.
@@ -185,6 +239,28 @@ const arranged = computed(() =>
       panel.pinned || panel.hidden || panel.wide || (panel.kind === 'chart' && (panel.logScale || panel.added?.length)),
   ),
 )
+
+// The button toggles its menu, as in the app; a story can show it open from the start.
+const layoutMenuShown = ref(props.layoutMenuOpen)
+const layoutLabel = computed(() => {
+  if (props.automaticOrder) return 'Layout · automatic'
+  if (props.ownLayout) return 'Layout · this experiment'
+  return props.groupName ? `Layout · ${props.groupName}` : 'Layout'
+})
+// An experiment switches between its group's layout and its own; a comparison only resets.
+const layoutItems = computed(() => {
+  const items: { label: string }[] = []
+  // The temporary view only goes back: nothing is saved while it is on.
+  if (props.automaticOrder) return [{ label: 'Show saved layout' }]
+  if (props.ownLayout === false) items.push({ label: 'Use own layout' })
+  if (props.ownLayout) items.push({ label: 'Back to group layout' })
+  if (arranged.value) items.push({ label: 'Show automatic order' }, { label: 'Reset layout' })
+  return items
+})
+const resetScope = computed(() => {
+  if (props.ownLayout) return ' for this experiment'
+  return props.groupName ? ` for every experiment in ${props.groupName}` : ''
+})
 
 function isFolded(title: string): boolean {
   return props.folded.includes(title)
@@ -230,10 +306,17 @@ function isFolded(title: string): boolean {
   align-items: center;
   gap: 4px;
 }
-.layout-owner {
-  font-size: 12px;
-  color: var(--p-text-muted-color);
+.layout-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 2;
   white-space: nowrap;
+}
+.layout-menu-item {
+  display: block;
+  padding: 6px 12px;
+  cursor: pointer;
 }
 .hidden-anchor {
   position: relative;

@@ -19,6 +19,19 @@
             vector-effect="non-scaling-stroke"
           />
           <line x1="0" x2="100" y1="100" y2="100" class="plot__axis" vector-effect="non-scaling-stroke" />
+          <!-- A re-run starts with a copy of the first experiment's points: the copied range
+               is tinted and ends in a line, so the re-run's own part is told apart. -->
+          <template v-if="shownCopied">
+            <rect x="0" y="0" :width="toX(shownCopied.step)" height="100" class="plot__copied" />
+            <line
+              :x1="toX(shownCopied.step)"
+              :x2="toX(shownCopied.step)"
+              y1="0"
+              y2="100"
+              class="plot__copied-end"
+              vector-effect="non-scaling-stroke"
+            />
+          </template>
           <!-- product:PROP-005 B-62: a mark at every step that has a checkpoint. -->
           <line
             v-for="step in shownCheckpoints"
@@ -59,6 +72,14 @@
         >
           <Flag :size="10" />
         </span>
+        <span
+          v-if="shownCopied"
+          v-tooltip.top="copiedTooltip"
+          class="checkpoint-flag"
+          :style="{ left: `${toX(shownCopied.step)}%` }"
+        >
+          <History :size="10" />
+        </span>
         <span v-for="tick in yTicks" :key="`y-${tick}`" class="label label--y" :style="{ top: `${toY(tick)}%` }">
           {{ formatTick(tick) }}
         </span>
@@ -93,7 +114,7 @@
 // kept faint behind, a log scale, time from the start on the X axis, several metrics, and a
 // legend of the experiments when several are drawn.
 import { computed } from 'vue'
-import { Flag, X } from 'lucide-vue-next'
+import { Flag, History, X } from 'lucide-vue-next'
 import type { ModelsInfo } from '@/blocks/DynamicMetrics/DynamicMetrics.vue'
 import type { ChartMetric, ChartSettings } from './panels'
 
@@ -106,6 +127,8 @@ type Props = {
   timeOnly?: boolean
   /** Steps that have a checkpoint (product:PROP-005 B-62). */
   checkpoints?: number[]
+  /** A re-run: points up to `step` are a copy of the experiment `name`'s. */
+  rerunOf?: { name: string; step: number }
 }
 
 const props = defineProps<Props>()
@@ -118,6 +141,14 @@ const noTime = computed(() => byTime.value && props.metrics.some((metric) => met
 
 // Checkpoints are logged with a step, so they are marked on the step axis only.
 const shownCheckpoints = computed(() => (byTime.value ? [] : (props.checkpoints ?? [])))
+
+// Marked on the step axis, for one experiment: in a comparison the lines are told apart by colour.
+const shownCopied = computed(() => (byTime.value || severalRuns.value ? undefined : props.rerunOf))
+const copiedTooltip = computed(() =>
+  shownCopied.value
+    ? `Steps up to ${shownCopied.value.step.toLocaleString('en-US')} are copied from ${shownCopied.value.name}. Later steps are this re-run's own.`
+    : '',
+)
 
 const severalRuns = computed(() => (props.metrics[0]?.series.length ?? 0) > 1)
 
@@ -256,6 +287,15 @@ function formatTick(value: number): string {
   stroke: var(--p-text-muted-color);
   stroke-width: 1;
   stroke-dasharray: 3 3;
+}
+.plot__copied {
+  fill: var(--p-text-muted-color);
+  opacity: 0.04;
+}
+.plot__copied-end {
+  stroke: var(--p-text-muted-color);
+  stroke-width: 1;
+  stroke-dasharray: 6 4;
 }
 .checkpoint-flag {
   position: absolute;

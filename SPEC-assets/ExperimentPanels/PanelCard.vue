@@ -61,7 +61,7 @@
         </Button>
       </div>
     </template>
-    <PanelBody :panel="panel" :models-info="modelsInfo" :chart-settings="chartSettings" :checkpoints="checkpoints" />
+    <PanelBody :panel="panel" :models-info="modelsInfo" :chart-settings="chartSettings" :checkpoints="checkpoints" :rerun-of="rerunOf" />
   </UiCard>
 </template>
 
@@ -82,12 +82,18 @@ type Props = {
   metricNames?: string[]
   /** Steps that have a checkpoint. */
   checkpoints?: number[]
+  /** A re-run: the experiment and the step its copied points come from. */
+  rerunOf?: { name: string; step: number }
+  /** The automatic order is shown as a temporary view: the menu keeps only the export. */
+  layoutLocked?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
   chartSettings: undefined,
   metricNames: () => [],
   checkpoints: () => [],
+  layoutLocked: false,
+  rerunOf: undefined,
 })
 
 // The ⋮ button toggles its menu, as in the app; a story can show it open from the start.
@@ -121,16 +127,16 @@ const mediaView = computed<MediaView | null>(() => {
 // the scale and "Add metric" (B-34, B-35); charts and distributions the export (B-36).
 const menuItems = computed(() => {
   const panel = props.panel
-  const items: { label?: string; separator?: boolean; checked?: boolean }[] = [
-    { label: panel.pinned ? 'Unpin' : 'Pin to top' },
-    { label: panel.wide ? 'Normal width' : 'Full width' },
-    { label: 'Hide' },
-  ]
-  if (panel.kind === 'chart') {
-    items.push({ separator: true }, { label: 'Log scale', checked: panel.logScale }, { label: 'Add metric…' })
+  const items: { label?: string; separator?: boolean; checked?: boolean }[] = []
+  if (!props.layoutLocked) {
+    items.push({ label: panel.pinned ? 'Unpin' : 'Pin to top' }, { label: panel.wide ? 'Normal width' : 'Full width' }, { label: 'Hide' })
+    if (panel.kind === 'chart') {
+      items.push({ separator: true }, { label: 'Log scale', checked: panel.logScale }, { label: 'Add metric…' })
+    }
   }
   if (panel.kind === 'chart' || panel.kind === 'distribution') {
-    items.push({ separator: true }, { label: 'Export PNG' }, { label: 'Export SVG' }, { label: 'Export CSV' })
+    if (items.length) items.push({ separator: true })
+    items.push({ label: 'Export PNG' }, { label: 'Export SVG' }, { label: 'Export CSV' })
   }
   return items
 })

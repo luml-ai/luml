@@ -9,7 +9,7 @@ const DISTRIBUTIONS_ONLY = ['train', 'val', 'samples', 'activations', 'system']
 const meta = {
   title: 'Proposals/UIP-006/ExperimentPanels',
   component: ExperimentPanels,
-  args: { panels: ttsPanels(), modelsInfo: ttsModelsInfo, groupName: 'tts' },
+  args: { panels: ttsPanels(), modelsInfo: ttsModelsInfo, groupName: 'tts', ownLayout: false },
   parameters: {
     app: 'lumlflow',
     base: 'Blocks/DynamicMetrics',
@@ -25,8 +25,11 @@ const meta = {
           stories: ['Smoothed', 'LogScale', 'TimeAxis', 'TimeAxisNoTime', 'CombinedMetrics', 'AddMetricOpen', 'ComparedCombined'],
         },
         { label: 'Arranging by hand', stories: ['PanelMenuOpen', 'Arranged', 'HiddenListOpen', 'ResetConfirmOpen'] },
+        { label: 'Whose layout', stories: ['LayoutMenuOpen', 'OwnLayout', 'OwnLayoutMenuOpen', 'BackConfirmOpen'] },
+        { label: 'Automatic order as a temporary view', stories: ['AutomaticOrder', 'AutomaticOrderMenuOpen', 'AutomaticOrderPanelMenu'] },
+        { label: 'Messages', stories: ['LayoutsCleared', 'LayoutNotSaved', 'LinkOtherPanels', 'LinkTooLarge'] },
         { label: 'Loading and errors', stories: ['PanelStates'] },
-        { label: 'Checkpoints', stories: ['Checkpoints', 'DistributionRerun'] },
+        { label: 'Checkpoints', stories: ['Checkpoints', 'RerunCharts', 'DistributionRerun'] },
         { label: 'Several experiments', stories: ['Compared'] },
       ],
     },
@@ -178,6 +181,12 @@ export const Checkpoints: Story = {
   args: { folded: CHARTS_ONLY, checkpoints: ttsCheckpoints, checkpointsOpen: true },
 }
 
+// A re-run is self-contained: it starts with a copy of the first experiment's points.
+export const RerunCharts: Story = {
+  name: 're-run: the range copied from the first experiment',
+  args: { folded: CHARTS_ONLY, rerunOf: { name: 'tts-ft-v2', step: 750 } },
+}
+
 export const Smoothed: Story = {
   name: 'charts: smoothing',
   args: { folded: CHARTS_ONLY, chart: { smoothing: 0.6, xAxis: 'step' } },
@@ -197,6 +206,7 @@ export const TimeAxis: Story = {
     folded: CHARTS_ONLY,
     modelsInfo: ttsComparedInfo,
     groupName: undefined,
+    ownLayout: undefined,
     panels: ttsComparedPanels(),
     chart: { smoothing: 0, xAxis: 'time' },
   },
@@ -230,6 +240,7 @@ export const ComparedCombined: Story = {
     folded: ['val', ...CHARTS_ONLY],
     modelsInfo: ttsComparedInfo,
     groupName: undefined,
+    ownLayout: undefined,
     panels: ttsComparedPanels({ 'train/loss': { add: ['val/loss'], wide: true }, 'train/mel_loss': { hidden: true } }),
   },
 }
@@ -271,6 +282,84 @@ export const ResetConfirmOpen: Story = {
   parameters: { frame: { width: 1280, height: 720 } },
 }
 
+const FOLDED_ALL = ['train', 'val', 'samples', 'weights', 'gradients', 'activations']
+
+export const LayoutMenuOpen: Story = {
+  name: 'layout menu, group layout',
+  args: { folded: FOLDED_ALL, panels: ttsPanels(arranged), layoutMenuOpen: true },
+}
+
+export const OwnLayout: Story = {
+  name: 'experiment with its own layout',
+  args: { folded: FOLDED_ALL, panels: ttsPanels(arranged), ownLayout: true },
+}
+
+export const OwnLayoutMenuOpen: Story = {
+  name: 'layout menu, own layout',
+  args: { folded: FOLDED_ALL, panels: ttsPanels(arranged), ownLayout: true, layoutMenuOpen: true },
+}
+
+export const BackConfirmOpen: Story = {
+  name: 'back to group layout, confirmation',
+  args: { folded: FOLDED_ALL, panels: ttsPanels(arranged), ownLayout: true, backConfirmOpen: true },
+  parameters: { frame: { width: 1280, height: 720 } },
+}
+
+export const AutomaticOrder: Story = {
+  name: 'automatic order shown',
+  args: { folded: FOLDED_ALL, automaticOrder: true },
+}
+
+export const AutomaticOrderMenuOpen: Story = {
+  name: 'automatic order, layout menu',
+  args: { folded: FOLDED_ALL, automaticOrder: true, layoutMenuOpen: true },
+}
+
+export const AutomaticOrderPanelMenu: Story = {
+  name: 'automatic order, panel menu',
+  args: { folded: ['val', ...CHARTS_ONLY], automaticOrder: true, panels: ttsPanels({ 'train/loss': { menuOpen: true } }) },
+}
+
+const NOTICE_ARGS = { folded: FOLDED_ALL, panels: ttsPanels(arranged) }
+const NOTICE_FRAME = { frame: { width: 1280, height: 420 } }
+
+export const LayoutsCleared: Story = {
+  name: 'older layouts cleared to make room',
+  args: {
+    ...NOTICE_ARGS,
+    notices: [{ severity: 'info', summary: 'Older layouts cleared', detail: 'To make room, saved layouts were cleared for: asr-baseline, wake-word.' }],
+  },
+  parameters: NOTICE_FRAME,
+}
+
+export const LayoutNotSaved: Story = {
+  name: 'layout could not be saved',
+  args: {
+    ...NOTICE_ARGS,
+    notices: [{ severity: 'warn', summary: 'Layout not saved', detail: 'This layout could not be saved in this browser.' }],
+  },
+  parameters: NOTICE_FRAME,
+}
+
+export const LinkOtherPanels: Story = {
+  name: 'link made for other panels',
+  args: {
+    ...NOTICE_ARGS,
+    panels: ttsPanels(),
+    notices: [{ severity: 'warn', summary: 'Layout not applied', detail: 'This link was made for a different set of panels.' }],
+  },
+  parameters: NOTICE_FRAME,
+}
+
+export const LinkTooLarge: Story = {
+  name: 'view too large for a link',
+  args: {
+    ...NOTICE_ARGS,
+    notices: [{ severity: 'warn', summary: 'Link not copied', detail: 'This view is too large for a link.' }],
+  },
+  parameters: NOTICE_FRAME,
+}
+
 export const PanelStates: Story = {
   name: 'averaged data, failed read, loading, failed',
   args: {
@@ -294,6 +383,7 @@ export const Compared: Story = {
   args: {
     modelsInfo: ttsComparedInfo,
     groupName: undefined,
+    ownLayout: undefined,
     folded: ['activations', 'system'],
     panels: ttsComparedPanels({
       'samples/mel_spectrogram': { view: 'grid' },
