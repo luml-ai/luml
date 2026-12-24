@@ -508,9 +508,10 @@ describe('panel layouts', () => {
       },
       artifact,
     )
+    const filter = await vi.waitFor(() => view.get('[data-testid="metric-filter"]'))
     expect(chartNames(view)).toEqual([])
     expect(openView(artifactKey).layout).toEqual(original)
-    await view.get('input').setValue('train')
+    await filter.setValue('train')
     await click(view, 'Show')
     expect(openView(artifactKey).layout?.hidden).toHaveLength(2)
     expect(location.hash).toBe('')
@@ -520,7 +521,7 @@ describe('panel layouts', () => {
     expect(
       await readLayoutLink(new URL(writeText.mock.calls[0]![0]).hash, Object.keys(sample.m1)),
     ).toEqual(openView(artifactKey).layout)
-    await view.get('input').setValue('')
+    await filter.setValue('')
     await click(view, 'Layout')
     await click(view, 'Reset layout')
     await click(view, 'Reset layout')

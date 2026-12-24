@@ -14,7 +14,12 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from luml.artifacts._base import FileMap
 from luml.artifacts.model import ModelReference
-from luml.experiments._distributions import histogram, model_histograms
+from luml.experiments._distributions import (
+    Histogram,
+    histogram,
+    model_distribution_tensors,
+    model_histograms,
+)
 from luml.experiments.backends import Backend, BackendRegistry
 from luml.experiments.backends._write_buffer import (
     DEFAULT_FLUSH_INTERVAL,
@@ -146,6 +151,7 @@ class ExperimentTracker:
     ) -> None:
         self.backend = self._parse_connection_string(connection_string, flush_interval)
         self._next_model_steps: dict[str, int] = {}
+        self._rerun_model_steps: dict[str, dict[str, int]] = {}
         self._active_experiment = _ActiveExperiment()
         self._system_metrics = system_metrics
         weakref.finalize(
@@ -704,6 +710,7 @@ class ExperimentTracker:
             self.backend.delete_experiment(child)
             raise
         self._next_model_steps[child] = checkpoint.step + 1
+        self._rerun_model_steps[child] = {}
         self._activate(child)
         return checkpoint
 
@@ -798,10 +805,28 @@ class ExperimentTracker:
         every_n_steps = metric_step(every_n_steps)
         if every_n_steps < 1:
             raise ValueError("every_n_steps must be positive")
-        # Count skipped calls too, without touching the model or the database.
-        next_step = self._next_model_steps.get(exp_id, 0)
         if step is not None:
             step = metric_step(step)
+        next_step = self._next_model_steps.get(exp_id, 0)
+        if (rerun_steps := self._rerun_model_steps.get(exp_id)) is not None:
+            # Count skipped samples only for names present in this call.
+            # A gradient can first appear later than its weights.
+            batches: dict[int, dict[str, Histogram]] = {}
+            updates = {}
+            for key, tensors in model_distribution_tensors(model, layers, gradients):
+                implicit = rerun_steps.get(key, next_step)
+                current = implicit if step is None else step
+                updates[key] = max(implicit, current + 1)
+                if current % every_n_steps == 0:
+                    batches.setdefault(current, {})[key] = histogram(*tensors)
+            for minimum, histograms in batches.items():
+                self.backend.log_distributions(
+                    exp_id, histograms, step, minimum_step=minimum
+                )
+            rerun_steps.update(updates)
+            return
+
+        # Count skipped calls too, without touching the model or the database.
         current = next_step if step is None else step
         if current % every_n_steps == 0:
             histograms = model_histograms(model, layers, gradients)
@@ -972,6 +997,7 @@ class ExperimentTracker:
         self._active_experiment.stop_sampling(experiment_id)
         self.backend.delete_experiment(experiment_id)
         self._next_model_steps.pop(experiment_id, None)
+        self._rerun_model_steps.pop(experiment_id, None)
 
     def create_group(
         self,

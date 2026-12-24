@@ -151,6 +151,39 @@ def test_rerun_logs_selected_layers_through_step_800(
         assert tracker.get_distribution_points(parent, key) == points
 
 
+def test_rerun_steps_follow_each_selected_distribution(
+    tracker: ExperimentTracker,
+) -> None:
+    encoder, decoder = [1], [2]
+    model = SimpleNamespace(
+        layers=[
+            SimpleNamespace(name="encoder", weights=[encoder]),
+            SimpleNamespace(name="decoder", weights=[decoder]),
+        ],
+        trainable_variables=[encoder, decoder],
+    )
+    tracker.resume_from("remote", step=750, path="gs://bucket/750")
+    child = tracker.current_experiment_id
+    assert child
+    tracker.log_distributions(model, layers=["encoder"], every_n_steps=1)
+    tracker.log_distributions(
+        model, layers=["decoder"], gradients=[None, [-2]], every_n_steps=1
+    )
+    tracker.log_distributions(model, gradients=[[-1], [-2]], every_n_steps=1)
+    tracker.log_distributions(model, layers=["encoder"], every_n_steps=2)
+    tracker.log_distributions(model, gradients=[[-1], [-2]], every_n_steps=2)
+    tracker.log_distributions(model, layers=["decoder"], step=800, every_n_steps=2)
+    tracker.end_experiment()
+
+    def steps(key: str) -> list[int]:
+        return [p.step for p in tracker.get_distribution_points(child, key)]
+
+    assert steps("weights/encoder") == [751, 752, 754]
+    assert steps("gradients/encoder") == [751, 752]
+    assert steps("weights/decoder") == [751, 752, 800]
+    assert steps("gradients/decoder") == [751, 752]
+
+
 def test_no_copy_and_nonlocal(tracker: ExperimentTracker) -> None:
     parent = tracker.start_experiment(group="tts")
     tracker.log_dynamic("loss", 3)

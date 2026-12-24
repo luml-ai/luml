@@ -74,6 +74,17 @@ def model_histograms(
     layers: Iterable[str] | None,
     gradients: Iterable[object] | None,
 ) -> dict[str, Histogram]:
+    return {
+        key: histogram(*tensors)
+        for key, tensors in model_distribution_tensors(model, layers, gradients)
+    }
+
+
+def model_distribution_tensors(
+    model: Any,  # noqa: ANN401
+    layers: Iterable[str] | None,
+    gradients: Iterable[object] | None,
+) -> Iterator[tuple[str, list]]:
     selected = None if layers is None else set(layers)
     supplied = {}
     if hasattr(model, "layers") and hasattr(model, "trainable_variables"):
@@ -93,11 +104,10 @@ def model_histograms(
     else:
         raise TypeError("Expected a PyTorch or Keras model")
 
-    result = {}
     for name, weights in parameters.items():
         if selected is not None and name not in selected:
             continue
-        result[f"weights/{name}"] = histogram(*weights)
+        yield f"weights/{name}", weights
         grads = [
             supplied[id(w)]
             if id(w) in supplied
@@ -106,5 +116,4 @@ def model_histograms(
         ]
         available = [g for g in grads if g is not None]
         if available:
-            result[f"gradients/{name}"] = histogram(*available)
-    return result
+            yield f"gradients/{name}", available
