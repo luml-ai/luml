@@ -29,6 +29,7 @@
       <ExperimentSnapshot
         v-if="provider"
         :provider="provider"
+        :panel-source="source"
         :models-ids="experimentsIds"
         :models-info="artifactsInfo"
         :theme="themeStore.theme"
@@ -39,6 +40,7 @@
 
 <script setup lang="ts">
 import type { Experiment } from '@/store/experiments/experiments.interface'
+import { panelSource } from '@/api/panelLayout'
 import { apiService } from '@/api/api.service'
 import { computed, onBeforeMount, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -72,6 +74,13 @@ const experiments = ref<Experiment[]>([])
 const experimentsIds = computed(() => {
   const ids = route.query.ids
   return (Array.isArray(ids) ? ids : [ids]).filter((id): id is string => !!id)
+})
+
+const source = computed(() => {
+  const group = experiments.value[0]?.group_id
+  return group && experiments.value.every((experiment) => experiment.group_id === group)
+    ? panelSource('groups', group)
+    : { kind: 'groups' as const }
 })
 
 const artifactsInfo = computed(() => {

@@ -37,7 +37,7 @@
     </div>
     <template v-else-if="tab === 'Metrics'">
       <ExperimentStatusNotices :statuses="dynamicMetrics.statuses" :models-info="modelsInfo" />
-      <DynamicMetrics :models-info="modelsInfo" :show-title="false" />
+      <ExperimentPanels :models-info="modelsInfo" :show-title="false" />
       <p v-if="metricsEmpty" class="text-muted-color">No metrics found in this experiment</p>
     </template>
     <TracesWrapper v-else-if="tab === 'Traces'" :artifact-id="path" />
@@ -79,7 +79,7 @@ import { computed, markRaw, onUnmounted, provide, ref, shallowRef, toRef, watch 
 import { useRouter } from 'vue-router'
 import { Button, Card, Message, Skeleton } from 'primevue'
 import {
-  DynamicMetrics,
+  ExperimentPanels,
   MarkdownRendererKey,
   EvalsDatasetsList,
   ExperimentSnapshotWorkerProxy,

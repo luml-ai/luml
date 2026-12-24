@@ -15,6 +15,7 @@
     :models-ids="[String(artifactsStore.currentArtifact.id)]"
     :models-info="artifactsInfo"
     :theme="themeStore.getCurrentTheme"
+    :panel-source="source"
   ></ExperimentSnapshot>
 </template>
 
@@ -33,6 +34,13 @@ const { init } = useExperimentSnapshotsDatabaseProvider()
 const themeStore = useThemeStore()
 
 const loading = ref(true)
+
+const source = computed(() => {
+  const artifact = artifactsStore.currentArtifact
+  return artifact
+    ? { kind: 'artifact' as const, id: String(artifact.id), name: artifact.name }
+    : undefined
+})
 
 const artifactsInfo = computed(() => {
   const data: Record<string, ModelInfo> = {}

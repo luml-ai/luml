@@ -1,7 +1,7 @@
 import type { SnapshotDatabase as Database } from './snapshot-source/SnapshotDatabase'
 
 /** Experiment DB schema revisions (SDK `exp_migrations`) this viewer knows how to read. */
-export const KNOWN_SCHEMA_REVISIONS = [0, 1, 2, 3, 4] as const
+export const KNOWN_SCHEMA_REVISIONS = [0, 1, 2, 3, 4, 5] as const
 
 export const NEWEST_KNOWN_REVISION = Math.max(...KNOWN_SCHEMA_REVISIONS)
 
@@ -33,6 +33,7 @@ export interface SnapshotTraits {
   hasTraceSummaries: boolean
   hasScoreStats: boolean
   hasKeyCatalogs: boolean
+  hasExperimentInfo?: boolean
 }
 
 type RevisionTraits = Pick<
@@ -66,6 +67,12 @@ const REVISION_TRAITS: Record<KnownSchemaRevision, RevisionTraits> = {
     metricLayout: 'metric-points',
   },
   4: {
+    hasExperimentTables: true,
+    hasEvalAnnotations: true,
+    hasSpanAnnotations: true,
+    metricLayout: 'metric-points',
+  },
+  5: {
     hasExperimentTables: true,
     hasEvalAnnotations: true,
     hasSpanAnnotations: true,
@@ -149,6 +156,7 @@ export function readSnapshotTraits(database: Database): SnapshotTraits {
   if (traits.metricLayout === 'metric-points' && tables.has('metric_buckets')) {
     traits.bucketLevels = storedBucketLevels(info)
   }
+  if (tables.has('experiment_info')) traits.hasExperimentInfo = true
   traits.structuralTraces = revision >= 3 && tables.has('spans')
   traits.hasTraceSummaries = tables.has('snapshot_trace_summaries')
   traits.hasScoreStats = tables.has('snapshot_eval_score_stats')

@@ -24,6 +24,7 @@ from luml.experiments.backends._exceptions import (
     LegacyMetricRowsError,
 )
 from luml.experiments.backends._snapshot_summaries import build_snapshot_summaries
+from luml.experiments.backends.exp_migrations import CREATE_EXPERIMENT_INFO
 from luml.experiments.backends.migration_runner import (
     KNOWN_EXPERIMENT_REVISION,
     ExperimentMigrationRunner,
@@ -73,7 +74,7 @@ class ExperimentSnapshot:
 
 @contextlib.contextmanager
 def snapshot_database(
-    pool: "ConnectionPool", experiment_id: str, db_path: Path
+    pool: "ConnectionPool", experiment_id: str, db_path: Path, info: dict[str, str]
 ) -> Generator[ExperimentSnapshot]:
     remove_abandoned_work_dirs(db_path.parent)
     needed_bytes = _COPIES_AT_ONCE * _database_size(db_path)
@@ -91,6 +92,8 @@ def snapshot_database(
         try:
             lock_fd = _lock_work_dir(work_dir)
             snapshot = _build_snapshot(pool, experiment_id, db_path, work_dir)
+            if snapshot.schema_revision <= KNOWN_EXPERIMENT_REVISION:
+                _finish_snapshot(pool, snapshot, info)
         except Exception as error:
             _raise_if_out_of_space(error, experiment_id, db_path.parent, needed_bytes)
             raise
@@ -217,10 +220,8 @@ def _build_snapshot(
     copy = work_dir / "copy.db"
     _vacuum_into(pool, work_dir, db_path, copy)
     schema = _read_schema(pool, work_dir, copy)
-    # Revision 3 is published as it is: revision 4 only adds what live readers use.
+    # Existing generation 2 databases retain their original revision.
     if schema.has_metric_points:
-        if schema.revision <= KNOWN_EXPERIMENT_REVISION:
-            _add_summaries(pool, work_dir, copy)
         return _snapshot(copy, work_dir, schema)
 
     migrated = work_dir / "migrated.db"
@@ -240,7 +241,6 @@ def _build_snapshot(
     compacted = work_dir / "exp.db"
     _vacuum_into(pool, work_dir, migrated, compacted)
     migrated.unlink()
-    _add_summaries(pool, work_dir, compacted)
     return _snapshot(compacted, work_dir, _read_schema(pool, work_dir, compacted))
 
 
@@ -296,15 +296,25 @@ def _read_schema(
         return read_experiment_schema(conn, "snapshot")
 
 
-def _add_summaries(pool: "ConnectionPool", work_dir: Path, path: Path) -> None:
+def _finish_snapshot(
+    pool: "ConnectionPool", snapshot: ExperimentSnapshot, info: dict[str, str]
+) -> None:
     # Attached, the copy keeps its rollback journal: opened through the pool it would
     # be switched to WAL, which a published snapshot must not be in.
-    with _helper_connection(pool, work_dir) as conn:
-        conn.execute("ATTACH DATABASE ? AS snapshot", (str(path),))
-        try:
+    with _helper_connection(pool, snapshot.work_dir) as conn:
+        conn.execute("ATTACH DATABASE ? AS snapshot", (str(snapshot.path),))
+        if snapshot.artifact_generation == 2:
             build_snapshot_summaries(conn, "snapshot")
-        finally:
-            conn.execute("DETACH DATABASE snapshot")
+        # Exported copies before revision 5, including zipped fallback snapshots,
+        # also carry the layout without changing their metric storage.
+        with conn:
+            conn.execute(CREATE_EXPERIMENT_INFO.format(database="snapshot"))
+            conn.executemany(
+                "INSERT OR REPLACE INTO snapshot.experiment_info (key, value) "
+                "VALUES (?, ?)",
+                info.items(),
+            )
+        conn.execute("DETACH DATABASE snapshot")
 
 
 def _migrate(pool: "ConnectionPool", path: Path) -> None:

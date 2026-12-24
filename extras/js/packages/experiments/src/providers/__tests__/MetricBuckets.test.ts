@@ -92,6 +92,7 @@ describe('metric catalog and buckets on revision 2 and revision 3 databases', ()
       bucket_max_level: null,
       skipped_rows: 0,
       metrics: legacyCatalog(metrics),
+      panelOrder: [...new Set(points.map((point) => point.key))],
     } satisfies ExperimentMetricCatalog)
     expect(rev3).toEqual({
       revision: 3,
@@ -524,7 +525,7 @@ describe('reader rules of section 3', () => {
 
   it('refuses only the experiment whose min_reader_revision is too new', async () => {
     const provider = await providerFor([
-      { modelId: 'future', db: await revision3Database(points, { minReaderRevision: 5 }) },
+      { modelId: 'future', db: await revision3Database(points, { minReaderRevision: 6 }) },
       { modelId: 'current', db: await revision3Database(points) },
     ])
 
@@ -550,7 +551,7 @@ describe('reader rules of section 3', () => {
         transportFallback: null,
         unknownNewerRevision: false,
         skippedMetricRows: null,
-        error: { code: NEEDS_NEWER_READER, message: expect.stringMatching(/revision 5/) },
+        error: { code: NEEDS_NEWER_READER, message: expect.stringMatching(/revision 6/) },
       },
       {
         modelId: 'current',
@@ -566,11 +567,11 @@ describe('reader rules of section 3', () => {
 
   it('reads an unknown newer revision whose minimum is satisfied and flags it', async () => {
     const provider = await providerFor([
-      { modelId: 'newer', db: await revision3Database(points, { revision: 5 }) },
+      { modelId: 'newer', db: await revision3Database(points, { revision: 6 }) },
     ])
 
     const [catalog] = await provider.getMetricCatalogs()
-    expect(valueOf(catalog)).toMatchObject({ revision: 5, bucket_max_level: 12 })
+    expect(valueOf(catalog)).toMatchObject({ revision: 6, bucket_max_level: 12 })
     const [buckets] = await provider.getMetricBuckets({ keys: ['loss'], level: 6 })
     expectSameBuckets(
       seriesOf(valueOf(buckets), 'loss').buckets,
@@ -578,7 +579,7 @@ describe('reader rules of section 3', () => {
       'newer',
     )
     expect(await provider.getExperimentStatuses()).toEqual([
-      expect.objectContaining({ revision: 5, unknownNewerRevision: true, error: null }),
+      expect.objectContaining({ revision: 6, unknownNewerRevision: true, error: null }),
     ])
   })
 })

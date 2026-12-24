@@ -104,7 +104,7 @@ def test_catalog_has_the_contract_shape_and_is_never_cached(
     writes = [metric.pop("writes") for metric in body["metrics"]]
     assert all(isinstance(marker, int) and marker > 0 for marker in writes)
     assert body == {
-        "revision": 4,
+        "revision": 5,
         "bucket_min_level": 3,
         "bucket_max_level": 12,
         "skipped_rows": 0,
@@ -127,6 +127,22 @@ def test_catalog_has_the_contract_shape_and_is_never_cached(
             },
         ],
     }
+
+
+def test_catalog_can_return_first_logged_order_without_changing_the_default(
+    tracker: ExperimentTracker, client: TestClient
+) -> None:
+    experiment_id = tracker.start_experiment(name="panels")
+    keys = ["train/loss", "eval/accuracy", "train/accuracy"]
+    for step, key in enumerate([*keys, keys[0]]):
+        log_points(tracker, experiment_id, key, [(step, 1.0)])
+    tracker.end_experiment(experiment_id)
+
+    url = f"/api/experiments/{experiment_id}/metric-catalog"
+    logged = client.get(url, params={"order": "logged"}).json()["metrics"]
+    default = client.get(url).json()["metrics"]
+    assert [metric["key"] for metric in logged] == keys
+    assert [metric["key"] for metric in default] == sorted(keys)
 
 
 def test_buckets_have_the_contract_shape(

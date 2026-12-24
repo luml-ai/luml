@@ -56,6 +56,57 @@ def test_lumlflow_metadata_is_served_on_experiment_payloads(
     assert detail_response.json()["metadata"] == {"lumlflow": identity}
 
 
+def test_group_and_experiment_layouts_are_independent(
+    tracker: ExperimentTracker, client: TestClient
+) -> None:
+    group = tracker.create_group("tts")
+    first = tracker.start_experiment(name="first", group=group.name)
+    second = tracker.start_experiment(name="second", group=group.name)
+    shared = f"/api/groups/{group.id}/layout"
+    own = f"/api/experiments/{first}/layout"
+    other = f"/api/experiments/{second}/layout"
+    identity = {"group_id": group.id, "group_name": group.name}
+    layout = {"pinned": ["train/loss"], "hidden": ["system/disk"]}
+
+    assert client.get(own).json() == {**identity, "layout": None, "group_layout": None}
+    assert client.put(shared, json={"layout": layout}).status_code == 204
+    assert client.get(shared).json() == {**identity, "group_layout": layout}
+    assert client.get(own).json()["group_layout"] == layout
+
+    assert client.put(own, json={"layout": layout}).status_code == 204
+    changed = {"wide": ["val/loss"]}
+    assert client.put(shared, json={"layout": changed}).status_code == 204
+    assert client.get(own).json() == {
+        **identity,
+        "layout": layout,
+        "group_layout": changed,
+    }
+    assert client.get(other).json() == {
+        **identity,
+        "layout": None,
+        "group_layout": changed,
+    }
+
+    # Reset keeps the override. Removing it follows the group again.
+    assert client.put(own, json={"layout": {}}).status_code == 204
+    assert client.get(own).json()["layout"] == {}
+    assert client.put(own, json={"layout": None}).status_code == 204
+    assert client.get(own).json() == client.get(other).json()
+    assert client.put(shared, json={"layout": None}).status_code == 204
+    assert client.get(own).json()["group_layout"] is None
+
+
+@pytest.mark.parametrize("resource", ["experiments", "groups"])
+def test_layout_rejects_missing_records_and_invalid_payloads(
+    client: TestClient, resource: str
+) -> None:
+    url = f"/api/{resource}/missing/layout"
+    assert client.get(url).status_code == 404
+    assert client.put(url, json={"layout": None}).status_code == 404
+    assert client.put(url, json={"layout": {"pinned": "x"}}).status_code == 422
+    assert client.put(url, json={}).status_code == 422
+
+
 class TestMetricKeyWithSlash:
     def test_metric_key_with_slash(
         self, tracker: ExperimentTracker, client: TestClient

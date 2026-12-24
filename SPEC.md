@@ -822,7 +822,7 @@ describes the tools.
 
 # Tasks
 
-- [ ] Replace the metric chart grid with sectioned panels
+- [x] Replace the metric chart grid with sectioned panels
   Group layouts and an experiment's own layout work in Flow and travel with exported and
   uploaded experiments. Both apps allow layout changes only where the Design table says
   so, and remember browser view settings. Automatic order works as a temporary view. The

@@ -1,3 +1,4 @@
+import { parseLayout } from '../panels/layout'
 import type { SnapshotDatabase as Database, SqlValue } from './snapshot-source/SnapshotDatabase'
 import type { SnapshotTraits } from './ExperimentSnapshotTraits'
 import type {
@@ -200,13 +201,56 @@ export function readMetricCatalog(
   traits: SnapshotTraits,
 ): ExperimentMetricCatalog {
   const { metrics, skippedRows } = readCatalogRows(database, traits)
-  return {
+  const catalog: ExperimentMetricCatalog = {
     revision: traits.revision,
     bucket_min_level: traits.bucketLevels?.min ?? null,
     bucket_max_level: traits.bucketLevels?.max ?? null,
     skipped_rows: skippedRows,
     metrics,
   }
+
+  if (metrics.length > 1) {
+    // Older files have no key IDs. Stop walking insertion order once all keys were seen.
+    const order =
+      traits.metricLayout === 'metric-points'
+        ? rows(database, 'SELECT key FROM metric_keys ORDER BY id', [])
+        : rows(
+            database,
+            `SELECT DISTINCT key FROM dynamic_metrics NOT INDEXED
+                        WHERE ${LEGACY_VALID_ROW} ORDER BY rowid LIMIT ?`,
+            [metrics.length],
+          )
+    if (order.some(([key], i) => key !== metrics[i]?.key)) {
+      catalog.panelOrder = order.map(([key]) => String(key))
+    }
+  }
+
+  if (traits.hasExperimentInfo) {
+    const info = new Map<string, string>()
+    for (const [key, value] of rows(
+      database,
+      `SELECT key, value FROM experiment_info
+       WHERE key IN ('layout','group_id','group_name','group_layout','group_layout_ms')`,
+      [],
+    )) {
+      if (typeof key === 'string' && typeof value === 'string') info.set(key, value)
+    }
+    function layout(key: string) {
+      try {
+        return parseLayout(JSON.parse(info.get(key) ?? 'null'))
+      } catch {
+        return null
+      }
+    }
+    catalog.layoutCopy = {
+      layout: layout('layout'),
+      group_id: info.get('group_id') ?? '',
+      group_name: info.get('group_name') ?? '',
+      group_layout: layout('group_layout'),
+      group_layout_ms: Number(info.get('group_layout_ms')) || 0,
+    }
+  }
+  return catalog
 }
 
 /** Keys that have points, without touching the points on revision 3. */

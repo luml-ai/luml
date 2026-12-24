@@ -131,7 +131,7 @@ export const apiService = {
   getExperimentMetricCatalog: async (experimentId: string, signal?: AbortSignal) => {
     const { data } = await api.get<MetricCatalogWire>(
       `/experiments/${experimentId}/metric-catalog`,
-      { signal },
+      { params: { order: 'logged' }, signal },
     )
     return data
   },

@@ -1619,6 +1619,34 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
                 upload_status=row[10] or "unknown",
             )
 
+    def get_layout(
+        self, scope: Literal["experiment", "group"], scope_id: str
+    ) -> dict[str, Any] | None:
+        table = "experiments" if scope == "experiment" else "experiment_groups"
+        with self._get_meta_connection() as conn:
+            row = conn.execute(
+                f"SELECT layout FROM {table} WHERE id = ?", (scope_id,)
+            ).fetchone()
+        if row is None:
+            raise ValueError(f"{scope.capitalize()} {scope_id} not found")
+        return json.loads(row[0]) if row[0] is not None else None
+
+    def set_layout(
+        self,
+        scope: Literal["experiment", "group"],
+        scope_id: str,
+        layout: dict[str, Any] | None,
+    ) -> None:
+        table = "experiments" if scope == "experiment" else "experiment_groups"
+        value = json.dumps(layout, allow_nan=False) if layout is not None else None
+        with self._get_meta_connection(write=True) as conn:
+            cursor = conn.execute(
+                f"UPDATE {table} SET layout = ? WHERE id = ?", (value, scope_id)
+            )
+            if cursor.rowcount == 0:
+                raise ValueError(f"{scope.capitalize()} {scope_id} not found")
+            conn.commit()
+
     def get_experiment_metadata(self, experiment_id: str) -> dict[str, Any]:
         with self._get_meta_connection() as conn:
             cursor = conn.cursor()
@@ -2880,6 +2908,30 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
             conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
         return DiskFile(db_path)
 
+    def _snapshot_layout(self, experiment_id: str) -> dict[str, str]:
+        # Resolve both layouts in one read, preserving an explicit empty override.
+        with self._get_meta_connection() as conn:
+            row = conn.execute(
+                """
+                SELECT e.layout, g.id, g.name, g.layout
+                FROM experiments e LEFT JOIN experiment_groups g ON e.group_id = g.id
+                WHERE e.id = ?
+                """,
+                (experiment_id,),
+            ).fetchone()
+        if row is None:
+            raise ValueError(f"Experiment {experiment_id} not found")
+        own, group_id, group_name, group_layout = row
+        info = {"layout": own or group_layout or "{}"}
+        if group_id is not None:
+            info.update(
+                group_id=group_id,
+                group_name=group_name or "",
+                group_layout=group_layout or "{}",
+                group_layout_ms=str(time.time_ns() // 1_000_000),
+            )
+        return info
+
     @contextlib.contextmanager
     def snapshot_experiment(self, experiment_id: str) -> Generator[ExperimentSnapshot]:
         """
@@ -2908,7 +2960,8 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
         with self._open_experiment(experiment_id):
             pass
         db_path = self._get_experiment_db_path(experiment_id)
-        with snapshot_database(self.pool, experiment_id, db_path) as snapshot:
+        info = self._snapshot_layout(experiment_id)
+        with snapshot_database(self.pool, experiment_id, db_path, info) as snapshot:
             yield snapshot
 
     def export_attachments(
@@ -5087,6 +5140,18 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
         with self.pool.get_connection(db_path) as conn:
             row = conn.execute("PRAGMA user_version").fetchone()
             return row[0] if row else 0
+
+    def get_metric_panel_keys(self, experiment_id: str) -> list[str]:
+        with self._open_experiment(experiment_id) as (conn, schema):
+            if schema.has_metric_points:
+                rows = conn.execute("SELECT key FROM metric_keys ORDER BY id")
+            else:
+                rows = conn.execute("""
+                    SELECT key FROM dynamic_metrics
+                    WHERE typeof(key) = 'text' AND typeof(step) = 'integer'
+                    GROUP BY key ORDER BY min(rowid)
+                """)
+            return [row[0] for row in rows]
 
     def get_metric_catalog(self, experiment_id: str) -> MetricCatalog:
         """

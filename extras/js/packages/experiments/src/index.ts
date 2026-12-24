@@ -136,7 +136,7 @@ import ExperimentSnapshot from './ExperimentSnapshot.vue'
 import ComparisonHeader from './components/comparison/ComparisonHeader.vue'
 import ComparisonModelsList from './components/comparison/ComparisonModelsList.vue'
 import EvalsDatasetsList from './components/evals/EvalsDatasetsList.vue'
-import DynamicMetrics from './components/dynamic-metrics/DynamicMetrics.vue'
+import ExperimentPanels from './components/dynamic-metrics/ExperimentPanels.vue'
 import TracesDialog from './components/evals/traces/TracesDialog.vue'
 import TraceDialog from './components/evals/traces/trace/TraceDialog.vue'
 import TracesWrapper from './components/traces/TracesWrapper.vue'
@@ -206,7 +206,7 @@ export {
   ComparisonModelsList,
   ExperimentSnapshotDatabaseProvider,
   ExperimentSnapshotWorkerProxy,
-  DynamicMetrics,
+  ExperimentPanels,
   EvalsDatasetsList,
   provideTheme,
   TracesDialog,
@@ -265,3 +265,4 @@ export {
   metricStepRanges,
 }
 export { MarkdownRendererKey } from './helpers/texts'
+export type { PanelLayout, PanelSource, LayoutCopy } from './panels/layout'

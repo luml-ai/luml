@@ -19,7 +19,7 @@
       ></StaticParametersMultiple>
     </template>
 
-    <DynamicMetrics :models-info="modelsInfo"></DynamicMetrics>
+    <ExperimentPanels :models-info="modelsInfo" :panel-source="panelSource" />
 
     <EvalsDatasetsList
       v-if="evalsStore.getProvider"
@@ -58,7 +58,7 @@ import { useEvalsStore } from './store/evals'
 import { useDynamicMetricsStore } from './store/dynamic-metrics'
 import { provideTheme } from './lib/theme/ThemeProvider'
 import StaticParameters from './components/static-parameters/StaticParameters.vue'
-import DynamicMetrics from './components/dynamic-metrics/DynamicMetrics.vue'
+import ExperimentPanels from './components/dynamic-metrics/ExperimentPanels.vue'
 import StaticParametersMultiple from './components/static-parameters-multiple/StaticParametersMultiple.vue'
 import TracesDialog from './components/evals/traces/TracesDialog.vue'
 import TraceDialog from './components/evals/traces/trace/TraceDialog.vue'
@@ -66,7 +66,10 @@ import EvalsDatasetsList from './components/evals/EvalsDatasetsList.vue'
 import TracesWrapper from './components/traces/TracesWrapper.vue'
 import ExperimentStatusNotices from './components/experiment-status/ExperimentStatusNotices.vue'
 
+import type { PanelSource } from './panels/layout'
+
 type Props = {
+  panelSource?: PanelSource
   provider: ExperimentSnapshotProvider
   modelsIds: string[]
   modelsInfo: ModelsInfo

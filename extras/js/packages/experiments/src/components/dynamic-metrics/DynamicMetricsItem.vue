@@ -10,6 +10,7 @@
     :data-level="status.level ?? 0"
     :data-state="status.state"
   >
+    <template #actions><slot name="actions" /></template>
     <MetricBucketPlot
       :store="store"
       :metric-name="metricName"

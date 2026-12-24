@@ -245,7 +245,7 @@ class ExperimentMigrationRunner(BaseMigrationRunner):
 
 MigrationRunner = MetaDBMigrationRunner
 
-KNOWN_EXPERIMENT_REVISION = 4
+KNOWN_EXPERIMENT_REVISION = 5
 # Released SDKs bring older databases to this revision whenever they open them.
 READ_MIGRATION_REVISION = 2
 

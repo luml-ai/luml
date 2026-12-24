@@ -18,6 +18,7 @@
       :models-ids="artifactIdsList"
       :models-info="artifactsInfo"
       :theme="themeStore.getCurrentTheme"
+      :panel-source="source"
     ></ExperimentSnapshot>
   </div>
 </template>
@@ -50,6 +51,16 @@ const artifactIdsList = computed(() => {
 })
 
 const artifactsList = ref<Artifact[]>([])
+
+const source = computed(() => {
+  const first = artifactsList.value[0]
+  if (!first) return undefined
+  return {
+    kind: 'collection' as const,
+    id: first.collection?.id ?? first.collection_id,
+    name: first.collection?.name ?? first.collection_name,
+  }
+})
 
 const artifactsInfo = computed(() => {
   return artifactsList.value.reduce((acc: ModelsInfo, artifact, index) => {

@@ -121,7 +121,7 @@ def test_reads_never_migrate_a_revision_2_experiment(tmp_path: Path) -> None:
 
     backend.log_dynamic(EXPERIMENT_ID, "loss", 0.5)
     backend.flush()
-    assert backend.get_experiment_ddl_version(EXPERIMENT_ID) == 4
+    assert backend.get_experiment_ddl_version(EXPERIMENT_ID) == 5
     history = backend.get_experiment_metric_history(EXPERIMENT_ID, "loss")
     assert [point["step"] for point in history] == [0, 1, 2, 3, 4]
     backend.close()
@@ -178,7 +178,7 @@ def test_only_a_metric_write_migrates(tmp_path: Path) -> None:
 
     backend.log_dynamic(EXPERIMENT_ID, "loss", 0.5)
     backend.flush()
-    assert backend.get_experiment_ddl_version(EXPERIMENT_ID) == 4
+    assert backend.get_experiment_ddl_version(EXPERIMENT_ID) == 5
     history = backend.get_experiment_metric_history(EXPERIMENT_ID, "loss")
     assert [point["step"] for point in history] == [0, 1, 2, 3, 99, 100]
     backend.close()
@@ -195,20 +195,20 @@ def _released_reads(db_path: Path) -> list[list[tuple[Any, ...]]]:
         conn.close()
 
 
-def test_released_sdk_statements_on_revision_4(tmp_path: Path) -> None:
+def test_released_sdk_statements_on_revision_5(tmp_path: Path) -> None:
     store, db_path = _revision2_store(tmp_path)
     on_revision_2 = _released_reads(db_path)
 
     conn = sqlite3.connect(db_path)
-    assert ExperimentMigrationRunner(conn).migrate() == [3, 4]
+    assert ExperimentMigrationRunner(conn).migrate() == [3, 4, 5]
     conn.close()
-    assert schema_snapshot(db_path)[1] == 4
+    assert schema_snapshot(db_path)[1] == 5
     assert _released_reads(db_path) == on_revision_2
 
     conn = sqlite3.connect(db_path)
     points_before = conn.execute("SELECT * FROM metric_points").fetchall()
     with pytest.raises(
-        sqlite3.IntegrityError, match="schema revision 4; upgrade luml-sdk"
+        sqlite3.IntegrityError, match="schema revision 5; upgrade luml-sdk"
     ):
         conn.execute(RELEASED_INSERT, ("loss", 1.0, 99))
     conn.rollback()
@@ -218,9 +218,9 @@ def test_released_sdk_statements_on_revision_4(tmp_path: Path) -> None:
     assert _released_reads(db_path) == on_revision_2
 
 
-def _set_revision_5(db_path: Path, min_reader: int, min_writer: int) -> None:
+def _set_revision_6(db_path: Path, min_reader: int, min_writer: int) -> None:
     conn = sqlite3.connect(db_path)
-    conn.execute("INSERT INTO exp_schema_migrations (version) VALUES (5)")
+    conn.execute("INSERT INTO exp_schema_migrations (version) VALUES (6)")
     conn.execute(
         "UPDATE exp_schema_info SET value = ? WHERE key = 'min_reader_revision'",
         (str(min_reader),),
@@ -229,12 +229,12 @@ def _set_revision_5(db_path: Path, min_reader: int, min_writer: int) -> None:
         "UPDATE exp_schema_info SET value = ? WHERE key = 'min_writer_revision'",
         (str(min_writer),),
     )
-    conn.execute("PRAGMA user_version = 5")
+    conn.execute("PRAGMA user_version = 6")
     conn.commit()
     conn.close()
 
 
-def _revision5_store(
+def _revision6_store(
     tmp_path: Path, min_reader: int, min_writer: int
 ) -> tuple[Path, Path]:
     store = tmp_path / "store"
@@ -243,12 +243,12 @@ def _revision5_store(
     backend.log_dynamic(EXPERIMENT_ID, "loss", 1.0)
     backend.close()
     db_path = store / EXPERIMENT_ID / "exp.db"
-    _set_revision_5(db_path, min_reader, min_writer)
+    _set_revision_6(db_path, min_reader, min_writer)
     return store, db_path
 
 
-def test_revision_5_needing_a_newer_reader_is_refused(tmp_path: Path) -> None:
-    store, db_path = _revision5_store(tmp_path, min_reader=5, min_writer=5)
+def test_revision_6_needing_a_newer_reader_is_refused(tmp_path: Path) -> None:
+    store, db_path = _revision6_store(tmp_path, min_reader=6, min_writer=6)
     before = schema_snapshot(db_path)
     backend = SQLiteBackend(str(store))
     with pytest.raises(ExperimentReaderTooOldError, match="needs a newer reader"):
@@ -266,10 +266,10 @@ def test_revision_5_needing_a_newer_reader_is_refused(tmp_path: Path) -> None:
     assert schema_snapshot(db_path) == before
 
 
-def test_revision_5_readable_and_writable_is_used_without_migrating(
+def test_revision_6_readable_and_writable_is_used_without_migrating(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    store, db_path = _revision5_store(tmp_path, min_reader=2, min_writer=4)
+    store, db_path = _revision6_store(tmp_path, min_reader=2, min_writer=5)
     before = schema_snapshot(db_path)
     backend = SQLiteBackend(str(store))
     with caplog.at_level(logging.WARNING):
@@ -285,15 +285,15 @@ def test_revision_5_readable_and_writable_is_used_without_migrating(
     conn = sqlite3.connect(db_path)
     assert conn.execute(
         "SELECT MAX(version) FROM exp_schema_migrations"
-    ).fetchone() == (5,)
+    ).fetchone() == (6,)
     assert_bucket_invariants(conn)
     conn.close()
 
 
-def test_revision_5_needing_a_newer_writer_reads_but_refuses_writes(
+def test_revision_6_needing_a_newer_writer_reads_but_refuses_writes(
     tmp_path: Path,
 ) -> None:
-    store, db_path = _revision5_store(tmp_path, min_reader=2, min_writer=5)
+    store, db_path = _revision6_store(tmp_path, min_reader=2, min_writer=6)
     before = schema_snapshot(db_path)
     backend = SQLiteBackend(str(store))
     assert backend.get_experiment_data(EXPERIMENT_ID).dynamic_metrics == {
@@ -327,7 +327,7 @@ def test_a_long_lived_reader_follows_a_migration_by_another_backend(
     writer.close()
 
     catalog = reader.get_metric_catalog(EXPERIMENT_ID)
-    assert catalog.revision == 4
+    assert catalog.revision == 5
     assert catalog.bucket_max_level is not None
     assert [(m.key, m.count) for m in catalog.metrics] == [("acc", 2), ("loss", 5)]
     assert reader.get_experiment_data(EXPERIMENT_ID).dynamic_metrics["loss"][-1] == {
@@ -335,7 +335,7 @@ def test_a_long_lived_reader_follows_a_migration_by_another_backend(
         "step": 4,
     }
 
-    _set_revision_5(db_path, min_reader=5, min_writer=5)
+    _set_revision_6(db_path, min_reader=6, min_writer=6)
     with pytest.raises(ExperimentReaderTooOldError):
         reader.get_metric_catalog(EXPERIMENT_ID)
     reader.close()
@@ -346,7 +346,7 @@ def test_a_database_past_every_known_revision_gets_no_missing_migration(
 ) -> None:
     db_path = build_revision2_db(tmp_path / "exp.db")
     conn = sqlite3.connect(db_path)
-    conn.execute("INSERT INTO exp_schema_migrations (version) VALUES (5)")
+    conn.execute("INSERT INTO exp_schema_migrations (version) VALUES (6)")
     conn.commit()
     before = schema_snapshot(db_path)
 
@@ -630,7 +630,7 @@ def test_migration_decodes_a_numpy_step_that_can_only_be_an_integer(
     backend = SQLiteBackend(str(store), flush_interval=0)
     backend.log_dynamic(EXPERIMENT_ID, "other", 1.0, step=1)
     history = backend.get_experiment_metric_history(EXPERIMENT_ID, "np")
-    assert backend.get_metric_catalog(EXPERIMENT_ID).revision == 4
+    assert backend.get_metric_catalog(EXPERIMENT_ID).revision == 5
     backend.close()
     assert [point["step"] for point in history] == [step]
 

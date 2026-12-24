@@ -312,7 +312,10 @@ class MetricWriteHook:
         self, conn: sqlite3.Connection, db_path: str, rows: list[PendingRow]
     ) -> list[PendingRow]:
         known = self.cached_ids(conn, db_path)
-        keys = {params[0] for sql, params in rows if sql == METRIC_POINT_SQL}
+        # IDs determine panel order, including keys first seen in the same flush.
+        keys = dict.fromkeys(
+            params[0] for sql, params in rows if sql == METRIC_POINT_SQL
+        )
         if keys:
             self._batch_keys[db_path] = BatchKeys(
                 count=len(keys), mean_length=sum(map(len, keys)) // len(keys)
@@ -328,7 +331,7 @@ class MetricWriteHook:
             # The steps are read in the transaction that writes them: another writer
             # cannot commit the same step in between.
             conn.execute("BEGIN IMMEDIATE")
-        missing = keys.difference(known)
+        missing = [key for key in keys if key not in known]
         fresh = self._register_keys(conn, missing) if missing else {}
         self._uncommitted[db_path] = (conn, fresh)
         ids = known | fresh if fresh else known
@@ -345,8 +348,7 @@ class MetricWriteHook:
         return _points_in_key_order(prepared) if len(keys) > 1 else prepared
 
     @staticmethod
-    def _register_keys(conn: sqlite3.Connection, keys: set[str]) -> dict[str, int]:
-        ordered = sorted(keys)
+    def _register_keys(conn: sqlite3.Connection, ordered: list[str]) -> dict[str, int]:
         conn.executemany(
             "INSERT OR IGNORE INTO metric_keys (key) VALUES (?)",
             [(key,) for key in ordered],

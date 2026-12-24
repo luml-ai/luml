@@ -1644,6 +1644,28 @@ class ExperimentTracker:
             tags=tags,
         )
 
+    def get_metric_panel_keys(self, experiment_id: str) -> list[str]:
+        """Return metric names in first-logged order for the panel view."""
+        return self.backend.get_metric_panel_keys(experiment_id)
+
+    def get_group_layout(self, group_id: str) -> dict[str, Any] | None:
+        """Return the group's layout, or None for automatic order."""
+        return self.backend.get_layout("group", group_id)
+
+    def set_group_layout(self, group_id: str, layout: dict[str, Any] | None) -> None:
+        """Replace the group's layout, or restore automatic order with None."""
+        self.backend.set_layout("group", group_id, layout)
+
+    def get_experiment_layout(self, experiment_id: str) -> dict[str, Any] | None:
+        """Return the experiment's own layout, or None when following its group."""
+        return self.backend.get_layout("experiment", experiment_id)
+
+    def set_experiment_layout(
+        self, experiment_id: str, layout: dict[str, Any] | None
+    ) -> None:
+        """Set an independent layout ({} for automatic), or follow the group with None."""
+        self.backend.set_layout("experiment", experiment_id, layout)
+
     def get_experiment_metadata(self, experiment_id: str) -> dict[str, Any]:
         """Return the free-form ``metadata`` JSON map for an experiment.
 

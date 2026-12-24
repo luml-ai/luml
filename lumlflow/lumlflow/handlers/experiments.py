@@ -48,6 +48,7 @@ from lumlflow.schemas.experiments import (
     TraceTypedColumns,
     UpdateExperiment,
 )
+from lumlflow.schemas.layouts import ExperimentLayout, UpdateLayout
 from lumlflow.schemas.models import Model
 from lumlflow.settings import get_tracker
 
@@ -103,6 +104,27 @@ class ExperimentsHandler:
             models=[Model.model_validate(m) for m in models],
         )
 
+    def get_layout(self, experiment_id: str) -> ExperimentLayout:
+        experiment = self.tracker.get_experiment_record(experiment_id)
+        if not experiment:
+            raise NotFound("Experiment not found")
+        return ExperimentLayout(
+            group_id=experiment.group_id or "",
+            group_name=experiment.group_name or "",
+            group_layout=self.tracker.get_group_layout(experiment.group_id)
+            if experiment.group_id
+            else None,
+            layout=self.tracker.get_experiment_layout(experiment_id),
+        )
+
+    def set_layout(self, experiment_id: str, body: UpdateLayout) -> None:
+        try:
+            self.tracker.set_experiment_layout(
+                experiment_id, body.model_dump()["layout"]
+            )
+        except ValueError as exc:
+            raise NotFound("Experiment not found") from exc
+
     def delete_experiment(self, experiment_id: str) -> None:
         if not self.tracker.get_experiment_record(experiment_id):
             raise NotFound("Experiment not found")
@@ -143,11 +165,19 @@ class ExperimentsHandler:
             history=[MetricPoint(**p) for p in raw],
         )
 
-    def get_metric_catalog(self, experiment_id: str) -> MetricCatalog:
+    def get_metric_catalog(
+        self, experiment_id: str, *, logged: bool = False
+    ) -> MetricCatalog:
         if not self.tracker.get_experiment_record(experiment_id):
             raise NotFound("Experiment not found")
         with _metric_read_errors():
             catalog = self.tracker.get_metric_catalog(experiment_id)
+            if logged:
+                keys = self.tracker.get_metric_panel_keys(experiment_id)
+                order = {key: i for i, key in enumerate(keys)}
+                catalog.metrics.sort(
+                    key=lambda metric: order.get(metric.key, len(keys))
+                )
         return MetricCatalog(
             revision=catalog.revision,
             bucket_min_level=catalog.bucket_min_level,

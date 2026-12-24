@@ -1,3 +1,4 @@
+import type { LayoutCopy } from '../panels/layout'
 import type { SnapshotErrorCode } from '../providers/snapshot-source/errors'
 import type { SnapshotTransportFallback } from '../providers/snapshot-source/openRawSnapshot'
 
@@ -70,6 +71,9 @@ export interface MetricCatalogEntry {
 }
 
 export interface ExperimentMetricCatalog {
+  layoutCopy?: LayoutCopy
+  /** Present when the snapshot's first-seen order differs from catalog key order. */
+  panelOrder?: string[]
   revision: number
   bucket_min_level: number | null
   bucket_max_level: number | null

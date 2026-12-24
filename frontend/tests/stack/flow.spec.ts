@@ -265,7 +265,7 @@ function recordEvalsApi(page: Page, experimentId: string): ExperimentReads {
   return reads
 }
 
-// DynamicMetrics shows this many charts a page (METRICS_LIMIT).
+// ExperimentPanels loads this many charts per section (METRICS_LIMIT).
 const CHARTS_PER_PAGE = 50
 
 const EVALS_VIEW_READS = {
@@ -453,7 +453,7 @@ for (const [format, key] of [
   }) => {
     test.skip(!data[key], 'no luml-sdk 0.5.0 venv: E2E_OLD_SDK_PYTHON is not set')
     const experiment = data[key]!
-    expect(experiment.user_version).toBe(format === 'new' ? 4 : 2)
+    expect(experiment.user_version).toBe(format === 'new' ? 5 : 2)
     const { large, medium, small, root } = TRACES.big
     const calls = recordTraceApi(page, experiment.id)
     await open(page, `/experiments/${experiment.group_id}/${experiment.id}/traces`)
@@ -516,7 +516,7 @@ for (const [format, key] of [
   }) => {
     test.skip(!data[key], 'no luml-sdk 0.5.0 venv: E2E_OLD_SDK_PYTHON is not set')
     const experiment = data[key]!
-    expect(experiment.user_version).toBe(format === 'new' ? 4 : 2)
+    expect(experiment.user_version).toBe(format === 'new' ? 5 : 2)
     const reads = recordEvalsApi(page, experiment.id)
     const traceCalls = recordTraceApi(page, experiment.id)
     await open(page, `/experiments/${experiment.group_id}/${experiment.id}/evals`)
@@ -937,7 +937,7 @@ async function expectUsableWhileLoading(page: Page, ids: string[], path: string)
   await open(page, path, SLOW_FLOW)
   const card = chartCard(page, KEY)
   await expect(card.locator('.p-progressspinner').first()).toBeVisible()
-  await card.locator('.header-right').getByRole('button').click()
+  await card.getByRole('button', { name: 'Maximize' }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible()
   await page.keyboard.press('Escape')
@@ -1486,7 +1486,7 @@ test.describe('Flow functions on a store', () => {
 
     await test.step('this SDK writes a metric point, which migrates the store', async () => {
       const lastStep = appendWithThisSdk(experiment.id, 100)
-      expect(userVersion(db)).toBe(4)
+      expect(userVersion(db)).toBe(5)
       await page.getByRole('tab', { name: 'Metrics' }).click()
       await drawn(page, KEY, [experiment.id])
       await refreshButton(page).click()
@@ -1514,7 +1514,7 @@ test.describe('Flow functions on a store', () => {
         timeout: 10_000,
       })
       await expectAll()
-      expect(userVersion(db)).toBe(4)
+      expect(userVersion(db)).toBe(5)
     })
 
     await test.step('a metric point of luml-sdk 0.5.0 is refused by the migrated store', async () => {
@@ -1525,7 +1525,7 @@ test.describe('Flow functions on a store', () => {
         { encoding: 'utf-8' },
       )
       expect(refused.status).not.toBe(0)
-      expect(refused.stderr).toContain('this experiment uses schema revision 4')
+      expect(refused.stderr).toContain('this experiment uses schema revision 5')
       await page.getByRole('tab', { name: 'Metrics' }).click()
       await drawn(page, KEY, [experiment.id])
     })
@@ -1730,7 +1730,7 @@ test.describe('a store that changes while Flow shows it', () => {
         `overwritten_${appended}`,
         String(points),
       ])
-      expect(userVersion(join(data.store, experiment.id, 'exp.db'))).toBe(4)
+      expect(userVersion(join(data.store, experiment.id, 'exp.db'))).toBe(5)
       const calls = recordBucketKeys(page, experiment.id)
       await open(page, experimentPath(experiment, 'metrics'))
       for (const key of [CHANGED, STEADY]) {

@@ -1,3 +1,4 @@
+import type { LayoutCopy } from '@/panels/layout'
 import { vi } from 'vitest'
 import type { MetricBucketSource } from '@/metric-buckets/MetricBucketStore'
 import type {
@@ -101,6 +102,7 @@ interface Gate {
 
 /** An in-memory provider; with `hold()`, bucket reads wait until `releaseAll()`. */
 export class FakeBucketSource implements MetricBucketSource {
+  layoutCopies: Record<string, LayoutCopy> = {}
   bucketCalls: MetricBucketsRequest[] = []
   catalogCalls: (MetricCatalogsRequest | undefined)[] = []
   abortedCalls = 0
@@ -154,6 +156,7 @@ export class FakeBucketSource implements MetricBucketSource {
           }
         }
         const value = catalogOf(this.data[modelId] ?? {}, this.skippedRows[modelId] ?? 0)
+        if (this.layoutCopies[modelId]) value.layoutCopy = this.layoutCopies[modelId]
         if (this.legacy.has(modelId)) {
           Object.assign(value, { revision: 2, bucket_min_level: null, bucket_max_level: null })
           value.metrics = value.metrics.map((entry) => ({

@@ -1,0 +1,626 @@
+<template>
+  <DynamicMetricsLoader v-if="metrics.loading || initializing" />
+  <template v-else-if="bucketStore && metrics.entries.length">
+    <h2 v-if="showTitle" class="title">Dynamic Metrics</h2>
+    <div class="panels">
+      <div class="toolbar">
+        <IconField>
+          <InputIcon><Search :size="12" /></InputIcon>
+          <InputText
+            v-model="query"
+            placeholder="Search panels"
+            size="small"
+            data-testid="metric-filter"
+          />
+        </IconField>
+        <div class="toolbar-actions">
+          <Button
+            v-if="canShare"
+            label="Copy link to this view"
+            severity="secondary"
+            variant="text"
+            size="small"
+            @click="copyLink"
+          />
+          <template v-if="hidden.length">
+            <Button
+              :label="`Hidden · ${hidden.length}`"
+              severity="secondary"
+              variant="text"
+              size="small"
+              @click="hiddenList?.toggle($event)"
+            >
+              <template #icon><EyeOff :size="14" /></template>
+            </Button>
+            <Popover ref="hiddenList">
+              <ul class="hidden-list">
+                <li v-for="name in hidden" :key="name" class="hidden-row">
+                  <span>{{ name }}</span>
+                  <Button
+                    v-if="editable"
+                    label="Show"
+                    severity="secondary"
+                    variant="text"
+                    size="small"
+                    :disabled="saving"
+                    @click="toggle('hidden', name)"
+                  />
+                </li>
+              </ul>
+            </Popover>
+          </template>
+          <template v-if="layoutItems.length">
+            <Button
+              :label="layoutLabel"
+              severity="secondary"
+              variant="text"
+              size="small"
+              :disabled="saving"
+              @click="layoutMenu?.toggle($event)"
+            />
+            <Menu ref="layoutMenu" :model="layoutItems" popup />
+          </template>
+        </div>
+      </div>
+
+      <section v-for="section in sections" :key="section.id" class="section">
+        <button
+          type="button"
+          class="section-header"
+          :aria-expanded="!section.folded"
+          @click="fold(section.id)"
+        >
+          <component :is="section.folded ? ChevronRight : ChevronDown" :size="16" />
+          <Pin v-if="section.id === 'pinned'" :size="14" />
+          <span
+            class="section-title"
+            :class="{ 'section-title--own': !section.id.startsWith('prefix:') }"
+          >
+            {{ section.title }}
+          </span>
+          <span class="section-count">{{ section.total }}</span>
+        </button>
+        <template v-if="!section.folded">
+          <div class="panel-grid">
+            <DynamicMetricsItem
+              v-for="metric in section.entries"
+              :key="metric.key"
+              :class="{ wide: wide.has(metric.key) }"
+              :store="bucketStore"
+              :metric-name="metric.key"
+              :model-ids="metrics.modelIds"
+              :full-range="metric.range"
+              :models-info="modelsInfo"
+            >
+              <template #actions>
+                <Button
+                  v-if="editable"
+                  aria-label="Panel menu"
+                  severity="secondary"
+                  variant="text"
+                  :disabled="saving"
+                  @click="openPanelMenu($event, metric.key)"
+                >
+                  <template #icon><EllipsisVertical :size="14" /></template>
+                </Button>
+              </template>
+            </DynamicMetricsItem>
+          </div>
+          <Button
+            v-if="section.left"
+            class="show-more"
+            size="small"
+            severity="secondary"
+            variant="outlined"
+            :label="`Show ${Math.min(METRICS_LIMIT, section.left)} more · ${section.left} left`"
+            @click="limits.set(section.id, section.entries.length + METRICS_LIMIT)"
+          />
+        </template>
+      </section>
+      <section v-if="hiddenFound.length" class="section">
+        <div class="section-header">
+          <EyeOff :size="14" />
+          <span class="section-title section-title--own">Hidden</span>
+          <span class="section-count">{{ hiddenFound.length }}</span>
+        </div>
+        <ul class="hidden-found">
+          <li v-for="name in hiddenFound" :key="name" class="hidden-row">
+            <span>{{ name }}</span>
+            <Button
+              v-if="editable"
+              label="Show"
+              severity="secondary"
+              variant="text"
+              size="small"
+              :disabled="saving"
+              @click="toggle('hidden', name)"
+            />
+          </li>
+        </ul>
+      </section>
+      <p v-if="!sections.length && !hiddenFound.length" class="empty-message">
+        No panels match the search.
+      </p>
+      <Menu v-if="editable" ref="panelMenu" :model="panelItems" popup />
+      <Dialog
+        v-if="confirmation"
+        visible
+        modal
+        :header="confirmation.header"
+        style="max-width: min(440px, 95vw)"
+        @update:visible="confirmation = null"
+      >
+        {{ confirmation.message }}
+        <template #footer>
+          <Button
+            label="Cancel"
+            severity="secondary"
+            variant="outlined"
+            @click="confirmation = null"
+          />
+          <Button :label="confirmation.label" @click="confirmation.accept()" />
+        </template>
+      </Dialog>
+    </div>
+  </template>
+</template>
+
+<script lang="ts">
+// Survives switching tabs within the app, but never a page reload.
+const automaticViews = new Set<string>()
+</script>
+
+<script setup lang="ts">
+import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
+import { useEventListener } from '@vueuse/core'
+import { Button, Dialog, IconField, InputIcon, InputText, Menu, Popover, useToast } from 'primevue'
+import { ChevronDown, ChevronRight, EllipsisVertical, EyeOff, Pin, Search } from '@lucide/vue'
+import type { ModelsInfo } from '@/interfaces/interfaces'
+import { useDynamicMetricsStore } from '@/store/dynamic-metrics'
+import { useEvalsStore } from '@/store/evals'
+import { METRICS_LIMIT } from '@/store/dynamic-metrics/dynamic-metrics.data'
+import { plotlyService } from '@/services/PlotlyService'
+import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import {
+  automatic,
+  parseLayout,
+  snapshotLayout,
+  type PanelLayout,
+  type PanelSource,
+  type LayoutCopy,
+} from '@/panels/layout'
+import { openView, saveView, type PanelView } from '@/panels/storage'
+import { makeLayoutLink, readLayoutLink } from '@/panels/link'
+import DynamicMetricsItem from './DynamicMetricsItem.vue'
+import DynamicMetricsLoader from './DynamicMetricsLoader.vue'
+
+const props = withDefaults(
+  defineProps<{
+    modelsInfo: ModelsInfo
+    showTitle?: boolean
+    /** Without a source, show the read-only copy from the archive. */
+    panelSource?: PanelSource
+  }>(),
+  { showTitle: true },
+)
+
+const metrics = useDynamicMetricsStore()
+const evalsStore = useEvalsStore()
+const bucketStore = computed(() => evalsStore.metricBucketStore)
+const toast = useToast()
+const initializing = ref(false)
+const saving = ref(false)
+const tracker = shallowRef<LayoutCopy>()
+const own = computed(() => !!tracker.value?.layout)
+const groupName = ref('')
+const scope = ref('')
+const key = computed(() => (scope.value ? 'luml.experiments.view.' + scope.value : ''))
+const name = ref('')
+const base = shallowRef(automatic)
+const view = ref<PanelView>({ folded: [], layout: null })
+const temporary = ref(false)
+const linked = shallowRef<PanelLayout | null>(null)
+const canShare = computed(
+  () => props.panelSource?.kind === 'artifact' || props.panelSource?.kind === 'collection',
+)
+const editable = computed(
+  () =>
+    !temporary.value && (!!tracker.value || canShare.value || props.panelSource?.kind === 'groups'),
+)
+const saved = computed(() => linked.value ?? view.value.layout ?? base.value)
+const layout = computed(() => (temporary.value ? automatic : saved.value))
+const query = ref('')
+const limits = reactive(new Map<string, number>())
+const hiddenList = ref<InstanceType<typeof Popover>>()
+const layoutMenu = ref<InstanceType<typeof Menu>>()
+const panelMenu = ref<InstanceType<typeof Menu>>()
+const selected = ref('')
+const confirmation = ref<{
+  label: string
+  header: string
+  message: string
+  accept: () => void
+} | null>(null)
+
+plotlyService.preload()
+watch(bucketStore, (store) => metrics.load(store), { immediate: true })
+onBeforeUnmount(() => metrics.reset())
+
+async function loadTracker(source: Extract<PanelSource, { kind: 'tracker' }>) {
+  const copy = await source.load()
+  if (source !== props.panelSource) return
+  tracker.value = {
+    ...copy,
+    layout: source.experimentId ? parseLayout(copy.layout) : null,
+    group_layout: parseLayout(copy.group_layout),
+  }
+  groupName.value = name.value = copy.group_name
+  scope.value = copy.group_id
+  base.value = tracker.value.layout ?? tracker.value.group_layout ?? automatic
+}
+
+metrics.$onAction(({ name, after }) => {
+  const source = props.panelSource
+  if (name === 'refresh' && source?.kind === 'tracker') {
+    after(() =>
+      loadTracker(source).catch(() => toast.add(simpleErrorToast('Failed to load layout'))),
+    )
+  }
+})
+
+// Opening a link to this same page can change just its fragment.
+const fragmentChanges = ref(0)
+useEventListener('hashchange', () => {
+  if (canShare.value) fragmentChanges.value++
+})
+
+watch(
+  [() => !!metrics.catalogs, () => props.panelSource, fragmentChanges],
+  async ([ready, source], _, onCleanup) => {
+    if (!ready || !metrics.catalogs) {
+      initializing.value = false
+      return
+    }
+    let cancelled = false
+    onCleanup(() => {
+      cancelled = true
+    })
+    initializing.value = true
+    temporary.value = false
+    tracker.value = undefined
+    linked.value = null
+    groupName.value = scope.value = name.value = ''
+    base.value = automatic
+    confirmation.value = null
+    limits.clear()
+    const copies = Object.keys(props.modelsInfo).map(
+      (id) => metrics.catalogs?.catalogs.get(id)?.layoutCopy,
+    )
+    try {
+      if (source?.kind === 'tracker') {
+        await loadTracker(source)
+      } else if (source?.kind === 'groups') {
+        scope.value = 'groups'
+        name.value = 'Groups comparison'
+      } else if (source) {
+        const start = snapshotLayout(source, copies)
+        base.value = start.layout
+        scope.value = `${start.kind}.${start.id}`
+        name.value = start.name
+        if (start.kind === 'group') groupName.value = start.name
+        if (location.hash.startsWith('#layout=')) {
+          const shared = await readLayoutLink(location.hash, metrics.metricsNames)
+          if (cancelled) return
+          linked.value = shared
+          if (!shared)
+            toast.add({
+              severity: 'warn',
+              summary: 'Layout not applied',
+              detail: 'This link was made for a different set of panels.',
+              life: 5000,
+            })
+        }
+      } else {
+        const id = metrics.modelIds[0] ?? ''
+        scope.value = copies[0]?.group_id || id
+        name.value = copies[0]?.group_name || props.modelsInfo[id]?.name || id
+        base.value = copies[0]?.layout ?? automatic
+      }
+      if (cancelled) return
+      view.value = openView(key.value)
+      if (!source || tracker.value) view.value.layout = null
+      temporary.value = !linked.value && automaticViews.has(key.value)
+    } catch {
+      if (!cancelled) {
+        view.value = { folded: [], layout: null }
+        toast.add(simpleErrorToast('Failed to load layout'))
+      }
+    } finally {
+      if (!cancelled) initializing.value = false
+    }
+  },
+  { immediate: true },
+)
+
+function persist() {
+  if (!key.value) return
+  if (linked.value && !temporary.value) {
+    linked.value = null
+    automaticViews.delete(key.value)
+    history.replaceState(history.state, '', location.pathname + location.search)
+  }
+  for (const notice of saveView(key.value, name.value, view.value))
+    toast.add({ ...notice, life: 5000 })
+}
+
+function fold(id: string) {
+  view.value.folded = toggled(view.value.folded, id)
+  if (linked.value && !temporary.value) view.value.layout = linked.value
+  persist()
+}
+
+async function change(next: PanelLayout | null, personal = own.value) {
+  confirmation.value = null
+  if (!editable.value || saving.value) return
+  const source = props.panelSource
+  const copy = tracker.value
+  if (source?.kind !== 'tracker' || !copy) {
+    view.value.layout = next
+    persist()
+    return
+  }
+  saving.value = true
+  try {
+    await source.save(copy.group_id, personal, next)
+    if (source !== props.panelSource) return
+    tracker.value = personal ? { ...copy, layout: next } : { ...copy, group_layout: next }
+    base.value = tracker.value.layout ?? tracker.value.group_layout ?? automatic
+    if (personal && !next)
+      await loadTracker(source).catch(() => toast.add(simpleErrorToast('Failed to load layout')))
+  } catch {
+    toast.add(simpleErrorToast('Failed to save layout'))
+  } finally {
+    saving.value = false
+  }
+}
+
+function toggled(list: string[], item: string) {
+  return list.includes(item) ? list.filter((value) => value !== item) : [...list, item]
+}
+
+function toggle(field: 'hidden' | 'wide' | 'pinned', panel: string) {
+  change({ ...layout.value, [field]: toggled(layout.value[field], panel) })
+}
+
+function openPanelMenu(event: Event, panel: string) {
+  selected.value = panel
+  panelMenu.value?.toggle(event)
+}
+
+const panelItems = computed(() => [
+  {
+    label: layout.value.pinned.includes(selected.value) ? 'Unpin' : 'Pin to top',
+    command: () => toggle('pinned', selected.value),
+  },
+  {
+    label: wide.value.has(selected.value) ? 'Normal width' : 'Full width',
+    command: () => toggle('wide', selected.value),
+  },
+  { label: 'Hide', command: () => toggle('hidden', selected.value) },
+])
+
+function showAutomatic(enabled: boolean) {
+  temporary.value = enabled
+  if (enabled) automaticViews.add(key.value)
+  else automaticViews.delete(key.value)
+}
+
+const layoutLabel = computed(() => {
+  if (temporary.value) return 'Layout · automatic'
+  if (own.value) return 'Layout · this experiment'
+  return groupName.value ? `Layout · ${groupName.value}` : 'Layout'
+})
+const layoutItems = computed(() => {
+  if (temporary.value) return [{ label: 'Show saved layout', command: () => showAutomatic(false) }]
+  const items = []
+  if (tracker.value && props.panelSource?.kind === 'tracker' && props.panelSource.experimentId) {
+    if (!own.value)
+      items.push({ label: 'Use own layout', command: () => change(layout.value, true) })
+    else
+      items.push({
+        label: 'Back to group layout',
+        command: () => {
+          confirmation.value = {
+            label: 'Back to group layout',
+            accept: () => change(null, true),
+            header: 'Go back to the group layout?',
+            message: `This experiment's own layout is removed. It shows the layout of ${groupName.value} again.`,
+          }
+        },
+      })
+  }
+  const { pinned, hidden, wide, log_scale, added } = saved.value
+  const arranged =
+    pinned.length || hidden.length || wide.length || log_scale.length || Object.keys(added).length
+  if (arranged) items.push({ label: 'Show automatic order', command: () => showAutomatic(true) })
+  const canReset = tracker.value ? arranged : view.value.layout || linked.value
+  if (editable.value && canReset) {
+    items.push({
+      label: 'Reset layout',
+      command: () => {
+        const scope = own.value
+          ? ' for this experiment'
+          : tracker.value
+            ? ` for every experiment in ${groupName.value}`
+            : ''
+        confirmation.value = {
+          label: 'Reset layout',
+          accept: () => change(own.value ? automatic : null),
+          header: 'Reset the layout?',
+          message: canShare.value
+            ? 'Your layout changes are removed. The uploaded layout is shown again.'
+            : `Pinned, hidden and full-width panels, log scales and metrics added to charts go back to the automatic layout${scope}.`,
+        }
+      },
+    })
+  }
+  return items
+})
+
+async function copyLink() {
+  try {
+    const link = await makeLayoutLink(location.href, metrics.metricsNames, layout.value)
+    if (!link) {
+      toast.add({
+        severity: 'warn',
+        summary: 'Link not copied',
+        detail: 'This view is too large for a link.',
+        life: 5000,
+      })
+      return
+    }
+    await navigator.clipboard.writeText(link)
+    toast.add(simpleSuccessToast('Link copied'))
+  } catch {
+    toast.add(simpleErrorToast('Link not copied'))
+  }
+}
+
+const search = computed(() => query.value.trim().toLowerCase())
+watch(search, () => limits.clear())
+const wide = computed(() => new Set(layout.value.wide))
+const hiddenKeys = computed(() => new Set(layout.value.hidden))
+const hidden = computed(() => metrics.metricsNames.filter((key) => hiddenKeys.value.has(key)))
+const hiddenFound = computed(() =>
+  search.value ? hidden.value.filter((key) => key.toLowerCase().includes(search.value)) : [],
+)
+
+const sections = computed(() => {
+  type Section = { title: string; entries: typeof metrics.entries }
+  const groups = new Map<string, Section>()
+  const pinned = new Map(layout.value.pinned.map((key, index) => [key, index]))
+  groups.set('pinned', { title: 'Pinned', entries: [] })
+  for (const metric of metrics.entries) {
+    const { key } = metric
+    const slash = key.indexOf('/')
+    const title = slash > 0 ? key.slice(0, slash) : 'No prefix'
+    const id = slash > 0 ? 'prefix:' + title : 'none'
+    if (!groups.has(id)) groups.set(id, { title, entries: [] })
+    if (hiddenKeys.value.has(key) || !key.toLowerCase().includes(search.value)) continue
+    groups.get(pinned.has(key) ? 'pinned' : id)!.entries.push(metric)
+  }
+  groups.get('pinned')!.entries.sort((a, b) => pinned.get(a.key)! - pinned.get(b.key)!)
+  const folded = new Set(view.value.folded)
+  return [...groups].flatMap(([id, { title, entries }]) => {
+    if (!entries.length) return []
+    const limit = limits.get(id) ?? METRICS_LIMIT
+    return [
+      {
+        id,
+        title,
+        folded: folded.has(id),
+        total: entries.length,
+        entries: entries.slice(0, limit),
+        left: Math.max(0, entries.length - limit),
+      },
+    ]
+  })
+})
+</script>
+
+<style scoped>
+.panels,
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.title {
+  font-size: 20px;
+  font-weight: 500;
+}
+.toolbar,
+.toolbar-actions,
+.section-header,
+.hidden-row {
+  display: flex;
+  align-items: center;
+}
+.toolbar,
+.toolbar-actions {
+  flex-wrap: wrap;
+}
+.toolbar {
+  justify-content: space-between;
+  gap: 12px;
+}
+.toolbar-actions {
+  gap: 4px;
+}
+.section {
+  gap: 12px;
+}
+.section-header {
+  gap: 8px;
+  align-self: flex-start;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+button.section-header {
+  cursor: pointer;
+}
+.section-title {
+  font-size: 16px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.section-title--own,
+.section-count,
+.empty-message {
+  color: var(--p-text-muted-color);
+  font-weight: 400;
+}
+.section-count,
+.empty-message,
+.hidden-row {
+  font-size: 14px;
+}
+.panel-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.wide {
+  grid-column: 1 / -1;
+}
+.show-more {
+  align-self: center;
+}
+.hidden-list,
+.hidden-found {
+  list-style: none;
+  max-height: 50vh;
+  overflow: auto;
+}
+.hidden-list {
+  min-width: 250px;
+  max-width: min(420px, 80vw);
+  padding: 0;
+}
+.hidden-found {
+  max-width: 480px;
+  padding-left: 24px;
+}
+.hidden-row {
+  justify-content: space-between;
+  gap: 16px;
+  overflow-wrap: anywhere;
+}
+.empty-message {
+  text-align: center;
+  padding: 20px;
+}
+</style>

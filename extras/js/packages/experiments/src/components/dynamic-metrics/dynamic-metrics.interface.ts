@@ -1,10 +1,3 @@
-import type { ModelInfo } from '@/interfaces/interfaces'
-
-export interface DynamicMetricsProps {
-  modelsInfo: Record<string, ModelInfo>
-  showTitle?: boolean
-}
-
 export type PlotState = 'loading' | 'provisional' | 'final' | 'error'
 
 export interface PlotStatus {

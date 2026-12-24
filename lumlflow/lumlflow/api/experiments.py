@@ -1,6 +1,7 @@
 import hmac
 import json
 import time
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import Response
@@ -18,6 +19,7 @@ from lumlflow.schemas.experiments import (
     MetricCatalog,
     UpdateExperiment,
 )
+from lumlflow.schemas.layouts import ExperimentLayout, UpdateLayout
 from lumlflow.schemas.models import Model
 
 experiments_router = APIRouter(
@@ -32,6 +34,18 @@ models_handler = ModelsHandler()
 @experiments_router.get("/{experiment_id}", response_model=ExperimentDetails)
 def get_experiment(experiment_id: str) -> ExperimentDetails:
     return experiments_handler.get_experiment(experiment_id)
+
+
+@experiments_router.get("/{experiment_id}/layout")
+def get_experiment_layout(experiment_id: str) -> ExperimentLayout:
+    return experiments_handler.get_layout(experiment_id)
+
+
+@experiments_router.put(
+    "/{experiment_id}/layout", status_code=status.HTTP_204_NO_CONTENT
+)
+def set_experiment_layout(experiment_id: str, body: UpdateLayout) -> None:
+    experiments_handler.set_layout(experiment_id, body)
 
 
 @experiments_router.patch("/{experiment_id}", response_model=Experiment)
@@ -56,10 +70,14 @@ def get_experiment_metric_history(
 
 
 @experiments_router.get("/{experiment_id}/metric-catalog", response_model=MetricCatalog)
-def get_metric_catalog(experiment_id: str, response: Response) -> MetricCatalog:
+def get_metric_catalog(
+    experiment_id: str, response: Response, order: Literal["name", "logged"] = "name"
+) -> MetricCatalog:
     # A running experiment keeps growing, so a cached catalog would hide new points.
     response.headers["Cache-Control"] = "no-store"
-    return experiments_handler.get_metric_catalog(experiment_id)
+    return experiments_handler.get_metric_catalog(
+        experiment_id, logged=order == "logged"
+    )
 
 
 @experiments_router.post(

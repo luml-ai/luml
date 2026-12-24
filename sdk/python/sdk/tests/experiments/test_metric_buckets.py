@@ -285,7 +285,7 @@ def test_catalog(backend: SQLiteBackend) -> None:
     catalog = backend.get_metric_catalog(EXP_ID)
 
     assert (catalog.revision, catalog.bucket_min_level, catalog.bucket_max_level) == (
-        4,
+        5,
         3,
         12,
     )
@@ -368,7 +368,7 @@ def test_a_revision_3_store_tracks_writes_from_its_next_metric_write(
     _log(backend, "loss", [(1, 3.0)])
     backend.flush()
 
-    assert backend.get_experiment_ddl_version(EXP_ID) == 4
+    assert backend.get_experiment_ddl_version(EXP_ID) == 5
     markers = _write_markers(backend)
     assert markers["acc"] == 0
     assert isinstance(markers["loss"], int)

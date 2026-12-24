@@ -1,0 +1,598 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { defineComponent, markRaw, ref } from 'vue'
+import PrimeVue from 'primevue/config'
+import { automatic, type PanelSource, type LayoutCopy } from '@/panels/layout'
+import { openView, saveView } from '@/panels/storage'
+import { makeLayoutLink, readLayoutLink } from '@/panels/link'
+import { MetricBucketStore } from '@/metric-buckets/MetricBucketStore'
+import { useEvalsStore } from '@/store/evals'
+import { useDynamicMetricsStore } from '@/store/dynamic-metrics'
+import { plotlyService } from '@/services/PlotlyService'
+import { FakeBucketSource, points, type ExperimentPoints } from './helpers/fakeBucketSource'
+import { createPlotlyMock, installIntersectionObserver, settle } from './helpers/plotlyMock'
+
+vi.mock('primevue', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('primevue')>()),
+  useToast: () => ({ add: notify }),
+}))
+
+const notify = vi.hoisted(() => vi.fn())
+const plotlyMock = vi.hoisted(() => ({ current: null as unknown }))
+
+vi.mock('@/services/PlotlyService', () => ({
+  plotlyService: { getPlotly: vi.fn(async () => plotlyMock.current), preload: vi.fn() },
+}))
+
+const DynamicMetricsItem = { name: 'DynamicMetricsItem' }
+const ContentStub = defineComponent({
+  props: { title: String, loading: Boolean, aggregationSteps: { type: Number, default: null } },
+  template: '<div><slot name="actions" /><slot /></div>',
+})
+
+let mock: ReturnType<typeof createPlotlyMock>
+let viewport: ReturnType<typeof installIntersectionObserver>
+let wrapper: VueWrapper | null = null
+let theme = ref('light')
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  mock = createPlotlyMock()
+  plotlyMock.current = mock.plotly
+  viewport = installIntersectionObserver()
+  theme = ref('light')
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  )
+})
+
+afterEach(() => {
+  wrapper?.unmount()
+  wrapper = null
+  localStorage.clear()
+  sessionStorage.clear()
+  history.replaceState(null, '', '/')
+  vi.unstubAllGlobals()
+})
+
+function metrics(count: number): ExperimentPoints {
+  return Object.fromEntries(
+    Array.from({ length: count }, (_, index) => [`metric_${index}`, points(0, 99)]),
+  )
+}
+
+async function mountMetrics(
+  data: Record<string, ExperimentPoints>,
+  prepare: (source: FakeBucketSource) => void = () => {},
+  panelSource?: PanelSource,
+) {
+  const { default: ExperimentPanels } = await import('../ExperimentPanels.vue')
+  const { ThemeKey } = await import('@/lib/theme/ThemeProvider')
+  const source = new FakeBucketSource({ ...data })
+  prepare(source)
+  const evalsStore = useEvalsStore()
+  evalsStore.metricBucketStore = markRaw(new MetricBucketStore(source, { debounceMs: 0 }))
+  wrapper = mount(ExperimentPanels, {
+    props: {
+      panelSource,
+      modelsInfo: Object.fromEntries(
+        Object.keys(data).map((id) => [id, { name: id, color: '#111111' }]),
+      ),
+    },
+    global: {
+      plugins: [[PrimeVue, { unstyled: true }]],
+      provide: { [ThemeKey]: theme },
+      stubs: {
+        DynamicMetricsItemContent: ContentStub,
+        ProgressSpinner: true,
+        teleport: true,
+        Dialog: { template: '<div><slot /><slot name="footer" /></div>' },
+      },
+    },
+  })
+  await settle()
+  return { wrapper, source, store: useDynamicMetricsStore() }
+}
+
+function plots(view: VueWrapper): Element[] {
+  return view.findAll('[data-testid="metric-plot"]').map((plot) => plot.element)
+}
+
+function chartNames(view: VueWrapper): string[] {
+  return view.findAllComponents(DynamicMetricsItem).map((item) => item.props('metricName'))
+}
+
+describe('ExperimentPanels lazy charts', () => {
+  it('adds the next 50 or fewer per section, reusing cached data after folding', async () => {
+    const { wrapper: view, source } = await mountMetrics({ m1: metrics(60) })
+    expect(plots(view)).toHaveLength(50)
+    expect(source.bucketCalls).toHaveLength(0)
+    expect(mock.calls).toHaveLength(0)
+
+    plots(view)
+      .slice(0, 6)
+      .forEach((plot) => viewport.setVisible(plot, true))
+    await settle()
+    // The six charts that came into view together share one read.
+    expect(source.bucketCalls.map((call) => call.keys)).toEqual([
+      ['metric_0', 'metric_1', 'metric_2', 'metric_3', 'metric_4', 'metric_5'],
+    ])
+
+    expect(view.get('.show-more').text()).toBe('Show 10 more · 10 left')
+    await view.get('.show-more').trigger('click')
+    await settle()
+    expect(plots(view)).toHaveLength(60)
+    viewport.setVisible(plots(view)[50] as Element, true)
+    await settle()
+    expect(source.bucketCalls).toHaveLength(2)
+
+    await view.get('.section-header').trigger('click')
+    expect(plots(view)).toHaveLength(0)
+    await view.get('.section-header').trigger('click')
+    await settle()
+    plots(view)
+      .slice(0, 6)
+      .forEach((plot) => viewport.setVisible(plot, true))
+    await settle()
+    expect(source.bucketCalls).toHaveLength(2)
+    expect(mock.lastCall(plots(view)[5] as HTMLElement).traces.length).toBeGreaterThan(0)
+  })
+
+  it('redraws only the charts that were drawn when the theme changes', async () => {
+    const { wrapper: view } = await mountMetrics({ m1: metrics(10) })
+    plots(view)
+      .slice(0, 4)
+      .forEach((plot) => viewport.setVisible(plot, true))
+    await settle()
+    const drawnBefore = new Set(mock.calls.map((call) => call.element))
+    expect(drawnBefore.size).toBe(4)
+
+    theme.value = 'dark'
+    await settle()
+
+    expect(new Set(mock.calls.map((call) => call.element))).toEqual(drawnBefore)
+  })
+
+  it('closes the subscription of a chart scrolled out of view', async () => {
+    const { wrapper: view, source } = await mountMetrics({ m1: metrics(2) })
+    source.hold()
+    const [first] = plots(view) as [Element]
+    viewport.setVisible(first, true)
+    await settle()
+    viewport.setVisible(first, false)
+    await settle()
+    source.releaseAll()
+    await settle()
+
+    expect(source.abortedCalls).toBe(1)
+  })
+
+  it('survives rapid filter changes', async () => {
+    const { wrapper: view, source } = await mountMetrics({ m1: metrics(160) })
+    source.hold()
+    for (const key of [5, 6, 8, 7, 5]) {
+      await view.get('input').setValue('metric_' + key)
+      await settle()
+      plots(view)
+        .slice(0, 2)
+        .forEach((plot) => viewport.setVisible(plot, true))
+      await settle()
+    }
+    source.releaseAll()
+    await settle()
+
+    expect(chartNames(view)[0]).toBe('metric_5')
+    // Every filter change aborted the one read its two charts shared; the last one is drawn.
+    expect(source.abortedCalls).toBe(4)
+    const [first] = plots(view) as [HTMLElement]
+    expect(mock.lastCall(first).traces.length).toBeGreaterThan(0)
+  })
+})
+
+describe('ExperimentPanels Plotly preload', () => {
+  it('starts loading Plotly once when mounted, before any chart is in view', async () => {
+    vi.mocked(plotlyService.preload).mockClear()
+    vi.mocked(plotlyService.getPlotly).mockClear()
+    await mountMetrics({ m1: metrics(3) })
+
+    expect(plotlyService.preload).toHaveBeenCalledOnce()
+    expect(plotlyService.getPlotly).not.toHaveBeenCalled()
+  })
+})
+
+describe('ExperimentPanels names', () => {
+  it('lists a key shared by several experiments once', async () => {
+    const { wrapper: view } = await mountMetrics({
+      m1: { loss: points(0, 9), acc: points(0, 9) },
+      m2: { loss: points(0, 99) },
+    })
+
+    expect(chartNames(view)).toEqual(['loss', 'acc'])
+    const loss = view.findAllComponents(DynamicMetricsItem)[0]
+    expect(loss?.props('fullRange')).toEqual({ first: 0, last: 99 })
+    expect(loss?.props('modelIds')).toEqual(['m1', 'm2'])
+  })
+
+  it('filters names case-insensitively before paging', async () => {
+    const data = metrics(120)
+    data['Train/LOSS'] = points(0, 9)
+    const { wrapper: view } = await mountMetrics({ m1: data })
+    await view.get('.show-more').trigger('click')
+    expect(plots(view)).toHaveLength(101)
+    await settle()
+
+    await view.get('input').setValue('loss')
+    await settle()
+
+    expect(chartNames(view)).toEqual(['Train/LOSS'])
+    expect(view.get('input').attributes('placeholder')).toBe('Search panels')
+
+    await view.get('input').setValue('nothing-like-this')
+    await settle()
+    expect(chartNames(view)).toEqual([])
+    expect(view.text()).toContain('No panels match the search.')
+  })
+
+  it('reports an experiment whose catalog failed in its status, as it is not charted', async () => {
+    const { store } = await mountMetrics({ m1: metrics(1), m2: metrics(1) }, (source) =>
+      source.catalogErrors.add('m2'),
+    )
+    expect(store.modelIds).toEqual(['m1'])
+    expect(store.statuses.map((status) => [status.modelId, status.error?.code ?? null])).toEqual([
+      ['m1', null],
+      ['m2', 'needs-newer-reader'],
+    ])
+  })
+
+  it('shows nothing for an empty catalog', async () => {
+    const { wrapper: view } = await mountMetrics({ m1: {} })
+    expect(view.findAllComponents(DynamicMetricsItem)).toHaveLength(0)
+    expect(view.find('input').exists()).toBe(false)
+  })
+})
+
+describe('ExperimentPanels refresh', () => {
+  it('re-reads the catalog of the experiment and redraws the grown metric', async () => {
+    const { wrapper: view, source, store } = await mountMetrics({ m1: { loss: points(0, 9) } })
+    const [plot] = plots(view) as [HTMLElement]
+    viewport.setVisible(plot, true)
+    await settle()
+    expect(mock.lastCall(plot).traces[0]?.x).toHaveLength(10)
+
+    source.data.m1 = { loss: points(0, 19) }
+    await store.refresh(['m1'])
+    await settle()
+
+    expect(source.getMetricCatalogs).toHaveBeenLastCalledWith(
+      { modelIds: ['m1'], refresh: true },
+      expect.any(AbortSignal),
+      { timeoutMs: 30_000 },
+    )
+    expect(view.findComponent(DynamicMetricsItem).props('fullRange')).toEqual({
+      first: 0,
+      last: 19,
+    })
+    expect(mock.lastCall(plot).traces[0]?.x).toHaveLength(20)
+  })
+})
+
+const sample = { m1: { 'train/loss': points(0, 5), 'val/loss': points(1, 3), lr: points(0, 1) } }
+const artifact = { kind: 'artifact', id: 'm1', name: 'Run' } as const
+const artifactKey = 'luml.experiments.view.artifact.m1'
+const initial = { ...automatic, pinned: ['train/loss', 'not-here'], wide: ['lr'] }
+const copy: LayoutCopy = { layout: null, group_id: 'g', group_name: 'tts', group_layout: initial }
+function titles(view: VueWrapper) {
+  return view.findAll('.section-title').map((title) => title.text())
+}
+
+async function click(view: VueWrapper, label: string) {
+  const button = view.findAll('button, [role="menuitem"] a').find((node) => node.text() === label)
+  if (!button) throw new Error(`Missing ${label} in ${view.text()}`)
+  await button.trigger('click')
+  await settle()
+}
+
+async function action(view: VueWrapper, label: string, index = 0) {
+  await view.findAll('[aria-label="Panel menu"]')[index]!.trigger('click')
+  await click(view, label)
+}
+
+describe('panel layouts', () => {
+  it('distinguishes logged prefixes from reserved sections and persists individual folds', async () => {
+    const data = {
+      m1: Object.fromEntries(
+        ['Z/a/b', 'No prefix/test', 'loss', 'Pinned/x', 'Hidden/x', 'A/x', 'Z/x'].map((key) => [
+          key,
+          points(0, 1),
+        ]),
+      ),
+    }
+    const { wrapper: view } = await mountMetrics(data, undefined, artifact)
+    expect(titles(view)).toEqual(['Z', 'No prefix', 'No prefix', 'Pinned', 'Hidden', 'A'])
+    expect(chartNames(view).slice(0, 2)).toEqual(['Z/a/b', 'Z/x'])
+    await view.findAll('.section-header')[1]!.trigger('click')
+    expect(chartNames(view)).toContain('loss')
+    expect(chartNames(view)).not.toContain('No prefix/test')
+    view.unmount()
+    const { wrapper: reopened } = await mountMetrics(data, undefined, artifact)
+    expect(chartNames(reopened)).toEqual(['Z/a/b', 'Z/x', 'loss', 'Pinned/x', 'Hidden/x', 'A/x'])
+  })
+
+  it('edits the group until an own layout is copied and confirmed for deletion', async () => {
+    const save = vi.fn(async () => {})
+    const load = vi.fn(async () => copy)
+    const { wrapper: view } = await mountMetrics(sample, undefined, {
+      kind: 'tracker',
+      experimentId: 'm1',
+      load,
+      save,
+    })
+    expect(titles(view)).toEqual(['Pinned', 'val', 'No prefix'])
+    expect(view.findAll('.wide')).toHaveLength(1)
+    await action(view, 'Unpin')
+    const unpinned = { ...initial, pinned: ['not-here'] }
+    expect(save).toHaveBeenLastCalledWith('g', false, unpinned)
+    await click(view, 'Layout · tts')
+    await click(view, 'Use own layout')
+    expect(save).toHaveBeenLastCalledWith('g', true, unpinned)
+    await action(view, 'Pin to top', 1)
+    expect(save).toHaveBeenLastCalledWith('g', true, {
+      ...initial,
+      pinned: ['not-here', 'val/loss'],
+    })
+    expect(chartNames(view)[0]).toBe('val/loss')
+    await click(view, 'Layout · this experiment')
+    await click(view, 'Back to group layout')
+    await click(view, 'Cancel')
+    expect(save).toHaveBeenCalledTimes(3)
+    await click(view, 'Layout · this experiment')
+    await click(view, 'Back to group layout')
+    await click(view, 'Back to group layout')
+    expect(save).toHaveBeenLastCalledWith('g', true, null)
+    expect(chartNames(view)[0]).toBe('train/loss')
+  })
+
+  it('ignores own layouts in a group comparison and refreshes the group after a failed write', async () => {
+    const save = vi.fn().mockRejectedValue(new Error('offline'))
+    const load = vi
+      .fn()
+      .mockResolvedValue({ ...copy, layout: { ...automatic, pinned: ['val/loss'] } })
+    const { wrapper: view, store } = await mountMetrics(
+      { ...sample, m2: { lr: points(0, 2) } },
+      undefined,
+      { kind: 'tracker', load, save },
+    )
+    expect(chartNames(view)[0]).toBe('train/loss')
+    await action(view, 'Hide')
+    expect(save).toHaveBeenCalledWith('g', false, { ...initial, hidden: ['train/loss'] })
+    expect(chartNames(view)).toContain('train/loss')
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' }))
+    load.mockResolvedValue({ ...copy, group_layout: { ...initial, hidden: ['lr'] } })
+    await store.refresh()
+    await settle()
+    expect(chartNames(view)).not.toContain('lr')
+    await view.findAll('.section-header')[0]!.trigger('click')
+    expect(openView('luml.experiments.view.g').folded).toEqual(['pinned'])
+    expect(localStorage.getItem('g')).toBeNull()
+    await click(view, 'Layout · tts')
+    expect(view.text()).not.toContain('Use own layout')
+  })
+
+  it('places a newly logged name in its section without changing a saved layout', async () => {
+    const {
+      wrapper: view,
+      source,
+      store,
+    } = await mountMetrics(sample, undefined, { kind: 'groups' })
+    await action(view, 'Pin to top', 1)
+    source.data.m1 = { ...sample.m1, 'train/accuracy': points(0, 3) }
+    await store.refresh()
+    await settle()
+    expect(chartNames(view)).toEqual(['val/loss', 'train/loss', 'train/accuracy', 'lr'])
+    expect(openView('luml.experiments.view.groups').layout?.pinned).toEqual(['val/loss'])
+  })
+
+  it('finds hidden panels and restores the saved arrangement after temporary automatic order', async () => {
+    const { wrapper: view } = await mountMetrics(sample, undefined, { kind: 'groups' })
+    await action(view, 'Full width')
+    await action(view, 'Pin to top', 1)
+    await action(view, 'Hide', 1)
+    const key = 'luml.experiments.view.groups'
+    expect(openView(key).layout).toEqual({
+      ...automatic,
+      pinned: ['val/loss'],
+      hidden: ['train/loss'],
+      wide: ['train/loss'],
+    })
+    await view.get('input').setValue('TRAIN')
+    expect(titles(view)).toEqual(['Hidden'])
+    await click(view, 'Show')
+    await view.get('input').setValue('')
+    expect(view.find('.wide').exists()).toBe(true)
+    await click(view, 'Layout')
+    await click(view, 'Show automatic order')
+    expect(titles(view)).toEqual(['train', 'val', 'No prefix'])
+    expect(view.find('.wide').exists()).toBe(false)
+    expect(view.find('[aria-label="Panel menu"]').exists()).toBe(false)
+    expect(openView(key).layout?.pinned).toEqual(['val/loss'])
+    await click(view, 'Layout · automatic')
+    await click(view, 'Show saved layout')
+    expect(titles(view)[0]).toBe('Pinned')
+  })
+
+  it('restores all five saved pins in order when reloaded in automatic order', async () => {
+    const data = { m1: metrics(5) }
+    const pinned = ['metric_3', 'metric_1', 'metric_4', 'metric_0', 'metric_2']
+    saveView(artifactKey, 'Run', { folded: [], layout: { ...automatic, pinned } })
+    const { wrapper: view } = await mountMetrics(data, undefined, artifact)
+    expect(titles(view)).toEqual(['Pinned'])
+    expect(chartNames(view)).toEqual(pinned)
+
+    await click(view, 'Layout')
+    await click(view, 'Show automatic order')
+    expect(view.findAll('button').map((button) => button.text())).toContain('Layout · automatic')
+    expect(titles(view)).toEqual(['No prefix'])
+    expect(chartNames(view)).toEqual(Object.keys(data.m1))
+
+    // Reload the page's modules and stores while keeping both browser storage areas.
+    view.unmount()
+    vi.resetModules()
+    setActivePinia(createPinia())
+    const { wrapper: reloaded } = await mountMetrics(data, undefined, artifact)
+    expect(titles(reloaded)).toEqual(['Pinned'])
+    expect(chartNames(reloaded)).toEqual(pinned)
+    expect(reloaded.findAll('[aria-label="Panel menu"]')).toHaveLength(5)
+  })
+
+  it('keeps an uploaded panel unpinned only in the browser that unpinned it', async () => {
+    const uploaded = { ...copy, layout: { ...automatic, pinned: ['val/loss'] } }
+    const openArtifact = () =>
+      mountMetrics(
+        sample,
+        (source) => {
+          source.layoutCopies.m1 = uploaded
+        },
+        artifact,
+      )
+    const { wrapper: view } = await openArtifact()
+    expect(titles(view)[0]).toBe('Pinned')
+    expect(chartNames(view)[0]).toBe('val/loss')
+    await action(view, 'Unpin')
+    expect(titles(view)).not.toContain('Pinned')
+    view.unmount()
+
+    const { wrapper: reopened } = await openArtifact()
+    expect(titles(reopened)).toEqual(['train', 'val', 'No prefix'])
+    expect(chartNames(reopened)).toEqual(['train/loss', 'val/loss', 'lr'])
+    reopened.unmount()
+
+    localStorage.clear()
+    sessionStorage.clear()
+    const { wrapper: colleague } = await openArtifact()
+    expect(titles(colleague)[0]).toBe('Pinned')
+    expect(chartNames(colleague)[0]).toBe('val/loss')
+  })
+
+  it('keeps a shared layout separate until changed, then resets to the uploaded copy', async () => {
+    const original = { ...automatic, wide: ['lr'] }
+    saveView(artifactKey, 'Run', { folded: [], layout: original })
+    const link = await makeLayoutLink(location.href, Object.keys(sample.m1), {
+      ...automatic,
+      hidden: Object.keys(sample.m1),
+    })
+    history.replaceState(null, '', link!)
+    const { wrapper: view } = await mountMetrics(
+      sample,
+      (source) => {
+        source.layoutCopies.m1 = { ...copy, layout: initial }
+      },
+      artifact,
+    )
+    expect(chartNames(view)).toEqual([])
+    expect(openView(artifactKey).layout).toEqual(original)
+    await view.get('input').setValue('train')
+    await click(view, 'Show')
+    expect(openView(artifactKey).layout?.hidden).toHaveLength(2)
+    expect(location.hash).toBe('')
+    const writeText = vi.fn()
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+    await click(view, 'Copy link to this view')
+    expect(
+      await readLayoutLink(new URL(writeText.mock.calls[0]![0]).hash, Object.keys(sample.m1)),
+    ).toEqual(openView(artifactKey).layout)
+    await view.get('input').setValue('')
+    await click(view, 'Layout')
+    await click(view, 'Reset layout')
+    await click(view, 'Reset layout')
+    expect(openView(artifactKey).layout).toBeNull()
+    expect(titles(view)).toEqual(['Pinned', 'val', 'No prefix'])
+  })
+
+  it('checks a link opened in the same tab and restores the local view for a stale link', async () => {
+    const { wrapper: view } = await mountMetrics(sample, undefined, artifact)
+    await action(view, 'Hide')
+    const url = await makeLayoutLink(location.href, Object.keys(sample.m1), automatic)
+    location.hash = new URL(url!).hash
+    await settle()
+    expect(chartNames(view)).toContain('train/loss')
+    location.hash = '#layout=broken'
+    await settle()
+    expect(chartNames(view)).not.toContain('train/loss')
+    expect(notify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        detail: 'This link was made for a different set of panels.',
+      }),
+    )
+  })
+
+  it('shows a Flow archive copy without edit controls', async () => {
+    const { wrapper: view } = await mountMetrics(sample, (source) => {
+      source.layoutCopies.m1 = { ...copy, layout: initial }
+    })
+    expect(titles(view)[0]).toBe('Pinned')
+    expect(view.find('[aria-label="Panel menu"]').exists()).toBe(false)
+    await click(view, 'Layout')
+    expect(view.text()).toContain('Show automatic order')
+    expect(view.text()).not.toContain('Reset layout')
+    expect(view.text()).not.toContain('Copy link')
+  })
+})
+
+describe('LUML comparison layouts', () => {
+  const collection = { kind: 'collection', id: 'c1', name: 'Speech' } as const
+  const older = { ...copy, group_layout_ms: 9, layout: { ...automatic, pinned: ['lr'] } }
+  const newer = {
+    ...older,
+    group_layout_ms: 10,
+    group_layout: { ...automatic, pinned: ['val/loss'] },
+  }
+  const other = { ...older, group_id: 'asr', group_name: 'asr' }
+
+  async function compare(first: LayoutCopy, second?: LayoutCopy) {
+    wrapper?.unmount()
+    const { wrapper: view } = await mountMetrics(
+      { ...sample, m2: { lr: points(0, 2) } },
+      (source) => {
+        source.layoutCopies.m1 = first
+        if (second) source.layoutCopies.m2 = second
+      },
+      collection,
+    )
+    return view
+  }
+
+  it('uses the newest group copy until saved, isolates groups and resets to a later copy', async () => {
+    const view = await compare(newer, older)
+    expect(chartNames(view)[0]).toBe('val/loss')
+    await action(view, 'Hide')
+    expect(openView('luml.experiments.view.group.g').layout?.hidden).toEqual(['val/loss'])
+    expect(chartNames(await compare(other, other))).toContain('val/loss')
+    const mixed = await compare(older, other)
+    expect(chartNames(mixed)).toEqual(['lr', 'train/loss', 'val/loss'])
+    expect(chartNames(await compare(older))).toEqual(['train/loss', 'val/loss', 'lr'])
+    const latest = { ...older, group_layout_ms: 12 }
+    const reopened = await compare(older, latest)
+    expect(chartNames(reopened)).not.toContain('val/loss')
+    await click(reopened, 'Layout · tts')
+    await click(reopened, 'Reset layout')
+    await click(reopened, 'Reset layout')
+    expect(chartNames(reopened)).toEqual(['train/loss', 'val/loss', 'lr'])
+    expect(titles(reopened)[0]).toBe('Pinned')
+  })
+
+  it('shares a collection override across mixed groups and old artifacts only', async () => {
+    const mixed = await compare(older, { ...other, layout: null })
+    expect(titles(mixed)).not.toContain('Pinned')
+    await action(mixed, 'Hide')
+    expect(openView('luml.experiments.view.collection.c1').layout?.hidden).toEqual(['train/loss'])
+    expect(chartNames(await compare(other))).not.toContain('train/loss')
+    expect(chartNames(await compare(older, newer))).toContain('train/loss')
+    expect(openView(artifactKey).layout).toBeNull()
+  })
+})

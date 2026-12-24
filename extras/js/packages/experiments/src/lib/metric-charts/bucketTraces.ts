@@ -333,12 +333,16 @@ export function maxShownLevel(series: ChartSeries[]): number | null {
   return Math.max(...aggregated.map((item) => item.level))
 }
 
-/** Every metric with its union step range over the experiments, sorted naturally by key. */
+/** Every metric with its union step range over the experiments, in first-seen order. */
 export function catalogMetricEntries(
   catalogs: MetricCatalogs,
 ): { key: string; range: StepRange }[] {
-  const collator = new Intl.Collator('en', { numeric: true })
-  return [...metricStepRanges(catalogs)]
-    .map(([key, range]) => ({ key, range }))
-    .sort((a, b) => collator.compare(a.key, b.key))
+  const ranges = metricStepRanges(catalogs)
+  const keys = new Set<string>()
+  for (const catalog of catalogs.catalogs.values()) {
+    for (const key of catalog.panelOrder ?? catalog.metrics.map((metric) => metric.key)) {
+      if (ranges.has(key)) keys.add(key)
+    }
+  }
+  return Array.from(keys, (key) => ({ key, range: ranges.get(key)! }))
 }

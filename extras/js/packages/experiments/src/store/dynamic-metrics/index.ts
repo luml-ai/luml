@@ -6,7 +6,6 @@ import { computed, markRaw, ref, shallowRef } from 'vue'
 import { useToast } from 'primevue'
 import { simpleErrorToast } from '@/lib/primevue/data/toasts'
 import { catalogMetricEntries } from '@/lib/metric-charts/bucketTraces'
-import { METRICS_LIMIT } from './dynamic-metrics.data'
 
 export const useDynamicMetricsStore = defineStore('dynamicMetrics', () => {
   const evalsStore = useEvalsStore()
@@ -14,8 +13,6 @@ export const useDynamicMetricsStore = defineStore('dynamicMetrics', () => {
 
   const catalogs = shallowRef<MetricCatalogs | null>(null)
   const loading = ref(false)
-  const filter = ref('')
-  const page = ref(0)
   let loadedFrom: MetricBucketStore | null = null
   let stopWatchingStatuses: (() => void) | null = null
 
@@ -34,21 +31,7 @@ export const useDynamicMetricsStore = defineStore('dynamicMetrics', () => {
     })
   })
 
-  const lowerCaseKeys = computed(() => entries.value.map((entry) => entry.key.toLowerCase()))
-
   const metricsNames = computed(() => entries.value.map((entry) => entry.key))
-
-  const filteredMetrics = computed(() => {
-    const query = filter.value.trim().toLowerCase()
-    if (!query) return entries.value
-    return entries.value.filter((_, index) => lowerCaseKeys.value[index]?.includes(query))
-  })
-
-  const currentMetrics = computed(() =>
-    filteredMetrics.value.slice(page.value * METRICS_LIMIT, (page.value + 1) * METRICS_LIMIT),
-  )
-
-  const currentMetricsNames = computed(() => currentMetrics.value.map((entry) => entry.key))
 
   const modelIds = computed(() => (catalogs.value ? [...catalogs.value.catalogs.keys()] : []))
 
@@ -72,7 +55,6 @@ export const useDynamicMetricsStore = defineStore('dynamicMetrics', () => {
   async function load(store: MetricBucketStore | null) {
     loadedFrom = store
     catalogs.value = null
-    page.value = 0
     loading.value = !!store
     watchStatuses(store)
     if (!store) return
@@ -98,39 +80,22 @@ export const useDynamicMetricsStore = defineStore('dynamicMetrics', () => {
     return failures
   }
 
-  function setFilter(value: string) {
-    filter.value = value
-    page.value = 0
-  }
-
-  function setPage(value: number) {
-    page.value = value
-  }
-
   function reset() {
     loadedFrom = null
     watchStatuses(null)
     catalogs.value = null
     loading.value = false
-    filter.value = ''
-    page.value = 0
   }
 
   return {
     catalogs,
     statuses,
     loading,
-    filter,
-    page,
+    entries,
     metricsNames,
-    filteredMetrics,
-    currentMetrics,
-    currentMetricsNames,
     modelIds,
     load,
     refresh,
-    setFilter,
-    setPage,
     reset,
   }
 })

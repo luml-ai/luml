@@ -2,14 +2,15 @@
   <UiCard :title="title">
     <template #header-left>
       <div class="header-left">
-        <h3 class="card__title">{{ title }}</h3>
+        <h3 class="card__title" :title="title">{{ title }}</h3>
         <PlotStatusIcons :aggregation-steps="aggregationSteps" :error="error" />
       </div>
     </template>
     <template #header-right>
       <div class="header-right">
         <ProgressSpinner v-if="loading" class="header-spinner" stroke-width="6" />
-        <Button severity="secondary" variant="text" @click="scaled = true">
+        <slot name="actions" />
+        <Button aria-label="Maximize" severity="secondary" variant="text" @click="scaled = true">
           <template #icon>
             <Maximize2 :size="14" />
           </template>
@@ -59,6 +60,7 @@ watch(scaled, (val) => {
 
 <style scoped>
 .header-left {
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -77,6 +79,9 @@ watch(scaled, (val) => {
 }
 
 .card__title {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
   font-size: 20px;
 }
 </style>

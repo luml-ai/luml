@@ -90,11 +90,11 @@ _COUNT_UNSUPPORTED = f"""
     FROM dynamic_metrics WHERE {_UNSUPPORTED_ROW}
 """
 
-# Ids follow key order, so the copy below walks the old (key, step) index in the
-# order of the new (metric_id, step) key.
+# Keep each key's first appearance when upgrading a legacy store or its export.
+# The copy below still inserts points in (metric_id, step) order.
 _COPY_KEYS = """
     INSERT INTO metric_keys (key)
-    SELECT DISTINCT key FROM dynamic_metrics ORDER BY key
+    SELECT key FROM dynamic_metrics GROUP BY key ORDER BY min(rowid)
 """
 
 # Fractional seconds are cut to milliseconds as text: SQLite's date functions round

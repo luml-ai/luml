@@ -156,6 +156,22 @@ class Backend(ABC):
     ) -> Experiment | None:
         pass
 
+    def get_metric_panel_keys(self, experiment_id: str) -> list[str]:
+        return [metric.key for metric in self.get_metric_catalog(experiment_id).metrics]
+
+    def get_layout(
+        self, scope: Literal["experiment", "group"], scope_id: str
+    ) -> dict[str, Any] | None:
+        raise NotImplementedError
+
+    def set_layout(
+        self,
+        scope: Literal["experiment", "group"],
+        scope_id: str,
+        layout: dict[str, Any] | None,
+    ) -> None:
+        raise NotImplementedError
+
     @abstractmethod
     def get_experiment_metadata(self, experiment_id: str) -> dict[str, Any]:
         pass

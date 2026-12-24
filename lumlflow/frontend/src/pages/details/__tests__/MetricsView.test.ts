@@ -19,7 +19,7 @@ vi.mock('@/store/experiment', () => ({
 }))
 vi.mock('@luml/experiments', () => ({
   useDynamicMetricsStore: () => harness.metrics,
-  DynamicMetrics: defineComponent({ render: () => h('div', { 'data-testid': 'charts' }) }),
+  ExperimentPanels: defineComponent({ render: () => h('div', { 'data-testid': 'charts' }) }),
   ExperimentStatusNotices: defineComponent({
     props: { statuses: { type: Array, required: true }, modelsInfo: Object },
     render() {
