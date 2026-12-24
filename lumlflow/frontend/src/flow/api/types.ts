@@ -265,7 +265,16 @@ export interface KernelFrame {
   channel: 'journal'
   type: 'kernel'
   flow: string
-  event: 'started' | 'progress' | 'materialized' | 'failed' | 'awaiting' | 'kernel_state'
+  experiment_id?: string
+  store?: string
+  event:
+    | 'started'
+    | 'experiment_started'
+    | 'progress'
+    | 'materialized'
+    | 'failed'
+    | 'awaiting'
+    | 'kernel_state'
   step: number
   run_id?: string
   slug?: string
@@ -362,7 +371,13 @@ export interface CaughtUpFrame {
   type: 'caught_up'
   flow: string
   step: number
-  running: { run_id: string; slug: string; awaiting?: number }[]
+  running: {
+    run_id: string
+    slug: string
+    awaiting?: number
+    experiment_id?: string
+    store?: string
+  }[]
   activity?: AgentActivity[]
   claims?: AgentClaim[]
   claim_idle_s?: number

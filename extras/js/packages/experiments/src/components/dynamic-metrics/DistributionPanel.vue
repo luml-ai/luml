@@ -1,11 +1,13 @@
 <template>
   <DynamicMetricsItemContent
     :title="name"
+    :inline="inline"
+    :unavailable="unavailable"
     :loading="loading"
     :error="error"
     :aggregation-steps="null"
     :shown-every="every"
-    class="distribution-card"
+    :class="{ 'distribution-card': !inline }"
   >
     <template #actions><slot name="actions" :export-chart="exportChart" /></template>
     <DistributionPlot
@@ -34,7 +36,7 @@ import { from } from 'arquero'
 import type { ModelsInfo } from '@/interfaces/interfaces'
 import type { Rerun } from '@/metric-buckets/types'
 import type { DistributionRun } from '@/lib/metric-charts/distributions'
-import { useEvalsStore } from '@/store/evals'
+import { usePanelProvider } from '@/hooks/usePanelProvider'
 import { downloadFileFromBlob, spreadsheetText } from '@/helpers/files'
 import type { ExportFormat } from './dynamic-metrics.interface'
 import DistributionPlot from './DistributionPlot.vue'
@@ -42,11 +44,13 @@ import DynamicMetricsItemContent from './DynamicMetricsItemContent.vue'
 
 const props = defineProps<{
   name: string
+  inline?: boolean
+  unavailable?: string
   modelIds: string[]
   modelsInfo: ModelsInfo
   rerun?: Rerun
 }>()
-const store = useEvalsStore()
+const provider = usePanelProvider()
 const runs = shallowRef<DistributionRun[]>([])
 const plot = ref<InstanceType<typeof DistributionPlot>>()
 const loading = ref(false)
@@ -56,16 +60,13 @@ const every = ref(1)
 watch(
   () => props.modelIds,
   async (ids, _, cleanup) => {
+    if (!ids.length) return
     const controller = new AbortController()
     cleanup(() => controller.abort())
     loading.value = true
     error.value = null
     try {
-      const results = await store.getProvider.getDistributionPoints?.(
-        props.name,
-        ids,
-        controller.signal,
-      )
+      const results = await provider().getDistributionPoints?.(props.name, ids, controller.signal)
       if (controller.signal.aborted) return
       if (!results) throw new Error()
       runs.value = results.flatMap((result) => {

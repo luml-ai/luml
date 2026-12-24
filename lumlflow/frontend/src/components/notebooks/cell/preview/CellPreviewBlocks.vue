@@ -1,7 +1,11 @@
 <template>
   <div class="flex flex-col gap-3 nowheel nodrag">
-    <LineChartSettings v-if="view" :view="view" @change="saveSettings" />
-    <section v-for="(section, index) in sections" :key="index" class="section">
+    <LineChartSettings v-if="view && hasLines" :view="view" @change="saveSettings" />
+    <section
+      v-for="(section, index) in sections"
+      :key="section.kind === 'panel' ? section.block.block + ':' + section.block.key : index"
+      class="section"
+    >
       <header v-if="section.title || actionsOf(section, index).length" class="section-header">
         <span class="section-title">{{ section.title }}</span>
         <div class="section-actions">
@@ -24,7 +28,7 @@
             severity="secondary"
             variant="text"
             size="small"
-            @click="openExport($event, index)"
+            @click="openExport($event, charts[index]?.exportChart)"
           >
             <template #icon><EllipsisVertical :size="14" /></template>
           </Button>
@@ -35,8 +39,45 @@
           />
         </div>
       </header>
+      <template v-if="section.kind === 'panel'">
+        <MediaPanel
+          v-if="section.block.block === 'media'"
+          inline
+          :name="section.block.key"
+          :runs="media.get(section.block.key) ?? noMedia"
+          :models-info="modelsInfo"
+          :settings="view?.media?.[section.block.key]"
+          :steps="linkedSteps"
+          :unavailable="panelMessage"
+          v-model:step="step"
+          @steps="updateSteps(section.block.key, $event)"
+          @settings="saveSettings({ media: { ...view?.media, [section.block.key]: $event } })"
+        />
+        <DistributionPanel
+          v-else
+          inline
+          :name="section.block.key"
+          :model-ids="modelIds"
+          :models-info="modelsInfo"
+          :unavailable="panelMessage"
+          :rerun="catalog?.rerun"
+        >
+          <template #actions="{ exportChart }">
+            <Button
+              aria-label="Panel menu"
+              severity="secondary"
+              variant="text"
+              size="small"
+              :disabled="!!panelMessage"
+              @click="openExport($event, exportChart)"
+            >
+              <template #icon><EllipsisVertical :size="14" /></template>
+            </Button>
+          </template>
+        </DistributionPanel>
+      </template>
       <CellChart
-        v-if="section.kind === 'lines' || section.kind === 'bars'"
+        v-else-if="section.kind === 'lines' || section.kind === 'bars'"
         :ref="(chart) => (charts[index] = chart as InstanceType<typeof CellChart> | null)"
         :section="section"
         :hidden="hiddenBySection[index] ?? EMPTY"
@@ -66,11 +107,25 @@
 <script setup lang="ts">
 import type { CellPreviewBlocksProps } from './preview.interface'
 import type { PreviewSection } from './preview.helpers'
-import { computed, ref, watch } from 'vue'
+import { computed, provide, ref, toRef, watch } from 'vue'
 import { useEventBus } from '@vueuse/core'
-import { LineChartSettings, openView, saveView, type PanelView } from '@luml/experiments'
+import {
+  DistributionPanel,
+  ExperimentSnapshotApiProvider,
+  LineChartSettings,
+  MediaPanel,
+  openView,
+  PanelProviderKey,
+  provideTheme,
+  saveView,
+  useMediaSteps,
+  type MediaKind,
+  type PanelView,
+} from '@luml/experiments'
 import { Button, Menu, useToast } from 'primevue'
 import { EllipsisVertical, Maximize2 } from '@lucide/vue'
+import { apiService } from '@/api/api.service'
+import { useThemeStore } from '@/store/theme'
 import { errorToast } from '@/toasts'
 import { useFlowStore } from '@/store/flow'
 import { chartColor } from '@/plotly/plotly.const'
@@ -90,10 +145,10 @@ const flowStore = useFlowStore()
 const toast = useToast()
 const charts: Record<number, InstanceType<typeof CellChart> | null> = {}
 const exportMenu = ref<InstanceType<typeof Menu>>()
-let selected = 0
+let selected: ((format: 'png' | 'svg' | 'csv') => Promise<void>) | undefined
 
-function openExport(event: Event, index: number) {
-  selected = index
+function openExport(event: Event, exportChart: typeof selected) {
+  selected = exportChart
   exportMenu.value?.toggle(event)
 }
 
@@ -101,7 +156,7 @@ const exportItems = (['png', 'svg', 'csv'] as const).map((format) => ({
   label: 'Export ' + format.toUpperCase(),
   command: async () => {
     try {
-      await charts[selected]?.exportChart(format)
+      await selected?.(format)
     } catch (error) {
       toast.add(errorToast(error, 'Failed to export chart'))
     }
@@ -113,9 +168,38 @@ const EMPTY = new Set<number>()
 const sections = computed(() => previewSections(props.blocks))
 const withChart = computed(() => hasChart(sections.value))
 
+provideTheme(toRef(useThemeStore(), 'theme'))
+provide(PanelProviderKey, new ExperimentSnapshotApiProvider(apiService))
+const modelIds = computed(() =>
+  props.catalog && props.experimentId && !props.unavailable ? [props.experimentId] : [],
+)
+const modelsInfo = computed(() =>
+  props.experimentId
+    ? {
+        [props.experimentId]: { name: props.slug ?? props.experimentId, color: chartColor(0) },
+      }
+    : {},
+)
+const panelMessage = computed(() => props.unavailable ?? (!props.catalog ? 'Loading…' : undefined))
+const noMedia = new Map<string, MediaKind>()
+const media = computed(() => {
+  const runs = new Map<string, Map<string, MediaKind>>()
+  const id = modelIds.value[0]
+  if (id) {
+    for (const { key, kind } of props.catalog?.media ?? []) runs.set(key, new Map([[id, kind]]))
+  }
+  return runs
+})
+const { step, linkedSteps, updateSteps } = useMediaSteps()
+
+const hasLines = computed(() => sections.value.some((section) => section.kind === 'lines'))
 const viewName = computed(() => props.tracker?.group || flowStore.currentFlow || 'Notebook')
 const viewKey = computed(() => {
-  if (!sections.value.some((section) => section.kind === 'lines')) return
+  if (
+    !hasLines.value &&
+    !sections.value.some((section) => section.kind === 'panel' && section.block.block === 'media')
+  )
+    return
   // Standalone copies and deleted experiments can have no tracker group ID.
   return 'luml.experiments.view.' + (props.tracker?.group_id || 'notebook.' + viewName.value)
 })
@@ -127,7 +211,7 @@ settings.on((key, updated) => {
   if (key === viewKey.value) view.value = updated
 })
 
-function saveSettings(change: Pick<PanelView, 'smoothing' | 'xAxis'>) {
+function saveSettings(change: Pick<PanelView, 'smoothing' | 'xAxis' | 'media'>) {
   const key = viewKey.value
   if (!key || !view.value) return
   const updated = { ...view.value, ...change }

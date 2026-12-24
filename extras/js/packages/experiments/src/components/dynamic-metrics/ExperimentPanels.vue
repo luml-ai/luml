@@ -332,6 +332,7 @@ import {
 } from '@lucide/vue'
 import type { ModelsInfo } from '@/interfaces/interfaces'
 import { useDynamicMetricsStore } from '@/store/dynamic-metrics'
+import { useMediaSteps } from '@/hooks/useMediaSteps'
 import { useEvalsStore } from '@/store/evals'
 import { METRICS_LIMIT } from '@/store/dynamic-metrics/dynamic-metrics.data'
 import { plotlyService } from '@/services/PlotlyService'
@@ -400,15 +401,7 @@ const saved = computed(() => {
   return linked.value ?? view.value.layout ?? base.value
 })
 const layout = computed(() => (temporary.value ? automatic : saved.value))
-const step = ref<number>()
-const panelSteps = reactive(new Map<string, number[]>())
-function updateSteps(name: string, steps: number[]) {
-  if (steps.length) panelSteps.set(name, steps)
-  else panelSteps.delete(name)
-}
-const linkedSteps = computed(() =>
-  [...new Set([...panelSteps.values()].flat())].sort((a, b) => a - b),
-)
+const { step, linkedSteps, updateSteps } = useMediaSteps()
 const query = ref('')
 const limits = reactive(new Map<string, number>())
 const hiddenList = ref<InstanceType<typeof Popover>>()

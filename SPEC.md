@@ -854,7 +854,7 @@ describes the tools.
   that experiment and marks a deleted one.
 - [x] Show media in eval samples
   SDK logging feeds media in eval tables and dialogs, with the specified CSV output.
-- [ ] Show media and distribution panels in cell output
+- [x] Show media and distribution panels in cell output
 - [ ] Add a weights summary to saved PyTorch models and show it
   Both packaging formats feed previews in Flow and the LUML app and MCP file inspection.
   LUML's backend flags a model that carries a summary.

@@ -269,7 +269,15 @@ export interface FileBlock {
   content_type: string
 }
 
+export interface TrackerPanelBlock {
+  block: 'media' | 'distribution'
+  experiment_id: string
+  store: string
+  key: string
+}
+
 export type PreviewBlock =
+  | TrackerPanelBlock
   | TableBlock
   | SeriesBlock
   | ImageBlock

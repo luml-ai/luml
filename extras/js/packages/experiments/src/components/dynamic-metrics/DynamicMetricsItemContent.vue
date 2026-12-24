@@ -1,5 +1,19 @@
 <template>
-  <UiCard :title="title">
+  <div v-if="inline" class="inline-panel">
+    <header>
+      <span class="inline-title" :title="title">{{ title }}</span>
+      <PlotStatusIcons
+        :shown-every="shownEvery"
+        :aggregation-steps="aggregationSteps"
+        :error="error"
+      />
+      <ProgressSpinner v-if="loading && !unavailable" class="header-spinner" stroke-width="6" />
+      <slot name="actions" />
+    </header>
+    <p v-if="unavailable">{{ unavailable }}</p>
+    <slot v-else />
+  </div>
+  <UiCard v-else :title="title">
     <template #header-left>
       <div class="header-left">
         <h3 class="card__title" :title="title">{{ title }}</h3>
@@ -41,6 +55,8 @@ import PlotStatusIcons from './PlotStatusIcons.vue'
 
 type Props = {
   title: string
+  inline?: boolean
+  unavailable?: string
   logScale?: boolean
   /** Shown as a small spinner: the chart keeps what it shows until the new data arrives. */
   loading: boolean
@@ -66,6 +82,30 @@ watch(scaled, (val) => {
 </script>
 
 <style scoped>
+.inline-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  min-width: 0;
+}
+.inline-panel header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2rem;
+}
+.inline-title {
+  margin-right: auto;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.inline-panel p {
+  padding: 1rem 0;
+  color: var(--p-text-muted-color);
+}
 .header-left {
   min-width: 0;
   display: flex;

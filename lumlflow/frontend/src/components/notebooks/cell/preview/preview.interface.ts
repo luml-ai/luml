@@ -1,3 +1,4 @@
+import type { MetricCatalogWire } from '@luml/experiments'
 import type {
   AssetTracker,
   FileBlock,
@@ -47,7 +48,10 @@ export interface CellPlotImageProps {
 
 export interface CellPreviewBlocksProps {
   blocks: PreviewBlock[]
-  tracker?: AssetTracker | null
+  experimentId?: string
+  catalog?: MetricCatalogWire
+  unavailable?: string
+  tracker?: Pick<AssetTracker, 'group_id' | 'group'> | null
   truncated: boolean
   compact?: boolean
   slug?: string

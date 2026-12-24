@@ -41,6 +41,8 @@ class ExperimentRef:
     group: str
     store: Path
     snapshot: dict[str, dict[str, Any]]
+    # Preview order only. Tracker-backed panels do not enter the snapshot hash.
+    panels: tuple[tuple[str, str], ...] = ()
 
 
 class Experiment:
@@ -331,8 +333,26 @@ class Tracker:
 
     @property
     def record(self) -> ExperimentRef:
+        panels: list[tuple[str, str]] = []
+        # Older workspace SDKs only support the original snapshot.
+        if hasattr(self._client, "get_media_panels"):
+            media = self._client.get_media_panels(self.experiment_id)
+            distributions = self._client.get_distribution_panels(self.experiment_id)
+            if media or distributions:
+                # Positions are one-based and count system metrics too.
+                panels = [
+                    ("metric", key)
+                    for key in self._client.get_metric_panel_keys(self.experiment_id)
+                ]
+                by_position = [(p.position, "media", p.key) for p in media]
+                by_position.extend(
+                    (p.position, "distribution", p.key) for p in distributions
+                )
+                for position, kind, key in sorted(by_position):
+                    panels.insert(position - 1, (kind, key))
         return ExperimentRef(
             experiment_id=self.experiment_id,
+            panels=tuple(panels),
             group=self.group,
             store=self.store,
             snapshot={

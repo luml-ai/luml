@@ -110,22 +110,22 @@ class ExperimentStates:
 
     def _read(self, ref: TrackerRef, store: Path) -> ExperimentState:
         served = self._tracker.store_path.resolve()
-        if store != served:
-            # Stores move with their flow (a copied folder, an unzipped demo),
-            # and the path recorded at run time goes stale. Experiment ids are
-            # UUIDs: the same id in the served store is the same experiment.
-            carried = self._carried(ref.experiment_id)
-            if carried is not None:
-                return ExperimentState("ok", record=carried)
-            return ExperimentState(
-                "unreachable",
-                f"experiment `{ref.experiment_id}` was recorded in a different "
-                f"tracker store (`{store}`). stop the daemon "
-                "(`lumlflow daemon stop`) and start `lumlflow ui --path "
-                f"{store}` with that store, or run the cell again here.",
-            )
         try:
             record = self._tracker.read_experiment(ref.experiment_id)
+            # A store can move with its flow. A matching record or a confirmed
+            # deletion identifies the experiment even when the path is stale.
+            if (
+                record is None
+                and store != served
+                and not self._tracker.backend.was_experiment_deleted(ref.experiment_id)
+            ):
+                return ExperimentState(
+                    "unreachable",
+                    f"experiment `{ref.experiment_id}` was recorded in a different "
+                    f"tracker store (`{store}`). stop the daemon "
+                    "(`lumlflow daemon stop`) and start `lumlflow ui --path "
+                    f"{store}` with that store, or run the cell again here.",
+                )
         except Exception as failure:
             sentence = str(failure) or type(failure).__name__
             return ExperimentState(
@@ -141,12 +141,6 @@ class ExperimentStates:
                 f"`{served}`.",
             )
         return ExperimentState("ok", record=record)
-
-    def _carried(self, experiment_id: str) -> Any | None:
-        try:
-            return self._tracker.read_experiment(experiment_id)
-        except Exception:
-            return None
 
 
 @dataclass(frozen=True)

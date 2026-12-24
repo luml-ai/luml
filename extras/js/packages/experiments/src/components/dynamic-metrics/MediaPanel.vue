@@ -1,10 +1,12 @@
 <template>
   <DynamicMetricsItemContent
     :title="name"
+    :inline="inline"
+    :unavailable="unavailable"
     :loading="loading"
     :error="error"
     :aggregation-steps="null"
-    class="media-card"
+    :class="{ 'media-card': !inline }"
   >
     <template #actions>
       <SelectButton
@@ -13,6 +15,7 @@
         option-label="label"
         option-value="value"
         :allow-empty="false"
+        :disabled="!!unavailable"
         size="small"
         @update:model-value="save($event, picked)"
       />
@@ -142,7 +145,7 @@ import { Plus, X } from '@lucide/vue'
 import type { ModelsInfo } from '@/interfaces/interfaces'
 import type { MediaKind } from '@/metric-buckets/types'
 import type { MediaSettings } from '@/panels/storage'
-import { useEvalsStore } from '@/store/evals'
+import { usePanelProvider } from '@/hooks/usePanelProvider'
 import DynamicMetricsItemContent from './DynamicMetricsItemContent.vue'
 import MediaTile from './MediaTile.vue'
 
@@ -156,6 +159,8 @@ type Row = {
 }
 const props = defineProps<{
   name: string
+  inline?: boolean
+  unavailable?: string
   modelsInfo: ModelsInfo
   runs: Map<string, MediaKind>
   settings?: MediaSettings
@@ -163,7 +168,7 @@ const props = defineProps<{
 }>()
 const step = defineModel<number>('step')
 const emit = defineEmits<{ steps: [number[]]; settings: [MediaSettings] }>()
-const store = useEvalsStore()
+const provider = usePanelProvider()
 const views = [
   { label: 'Step', value: 'step' },
   { label: 'Grid', value: 'grid' },
@@ -187,12 +192,13 @@ const rowId = (id: string, item: string) => JSON.stringify([id, item])
 watch(
   () => props.runs,
   async (runs, _, onCleanup) => {
+    if (!runs.size) return
     const controller = new AbortController()
     onCleanup(() => controller.abort())
     loading.value = true
     error.value = null
     try {
-      const results = await store.getProvider.getMediaItems?.(
+      const results = await provider().getMediaItems?.(
         props.name,
         [...runs.keys()],
         controller.signal,

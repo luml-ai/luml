@@ -1,6 +1,6 @@
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { useObjectUrl } from '@vueuse/core'
-import { useEvalsStore } from '@/store/evals'
+import { usePanelProvider } from '@/hooks/usePanelProvider'
 import { downloadFileFromBlob } from '@/helpers/files'
 
 export function useMediaAttachment(
@@ -8,7 +8,7 @@ export function useMediaAttachment(
   path: () => string | undefined,
   fileStem: () => string,
 ) {
-  const store = useEvalsStore()
+  const provider = usePanelProvider()
   const failed = ref(false)
   const blob = shallowRef<Blob>()
   const url = useObjectUrl(blob)
@@ -31,7 +31,7 @@ export function useMediaAttachment(
       await nextTick()
       if (!active) return
       try {
-        const data = await store.getProvider.readAttachment?.(id, name)
+        const data = await provider().readAttachment?.(id, name)
         if (!data?.size) throw new Error('Empty attachment')
         if (active) blob.value = data
       } catch {

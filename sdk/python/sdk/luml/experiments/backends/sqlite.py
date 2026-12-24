@@ -2202,7 +2202,30 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
         with self._get_meta_connection(write=True) as conn:
             cursor = conn.cursor()
             cursor.execute("DELETE FROM experiments WHERE id = ?", (experiment_id,))
+            if cursor.rowcount:
+                # Keep only confirmed deletions, in the same transaction. The
+                # tracker can move away from the path recorded in a notebook.
+                cursor.execute(
+                    "CREATE TABLE IF NOT EXISTS deleted_experiments (id TEXT PRIMARY KEY)"
+                )
+                cursor.execute(
+                    "INSERT OR IGNORE INTO deleted_experiments VALUES (?)",
+                    (experiment_id,),
+                )
             conn.commit()
+
+    def was_experiment_deleted(self, experiment_id: str) -> bool:
+        with self._get_meta_connection() as conn:
+            if not conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE name = 'deleted_experiments'"
+            ).fetchone():
+                return False
+            return (
+                conn.execute(
+                    "SELECT 1 FROM deleted_experiments WHERE id = ?", (experiment_id,)
+                ).fetchone()
+                is not None
+            )
 
     def update_experiment(
         self,
