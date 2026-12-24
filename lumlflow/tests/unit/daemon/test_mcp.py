@@ -2,9 +2,11 @@ import asyncio
 import io
 import json
 import os
+import sqlite3
 import threading
 import time
 from collections.abc import Iterator
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -31,6 +33,7 @@ from tests.helpers.daemon import (
     transactions,
     write_cell,
 )
+from tests.helpers.metrics import revision2_experiment
 
 SWEEP_CELL = """
 class Score:
@@ -648,6 +651,158 @@ def test_inspect_reads_a_workspace_archive_without_opening_a_notebook(
     assert inspected["manifest"]["name"] == ref.get_manifest().name
     assert {entry["name"] for entry in inspected["files"]} == set(ref.list_files())
     assert talk.hub.opened() == []
+
+
+def test_experiment_tools_are_read_only_and_documented(talk: Talk):
+    answers = talk(hello(), request(1, "tools/list"))
+    tools = {entry["name"]: entry for entry in answers[1]["result"]["tools"]}
+    for kind in ("catalog", "metric", "media", "distribution"):
+        name = f"experiment-{kind}"
+        assert tools[name]["annotations"]["readOnlyHint"]
+        schema = tools[name]["inputSchema"]
+        required = ["experiment_id"] if kind == "catalog" else ["experiment_id", "key"]
+        assert schema["required"] == required
+        assert "layout" not in schema["properties"]
+        assert f"`{name}`" in docs.CHEATSHEET
+
+
+def test_experiment_tools_read_logged_panels_without_a_notebook(talk: Talk):
+    tracker = ExperimentTracker(
+        f"sqlite://{talk.hub.tracker.store_path}", system_metrics=False
+    )
+    experiment_id = tracker.start_experiment(name="training")
+    tracker.log_dynamic("train/loss", 2.5, step=0)
+    tracker.log_dynamic("train/loss", float("inf"), step=750)
+    tracker.log_dynamic("system/memory_gb", 3.25, step=4)
+    tracker.log_distribution("weights/head", [1, 2, float("nan"), -float("inf")], 750)
+    tracker.log_distribution("weights/head", [float("nan")], 800)
+    tracker.log_image("samples", b"first", 300, item="a")
+    tracker.log_image("samples", b"second", 300, item="b")
+    tracker.log_audio("speech", b"audio", 300)
+    tracker.log_video("clips", b"video", 300)
+    local = talk.directory / "checkpoint.pt"
+    local.write_bytes(b"checkpoint")
+    tracker.log_checkpoint(local, 750)
+    tracker.log_checkpoint("s3://bucket/model.pt", 800)
+    tracker.end_experiment(experiment_id)
+    local.unlink()
+    layout = {"hidden": ["train/loss"], "pinned": ["private-name"]}
+    tracker.set_experiment_layout(experiment_id, layout)
+
+    run = {"experiment_id": experiment_id}
+    samples = run | {"key": "samples"}
+    answers = talk(
+        hello(),
+        tool(1, "experiment-catalog", run),
+        tool(2, "experiment-metric", run | {"key": "train/loss"}),
+        tool(3, "experiment-metric", run | {"key": "system/memory_gb"}),
+        tool(4, "experiment-distribution", run | {"key": "weights/head"}),
+        tool(5, "experiment-media", samples),
+        tool(6, "experiment-media", samples | {"start_step": 400, "end_step": 400}),
+        tool(7, "experiment-media", run | {"key": "speech"}),
+        tool(8, "experiment-media", run | {"key": "clips"}),
+        tool(
+            9, "experiment-distribution", run | {"key": "weights/head", "end_step": 750}
+        ),
+    )
+
+    catalog = answered(answers, 1)
+    assert catalog["metrics"] == ["train/loss", "system/memory_gb"]
+    assert catalog["distributions"] == ["weights/head"]
+    assert catalog["media"] == [
+        {"key": "samples", "kind": "image"},
+        {"key": "speech", "kind": "audio"},
+        {"key": "clips", "kind": "video"},
+    ]
+    missing, remote = catalog["checkpoints"]
+    assert (missing["step"], missing["path"], missing["size"]) == (750, str(local), 10)
+    assert missing["exists"] is False
+    assert remote["path"] == "s3://bucket/model.pt"
+    assert remote["exists"] is None
+    points = answered(answers, 2)["points"]
+    assert [(p["step"], p["value"]) for p in points] == [(0, 2.5), (750, "Infinity")]
+    (system,) = answered(answers, 3)["points"]
+    assert system["value"] == 3.25 and system["logged_ms"] > 0
+    first, last = answered(answers, 4)["points"]
+    assert (first["step"], first["min"], first["max"]) == (750, 1, 2)
+    assert sum(first["counts"]) == 2
+    assert first["nan_count"] == first["inf_count"] == 1
+    assert last["min"] is last["max"] is None
+    assert answered(answers, 9)["points"] == [first]
+    items = answered(answers, 5)["items"]
+    assert [(i["step"], i["item"]) for i in items] == [(300, "a"), (300, "b")]
+    assert answered(answers, 6)["items"] == []
+    items += answered(answers, 7)["items"] + answered(answers, 8)["items"]
+    assert [Path(i["file_path"]).read_bytes() for i in items] == [
+        b"first",
+        b"second",
+        b"audio",
+        b"video",
+    ]
+    assert all(
+        set(i) == {"step", "item", "size", "logged_ms", "file_path"} for i in items
+    )
+    assert "private-name" not in json.dumps(answers)
+    assert tracker.get_experiment_layout(experiment_id) == layout
+    assert talk.hub.opened() == []
+
+
+@pytest.mark.parametrize("revision", [0, 2])
+@pytest.mark.parametrize("journal_mode", ["wal", "delete"])
+def test_experiment_tools_preserve_legacy_databases(
+    talk: Talk, revision: int, journal_mode: str
+):
+    experiment_id, path = revision2_experiment(
+        talk.hub.tracker.store_path, "m", [(0, 1.0), (3, 0.5)], revision=revision
+    )
+    with closing(sqlite3.connect(path)) as conn:
+        mode = conn.execute(f"PRAGMA journal_mode = {journal_mode}").fetchone()
+        assert mode == (journal_mode,)
+    before = path.read_bytes()
+    run = {"experiment_id": experiment_id}
+    answers = talk(
+        hello(),
+        tool(1, "experiment-catalog", run),
+        tool(
+            2, "experiment-metric", run | {"key": "m", "start_step": 3, "end_step": 3}
+        ),
+    )
+    catalog = answered(answers, 1)
+    assert catalog["metrics"] == ["m"]
+    assert catalog["media"] == catalog["distributions"] == catalog["checkpoints"] == []
+    assert answered(answers, 2)["points"] == [
+        {"step": 3, "value": 0.5, "logged_ms": 1767323045000}
+    ]
+    assert path.read_bytes() == before
+    with closing(sqlite3.connect(path)) as conn:
+        assert conn.execute("PRAGMA journal_mode").fetchone() == (journal_mode,)
+
+
+def test_experiment_read_errors_stay_with_the_tool(talk: Talk):
+    experiment_id = talk.hub.tracker.start_experiment(name="test")
+    talk.hub.tracker.log_image("images", b"sample", step=1)
+    talk.hub.tracker.end_experiment(experiment_id)
+    (item,) = talk.hub.tracker.get_media_items(experiment_id, "images")
+    root = talk.hub.tracker.store_path / experiment_id / "attachments"
+    (root / item.file_path).unlink()
+    args = {"experiment_id": experiment_id, "key": "missing"}
+    answers = talk(
+        hello(),
+        tool(1, "experiment-catalog", {"experiment_id": "deleted"}),
+        tool(2, "experiment-metric", {"experiment_id": experiment_id}),
+        tool(3, "experiment-media", args | {"key": []}),
+        tool(4, "experiment-distribution", args | {"start_step": True}),
+        tool(5, "experiment-metric", args | {"start_step": 8, "end_step": 7}),
+        tool(6, "experiment-media", args | {"key": "images"}),
+        tool(7, "experiment-metric", args),
+    )
+    assert "not found" in failed(answers, 1)
+    assert "key" in failed(answers, 2)
+    assert "key" in failed(answers, 3)
+    assert "start_step" in failed(answers, 4)
+    assert "end_step" in failed(answers, 5)
+    assert "Attachment not found" in failed(answers, 6)
+    assert answered(answers, 7)["points"] == []
 
 
 def test_the_handshake_answers_in_the_version_the_client_asked_for(talk: Talk):

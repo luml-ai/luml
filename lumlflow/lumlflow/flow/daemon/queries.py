@@ -1,7 +1,8 @@
 import inspect
 import json
+import sqlite3
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from decimal import Decimal
 from functools import cached_property
 from pathlib import Path
@@ -10,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import quote
 
 from luml import __version__ as SDK_VERSION
+from luml.experiments.backends._exceptions import LumlExperimentsError
 
 from lumlflow.flow.daemon.presence import session_name
 from lumlflow.flow.daemon.reconcile import MIXED_EDITING
@@ -26,6 +28,8 @@ from lumlflow.flow.store.index import (
     VersionRow,
 )
 from lumlflow.flow.store.models import OutputRecord, TrackerRef
+from lumlflow.infra.exceptions import ApplicationError
+from lumlflow.schemas.experiments import _encode_non_finite
 from lumlflow.tracker import TrackerProvider
 
 if TYPE_CHECKING:
@@ -472,6 +476,89 @@ def export(session: "FlowSession", branch: str) -> dict[str, Any]:
         "cells": [version.slug for version in ordered],
         "source": portable.render(carried, flow=session.ref.name, branch=branch),
     }
+
+
+def experiment(tracker: TrackerProvider, params: dict[str, Any]) -> dict[str, Any]:
+    experiment_id = params.get("experiment_id")
+    if not isinstance(experiment_id, str) or not experiment_id.strip():
+        raise FlowError("Expected an experiment_id string")
+    kind = params.get("kind")
+    try:
+        if tracker.read_experiment(experiment_id) is None:
+            raise FlowError("Experiment not found")
+        if kind == "catalog":
+            # The summary reader can migrate pre-revision-2 databases on open.
+            return {
+                "metrics": tracker.get_metric_panel_keys(experiment_id),
+                "media": [
+                    {"key": panel.key, "kind": panel.kind}
+                    for panel in tracker.get_media_panels(experiment_id)
+                ],
+                "distributions": [
+                    panel.key
+                    for panel in tracker.get_distribution_panels(experiment_id)
+                ],
+                "checkpoints": [
+                    asdict(checkpoint) | {"exists": checkpoint.exists}
+                    for checkpoint in tracker.get_checkpoints(experiment_id)
+                ],
+            }
+
+        key = params.get("key")
+        if not isinstance(key, str) or not key.strip():
+            raise FlowError("Expected a panel key string")
+        start, end = params.get("start_step"), params.get("end_step")
+        for name, step in (("start_step", start), ("end_step", end)):
+            if step is not None and type(step) is not int:
+                raise FlowError(f"Expected an integer for {name}")
+        if start is not None and end is not None and start > end:
+            raise FlowError("start_step must not exceed end_step")
+
+        def included(step: int) -> bool:
+            return (start is None or step >= start) and (end is None or step <= end)
+
+        if kind == "metric":
+            # Level zero has one value per step, including in legacy stores.
+            series, times = tracker.get_timed_metric_buckets(
+                experiment_id, key, 0, start, end
+            )
+            return {
+                "points": [
+                    {
+                        "step": point.first_step,
+                        "value": _encode_non_finite(point.min),
+                        "logged_ms": logged,
+                    }
+                    for point, (logged, _) in zip(series.buckets, times, strict=True)
+                ]
+            }
+        if kind == "distribution":
+            return {
+                "points": [
+                    asdict(point)
+                    for point in tracker.get_distribution_points(experiment_id, key)
+                    if included(point.step)
+                ]
+            }
+        if kind == "media":
+            from lumlflow.handlers.experiments import ExperimentsHandler
+
+            handler = ExperimentsHandler(tracker.tracker)
+            items = []
+            for item in tracker.get_media_items(experiment_id, key):
+                if included(item.step):
+                    path = handler.attachment_path(experiment_id, item.file_path)
+                    items.append(asdict(item) | {"file_path": str(path)})
+            return {"items": items}
+        raise FlowError("Unknown experiment panel kind")
+    except (
+        ApplicationError,
+        LumlExperimentsError,
+        sqlite3.Error,
+        ValueError,
+        OSError,
+    ) as exc:
+        raise FlowError(str(exc)) from exc
 
 
 def asset(session: "FlowSession", branch: str, target: str) -> dict[str, Any]:

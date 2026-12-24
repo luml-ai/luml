@@ -862,7 +862,7 @@ describes the tools.
   Both packaging formats feed the graph in the Weights section in Flow and the LUML app
   and MCP file inspection; a model whose graph can't be captured still saves. Large graphs
   open folded by module, with stacks, search and a limit on "Expand all".
-- [ ] Add MCP tools for reading experiment data
+- [x] Add MCP tools for reading experiment data
   Read-only tools expose panel data and the Flow agent skill documents their use.
 - [ ] Remove the design assets
   Delete the `SPEC-assets/` folder once every other task is done. It is a reference for the

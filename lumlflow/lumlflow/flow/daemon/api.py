@@ -225,6 +225,7 @@ class Api:
             "file.inspect": self.file_inspect,
             "file.publish": self.file_publish,
             "asset.publish": self.asset_publish,
+            "experiment.read": self.experiment_read,
             "experiment.publish": self.experiment_publish,
             "experiment.models": self.experiment_models,
             "export": self.export,
@@ -932,6 +933,9 @@ class Api:
             "flavor": packaged.get("flavor"),
             "size": packaged.get("size"),
         }
+
+    async def experiment_read(self, params: dict[str, Any]) -> dict[str, Any]:
+        return await asyncio.to_thread(queries.experiment, self.hub.tracker, params)
 
     async def experiment_publish(self, params: dict[str, Any]) -> dict[str, Any]:
         """Publish a cell's experiment together with its models.

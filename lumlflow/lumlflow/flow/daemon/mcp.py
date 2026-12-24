@@ -36,7 +36,9 @@ PARSE_ERROR = -32700
 RESOURCE_NOT_FOUND = -32002
 
 INSTRUCTIONS = (
-    "Call `context` first, then read `lumlflow://guide`. Context names the lane, "
+    "For experiment data, start with `experiment-catalog` and the experiment ID. "
+    "In a notebook, call `context` first, then read `lumlflow://guide`. "
+    "Context names the lane, "
     "what is stale and why, what broke, and the last whole rewrite of `cells/`. "
     "An edit on the checked-out lane is written to `cells/` at once; an edit "
     "on another lane stays in the store. `lumlflow lane use` rewrites `cells/` "
@@ -93,6 +95,15 @@ _DIRECTORY = _Arg(
     "to the server's spawn directory.",
 )
 _BRANCH = _Arg("lane", "string", "Which lane. Defaults to the one you are on.")
+_EXPERIMENT = _Arg(
+    "experiment_id", "string", "Experiment ID in Flow's tracker.", required=True
+)
+_PANEL = (
+    _EXPERIMENT,
+    _Arg("key", "string", "Logged name from `experiment-catalog`.", required=True),
+    _Arg("start_step", "integer", "First step to include."),
+    _Arg("end_step", "integer", "Last step to include."),
+)
 _INTENT = _Arg(
     "intent",
     "string",
@@ -146,6 +157,36 @@ TOOLS: tuple[_Tool, ...] = (
                 "Return the full model_graph instead of model_graph_summary counts.",
             ),
         ),
+        scope="workspace",
+    ),
+    _Tool(
+        "experiment-catalog",
+        "experiment.read",
+        "List metric names (including system/), media names and kinds, "
+        "distribution names and training checkpoint references.",
+        (_EXPERIMENT,),
+        scope="workspace",
+    ),
+    _Tool(
+        "experiment-metric",
+        "experiment.read",
+        "Read values and timestamps by step for one metric, including system/ metrics.",
+        _PANEL,
+        scope="workspace",
+    ),
+    _Tool(
+        "experiment-media",
+        "experiment.read",
+        "Read named items by step with the local path of each image, audio or video.",
+        _PANEL,
+        scope="workspace",
+    ),
+    _Tool(
+        "experiment-distribution",
+        "experiment.read",
+        "Read histograms by step with ranges, bin counts and separate NaN and "
+        "infinity counts.",
+        _PANEL,
         scope="workspace",
     ),
     _Tool(
@@ -602,6 +643,8 @@ class Server:
             if tool.name == "file-inspect":
                 # The file viewer needs the full graph, but agents opt in.
                 params.setdefault("include_graph", False)
+            if tool.method == "experiment.read":
+                params["kind"] = tool.name.removeprefix("experiment-")
             return self._call(tool.method, _as_wire(params))
         flow = self._touch(params.get("flow"))
         params["flow"] = flow.path
@@ -810,11 +853,14 @@ def _as_utf8(stream: TextIO, newline: str | None = None) -> None:
 
 
 def _described(tool: _Tool) -> dict[str, Any]:
-    return {
+    description = {
         "name": tool.name,
         "description": tool.describe,
         "inputSchema": tool.schema,
     }
+    if tool.method == "experiment.read":
+        description["annotations"] = {"readOnlyHint": True}
+    return description
 
 
 def _property(argument: _Arg) -> dict[str, Any]:

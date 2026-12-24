@@ -179,10 +179,14 @@ def _format_size(size: int) -> str:
     return f"{size} B"
 
 
+class _PooledConnection(sqlite3.Connection):
+    write_configured = False
+
+
 class ConnectionPool:
     def __init__(self, max_connections: int = 10) -> None:
         self.max_connections = max_connections
-        self._connections: dict[str, sqlite3.Connection] = {}
+        self._connections: dict[str, _PooledConnection] = {}
         self._write_locks: dict[str, GuardedLock] = {}
         self._checkouts: dict[str, int] = {}
         self._pending_closes: set[str] = set()
@@ -211,7 +215,7 @@ class ConnectionPool:
                 if len(self._connections) >= self.max_connections:
                     self._evict_inactive_connection()
 
-                conn = sqlite3.Connection(
+                conn = _PooledConnection(
                     db_path
                     if create
                     else Path(db_path).absolute().as_uri() + "?mode=rw",
@@ -221,11 +225,6 @@ class ConnectionPool:
                 )
                 try:
                     conn.execute("PRAGMA foreign_keys = ON")
-                    conn.execute("PRAGMA journal_mode = WAL")
-                    # In WAL mode NORMAL cannot corrupt the database; a power loss
-                    # can only drop the last commits, in exchange for no fsync per commit.
-                    conn.execute("PRAGMA synchronous = NORMAL")
-                    conn.execute(f"PRAGMA journal_size_limit = {WAL_SIZE_LIMIT}")
                 except BaseException:
                     conn.close()
                     raise
@@ -247,6 +246,14 @@ class ConnectionPool:
                 if conn in self._retired_checkouts:
                     raise DeletedDatabaseError(f"{db_path} was deleted")
                 try:
+                    # Switching to WAL changes the database header even on a read.
+                    if write and not conn.write_configured:
+                        conn.execute("PRAGMA journal_mode = WAL")
+                        # In WAL mode NORMAL avoids an fsync per commit. A power
+                        # loss can drop recent commits without corrupting the file.
+                        conn.execute("PRAGMA synchronous = NORMAL")
+                        conn.execute(f"PRAGMA journal_size_limit = {WAL_SIZE_LIMIT}")
+                        conn.write_configured = True
                     yield conn
                 except BaseException:
                     if write:

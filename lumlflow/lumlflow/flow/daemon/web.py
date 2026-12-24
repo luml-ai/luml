@@ -39,7 +39,9 @@ _NO_METHOD = 404
 _INTERNAL = 500
 # A presence is kept for as long as the connection that announced it lasts,
 # and a request has no connection to outlast.
-_SOCKET_ONLY = frozenset({"asset.download", "agent.hello", "experiment.models"})
+_SOCKET_ONLY = frozenset(
+    {"asset.download", "agent.hello", "experiment.models", "experiment.read"}
+)
 
 
 class _JSON(JSONResponse):
