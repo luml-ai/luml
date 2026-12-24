@@ -136,7 +136,8 @@ TOOLS: tuple[_Tool, ...] = (
     _Tool(
         "file-inspect",
         "file.inspect",
-        "Read the kind, manifest and file list of a local .luml archive.",
+        "Read the kind, manifest, file list and any model weights summary "
+        "of a local .luml archive.",
         (_Arg("path", "string", "Absolute path to the .luml file.", required=True),),
         scope="workspace",
     ),

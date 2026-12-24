@@ -4,6 +4,7 @@ import sys
 import tarfile
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
+from typing import Literal
 from unittest.mock import patch
 
 import numpy as np
@@ -492,3 +493,77 @@ def test_bfloat16_outputs_cross_numpy_boundary(
     np.testing.assert_array_equal(
         result["output"], model(sample).detach().float().numpy()
     )
+
+
+@pytest.mark.parametrize("packaging", ["module", "exported"])
+def test_weights_summary(
+    packaging: Literal["module", "exported"],
+    torch_project: LocalProject,
+    artifact_path: str,
+    tmp_path: Path,
+) -> None:
+    model = nn.Sequential(nn.Linear(2, 1)).eval()
+    model.register_buffer("offset", torch.ones(3))
+    with torch.no_grad():
+        model[0].weight.copy_(torch.tensor([[-2.0, 4.0]]))
+        model[0].bias.fill_(0.25)
+
+    ref = save_torch(model, torch.ones(2, 2), path=artifact_path, format=packaging)
+    tag = "luml.ai::weights_summary:v1"
+    assert tag not in ref.get_manifest()["producer_tags"]
+    (entry,) = [item for item in ref.read().metadata if tag in item.producer_tags]
+    summary = _json(ref.path, f"meta_artifacts/{entry.id}/weights_summary.json")
+    tracker = ExperimentTracker(
+        f"sqlite://{tmp_path / 'tracker'}", system_metrics=False
+    )
+    experiment = tracker.start_experiment()
+    tracker.end_experiment()
+    tracker.link_to_model(ref, experiment)
+    tracker.backend.close()
+    assert entry in ref.read().metadata
+    assert _json(ref.path, f"meta_artifacts/{entry.id}/weights_summary.json") == summary
+
+    weight, bias = summary["layers"]
+    counts = weight.pop("counts")
+    assert counts[0] == counts[-1] == 1
+    assert sum(counts) == 2
+    assert weight == {
+        "name": "0.weight",
+        "parameters": 2,
+        "shape": [1, 2],
+        "min": -2,
+        "max": 4,
+        "mean": 1,
+        "std": 3,
+    }
+    assert bias == {
+        "name": "0.bias",
+        "parameters": 1,
+        "shape": [1],
+        "min": 0.25,
+        "max": 0.25,
+        "mean": 0.25,
+        "std": 0,
+        "counts": [1],
+    }
+
+
+def test_nonfinite_weights(artifact_path: str, torch_project: LocalProject) -> None:
+    model = nn.Linear(2, 1)
+    with torch.no_grad():
+        model.weight.copy_(torch.tensor([[2.0, torch.inf]]))
+        model.bias.fill_(torch.nan)
+    ref = save_torch(model, torch.ones(2, 2), path=artifact_path)
+    entry = next(
+        m
+        for m in ref.read().metadata
+        if "luml.ai::weights_summary:v1" in m.producer_tags
+    )
+    weight, bias = _json(ref.path, f"meta_artifacts/{entry.id}/weights_summary.json")[
+        "layers"
+    ]
+    assert weight["parameters"] == 2
+    assert weight["mean"] == 2
+    assert weight["counts"] == [1]
+    assert sum(bias["counts"]) == 0
+    assert all(bias[key] is None for key in ("mean", "std", "min", "max"))

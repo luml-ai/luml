@@ -1,3 +1,4 @@
+import { ModelDownloader, type DownloadUrlSource } from '@/lib/bucket-service'
 import { describe, it, expect, vi } from 'vitest'
 
 vi.mock('@fnnx-ai/web', () => ({ Model: class {} }))
@@ -140,5 +141,69 @@ describe('FnnxService experiment snapshot members', () => {
         `${prefix(version)}/attachments.index.json`,
       )
     }
+  })
+})
+
+describe('reading a tagged model summary', () => {
+  const layer = {
+    name: 'weight',
+    shape: [2],
+    parameters: 2,
+    mean: 0,
+    std: 1,
+    min: -1,
+    max: 1,
+    counts: [1, 1],
+  }
+  const summary = { layers: [layer] }
+  const tag = 'luml.ai::weights_summary:v1'
+  const path = 'meta_artifacts/selected/weights_summary.json'
+  const index: FileIndex = {
+    'meta.json': [0, 10],
+    'meta-z.json': [10, 10],
+    'meta-a.json': [20, 10],
+    [path]: [30, 10],
+    'meta_artifacts/other/weights_summary.json': [40, 10],
+    'model.pt': [50, 50],
+  }
+  async function read(files: Record<string, unknown>, fileIndex = index) {
+    const downloader = new ModelDownloader({} as DownloadUrlSource)
+    const calls: string[] = []
+    vi.spyOn(downloader, 'getFileFromBucket').mockImplementation(async (_, name) => {
+      calls.push(name)
+      return files[name]
+    })
+    const result = await FnnxService.readWeightsSummary(
+      downloader,
+      fileIndex,
+      100,
+      new AbortController().signal,
+    )
+    return { calls, result }
+  }
+
+  it('reads only metadata and the last tagged summary, even with opaque IDs', async () => {
+    const { calls, result } = await read({
+      'meta.json': [{ id: 'old', producer_tags: [tag] }],
+      'meta-z.json': [
+        { id: 'old', producer_tags: [tag] },
+        { id: 'selected', producer_tags: ['extra', tag] },
+        { id: 'other', producer_tags: ['extra'] },
+        { id: '../model', producer_tags: [tag] },
+      ],
+      [path]: summary,
+    })
+    expect(result).toEqual(summary)
+    expect(calls).toEqual(['meta-z.json', path])
+  })
+
+  it('ignores a file without a tag and rejects invalid members and ranges', async () => {
+    expect((await read({ [path]: summary })).calls).not.toContain(path)
+    const files = { 'meta.json': [{ id: 'selected', producer_tags: [tag] }], [path]: summary }
+    expect((await read(files)).result).toEqual(summary)
+    expect((await read(files, { ...index, [path]: [98, 10] })).calls).not.toContain(path)
+    expect(
+      (await read({ ...files, [path]: { layers: [{ ...layer, counts: [-1] }] } })).result,
+    ).toBeUndefined()
   })
 })

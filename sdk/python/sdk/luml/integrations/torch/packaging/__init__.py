@@ -1,3 +1,4 @@
+import json
 import tempfile
 from collections.abc import Mapping
 from contextlib import nullcontext
@@ -7,20 +8,20 @@ from typing import Any, Literal
 import cloudpickle
 import numpy as np
 import torch
-from fnnx.extras.builder import PyfuncBuilder
 from fnnx.extras.pydantic_models.manifest import NDJSON
 from torch import nn
 from torch._subclasses.fake_tensor import FakeTensorMode
 
 from luml._constants import FNNX_PRODUCER_NAME
 from luml.artifacts.model import ModelReference
+from luml.experiments._distributions import histogram
 from luml.integrations.torch.packaging._templates.pyfunc import (
     TorchFunc,
     run_model,
     tensor_outputs,
 )
 from luml.utils.imports import get_version
-from luml.utils.packaging import add_dependencies
+from luml.utils.packaging import PyfuncBuilder, add_dependencies
 from luml.utils.time import get_epoch
 
 
@@ -256,6 +257,44 @@ def save_torch(
             builder.add_file(exported_path, target_path="model.pt2")
         else:
             builder.add_file(module_path, target_path="model.pt")
+        layers = []
+        initialized = (
+            (name, p)
+            for name, p in model.named_parameters()
+            if not nn.parameter.is_lazy(p)
+        )
+        for name, parameter in initialized:
+            tensor = parameter.detach().cpu().to_dense()
+            tensor = tensor.abs() if tensor.is_complex() else tensor
+            values = tensor.to(dtype=torch.float64, copy=True).numpy()
+            bins = histogram(values)
+            values = (
+                values[np.isfinite(values)]
+                if bins.nan_count or bins.inf_count
+                else values
+            )
+            # Scale before squaring so finite extremes still give JSON numbers.
+            scale = max(abs(bins.min or 0), abs(bins.max or 0)) or 1
+            values /= scale
+            layers.append(
+                {
+                    "name": name,
+                    "shape": list(parameter.shape),
+                    "parameters": parameter.numel(),
+                    "mean": float(values.mean() * scale) if values.size else None,
+                    "std": float(values.std() * scale) if values.size else None,
+                    "min": bins.min,
+                    "max": bins.max,
+                    "counts": bins.counts,
+                }
+            )
+        builder.add_metadata(
+            FNNX_PRODUCER_NAME + "::weights_summary:v1",
+            {},
+            files={
+                "weights_summary.json": json.dumps({"layers": layers}, allow_nan=False)
+            },
+        )
         path = path or f"torch_model_{get_epoch()}.luml"
         builder.save(path)
     return ModelReference(path)

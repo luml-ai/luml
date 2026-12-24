@@ -1012,3 +1012,36 @@ def test_retired_variant_arguments_are_not_lane_aliases(
     assert answered(answers, 4)["branch"] == "main"
     assert answered(answers, 5)["from_branch"] == "main"
     assert "`lanes`" in failed(answers, 6)
+
+
+def test_file_inspect_returns_model_weights_summary(
+    talk: Talk, workspace: Path
+) -> None:
+    from luml.integrations.sklearn.packaging._template import SKlearnPyFunc
+    from luml.utils.packaging import PyfuncBuilder
+
+    path = workspace / "model.luml"
+    builder = PyfuncBuilder(SKlearnPyFunc, model_name="Predictor")
+    builder.set_producer_info(name="luml.ai", version="1", tags=[])
+    summary = {
+        "layers": [
+            {
+                "name": "weight",
+                "shape": [2],
+                "parameters": 2,
+                "mean": 0,
+                "std": 1,
+                "min": -1,
+                "max": 1,
+                "counts": [1, 1],
+            }
+        ]
+    }
+    builder.add_metadata(
+        "luml.ai::weights_summary:v1",
+        {},
+        files={"weights_summary.json": json.dumps(summary)},
+    )
+    builder.save(str(path))
+    answers = talk(hello(), tool(1, "file-inspect", {"path": str(path)}))
+    assert answered(answers, 1)["weights_summary"] == summary

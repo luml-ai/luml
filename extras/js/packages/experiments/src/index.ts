@@ -275,3 +275,4 @@ export { default as DistributionPanel } from './components/dynamic-metrics/Distr
 export { PanelProviderKey } from './hooks/usePanelProvider'
 export type { MediaKind } from './metric-buckets/types'
 export { useMediaSteps } from './hooks/useMediaSteps'
+export { default as ModelWeights, type WeightsSummary } from './components/ModelWeights.vue'

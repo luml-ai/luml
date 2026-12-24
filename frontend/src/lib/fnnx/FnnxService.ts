@@ -9,6 +9,8 @@ import {
 } from '../data-processing/interfaces'
 import type { Manifest, MetaEntry, Var } from '@fnnx-ai/common/dist/interfaces'
 import { fixNumber, getFormattedMetric, toPercent } from '@/helpers/helpers'
+import type { WeightsSummary } from '@luml/experiments'
+import type { ModelDownloader } from '../bucket-service'
 import type { FileIndex } from '../api/artifacts/interfaces'
 
 export enum FNNX_PRODUCER_TAGS_METADATA_ENUM {
@@ -198,6 +200,63 @@ class FnnxServiceClass {
   getModelMetadataFileName(fileIndex: FileIndex) {
     if (fileIndex['meta.json']) return 'meta.json'
     return null
+  }
+
+  async readWeightsSummary(
+    downloader: ModelDownloader,
+    index: FileIndex,
+    size: number,
+    signal: AbortSignal,
+  ): Promise<WeightsSummary | undefined> {
+    async function read(name: string) {
+      const range = index[name]
+      if (!range?.[1] || !FnnxService.isValidAttachmentsIndex({ [name]: range }, size)) return
+      return downloader.getFileFromBucket<unknown>(index, name, false, 0, signal)
+    }
+
+    // Last tagged entry wins, with sidecars ordered after meta.json.
+    const files = Object.keys(index)
+      .filter((name) => /^meta-[^/]+\.json$/.test(name))
+      .sort()
+      .reverse()
+    for (const file of [...files, 'meta.json']) {
+      const entries = await read(file)
+      if (!Array.isArray(entries)) continue
+      const entry = entries
+        .reverse()
+        .find(
+          (item) =>
+            typeof item?.id === 'string' &&
+            !['', '.', '..'].includes(item.id) &&
+            !item.id.includes('/') &&
+            Array.isArray(item.producer_tags) &&
+            item.producer_tags.includes('luml.ai::weights_summary:v1'),
+        )
+      if (!entry) continue
+      const data = (await read(`meta_artifacts/${entry.id}/weights_summary.json`)) as
+        | WeightsSummary
+        | undefined
+      const natural = (n: number) => Number.isSafeInteger(n) && n >= 0
+      if (
+        Array.isArray(data?.layers) &&
+        data.layers.every(
+          (layer) =>
+            typeof layer?.name === 'string' &&
+            natural(layer.parameters) &&
+            Array.isArray(layer.shape) &&
+            layer.shape.every(natural) &&
+            Array.isArray(layer.counts) &&
+            layer.counts.length > 0 &&
+            layer.counts.every(natural) &&
+            [layer.min, layer.max, layer.mean, layer.std].every(
+              (n) => n === null || Number.isFinite(n),
+            ) &&
+            (layer.std === null || layer.std >= 0),
+        )
+      )
+        return data
+      return
+    }
   }
 
   findExperimentSnapshotArchiveName(fileIndex: FileIndex) {

@@ -12,10 +12,12 @@ from sqlalchemy.orm import (
 
 from luml.models.base import Base, TimestampMixin
 from luml.schemas.artifacts import (
+    WEIGHTS_SUMMARY_PATTERN,
     Artifact,
     ArtifactDetails,
     ArtifactListed,
     ArtifactStatus,
+    ArtifactType,
 )
 
 # v1 snapshots store a zipped exp.db.zip; v2 store a raw exp.db that browsers
@@ -27,16 +29,12 @@ EXPERIMENT_SNAPSHOT_PATTERN = (
 )
 
 
-def _has_experiment_snapshot(
+def _has_member(
     file_index: Mapped[dict[str, tuple[int, int]]],
+    pattern: str,
 ) -> Exists:
     keys = func.jsonb_object_keys(file_index).table_valued("key").render_derived()
-    return (
-        select(1)
-        .select_from(keys)
-        .where(keys.c.key.op("~")(EXPERIMENT_SNAPSHOT_PATTERN))
-        .exists()
-    )
+    return select(1).select_from(keys).where(keys.c.key.op("~")(pattern)).exists()
 
 
 class ArtifactOrm(TimestampMixin, Base):
@@ -76,7 +74,7 @@ class ArtifactOrm(TimestampMixin, Base):
         JSONB, nullable=False
     )
     has_experiment_snapshot: Mapped[bool] = column_property(
-        _has_experiment_snapshot(file_index), deferred=True
+        _has_member(file_index, EXPERIMENT_SNAPSHOT_PATTERN), deferred=True
     )
     bucket_location: Mapped[str] = mapped_column(String, nullable=False)
     size: Mapped[int] = mapped_column(BigInteger, nullable=False)
@@ -89,6 +87,11 @@ class ArtifactOrm(TimestampMixin, Base):
         default=ArtifactStatus.PENDING_UPLOAD.value,
     )
     type: Mapped[str] = mapped_column(String, nullable=False)
+
+    has_weights_summary: Mapped[bool] = column_property(
+        (type == ArtifactType.MODEL) & _has_member(file_index, WEIGHTS_SUMMARY_PATTERN),
+        deferred=True,
+    )
 
     collection: Mapped[CollectionOrm] = relationship(
         "CollectionOrm", back_populates="artifacts", lazy="selectin"

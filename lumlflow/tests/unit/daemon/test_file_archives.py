@@ -312,3 +312,70 @@ async def test_publish_uploads_the_dataset_and_preserves_the_source(
     )
     assert dataset.read_bytes() == b"new version"
     assert not Path(client.artifacts.upload.call_args.kwargs["file_path"]).exists()
+
+
+@pytest.mark.parametrize("invalid", [None, {"layers": [{}]}, {"layers": "text"}])
+async def test_invalid_summary_preserves_model_preview(
+    api: Api, tmp_path: Path, invalid: object
+) -> None:
+    path = tmp_path / "model.luml"
+    PyfuncBuilder(SKlearnPyFunc, model_name="Weather").save(str(path))
+    _append_json(
+        path,
+        "meta-extra.json",
+        [
+            {
+                "id": "entry",
+                "producer": "luml.ai",
+                "producer_version": "1",
+                "producer_tags": ["luml.ai::weights_summary:v1"],
+                "payload": {},
+            }
+        ],
+    )
+    if invalid is not None:
+        _append_json(path, "meta_artifacts/entry/weights_summary.json", invalid)
+    result = await api.methods["file.inspect"]({"path": str(path)})
+    assert result["kind"] == "model"
+    assert "weights_summary" not in result
+
+
+async def test_inspect_reads_only_tagged_summary(
+    api: Api, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "model.luml"
+    PyfuncBuilder(SKlearnPyFunc, model_name="Weather").save(str(path))
+    tag = "luml.ai::weights_summary:v1"
+    entry = {"producer": "luml.ai", "producer_version": "1", "payload": {}}
+    _append_json(
+        path,
+        "meta-extra.json",
+        [
+            dict(entry, id="old", producer_tags=[tag]),
+            dict(entry, id="current", producer_tags=["other", tag]),
+            dict(entry, id="decoy", producer_tags=["other"]),
+            dict(entry, id="../unsafe", producer_tags=[tag]),
+        ],
+    )
+    summary = {
+        "layers": [
+            {
+                "name": "bias",
+                "shape": [1],
+                "parameters": 1,
+                "mean": 0.5,
+                "std": 0,
+                "min": 0.5,
+                "max": 0.5,
+                "counts": [1],
+            }
+        ]
+    }
+    for name in ("old", "current", "decoy"):
+        _append_json(path, f"meta_artifacts/{name}/weights_summary.json", summary)
+    reads = _record_member_reads(monkeypatch)
+    result = await api.methods["file.inspect"]({"path": str(path)})
+    assert result["weights_summary"] == summary
+    assert {name for name in reads if "/" in name} == {
+        "meta_artifacts/current/weights_summary.json"
+    }

@@ -10,11 +10,26 @@ from typing import Any
 from luml.artifacts._base import MANIFEST_PATCH_PATTERN, read_effective_manifest
 from luml.artifacts.dataset import HFDatasetPayload, TabularDatasetPayload
 from luml.artifacts.model import ModelReference
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, FiniteFloat, NonNegativeInt, ValidationError
 
 from lumlflow.file_response import file_version
 from lumlflow.flow.daemon.files import os_errors, regular_file
 from lumlflow.flow.errors import FlowError
+
+
+class _WeightLayer(BaseModel):
+    name: str
+    shape: list[NonNegativeInt]
+    parameters: NonNegativeInt
+    mean: FiniteFloat | None
+    std: FiniteFloat | None = Field(ge=0)
+    min: FiniteFloat | None
+    max: FiniteFloat | None
+    counts: list[NonNegativeInt] = Field(min_length=1)
+
+
+class _WeightsSummary(BaseModel):
+    layers: list[_WeightLayer]
 
 
 def luml_file(path: str) -> Path:
@@ -133,15 +148,30 @@ def inspect_archive(path: Path) -> dict[str, Any]:
                     # are incomplete or from another dataset format version.
                     pass
                 return result
+            # The SDK reads metadata in fnnx order without executing model code.
+            try:
+                metadata = ModelReference(str(path)).read().metadata
+            except OSError:
+                raise
+            except Exception:
+                return result
+            result["kind"] = "model"
+            for entry in reversed(metadata):
+                if (
+                    "luml.ai::weights_summary:v1" not in entry.producer_tags
+                    or entry.id in {"", ".", ".."}
+                    or "/" in entry.id
+                ):
+                    continue
+                name = f"meta_artifacts/{entry.id}/weights_summary.json"
+                try:
+                    summary = _WeightsSummary.model_validate(
+                        _json_object(tar, members, name), strict=True
+                    )
+                    result["weights_summary"] = summary.model_dump()
+                except ValidationError:
+                    pass  # A damaged summary need not hide the rest of the preview.
+                break
     except (tarfile.TarError, EOFError):
         return result
-
-    # The SDK's model check parses fnnx metadata without loading model weights.
-    try:
-        ModelReference(str(path)).read()
-    except OSError:
-        raise
-    except Exception:
-        return result
-    result["kind"] = "model"
     return result
