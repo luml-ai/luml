@@ -37,8 +37,10 @@ export const useDynamicMetricsStore = defineStore('dynamicMetrics', () => {
     for (const catalog of catalogs.value?.catalogs.values() ?? []) {
       const keys = catalog.panelOrder ?? catalog.metrics.map(({ key }) => key)
       let index = 0
-      // Media IDs count both line and media panels, starting at one.
-      for (const [i, panel] of (catalog.media ?? []).entries()) {
+      // Media and distribution positions count all panels, starting at one.
+      const panels = [...(catalog.media ?? []), ...(catalog.distributions ?? [])]
+      panels.sort((a, b) => a.position - b.position)
+      for (const [i, panel] of panels.entries()) {
         while (index < keys.length && index + i + 1 < panel.position) {
           const key = keys[index++]!
           if (valid.has(key)) names.add(key)

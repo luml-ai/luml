@@ -7,3 +7,7 @@ export const downloadFileFromBlob = (blob: Blob, fileName: string) => {
   document.body.removeChild(link)
   URL.revokeObjectURL(link.href)
 }
+
+export function spreadsheetText(name: string) {
+  return /^\s*[=+@-]/.test(name) ? "'" + name : name
+}

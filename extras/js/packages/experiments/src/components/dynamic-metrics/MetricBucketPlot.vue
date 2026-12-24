@@ -58,7 +58,7 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, unref, watch } f
 import { ProgressSpinner } from 'primevue'
 import { X } from '@lucide/vue'
 import { from } from 'arquero'
-import { downloadFileFromBlob } from '@/helpers/files'
+import { downloadFileFromBlob, spreadsheetText } from '@/helpers/files'
 import { MODELS_COLORS } from '@/constants/colors'
 import { useVariableValue } from '@/hooks/useVariableValue'
 import { useInView } from '@/hooks/useInView'
@@ -311,10 +311,6 @@ function buildLayout() {
 function traces() {
   const bandAlpha = unref(theme) === 'dark' ? DARK_BAND_OPACITY : BAND_OPACITY
   return buildBucketTraces(shown.value, styleOf, bandAlpha, options.value)
-}
-
-function spreadsheetText(name: string) {
-  return /^\s*[=+@-]/.test(name) ? "'" + name : name
 }
 
 async function exportChart(format: ExportFormat) {

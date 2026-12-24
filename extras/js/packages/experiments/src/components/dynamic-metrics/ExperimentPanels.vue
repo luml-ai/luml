@@ -107,6 +107,25 @@
                   <template #icon><EllipsisVertical :size="14" /></template>
                 </Button>
               </MediaPanel>
+              <DistributionPanel
+                v-if="metric.distributions"
+                :class="{ wide: wide.has(metric.key) }"
+                :name="metric.key"
+                :model-ids="metric.distributions"
+                :models-info="modelsInfo"
+              >
+                <template #actions="{ exportChart }">
+                  <Button
+                    aria-label="Panel menu"
+                    severity="secondary"
+                    variant="text"
+                    :disabled="saving"
+                    @click="openPanelMenu($event, metric.key, exportChart, true)"
+                  >
+                    <template #icon><EllipsisVertical :size="14" /></template>
+                  </Button>
+                </template>
+              </DistributionPanel>
               <DynamicMetricsItem
                 v-if="metric.range"
                 :class="{ wide: wide.has(metric.key) }"
@@ -268,6 +287,7 @@ import {
 import { openView, saveView, type PanelView } from '@/panels/storage'
 import { makeLayoutLink, readLayoutLink } from '@/panels/link'
 import type { MediaKind } from '@/metric-buckets/types'
+import DistributionPanel from './DistributionPanel.vue'
 import MediaPanel from './MediaPanel.vue'
 import LineChartSettings from './LineChartSettings.vue'
 import DynamicMetricsItem from './DynamicMetricsItem.vue'
@@ -514,7 +534,14 @@ function toggleMetric(panel: string, key: string) {
 
 let anchor: HTMLElement
 const download = shallowRef<(format: ExportFormat) => Promise<void>>()
-function openPanelMenu(event: Event, panel: string, exportChart?: typeof download.value) {
+const distributionMenu = ref(false)
+function openPanelMenu(
+  event: Event,
+  panel: string,
+  exportChart?: typeof download.value,
+  distribution = false,
+) {
+  distributionMenu.value = distribution
   anchor = event.currentTarget as HTMLElement
   download.value = exportChart
   selected.value = panel
@@ -537,7 +564,7 @@ const panelItems = computed(() => {
     )
   if (!download.value) return items
   if (items.length) items.push({ separator: true })
-  if (!temporary.value)
+  if (!temporary.value && !distributionMenu.value)
     items.push(
       {
         label: 'Log scale',
@@ -665,15 +692,27 @@ const mediaPanels = computed(() => {
   }
   return media
 })
+const distributionPanels = computed(() => {
+  const panels = new Map<string, string[]>()
+  for (const [id, catalog] of metrics.catalogs?.catalogs ?? []) {
+    for (const { key } of catalog.distributions ?? []) {
+      if (!panels.has(key)) panels.set(key, [])
+      panels.get(key)!.push(id)
+    }
+  }
+  return panels
+})
 const charts = computed(() => {
   const ranges = new Map(metrics.entries.map(({ key, range }) => [key, range]))
   const logs = new Set(layout.value.log_scale)
   return metrics.metricsNames.map((key) => {
     const range = ranges.get(key)
-    const runs = mediaPanels.value.get(key)
+    const media = mediaPanels.value.get(key)
+    const distributions = distributionPanels.value.get(key)
     const names = additions(key)
     const logScale = logs.has(key)
-    if (!range || !names.length) return { key, media: runs, added: noAdditions, logScale, range }
+    if (!range || !names.length)
+      return { key, media, distributions, added: noAdditions, logScale, range }
     const added = [...new Set(names)].filter((name) => name !== key && ranges.has(name))
     let { first, last } = range
     for (const name of added) {
@@ -681,7 +720,7 @@ const charts = computed(() => {
       first = Math.min(first, other.first)
       last = Math.max(last, other.last)
     }
-    return { key, media: runs, added, logScale, range: { first, last } }
+    return { key, media, distributions, added, logScale, range: { first, last } }
   })
 })
 

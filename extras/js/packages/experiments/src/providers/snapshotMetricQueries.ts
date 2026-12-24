@@ -3,6 +3,7 @@ import type { SnapshotDatabase as Database, SqlValue } from './snapshot-source/S
 import { readMetricTimeColumns, type SnapshotTraits } from './ExperimentSnapshotTraits'
 import type {
   ExperimentMetricCatalog,
+  DistributionPoint,
   MediaItem,
   MetricBucket,
   MetricBucketSeries,
@@ -258,6 +259,45 @@ function readCatalogRows(database: Database, traits: SnapshotTraits): CatalogRea
   return { metrics: rows(database, sql, params).map(catalogEntry), skippedRows: 0 }
 }
 
+export function readDistributionPoints(database: Database, key: string): DistributionPoint[] {
+  return rows(
+    database,
+    `SELECT step, min, max, counts, nan_count, inf_count, logged_ms FROM distribution_points
+    WHERE distribution_id = (SELECT id FROM distribution_keys WHERE key = ?) ORDER BY step`,
+    [key],
+  ).map(([step, min, max, raw, nan_count, inf_count, logged_ms]) => {
+    const counts: unknown = typeof raw === 'string' ? JSON.parse(raw) : null
+    const count = (n: unknown): n is number =>
+      typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
+    if (
+      typeof step !== 'number' ||
+      !Number.isSafeInteger(step) ||
+      !count(nan_count) ||
+      !count(inf_count) ||
+      !Array.isArray(counts) ||
+      !counts.every(count)
+    )
+      throw new Error('Invalid distribution point')
+    const validRange = counts.some(Boolean)
+      ? typeof min === 'number' &&
+        typeof max === 'number' &&
+        Number.isFinite(min) &&
+        Number.isFinite(max) &&
+        min <= max
+      : min === null && max === null
+    if (!validRange) throw new Error('Invalid distribution range')
+    return {
+      step,
+      min: numberOrNull(min),
+      max: numberOrNull(max),
+      counts,
+      nan_count,
+      inf_count,
+      logged_ms: numberOrNull(logged_ms),
+    }
+  })
+}
+
 export function readMediaItems(database: Database, key: string): MediaItem[] {
   return rows(
     database,
@@ -300,6 +340,15 @@ export function readMetricCatalog(
     }
   }
 
+  if (traits.hasDistributions) {
+    const panels = rows(database, 'SELECT id, key FROM distribution_keys ORDER BY id', [])
+    if (panels.length)
+      catalog.distributions = panels.map(([position, key]) => {
+        if (typeof position !== 'number' || typeof key !== 'string')
+          throw new Error('Invalid distribution panel')
+        return { position, key }
+      })
+  }
   if (traits.hasMedia) {
     const media = rows(database, 'SELECT id, key, kind FROM media_keys ORDER BY id', [])
     if (media.length)

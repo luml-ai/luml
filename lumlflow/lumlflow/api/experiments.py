@@ -5,7 +5,7 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import Response
-from luml.experiments.backends.data_types import MediaItem
+from luml.experiments.backends.data_types import DistributionPoint, MediaItem
 
 from lumlflow.file_response import file_bytes_response
 from lumlflow.handlers.experiments import ExperimentsHandler
@@ -91,6 +91,14 @@ def get_media_items(
 ) -> list[MediaItem]:
     response.headers["Cache-Control"] = "no-store"
     return experiments_handler.get_media_items(experiment_id, key)
+
+
+@experiments_router.get("/{experiment_id}/distributions")
+def get_distribution_points(
+    experiment_id: str, key: str, response: Response
+) -> list[DistributionPoint]:
+    response.headers["Cache-Control"] = "no-store"
+    return experiments_handler.get_distribution_points(experiment_id, key)
 
 
 @experiments_router.post(

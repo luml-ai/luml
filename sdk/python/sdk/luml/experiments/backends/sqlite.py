@@ -3,7 +3,6 @@ import atexit
 import contextlib
 import json
 import logging
-import operator
 import re
 import shutil
 import sqlite3
@@ -15,9 +14,10 @@ import weakref
 from collections.abc import Generator, Iterator
 from datetime import UTC, datetime
 from pathlib import Path, PureWindowsPath
-from typing import Any, Literal, SupportsIndex
+from typing import Any, Literal
 
 from luml.artifacts._base import DiskFile, _BaseFile
+from luml.experiments._distributions import Histogram
 from luml.experiments.backends._base import Backend
 from luml.experiments.backends._cursor import Cursor
 from luml.experiments.backends._exceptions import (
@@ -49,6 +49,8 @@ from luml.experiments.backends.data_types import (
     BatchEvalRecord,
     ColumnField,
     ColumnType,
+    DistributionPanel,
+    DistributionPoint,
     EvalColumns,
     EvalRecord,
     EvalTypedColumns,
@@ -88,7 +90,7 @@ from luml.experiments.backends.migration_runner import (
     MetaDBMigrationRunner,
     read_experiment_schema,
 )
-from luml.experiments.utils import guess_span_type
+from luml.experiments.utils import guess_span_type, metric_step
 from luml.utils.tar import create_and_index_tar
 
 try:
@@ -116,17 +118,16 @@ _warned_newer_revisions: set[str] = set()
 # Schema revision 3 has a generated column, which older SQLite cannot parse.
 MIN_SQLITE_VERSION = (3, 31, 0)
 
+# Media and distribution IDs are one-based positions among all logged names.
+# Opening a write connection flushes pending metrics first.
+_NEXT_PANEL_POSITION = """(
+    (SELECT count(*) FROM metric_keys) +
+    (SELECT count(*) FROM media_keys) +
+    (SELECT count(*) FROM distribution_keys) + 1
+)"""
+
 _LOGGED_AT_FROM_MS = "strftime('%Y-%m-%d %H:%M:%S', logged_ms / 1000, 'unixepoch')"
 _HAS_POINTS = "EXISTS (SELECT 1 FROM metric_points p WHERE p.metric_id = k.id)"
-
-
-def _metric_step(step: SupportsIndex | float) -> int:
-    """Bucket indexes are integer shifts of the step, so steps must be integers."""
-    if isinstance(step, float):
-        if not step.is_integer():
-            raise TypeError(f"Metric step must be an integer, got {step!r}")
-        return int(step)
-    return operator.index(step)
 
 
 def _metric_key(key: object) -> str:
@@ -848,7 +849,7 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
         value = float(value)
         key = _metric_key(key)
         if step is not None:
-            step = _metric_step(step)
+            step = metric_step(step)
         check_bindable((key, step, value))
         db_path, generation = self._ensure_experiment_initialized(
             experiment_id, metrics=True
@@ -883,7 +884,7 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
         }
         if not isinstance(key, str) or not key or not isinstance(item, str):
             raise ValueError("Expected a nonempty media name and a string item")
-        step = _metric_step(step) if step is not None else None
+        step = metric_step(step) if step is not None else None
         check_bindable((key, item, step))
         source = None if isinstance(data, bytes) else Path(data)
         extension = source.suffix.lower().lstrip(".") if source else formats[kind][0]
@@ -909,13 +910,10 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
                         shutil.copyfileobj(stream, target)
                 size = target.tell()
             with self._get_experiment_connection(experiment_id, write=True) as conn:
-                # The media ID is its one-based position among all logged
-                # names. Opening the connection flushed pending metrics.
                 conn.execute(
-                    """
+                    f"""
                     INSERT OR IGNORE INTO media_keys (id, key, kind)
-                    SELECT (SELECT count(*) FROM metric_keys) +
-                           (SELECT count(*) FROM media_keys) + 1, ?, ?
+                    VALUES ({_NEXT_PANEL_POSITION}, ?, ?)
                     """,
                     (key, kind),
                 )
@@ -981,6 +979,83 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
                     SELECT step, item, file_path, size, logged_ms FROM media_items
                     WHERE media_id = (SELECT id FROM media_keys WHERE key = ?)
                     ORDER BY step, item
+                    """,
+                    (key,),
+                )
+            ]
+
+    def log_distributions(
+        self,
+        experiment_id: str,
+        histograms: dict[str, Histogram],
+        step: int | None,
+        *,
+        minimum_step: int = -(2**63),
+    ) -> None:
+        for key in histograms:
+            check_bindable((key, step, minimum_step))
+        self._ensure_experiment_initialized(experiment_id, metrics=True)
+        logged_ms = _utc_now_ms()
+        with self._get_experiment_connection(experiment_id, write=True) as conn:
+            for key, data in histograms.items():
+                conn.execute(
+                    f"""
+                    INSERT OR IGNORE INTO distribution_keys (id, key)
+                    VALUES ({_NEXT_PANEL_POSITION}, ?)
+                    """,
+                    (key,),
+                )
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO distribution_points
+                        (distribution_id, step, min, max, counts, nan_count, inf_count, logged_ms)
+                    -- Count skipped calls without overwriting an implicit step
+                    -- already logged for this name by another writer.
+                    SELECT id, coalesce(?, max(?, coalesce((
+                        SELECT max(step) + 1 FROM distribution_points
+                        WHERE distribution_id = distribution_keys.id
+                    ), 0))), ?, ?, ?, ?, ?, ?
+                    FROM distribution_keys WHERE key = ?
+                    """,
+                    (
+                        step,
+                        minimum_step,
+                        data.min,
+                        data.max,
+                        json.dumps(data.counts, separators=(",", ":")),
+                        data.nan_count,
+                        data.inf_count,
+                        logged_ms,
+                        key,
+                    ),
+                )
+            conn.commit()
+
+    def get_distribution_panels(self, experiment_id: str) -> list[DistributionPanel]:
+        with self._open_experiment(experiment_id) as (conn, schema):
+            if schema.revision < 5:
+                return []
+            return [
+                DistributionPanel(*row)
+                for row in conn.execute(
+                    "SELECT id, key FROM distribution_keys ORDER BY id"
+                )
+            ]
+
+    def get_distribution_points(
+        self, experiment_id: str, key: str
+    ) -> list[DistributionPoint]:
+        with self._open_experiment(experiment_id) as (conn, schema):
+            if schema.revision < 5:
+                return []
+            return [
+                DistributionPoint(step, low, high, json.loads(counts), nan, inf, logged)
+                for step, low, high, counts, nan, inf, logged in conn.execute(
+                    """
+                    SELECT step, min, max, counts, nan_count, inf_count, logged_ms
+                    FROM distribution_points
+                    WHERE distribution_id = (SELECT id FROM distribution_keys WHERE key = ?)
+                    ORDER BY step
                     """,
                     (key,),
                 )

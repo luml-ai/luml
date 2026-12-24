@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from luml.artifacts._base import _BaseFile
+from luml.experiments._distributions import Histogram
 from luml.experiments.backends._snapshot import ExperimentSnapshot
 from luml.experiments.backends._write_buffer import DEFAULT_FLUSH_INTERVAL
 from luml.experiments.backends.data_types import (
@@ -14,6 +15,8 @@ from luml.experiments.backends.data_types import (
     AnnotationValueType,
     AttachmentRecord,
     BatchEvalRecord,
+    DistributionPanel,
+    DistributionPoint,
     EvalColumns,
     EvalRecord,
     EvalTypedColumns,
@@ -175,6 +178,24 @@ class Backend(ABC):
         return []
 
     def get_media_items(self, experiment_id: str, key: str) -> list[MediaItem]:
+        return []
+
+    def log_distributions(
+        self,
+        experiment_id: str,
+        histograms: dict[str, Histogram],
+        step: int | None,
+        *,
+        minimum_step: int = -(2**63),
+    ) -> None:
+        raise NotImplementedError
+
+    def get_distribution_panels(self, experiment_id: str) -> list[DistributionPanel]:
+        return []
+
+    def get_distribution_points(
+        self, experiment_id: str, key: str
+    ) -> list[DistributionPoint]:
         return []
 
     def get_metric_panel_keys(self, experiment_id: str) -> list[str]:

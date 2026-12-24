@@ -37,6 +37,7 @@ import type {
   MetricBucketsRequestWire,
   MetricBucketsWire,
   MetricCatalogWire,
+  DistributionPoint,
   MediaItem,
 } from '@luml/experiments'
 import type {
@@ -125,6 +126,17 @@ export const apiService = {
     const { data } = await api.get<ExperimentMetricHistory>(
       `/experiments/${experimentId}/metrics/${encodeURIComponent(metricKey)}`,
       { params: { max_points: maxPoints }, signal },
+    )
+    return data
+  },
+
+  getDistributionPoints: async (experimentId: string, key: string, signal?: AbortSignal) => {
+    const { data } = await api.get<DistributionPoint[]>(
+      `/experiments/${experimentId}/distributions`,
+      {
+        params: { key },
+        signal,
+      },
     )
     return data
   },

@@ -200,6 +200,57 @@ In **Step**, moving a slider selects the same step across panels. **Grid** shows
 steps across the top and leaves a dash where a sample is missing. **Compare** lets
 you choose two to four items and a step for each. Open an image to download it.
 
+#### Logging distributions
+
+Use `log_distribution` for any numeric array or tensor, including activations.
+In **Metrics**, click a heatmap column to inspect the histogram for that step.
+Switch to the full range to see outliers. NaN and infinite values have separate
+counts and markers. The panel menu offers PNG, SVG and CSV exports.
+
+```python
+tracker = ExperimentTracker()
+exp_id = tracker.start_experiment()
+tracker.log_distribution("activations/encoder.out", [[0.1, 0.3], [0.2, 0.4]], step=0)
+tracker.log_distribution("activations/encoder.out", [0.2, float("nan")], step=1)
+tracker.end_experiment()
+```
+
+Each step stores its finite range and 64 equal-width bin counts. A constant
+array uses one bin. An array with no finite values has no range. Omit `step`
+to start at zero and advance one past the highest step for that name.
+Logging the same name and step replaces the previous histogram.
+
+Use `log_distributions` inside a training loop to log all layers of a PyTorch
+or Keras model. The tracker groups each layer's parameters, including its bias,
+under `weights/<layer name>` and any available gradients under
+`gradients/<layer name>`. For PyTorch, call it after `backward()` and before
+clearing the gradients.
+
+```python
+loss.backward()
+tracker.log_distributions(model, step=step, layers=["encoder.embed", "decoder.proj"])
+optimizer.step()
+```
+
+For Keras with TensorFlow, pass the gradients from the training loop in
+`model.trainable_variables` order, including any `None` entries.
+
+```python
+gradients = tape.gradient(loss, model.trainable_variables)
+tracker.log_distributions(model, step=step, gradients=gradients, every_n_steps=10)
+optimizer.apply_gradients(zip(gradients, model.trainable_variables))
+```
+
+By default, `log_distributions` samples steps 0, 100, 200 and so on. Set
+`every_n_steps=1` to log every step. If you omit `step`, the tracker counts
+calls per experiment, including skipped calls. Omit `layers` to include all
+layers or pass their dotted names. Both logging methods take `experiment_id`
+to target a specific run.
+
+Use `tracker.get_distribution_panels(exp_id)` to list names in logging order
+and `tracker.get_distribution_points(exp_id, "activations/encoder.out")` to
+read the histograms in step order.
+
 <a id="luml.experiments.tracker.ExperimentTracker.log_span"></a>
 
 #### log_span

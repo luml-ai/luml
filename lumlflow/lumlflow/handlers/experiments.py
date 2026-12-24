@@ -10,7 +10,7 @@ from luml.experiments.backends._exceptions import (
     InvalidBucketLevelError,
     TooManyBucketsError,
 )
-from luml.experiments.backends.data_types import MediaItem
+from luml.experiments.backends.data_types import DistributionPoint, MediaItem
 from luml.experiments.backends.data_types import TraceState as SdkTraceState
 from luml.experiments.backends.metric_store import MAX_BUCKET_LEVEL
 from luml.experiments.tracker import ExperimentTracker
@@ -174,7 +174,9 @@ class ExperimentsHandler:
         with _metric_read_errors():
             catalog = self.tracker.get_metric_catalog(experiment_id)
             media = []
+            distributions = []
             if logged:
+                distributions = self.tracker.get_distribution_panels(experiment_id)
                 media = self.tracker.get_media_panels(experiment_id)
                 keys = self.tracker.get_metric_panel_keys(experiment_id)
                 order = {key: i for i, key in enumerate(keys)}
@@ -189,6 +191,8 @@ class ExperimentsHandler:
             metrics=[MetricSummary(**asdict(metric)) for metric in catalog.metrics],
         )
 
+        if distributions:
+            result.distributions = distributions
         if media:
             result.media = media
         return result
@@ -198,6 +202,14 @@ class ExperimentsHandler:
             raise NotFound("Experiment not found")
         with _metric_read_errors():
             return self.tracker.get_media_items(experiment_id, key)
+
+    def get_distribution_points(
+        self, experiment_id: str, key: str
+    ) -> list[DistributionPoint]:
+        if not self.tracker.get_experiment_record(experiment_id):
+            raise NotFound("Experiment not found")
+        with _metric_read_errors():
+            return self.tracker.get_distribution_points(experiment_id, key)
 
     def get_metric_buckets(
         self, experiment_id: str, request: MetricBucketsRequest

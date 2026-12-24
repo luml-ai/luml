@@ -19,7 +19,10 @@ vi.mock('primevue', async (importOriginal) => ({
 }))
 
 const download = vi.hoisted(() => vi.fn())
-vi.mock('@/helpers/files', () => ({ downloadFileFromBlob: download }))
+vi.mock('@/helpers/files', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/helpers/files')>()),
+  downloadFileFromBlob: download,
+}))
 
 const notify = vi.hoisted(() => vi.fn())
 const plotlyMock = vi.hoisted(() => ({ current: null as unknown }))
@@ -879,4 +882,102 @@ describe('media panels', () => {
     expect(saved?.picked).toHaveLength(3)
     expect(saved?.picked[0]).toEqual({ modelId: 'b', item: 'one', step: 300 })
   })
+})
+
+it('compares distributions at exact steps, switches range, and exports the panel without line settings', async () => {
+  const { ExperimentSnapshotApiProvider } =
+    await import('@/providers/ExperimentSnapshotApiProvider')
+  const distributions = [{ key: 'weights/linear', position: 1 }]
+  const service = {
+    getExperimentMetricCatalog: async () => ({
+      revision: 5,
+      bucket_min_level: 3,
+      bucket_max_level: 12,
+      skipped_rows: 0,
+      metrics: [],
+      distributions,
+    }),
+    getDistributionPoints: vi.fn(async (id: string) => [
+      {
+        step: 0,
+        min: -1,
+        max: 1,
+        counts: id === 'a' ? [10, 90] : [50, 50],
+        nan_count: 0,
+        inf_count: 0,
+        logged_ms: 1,
+      },
+      ...(id === 'a'
+        ? [{ step: 6, min: 50, max: 50, counts: [1], nan_count: 2, inf_count: 1, logged_ms: 2 }]
+        : []),
+    ]),
+  }
+  const provider = new ExperimentSnapshotApiProvider(
+    service as unknown as ConstructorParameters<typeof ExperimentSnapshotApiProvider>[0],
+  )
+  await provider.init({
+    artifacts: ['a', 'b'].map((id) => ({ id, dynamicMetrics: [], staticParams: {} })),
+  })
+  useEvalsStore().setProvider(provider)
+  const { default: ExperimentPanels } = await import('../ExperimentPanels.vue')
+  const { ThemeKey } = await import('@/lib/theme/ThemeProvider')
+  const view = (wrapper = mount(ExperimentPanels, {
+    props: {
+      modelsInfo: { a: { name: 'First', color: 'blue' }, b: { name: 'Second', color: 'red' } },
+      panelSource: { kind: 'collection', name: 'test', id: 'distributions' },
+    },
+    global: {
+      plugins: [[PrimeVue, { unstyled: true }]],
+      provide: { [ThemeKey]: theme },
+      stubs: { DynamicMetricsItemContent: ContentStub, teleport: true },
+    },
+  }))
+  await settle()
+  expect(titles(view)).toEqual(['weights'])
+  expect(view.text()).toContain('NaN or infinite values at step 6')
+  expect(view.text()).toContain('Axis cut to the main mass. 0.5%')
+  const plot = view.get('.heatmap').element as HTMLElement
+  const maps = mock.lastCall(plot).traces.filter((t) => t.type === 'heatmap')
+  expect(maps.map((m) => m.zmax)).toEqual([0.9, 0.9])
+  mock.fire(plot, 'plotly_click', { points: [{ data: maps[0], pointNumber: [0, 0] }] })
+  await settle()
+  const bars = view.get('.histogram').element as HTMLElement
+  expect(mock.lastCall(bars).traces.map((t) => t.type)).toEqual(['bar', 'bar'])
+  await click(view, 'Show full range')
+  expect(view.text()).toContain('Full range shown')
+  const data = mock.lastCall(plot).traces[0]
+  mock.fire(plot, 'plotly_click', { points: [{ data, pointNumber: [0, 1] }] })
+  await settle()
+  expect(view.get('header').text()).toContain('Step 6')
+  expect(mock.lastCall(bars).traces).toHaveLength(1)
+  expect(mock.lastCall(bars).traces[0]?.y).toContain(1)
+  await view.get('[aria-label="Panel menu"]').trigger('click')
+  await settle()
+  expect(view.text()).not.toContain('Log scale')
+  expect(view.text()).not.toContain('Add metric')
+  await click(view, 'Export PNG')
+  await action(view, 'Export SVG')
+  for (const format of ['png', 'svg']) {
+    expect(mock.plotly.downloadImage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.arrayContaining([
+          expect.objectContaining({ type: 'bar' }),
+          expect.objectContaining({ type: 'heatmap' }),
+        ]),
+      }),
+      expect.objectContaining({ format, filename: 'weights_linear' }),
+    )
+  }
+  await action(view, 'Export CSV')
+  const [blob, filename] = download.mock.calls[download.mock.calls.length - 1]!
+  expect(filename).toBe('weights_linear.csv')
+  const csv = await new Promise<string>((resolve) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.readAsText(blob)
+  })
+  expect(csv).toContain('First,weights/linear,6,50,50,[1],2,1,2')
+  expect(csv).toContain('Second,weights/linear,0,-1,1,"[50,50]",0,0,1')
+  await action(view, 'Hide')
+  expect(view.find('.heatmap').exists()).toBe(false)
 })

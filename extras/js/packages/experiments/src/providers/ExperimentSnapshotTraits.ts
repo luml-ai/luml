@@ -35,6 +35,7 @@ export interface SnapshotTraits {
   hasKeyCatalogs: boolean
   hasExperimentInfo?: boolean
   hasMedia?: boolean
+  hasDistributions?: boolean
 }
 
 type RevisionTraits = Pick<
@@ -171,6 +172,8 @@ export function readSnapshotTraits(database: Database): SnapshotTraits {
   if (traits.metricLayout === 'metric-points' && tables.has('metric_buckets')) {
     traits.bucketLevels = storedBucketLevels(info)
   }
+  if (tables.has('distribution_keys') && tables.has('distribution_points'))
+    traits.hasDistributions = true
   if (tables.has('media_keys') && tables.has('media_items')) traits.hasMedia = true
   if (tables.has('experiment_info')) traits.hasExperimentInfo = true
   traits.structuralTraces = revision >= 3 && tables.has('spans')

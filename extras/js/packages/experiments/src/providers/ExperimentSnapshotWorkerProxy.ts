@@ -19,6 +19,7 @@ import type {
 import type { Trace } from './ExperimentSnapshotApiProvider.interface'
 import type {
   ExperimentMetricCatalog,
+  DistributionPoint,
   MediaItem,
   ExperimentResult,
   ExperimentSnapshotStatus,
@@ -514,6 +515,14 @@ export class ExperimentSnapshotWorkerProxy implements ExperimentSnapshotProvider
       [request],
       signal,
       options,
+    )
+  }
+
+  getDistributionPoints(key: string, modelIds: string[], signal?: AbortSignal) {
+    return this.call<ExperimentResult<DistributionPoint[]>[]>(
+      'getDistributionPoints',
+      [key, modelIds],
+      signal,
     )
   }
 

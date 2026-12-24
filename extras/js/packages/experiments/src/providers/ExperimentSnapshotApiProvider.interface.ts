@@ -1,4 +1,4 @@
-import type { ExperimentMetricCatalog, MediaItem } from '../metric-buckets/types'
+import type { DistributionPoint, ExperimentMetricCatalog, MediaItem } from '../metric-buckets/types'
 import type {
   AddAnnotationPayload,
   Annotation,
@@ -29,6 +29,11 @@ export interface TraceInfo {
 }
 
 export interface ApiServiceInterface {
+  getDistributionPoints?: (
+    experimentId: string,
+    key: string,
+    signal?: AbortSignal,
+  ) => Promise<DistributionPoint[]>
   getMediaItems?: (experimentId: string, key: string, signal?: AbortSignal) => Promise<MediaItem[]>
   getAttachmentContent?: (experimentId: string, params: { file_path: string }) => Promise<Blob>
   getExperimentMetricHistory: (
@@ -222,6 +227,7 @@ export interface GetBatchExperimentsEvalsParams {
 export type WireNumber = number | 'Infinity' | '-Infinity' | null
 
 export interface MetricCatalogWire {
+  distributions?: ExperimentMetricCatalog['distributions']
   media?: ExperimentMetricCatalog['media']
   revision: number
   bucket_min_level: number | null

@@ -9,7 +9,7 @@
 #   `vite preview`, experiments written with this SDK (and released luml-sdk 0.5.0 when
 #   E2E_OLD_SDK_PYTHON points at a venv holding it) and published with this API client.
 # flow: the Flow server from this worktree, its web bundle built from this worktree, on a
-#   temporary store (see prepare_flow.py).
+#   temporary store, and the previous Flow release on a separate store (see prepare_flow.py).
 #
 # Environment: E2E_STORAGES (default "s3,azure"), E2E_OLD_SDK_PYTHON, E2E_KEEP_WORK=1 keeps the
 # work directory, E2E_SKIP_BUILD=1 reuses the extras dist and the last frontend (see
@@ -205,7 +205,7 @@ start_flow() {
   fi
   log "writing the Flow stores"
   export E2E_OLD_SDK_PYTHON="${E2E_OLD_SDK_PYTHON:-}"
-  (cd "$REPO/sdk/python/sdk" && uv run --frozen python "$HERE/prepare_flow.py" "$E2E_FLOW_DIR" \
+  (cd "$REPO/sdk/python/sdk" && PYTHONPATH="$PWD" uv run --frozen python "$HERE/prepare_flow.py" "$E2E_FLOW_DIR" \
     2>&1 | sed -E "$REDACT" | tee "$LOGS/prepare-flow.log" >&2)
   log "starting the Flow server"
   # Own state dir: a Flow daemon of the user (or another run) is never discovered and reused.
@@ -217,6 +217,16 @@ start_flow() {
   PIDS+=($!)
   wait_for "Flow" "$E2E_FLOW_URL/"
   start_proxy E2E_FLOW_PROXY_PORT "$E2E_FLOW_PORT" flow
+
+  # Use the released wheel's own web bundle and SDK, isolated from this worktree.
+  free_port E2E_PREVIOUS_FLOW_PORT
+  export E2E_PREVIOUS_FLOW_URL="http://127.0.0.1:$E2E_PREVIOUS_FLOW_PORT"
+  (cd "$WORK" && LUMLFLOW_STATE_DIR="$E2E_FLOW_DIR/previous-state" LUMLFLOW_SESSION_TOKEN="$E2E_FLOW_TOKEN" \
+    exec uvx --python 3.12 --from lumlflow==0.4.0 --with luml-sdk==0.6.0 \
+    lumlflow ui "$E2E_FLOW_DIR" --path "sqlite://$E2E_FLOW_DIR/previous" \
+    --host 127.0.0.1 --port "$E2E_PREVIOUS_FLOW_PORT" --no-browser >"$LOGS/previous-flow.log" 2>&1) &
+  PIDS+=($!)
+  wait_for "previous Flow" "$E2E_PREVIOUS_FLOW_URL/"
 }
 
 export E2E_LOGS="$LOGS" E2E_REPO="$REPO" E2E_HERE="$HERE"

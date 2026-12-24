@@ -4,7 +4,11 @@
       <div class="header-left">
         <h3 class="card__title" :title="title">{{ title }}</h3>
         <Tag v-if="logScale" value="log scale" severity="secondary" class="scale-tag" />
-        <PlotStatusIcons :aggregation-steps="aggregationSteps" :error="error" />
+        <PlotStatusIcons
+          :shown-every="shownEvery"
+          :aggregation-steps="aggregationSteps"
+          :error="error"
+        />
       </div>
     </template>
     <template #header-right>
@@ -42,6 +46,7 @@ type Props = {
   loading: boolean
   /** Steps per bucket of the aggregated data on screen; null when nothing is aggregated. */
   aggregationSteps: number | null
+  shownEvery?: number
   /** A failed read; the chart keeps showing what it has next to it. */
   error?: string | null
 }

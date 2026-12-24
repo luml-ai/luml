@@ -703,3 +703,34 @@ def test_media_catalog_and_item_files(
     )
     assert client.get(base + "/media?key=unknown").json() == []
     assert client.get("/api/experiments/missing/media?key=unknown").status_code == 404
+
+
+def test_distribution_catalog_and_points(
+    tracker: ExperimentTracker, client: TestClient
+) -> None:
+    exp = tracker.start_experiment()
+    tracker.log_dynamic("loss", 1)
+    tracker.log_distribution("activations/out", [math.nan, math.inf], step=10)
+    tracker.log_image("sample", b"frame")
+    tracker.log_distribution("activations/out", [-2, 0, 3], step=2)
+    tracker.log_distribution("other", [1])
+    base = f"/api/experiments/{exp}"
+    assert "distributions" not in client.get(base + "/metric-catalog").json()
+    catalog = client.get(base + "/metric-catalog?order=logged").json()
+    assert catalog["distributions"] == [
+        {"key": "activations/out", "position": 2},
+        {"key": "other", "position": 4},
+    ]
+    assert catalog["media"][0]["position"] == 3
+    response = client.get(base + "/distributions", params={"key": "activations/out"})
+    assert response.headers["Cache-Control"] == "no-store"
+    first, last = response.json()
+    assert (first["step"], first["min"], first["max"]) == (2, -2, 3)
+    assert sum(first["counts"]) == 3
+    assert first["logged_ms"] > 0
+    assert (last["step"], last["min"], last["max"]) == (10, None, None)
+    assert (last["nan_count"], last["inf_count"]) == (1, 1)
+    assert sum(last["counts"]) == 0
+    assert client.get(base + "/distributions?key=unknown").json() == []
+    missing = "/api/experiments/missing/distributions?key=x"
+    assert client.get(missing).status_code == 404

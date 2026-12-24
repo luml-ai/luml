@@ -80,7 +80,18 @@ export interface MediaItem {
   logged_ms: number | null
 }
 
+export interface DistributionPoint {
+  step: number
+  min: number | null
+  max: number | null
+  counts: number[]
+  nan_count: number
+  inf_count: number
+  logged_ms: number | null
+}
+
 export interface ExperimentMetricCatalog {
+  distributions?: { position: number; key: string }[]
   media?: { position: number; key: string; kind: MediaKind }[]
   layoutCopy?: LayoutCopy
   /** Present when the snapshot's first-seen order differs from catalog key order. */

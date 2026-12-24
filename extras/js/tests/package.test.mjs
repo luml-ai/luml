@@ -108,7 +108,7 @@ test('UMD builds use the browser globals exposed by peer packages', async () => 
     jszip: 'JSZip',
     '@sqlite.org/sqlite-wasm': 'sqlite3InitModule',
     uuid: 'uuid',
-    'plotly.js-basic-dist-min': 'Plotly',
+    'plotly.js-cartesian-dist-min': 'Plotly',
     axios: 'axios',
   }
   const peers = Object.keys(browserGlobals).filter(

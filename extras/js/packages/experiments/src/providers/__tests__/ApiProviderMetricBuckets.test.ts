@@ -381,3 +381,25 @@ it('routes media and attachment reads to the selected experiment', async () => {
   await api.readAttachment('e2', item.file_path)
   expect(getAttachmentContent).toHaveBeenCalledWith('e2', { file_path: item.file_path })
 })
+
+it('routes distribution reads to the requested runs and isolates failures', async () => {
+  const distributions = [{ position: 1, key: 'weights/linear' }]
+  const point = { step: 4, min: 1, max: 1, counts: [5], nan_count: 0, inf_count: 1, logged_ms: 10 }
+  const getDistributionPoints = vi
+    .fn()
+    .mockResolvedValueOnce([point])
+    .mockRejectedValueOnce(new Error())
+  const api = await provider({
+    getExperimentMetricCatalog: async () => ({ ...catalogWire, distributions }),
+    getDistributionPoints,
+  })
+  expect((await api.getMetricCatalogs())[1]).toMatchObject({
+    modelId: 'e2',
+    value: { distributions },
+  })
+  expect(await api.getDistributionPoints('weights/linear', ['e2', 'e1'])).toMatchObject([
+    { modelId: 'e2', ok: true, value: [point] },
+    { modelId: 'e1', ok: false },
+  ])
+  expect(getDistributionPoints).toHaveBeenNthCalledWith(1, 'e2', 'weights/linear', undefined)
+})

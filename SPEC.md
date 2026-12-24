@@ -834,7 +834,7 @@ describes the tools.
 - [x] Log images, audio and video per step and show them in media panels
   SDK logging feeds all three views, linked sliders and image previews in experiments and
   comparisons, through both Flow and exported experiments.
-- [ ] Log distributions and show them as heatmaps
+- [x] Log distributions and show them as heatmaps
   Both SDK calls feed heatmaps, step histograms and exports; steps with NaN or infinite
   values stay marked in long runs.
 - [ ] Collect system metrics and draw them over time

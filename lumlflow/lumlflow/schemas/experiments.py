@@ -4,7 +4,7 @@ from datetime import datetime
 from enum import IntEnum, StrEnum
 from typing import Annotated, Any, NamedTuple
 
-from luml.experiments.backends.data_types import MediaPanel
+from luml.experiments.backends.data_types import DistributionPanel, MediaPanel
 from pydantic import BaseModel, Field, PlainSerializer, field_validator
 
 from lumlflow.schemas.annotations import AnnotationSummary
@@ -128,6 +128,7 @@ class MetricCatalog(BaseModel):
     bucket_max_level: int | None
     skipped_rows: int
     metrics: list[MetricSummary]
+    distributions: list[DistributionPanel] = Field(default_factory=list)
     media: list[MediaPanel] = Field(default_factory=list)
 
 

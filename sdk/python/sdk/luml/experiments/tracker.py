@@ -7,11 +7,13 @@ import os
 import sys
 import uuid
 import weakref
+from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from luml.artifacts._base import FileMap
 from luml.artifacts.model import ModelReference
+from luml.experiments._distributions import histogram, model_histograms
 from luml.experiments.backends import Backend, BackendRegistry
 from luml.experiments.backends._write_buffer import (
     DEFAULT_FLUSH_INTERVAL,
@@ -24,6 +26,8 @@ from luml.experiments.backends.data_types import (
     AnnotationValueType,
     AttachmentRecord,
     BatchEvalRecord,
+    DistributionPanel,
+    DistributionPoint,
     EvalColumns,
     EvalRecord,
     EvalTypedColumns,
@@ -45,6 +49,7 @@ from luml.experiments.backends.data_types import (
     TraceState,
     TraceTypedColumns,
 )
+from luml.experiments.utils import metric_step
 from luml.utils.naming import generate_random_name
 
 if TYPE_CHECKING:
@@ -123,6 +128,7 @@ class ExperimentTracker:
         flush_interval: float = DEFAULT_FLUSH_INTERVAL,
     ) -> None:
         self.backend = self._parse_connection_string(connection_string, flush_interval)
+        self._next_model_steps: dict[str, int] = {}
         self._active_experiment = _ActiveExperiment()
         weakref.finalize(
             self, _fail_active_experiment, self.backend, self._active_experiment
@@ -594,6 +600,65 @@ class ExperimentTracker:
     def get_media_items(self, experiment_id: str, key: str) -> list[MediaItem]:
         return self.backend.get_media_items(experiment_id, key)
 
+    def log_distribution(
+        self,
+        key: str,
+        values: object,
+        step: int | None = None,
+        experiment_id: str | None = None,
+    ) -> None:
+        """Log a histogram of numeric values, counting NaN and infinity separately."""
+        exp_id = experiment_id or self.current_experiment_id
+        if exp_id is None:
+            raise ValueError("No active experiment. Call start_experiment() first.")
+        if not isinstance(key, str) or not key:
+            raise ValueError("Expected a nonempty distribution name")
+        if step is not None:
+            step = metric_step(step)
+        self.backend.log_distributions(exp_id, {key: histogram(values)}, step)
+
+    def log_distributions(
+        self,
+        model: object,
+        step: int | None = None,
+        *,
+        layers: Iterable[str] | None = None,
+        every_n_steps: int = 100,
+        gradients: Iterable[object] | None = None,
+        experiment_id: str | None = None,
+    ) -> None:
+        """Log weights and available gradients of PyTorch or Keras layers.
+
+        Call after backpropagation. For Keras, pass gradients in the order of
+        model.trainable_variables. Omit layers to include every layer.
+        """
+        exp_id = experiment_id or self.current_experiment_id
+        if exp_id is None:
+            raise ValueError("No active experiment. Call start_experiment() first.")
+        every_n_steps = metric_step(every_n_steps)
+        if every_n_steps < 1:
+            raise ValueError("every_n_steps must be positive")
+        # Count skipped calls too, without touching the model or the database.
+        next_step = self._next_model_steps.get(exp_id, 0)
+        if step is not None:
+            step = metric_step(step)
+        current = next_step if step is None else step
+        if current % every_n_steps == 0:
+            histograms = model_histograms(model, layers, gradients)
+            if histograms:
+                self.backend.log_distributions(
+                    exp_id, histograms, step, minimum_step=current
+                )
+        self._next_model_steps[exp_id] = max(next_step, current + 1)
+
+    def get_distribution_panels(self, experiment_id: str) -> list[DistributionPanel]:
+        return self.backend.get_distribution_panels(experiment_id)
+
+    def get_distribution_points(
+        self, experiment_id: str, key: str
+    ) -> list[DistributionPoint]:
+        return self.backend.get_distribution_points(experiment_id, key)
+
     def log_attachment(
         self,
         name: str,
@@ -745,6 +810,7 @@ class ExperimentTracker:
         ```
         """
         self.backend.delete_experiment(experiment_id)
+        self._next_model_steps.pop(experiment_id, None)
 
     def create_group(
         self,

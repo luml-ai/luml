@@ -764,3 +764,34 @@ describe('snapshot media', () => {
     expect(valueOf((await provider.getMediaItems("' OR 1=1", ['zip']))[0])).toEqual([])
   })
 })
+
+it('reads ordered distributions from raw and zipped snapshots and rejects malformed counts', async () => {
+  const db = await revision2Database(
+    [],
+    `
+    CREATE TABLE distribution_keys (id INTEGER PRIMARY KEY, key TEXT UNIQUE);
+    CREATE TABLE distribution_points (distribution_id INTEGER, step INTEGER, min REAL, max REAL, counts TEXT, nan_count INTEGER, inf_count INTEGER, logged_ms INTEGER, PRIMARY KEY(distribution_id,step));
+    INSERT INTO distribution_keys VALUES (1,'weights/x'),(2,'bad');
+    INSERT INTO distribution_points VALUES (1,10,NULL,NULL,'[0,0]',2,1,NULL),(1,3,-2,4,'[2,3]',0,0,17),(2,0,0,1,'[-1,2]',0,0,0);
+  `,
+  )
+  const provider = await providerFor([
+    { modelId: 'raw', db },
+    { modelId: 'zip', db, zip: true },
+    { modelId: 'old', db: await revision2Database([]) },
+  ])
+  const catalogs = await provider.getMetricCatalogs()
+  expect(valueOf(catalogs[0]).distributions).toEqual([
+    { position: 1, key: 'weights/x' },
+    { position: 2, key: 'bad' },
+  ])
+  expect(valueOf(catalogs[2]).distributions).toBeUndefined()
+  const results = await provider.getDistributionPoints('weights/x', ['raw', 'zip', 'old'])
+  expect(valueOf(results[0])).toEqual([
+    { step: 3, min: -2, max: 4, counts: [2, 3], nan_count: 0, inf_count: 0, logged_ms: 17 },
+    { step: 10, min: null, max: null, counts: [0, 0], nan_count: 2, inf_count: 1, logged_ms: null },
+  ])
+  expect(valueOf(results[1])).toEqual(valueOf(results[0]))
+  expect(valueOf(results[2])).toEqual([])
+  expect((await provider.getDistributionPoints('bad', ['raw']))[0]?.ok).toBe(false)
+})

@@ -33,7 +33,11 @@ from tests.artifacts.summary_helpers import (
     assert_summaries_match_reads,
     exports_key_catalogs,
 )
-from tests.experiments.metric_helpers import assert_bucket_invariants, schema_snapshot
+from tests.experiments.metric_helpers import (
+    assert_bucket_invariants,
+    schema_snapshot,
+    write_cross_version_experiment,
+)
 
 OLD_PYTHON = os.environ.get("LUML_OLD_SDK_PYTHON")
 pytestmark = pytest.mark.skipif(
@@ -106,12 +110,7 @@ def test_released_sdk_reads_revision_5_and_its_writes_fail_cleanly(
 ) -> None:
     store = tmp_path / "store"
     backend = SQLiteBackend(str(store), flush_interval=0)
-    backend.initialize_experiment(EXP_ID, name="new")
-    for step in range(50):
-        backend.log_dynamic(EXP_ID, "loss", step * 0.5)
-        backend.log_dynamic(EXP_ID, "acc", float(step), step=step * 2)
-    backend.log_dynamic(EXP_ID, "loss", float("inf"))
-    backend.log_media(EXP_ID, "sample", "image", b"frame", 3, "left")
+    write_cross_version_experiment(backend, EXP_ID)
     expected_history = backend.get_experiment_metric_history(EXP_ID, "loss")
     expected_data = backend.get_experiment_data(EXP_ID).dynamic_metrics
     backend.close()

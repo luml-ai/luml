@@ -1,0 +1,97 @@
+<template>
+  <DynamicMetricsItemContent
+    :title="name"
+    :loading="loading"
+    :error="error"
+    :aggregation-steps="null"
+    :shown-every="every"
+    class="distribution-card"
+  >
+    <template #actions><slot name="actions" :export-chart="exportChart" /></template>
+    <DistributionPlot
+      v-if="runs.length"
+      ref="plot"
+      :runs="runs"
+      @stride="every = $event"
+      @error="error = $event"
+    />
+    <template #scaled>
+      <DistributionPlot v-if="runs.length" :runs="runs" scaled @error="error = $event" />
+    </template>
+  </DynamicMetricsItemContent>
+</template>
+
+<script setup lang="ts">
+import { ref, shallowRef, watch } from 'vue'
+import { from } from 'arquero'
+import type { ModelsInfo } from '@/interfaces/interfaces'
+import type { DistributionRun } from '@/lib/metric-charts/distributions'
+import { useEvalsStore } from '@/store/evals'
+import { downloadFileFromBlob, spreadsheetText } from '@/helpers/files'
+import type { ExportFormat } from './dynamic-metrics.interface'
+import DistributionPlot from './DistributionPlot.vue'
+import DynamicMetricsItemContent from './DynamicMetricsItemContent.vue'
+
+const props = defineProps<{ name: string; modelIds: string[]; modelsInfo: ModelsInfo }>()
+const store = useEvalsStore()
+const runs = shallowRef<DistributionRun[]>([])
+const plot = ref<InstanceType<typeof DistributionPlot>>()
+const loading = ref(false)
+const error = ref<string | null>(null)
+const every = ref(1)
+
+watch(
+  () => props.modelIds,
+  async (ids, _, cleanup) => {
+    const controller = new AbortController()
+    cleanup(() => controller.abort())
+    loading.value = true
+    error.value = null
+    try {
+      const results = await store.getProvider.getDistributionPoints?.(
+        props.name,
+        ids,
+        controller.signal,
+      )
+      if (controller.signal.aborted) return
+      if (!results) throw new Error()
+      runs.value = results.flatMap((result) => {
+        if (!result.ok) {
+          error.value = result.error.message
+          return []
+        }
+        const info = props.modelsInfo[result.modelId]!
+        return result.value.length ? [{ ...info, points: result.value }] : []
+      })
+    } catch {
+      if (!controller.signal.aborted) error.value = 'Data could not be loaded.'
+    } finally {
+      if (!controller.signal.aborted) loading.value = false
+    }
+  },
+  { immediate: true },
+)
+
+async function exportChart(format: ExportFormat) {
+  if (!plot.value || loading.value || error.value) throw new Error('Distribution unavailable')
+  const filename = props.name.replace(/[^\p{L}\p{N}_.-]+/gu, '_') || 'distribution'
+  if (format !== 'csv') return plot.value.exportImage(format, filename, props.name)
+
+  const rows = runs.value.flatMap((run) =>
+    run.points.map((point) => ({
+      experiment: spreadsheetText(run.name),
+      distribution: spreadsheetText(props.name),
+      ...point,
+      counts: JSON.stringify(point.counts),
+    })),
+  )
+  downloadFileFromBlob(new Blob([from(rows).toCSV()], { type: 'text/csv' }), filename + '.csv')
+}
+</script>
+
+<style scoped>
+.distribution-card {
+  min-height: 300px;
+  min-width: 0;
+}
+</style>

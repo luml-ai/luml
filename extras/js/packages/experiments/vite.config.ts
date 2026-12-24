@@ -54,7 +54,7 @@ export default defineConfig(({ mode }) => {
             jszip: 'JSZip',
             '@sqlite.org/sqlite-wasm': 'sqlite3InitModule',
             uuid: 'uuid',
-            'plotly.js-basic-dist-min': 'Plotly',
+            'plotly.js-cartesian-dist-min': 'Plotly',
             axios: 'axios',
           },
         },

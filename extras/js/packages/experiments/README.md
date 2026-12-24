@@ -29,7 +29,7 @@ Vue 3 component library for visualizing and analysing ML experiment snapshots. P
 | `@primevue/themes` | `^4.3.9` |
 | `pinia` | `>=2.2.6` |
 | `@vueuse/core` | `^14.2.1` |
-| `plotly.js-basic-dist-min` | `^3.5.0` |
+| `plotly.js-cartesian-dist-min` | `^3.5.0` |
 | `@sqlite.org/sqlite-wasm` | `^3.53.4-build2` |
 | `arquero` | `^7.2.1` |
 | `@lucide/vue` | `^1.84.0` |

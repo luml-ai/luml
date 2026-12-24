@@ -8,6 +8,7 @@ import type { Trace } from '@/providers/ExperimentSnapshotApiProvider.interface'
 import type { SnapshotDatabase as Database } from '../providers/snapshot-source/SnapshotDatabase'
 import type {
   ExperimentMetricCatalog,
+  DistributionPoint,
   MediaItem,
   ExperimentResult,
   ExperimentSnapshotStatus,
@@ -20,6 +21,11 @@ import type {
 export interface ExperimentSnapshotProvider {
   init: (data: any) => Promise<unknown>
 
+  getDistributionPoints?: (
+    key: string,
+    modelIds: string[],
+    signal?: AbortSignal,
+  ) => Promise<ExperimentResult<DistributionPoint[]>[]>
   getMediaItems?: (
     key: string,
     modelIds: string[],

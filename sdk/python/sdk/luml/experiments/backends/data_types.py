@@ -20,6 +20,23 @@ class MediaItem:
     logged_ms: int | None
 
 
+@dataclass
+class DistributionPanel:
+    position: int
+    key: str
+
+
+@dataclass
+class DistributionPoint:
+    step: int
+    min: float | None
+    max: float | None
+    counts: list[int]
+    nan_count: int
+    inf_count: int
+    logged_ms: int | None
+
+
 class ColumnType(StrEnum):
     STRING = "string"
     NUMBER = "number"

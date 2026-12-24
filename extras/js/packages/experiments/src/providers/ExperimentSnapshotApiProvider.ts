@@ -58,6 +58,7 @@ function decodeSum(value: number | null): number | null {
 
 function decodeCatalog(wire: MetricCatalogWire): ExperimentMetricCatalog {
   return {
+    ...(wire.distributions?.length && { distributions: wire.distributions }),
     ...(wire.media?.length && { media: wire.media }),
     revision: wire.revision,
     bucket_min_level: wire.bucket_min_level,
@@ -201,6 +202,17 @@ export class ExperimentSnapshotApiProvider implements ExperimentSnapshotProvider
     )
     for (const result of results) this.catalogResults.set(result.modelId, result)
     return results
+  }
+
+  async getDistributionPoints(key: string, modelIds: string[], signal?: AbortSignal) {
+    return Promise.all(
+      modelIds.map((id) =>
+        this.apiResult(id, signal, async () => {
+          if (!this.apiService.getDistributionPoints) throw new Error('Distributions unavailable')
+          return this.apiService.getDistributionPoints(id, key, signal)
+        }),
+      ),
+    )
   }
 
   async getMediaItems(key: string, modelIds: string[], signal?: AbortSignal) {
