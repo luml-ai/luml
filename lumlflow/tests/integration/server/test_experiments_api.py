@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
+from luml.experiments import EvalMedia
 from luml.experiments.tracker import ExperimentTracker
 from lumlflow.service import AppService
 
@@ -20,12 +21,50 @@ def client(tracker: ExperimentTracker) -> TestClient:
 
     from lumlflow.api.experiment_groups import groups_handler
     from lumlflow.api.experiments import experiments_handler
+    from lumlflow.api.experiments_evals import experiments_handler as evals_handler
 
+    evals_handler.tracker = tracker
     experiments_handler.tracker = tracker
     groups_handler.tracker = tracker
     return TestClient(
         app, headers={"Authorization": f"Bearer {app.state.session_token}"}
     )
+
+
+def test_eval_media_in_list_details_export_and_comparison(
+    tracker: ExperimentTracker, client: TestClient
+) -> None:
+    experiments = {}
+    for content in (b"first", b"second"):
+        exp = tracker.start_experiment()
+        tracker.log_eval_sample(
+            "sample",
+            "speech",
+            {"path": "voice.wav"},
+            outputs={"voice": EvalMedia("audio", content)},
+        )
+        tracker.end_experiment()
+        experiments[exp] = content
+        base = f"/api/experiments/{exp}/evals"
+        (row,) = client.get(base).json()["items"]
+        assert row["inputs"] == {"path": "voice.wav"}
+        assert client.get(base + "/sample").json()["outputs"] == row["outputs"]
+        assert client.get(base + "/all").json()[0]["outputs"] == row["outputs"]
+    response = client.get(
+        "/api/experiments/evals/compare", params={"experiment_ids": list(experiments)}
+    )
+    rows = response.json()["items"]
+    assert {row["experiment_id"] for row in rows} == set(experiments)
+    for row in rows:
+        exp = row["experiment_id"]
+        media = row["outputs"]["voice"]["_media"]
+        assert media["kind"] == "audio"
+        assert media["size"] == len(experiments[exp])
+        file = client.get(
+            f"/api/experiments/{exp}/attachments/content",
+            params={"file_path": media["file_path"]},
+        )
+        assert file.content == experiments[exp]
 
 
 def test_lumlflow_metadata_is_served_on_experiment_payloads(

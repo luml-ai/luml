@@ -487,6 +487,28 @@ tracker.log_eval_sample(
 )
 ```
 
+Use `EvalMedia` in inputs, outputs or references to attach an image, audio
+recording or video. Pass a file path or encoded bytes (PNG, WAV or MP4).
+A plain string stays text, even if it names a file.
+
+```python
+from luml.experiments import EvalMedia
+
+tracker.log_eval_sample(
+    eval_id="sample_002",
+    dataset_id="speech",
+    inputs={"prompt": "The meeting moved to half past three."},
+    outputs={
+        "audio": EvalMedia("audio", "generated.wav"),
+        "spectrogram": EvalMedia("image", "mel.png"),
+    },
+    references={"audio": EvalMedia("audio", "reference.wav")},
+)
+```
+
+Open the sample ID to preview or download its files. CSV exports use
+`media content` for media cells.
+
 <a id="luml.experiments.tracker.ExperimentTracker.link_eval_sample_to_trace"></a>
 
 #### link_eval_sample_to_trace

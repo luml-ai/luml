@@ -1,4 +1,4 @@
-import type { Rerun } from '@luml/experiments'
+import type { EvalsInfo, Rerun } from '@luml/experiments'
 import type { AnnotationSummary } from '@/api/api.interface'
 
 export enum TraceStateEnum {
@@ -103,18 +103,10 @@ export interface TraceDetails {
   spans: Span[]
 }
 
-export interface Eval {
-  id: string
-  dataset_id: string
-  inputs: Record<string, string | number>
+export interface Eval extends Omit<EvalsInfo, 'modelId'> {
   created_at: string
   updated_at: string
-  outputs: Record<string, string | number>
-  refs: Record<string, string | number>
-  scores: Record<string, string | number>
-  metadata: Record<string, string | number>
   trace_ids: string[]
-  annotations: AnnotationSummary | null
 }
 
 export interface BatchEval extends Eval {

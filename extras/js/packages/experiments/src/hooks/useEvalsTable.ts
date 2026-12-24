@@ -1,3 +1,4 @@
+import { isEvalMedia } from '@/components/evals/evalMedia'
 import type { AnnotationSummary } from '@/components/annotations/annotations.interface'
 import type { SortParams } from '@/components/evals/evals.interface'
 import type { ExpectationColumnData } from '@/components/table/ecpectation-column/interface'
@@ -146,7 +147,8 @@ export const useEvalsTable = (
       const formattedData = viewData.map((item) => {
         const row: Record<string, string | number | null> = {}
         for (const key of columns) {
-          row[key] = tableCellToString((item as Record<string, unknown>)[key])
+          const value = (item as Record<string, unknown>)[key]
+          row[key] = isEvalMedia(value, key) ? 'media content' : tableCellToString(value)
         }
         return row
       })

@@ -458,6 +458,8 @@ class ExperimentTracker:
 
         Records one data point from a model evaluation run, including its inputs,
         model outputs, ground-truth references, computed scores, and optional metadata.
+        Use ``luml.experiments.EvalMedia(kind, data)`` for image, audio or video
+        fields in inputs, outputs or references. Plain paths remain text.
 
         Args:
             eval_id (str): Unique identifier for this evaluation sample.

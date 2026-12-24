@@ -20,12 +20,13 @@
           </div>
         </header>
         <div class="items-list">
-          <UiMultiTypeText
-            v-for="item in outputs"
-            :key="item.title"
-            :title="item.title"
-            :text="item.text"
-          ></UiMultiTypeText>
+          <EvalField
+            v-for="(value, title) in outputs"
+            :key="title"
+            :model-id="id"
+            :title="title"
+            :value="value"
+          />
         </div>
       </div>
       <div v-if="references" class="references">
@@ -36,12 +37,13 @@
           </div>
         </header>
         <div class="items-list">
-          <UiMultiTypeText
-            v-for="item in references"
-            :key="item.title"
-            :title="item.title"
-            :text="item.text"
-          ></UiMultiTypeText>
+          <EvalField
+            v-for="(value, title) in references"
+            :key="title"
+            :model-id="id"
+            :title="title"
+            :value="value"
+          />
         </div>
       </div>
     </div>
@@ -93,7 +95,7 @@ import { showReadErrorToast } from '@/lib/primevue/data/toasts'
 import { useAnnotationsStore } from '@/store/annotations'
 import { getErrorMessage, isEmpty } from '@/helpers/helpers'
 import { isSnapshotWorkerTerminated } from '@/providers/snapshot-source/errors'
-import UiMultiTypeText from '../../../ui/UiMultiTypeText.vue'
+import EvalField from '../EvalField.vue'
 import EvalsScoresSingle from '../../scores/single/EvalsScoresSingle.vue'
 import AnnotationsButton from '../../../annotations/AnnotationsButton.vue'
 import AnnotationsView from '../../../annotations/view/AnnotationsView.vue'
@@ -122,24 +124,15 @@ const modelData = computed(() =>
 
 const scores = computed(() => {
   if (!modelData.value) return []
-  const result = Object.entries(modelData.value.scores).map(([name, value]) => ({
+  const result = Object.entries(modelData.value.scores ?? {}).map(([name, value]) => ({
     name,
     value: +value,
   }))
   return result.filter((item) => !isNaN(item.value))
 })
 
-const outputs = computed(() => {
-  const outputs = modelData.value?.outputs
-  if (!outputs) return null
-  return getFormattedItems(outputs)
-})
-
-const references = computed(() => {
-  const references = modelData.value?.refs
-  if (!references) return null
-  return getFormattedItems(references)
-})
+const outputs = computed(() => modelData.value?.outputs)
+const references = computed(() => modelData.value?.refs)
 
 const isAnnotationsButtonVisible = computed(() => {
   if (isAnnotationsVisible.value) return false
@@ -154,10 +147,6 @@ function toggleScores() {
   } else {
     scoresBlockHeight.value = 0
   }
-}
-
-function getFormattedItems(object: object) {
-  return Object.entries(object).map((item) => ({ title: item[0], text: item[1] }))
 }
 
 async function showSpans() {

@@ -17,6 +17,7 @@ from pathlib import Path, PureWindowsPath
 from typing import Any, Literal
 
 from luml.artifacts._base import DiskFile, _BaseFile
+from luml.experiments import EvalMedia
 from luml.experiments._distributions import Histogram
 from luml.experiments.backends._base import Backend
 from luml.experiments.backends._cursor import Cursor
@@ -1118,24 +1119,21 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
             )
             conn.commit()
 
-    def log_media(
+    def _write_media_file(
         self,
         experiment_id: str,
-        key: str,
+        folder: str,
         kind: str,
         data: bytes | str | Path,
-        step: int | None,
-        item: str,
-    ) -> None:
+        cleanup: contextlib.ExitStack,
+    ) -> tuple[str, str, int]:
         formats = {
             "image": ("png", "jpg", "jpeg", "gif", "webp"),
             "audio": ("wav", "mp3", "ogg"),
             "video": ("mp4", "webm", "ogv"),
         }
-        if not isinstance(key, str) or not key or not isinstance(item, str):
-            raise ValueError("Expected a nonempty media name and a string item")
-        step = metric_step(step) if step is not None else None
-        check_bindable((key, item, step))
+        if kind not in formats:
+            raise ValueError(f"Unsupported media kind: {kind}")
         source = None if isinstance(data, bytes) else Path(data)
         extension = source.suffix.lower().lstrip(".") if source else formats[kind][0]
         if extension not in formats[kind]:
@@ -1145,20 +1143,36 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
 
         self._ensure_experiment_initialized(experiment_id, metrics=True)
         attachment_id = str(uuid.uuid4())
-        name = f"_media/panels/{attachment_id}.{extension}"
+        name = f"_media/{folder}/{attachment_id}.{extension}"
         path = self._get_attachment_path(experiment_id, name)
         path.parent.mkdir(parents=True, exist_ok=True)
-        # Write a fresh attachment before publishing it. A failed replacement
-        # must leave both the old item and its file available.
+        with path.open("xb") as target:
+            cleanup.callback(path.unlink, missing_ok=True)
+            if isinstance(data, bytes):
+                target.write(data)
+            else:
+                with Path(data).open("rb") as stream:
+                    shutil.copyfileobj(stream, target)
+            return attachment_id, name, target.tell()
+
+    def log_media(
+        self,
+        experiment_id: str,
+        key: str,
+        kind: str,
+        data: bytes | str | Path,
+        step: int | None,
+        item: str,
+    ) -> None:
+        if not isinstance(key, str) or not key or not isinstance(item, str):
+            raise ValueError("Expected a nonempty media name and a string item")
+        step = metric_step(step) if step is not None else None
+        check_bindable((key, item, step))
+        # Publish fresh files only when their database transaction commits.
         with contextlib.ExitStack() as cleanup:
-            with path.open("xb") as target:
-                cleanup.callback(path.unlink, missing_ok=True)
-                if isinstance(data, bytes):
-                    target.write(data)
-                else:
-                    with Path(data).open("rb") as stream:
-                        shutil.copyfileobj(stream, target)
-                size = target.tell()
+            attachment_id, name, size = self._write_media_file(
+                experiment_id, "panels", kind, data, cleanup
+            )
             with self._get_experiment_connection(experiment_id, write=True) as conn:
                 conn.execute(
                     f"""
@@ -1205,7 +1219,8 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
         if old:
             # Remove only a generated file in the same folder, never a path
             # supplied by a caller or a symlink target.
-            (path.parent / Path(old[0]).name).unlink(missing_ok=True)
+            folder = self._get_attachment_path(experiment_id, "_media/panels")
+            (folder / Path(old[0]).name).unlink(missing_ok=True)
 
     def get_media_panels(self, experiment_id: str) -> list[MediaPanel]:
         with self._open_experiment(experiment_id) as (conn, schema):
@@ -1497,36 +1512,76 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
         db_path, generation = self._ensure_experiment_initialized(
             experiment_id, write=True
         )
-        inputs_json = json.dumps(inputs)
-        outputs_json = json.dumps(outputs) if outputs else None
-        references_json = json.dumps(references) if references else None
-        scores_json = json.dumps(scores) if scores else None
-        metadata_json = json.dumps(metadata) if metadata else None
-        # REPLACE deletes the old row, so created_at restarts too, as with the defaults.
-        now = _sqlite_utc_now()
-
-        if not self._write_buffer.append(
-            db_path,
-            generation,
-            """
+        sql = """
             INSERT OR REPLACE INTO evals (
                 id, dataset_id, inputs, outputs, refs, scores, metadata,
                 created_at, updated_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
+        """
+        # REPLACE deletes the old row, so created_at restarts too.
+        now = _sqlite_utc_now()
+        attachments: list[tuple[str, str, int]] = []
+
+        def encode(field: dict[str, Any]) -> str:
+            converted = field.copy()
+            for key, value in field.items():
+                if isinstance(value, EvalMedia):
+                    uid, name, size = self._write_media_file(
+                        experiment_id, "evals", value.kind, value.data, cleanup
+                    )
+                    attachments.append((uid, name, size))
+                    converted[key] = {
+                        "_media": {"kind": value.kind, "file_path": name, "size": size}
+                    }
+            return json.dumps(converted)
+
+        with contextlib.ExitStack() as cleanup:
+            params = (
                 eval_id,
                 dataset_id,
-                inputs_json,
-                outputs_json,
-                references_json,
-                scores_json,
-                metadata_json,
+                encode(inputs),
+                encode(outputs) if outputs else None,
+                encode(references) if references else None,
+                json.dumps(scores) if scores else None,
+                json.dumps(metadata) if metadata else None,
                 now,
                 now,
-            ),
-        ):
-            raise ValueError(f"Experiment {experiment_id} not initialized")
+            )
+            # Keep ordinary evals buffered. Even a text-only replacement can
+            # retire files once this experiment has logged eval media.
+            if (
+                not attachments
+                and not (Path(db_path).parent / "attachments/_media/evals").is_dir()
+            ):
+                if not self._write_buffer.append(db_path, generation, sql, params):
+                    raise ValueError(f"Experiment {experiment_id} not initialized")
+                return
+
+            folder = self._get_attachment_path(experiment_id, "_media/evals")
+            # Scope attachment IDs to the sample, so replacements can find
+            # their files via the primary key without trusting old eval JSON.
+            prefix = (
+                uuid.uuid5(uuid.NAMESPACE_OID, json.dumps([dataset_id, eval_id])).hex
+                + "-"
+            )
+            with self._get_experiment_connection(experiment_id, write=True) as conn:
+                conn.execute(sql, params)
+                old = conn.execute(
+                    "SELECT name FROM attachments WHERE id GLOB ?", (prefix + "*",)
+                ).fetchall()
+                conn.execute("DELETE FROM attachments WHERE id GLOB ?", (prefix + "*",))
+                conn.executemany(
+                    "INSERT INTO attachments (id, name, file_path, size) VALUES (?, ?, ?, ?)",
+                    [
+                        (prefix + uid, name, name, size)
+                        for uid, name, size in attachments
+                    ],
+                )
+                conn.commit()
+            cleanup.pop_all()
+        for (name,) in old:
+            if re.fullmatch(r"_media/evals/[a-f0-9-]{36}\.[a-z0-9]+", name):
+                (folder / Path(name).name).unlink(missing_ok=True)
 
     def link_eval_sample_to_trace(
         self,
@@ -1967,7 +2022,9 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
             if not active:
                 if schema.revision >= 5:
                     database += db.execute(
-                        "SELECT coalesce(sum(size), 0) FROM media_items"
+                        """SELECT (SELECT coalesce(sum(size), 0) FROM media_items) +
+                                  (SELECT coalesce(sum(size), 0) FROM attachments
+                                   WHERE name GLOB '_media/evals/*')"""
                     ).fetchone()[0]
                 result.logged_size = _format_size(database)
                 return result
@@ -1984,6 +2041,12 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
                        FROM media_items WHERE logged_ms BETWEEN ? AND ?""",
                     (cutoff, now),
                 ).fetchone()
+                media += db.execute(
+                    """SELECT coalesce(sum(size), 0) FROM attachments
+                       WHERE name GLOB '_media/evals/*'
+                       AND created_at BETWEEN datetime(?, 'unixepoch') AND datetime(?, 'unixepoch')""",
+                    (cutoff / 1000, now / 1000),
+                ).fetchone()[0]
             if (database + media) * 144 <= 5_000_000_000:
                 return result
 

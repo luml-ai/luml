@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from luml.experiments import _system_metrics
+from luml.experiments import EvalMedia, _system_metrics
 from luml.experiments.backends import sqlite
 from luml.experiments.tracker import ExperimentTracker
 
@@ -161,3 +161,28 @@ def test_growth_threshold_stale_and_recovery(
         assert tracker.get_run_status(exp).per_day
         tracker.log_audio("sample", b"smaller", step=0)
         assert tracker.get_run_status(exp).per_day is None
+
+
+def test_eval_media_contributes_to_growth_and_finished_size(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with ExperimentTracker(f"sqlite://{tmp_path}", system_metrics=False) as tracker:
+        exp = tracker.start_experiment()
+        tracker.log_eval_sample("1", "clips", {"video": EvalMedia("video", b"clip")})
+        now = sqlite._utc_now_ms() + 601_000
+        monkeypatch.setattr(sqlite, "_utc_now_ms", lambda: now)
+        tracker.backend.record_heartbeat(exp)
+        with sqlite3.connect(tmp_path / exp / "exp.db") as db:
+            db.execute(
+                "UPDATE attachments SET size = 62500000, "
+                "created_at = datetime(?, 'unixepoch')",
+                (now / 1000,),
+            )
+        assert tracker.get_run_status(exp).per_day == "9 GB"
+        now += 601_000
+        tracker.backend.record_heartbeat(exp)
+        assert tracker.get_run_status(exp).per_day is None
+        tracker.end_experiment()
+        size = tracker.get_run_status(exp).logged_size
+        assert size.startswith("62.")
+        assert size.endswith(" MB")

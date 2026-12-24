@@ -852,7 +852,7 @@ describes the tools.
   The upload dialog and the TUI publish screen offer the chain and its size. Flow records
   lineage between a re-run and the experiment it came from. The LUML app links a re-run to
   that experiment and marks a deleted one.
-- [ ] Show media in eval samples
+- [x] Show media in eval samples
   SDK logging feeds media in eval tables and dialogs, with the specified CSV output.
 - [ ] Show media and distribution panels in cell output
 - [ ] Add a weights summary to saved PyTorch models and show it

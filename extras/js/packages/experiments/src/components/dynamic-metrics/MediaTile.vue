@@ -1,5 +1,9 @@
 <template>
-  <div ref="tile" class="media-tile" :class="{ compact, sound: kind === 'audio' }">
+  <div
+    ref="tile"
+    class="media-tile"
+    :class="{ compact, cell: step === undefined, sound: kind === 'audio' }"
+  >
     <span v-if="failed" role="alert">Could not load media</span>
     <Button
       v-else-if="compact && kind !== 'image'"
@@ -12,13 +16,15 @@
       <template #icon><Play :size="14" /></template>
     </Button>
     <button
-      v-else-if="kind === 'image'"
+      v-else-if="kind === 'image' || (step === undefined && kind === 'video')"
       type="button"
       class="open"
+      :class="{ video: kind === 'video' }"
       :aria-label="compact ? `Open step ${step}` : 'Open preview'"
       @click="opened = true"
     >
-      <ImagePreview v-if="url" :content-url="url" :file-name="title" />
+      <Play v-if="kind === 'video'" :size="14" />
+      <ImagePreview v-else-if="url" :content-url="url" :file-name="title" />
     </button>
     <MediaPreview v-else-if="url" :type="kind" :content-url="url" />
     <Dialog
@@ -37,8 +43,8 @@
             severity="secondary"
             variant="outlined"
             size="small"
-            :disabled="!blob"
-            @click="blob && downloadFileFromBlob(blob, fileName)"
+            :disabled="!url"
+            @click="download"
           >
             <template #icon><Download :size="14" /></template>
           </Button>
@@ -56,62 +62,46 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
-import { useElementVisibility, useObjectUrl } from '@vueuse/core'
+import { computed, ref } from 'vue'
+import { useElementVisibility } from '@vueuse/core'
 import { Button, Dialog } from 'primevue'
 import { Download, Play } from '@lucide/vue'
 import ImagePreview from '../../../../attachments/src/components/preview/ImagePreview.vue'
 import MediaPreview from '../../../../attachments/src/components/preview/MediaPreview.vue'
 import type { MediaKind } from '@/metric-buckets/types'
-import { useEvalsStore } from '@/store/evals'
-import { downloadFileFromBlob } from '@/helpers/files'
+import { useMediaAttachment } from '@/hooks/useMediaAttachment'
 
 const props = defineProps<{
   modelId: string
   name: string
   label: string
-  step: number
+  step?: number
   kind: MediaKind
   path?: string
   compact?: boolean
 }>()
-const store = useEvalsStore()
 const tile = ref<HTMLElement>()
 const visible = useElementVisibility(tile)
 const opened = ref(false)
-const failed = ref(false)
-const blob = shallowRef<Blob>()
-const url = useObjectUrl(blob)
-const title = computed(() => `${props.name} · ${props.label} · step ${props.step}`)
-const fileName = computed(() => {
-  const extension =
-    props.path?.match(/\.(png|jpe?g|gif|webp|wav|mp3|ogg|mp4|webm|ogv)$/i)?.[0] ?? ''
-  return `${props.label.replace(/[/\\]/g, '_')}_step_${props.step}${extension}`
-})
-
-// A grid can span a long run. Fetch visible images only, and recordings on demand.
-const needed = computed(
-  () => opened.value || !props.compact || (props.kind === 'image' && visible.value),
+const title = computed(() =>
+  props.step === undefined
+    ? `${props.name} · ${props.label}`
+    : `${props.name} · ${props.label} · step ${props.step}`,
 )
-watch(
-  [() => props.modelId, () => props.path, needed],
-  async ([id, path, load], _, onCleanup) => {
-    blob.value = undefined
-    failed.value = false
-    if (!load || !path) return
-    let active = true
-    onCleanup(() => {
-      active = false
-    })
-    try {
-      const data = await store.getProvider.readAttachment?.(id, path)
-      if (!data?.size) throw new Error('Empty attachment')
-      if (active) blob.value = data
-    } catch {
-      if (active) failed.value = true
-    }
-  },
-  { immediate: true },
+
+// Grid recordings and eval videos load on demand. Grid images load as they scroll into view.
+const needed = computed(() => {
+  if (opened.value) return true
+  if (props.compact) return props.kind === 'image' && visible.value
+  return props.step !== undefined || props.kind !== 'video'
+})
+const { url, failed, fileName, download } = useMediaAttachment(
+  () => props.modelId,
+  () => (needed.value ? props.path : undefined),
+  () =>
+    props.step === undefined
+      ? `${props.name}_${props.label.slice(props.label.indexOf('.') + 1)}`
+      : `${props.label}_step_${props.step}`,
 )
 </script>
 
@@ -154,6 +144,28 @@ watch(
 .open :deep(.content-image),
 .body :deep(.content-image) {
   align-items: center;
+}
+.cell,
+.cell :deep(audio) {
+  height: 32px;
+}
+.cell:not(.sound) {
+  width: 96px;
+}
+.cell .open {
+  cursor: pointer;
+}
+.cell .open :deep(img) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.cell .video {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: var(--p-surface-950);
+  color: var(--p-surface-0);
 }
 .preview {
   display: flex;

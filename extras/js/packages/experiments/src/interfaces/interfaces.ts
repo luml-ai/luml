@@ -1,3 +1,4 @@
+import type { EvalMedia } from '@/components/evals/evalMedia'
 import type {
   AddAnnotationPayload,
   Annotation,
@@ -180,9 +181,9 @@ export type EvalsDatasets = Record<string, EvalsInfo[]>
 export interface EvalsInfo {
   id: string
   dataset_id: string
-  inputs: Record<string, string | number>
-  outputs: Record<string, string | number>
-  refs: Record<string, string | number>
+  inputs: Record<string, string | number | EvalMedia>
+  outputs: Record<string, string | number | EvalMedia>
+  refs: Record<string, string | number | EvalMedia>
   scores: Record<string, string | number>
   metadata: Record<string, string | number>
   modelId: string

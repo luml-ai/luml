@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from luml.experiments import EvalMedia
 from luml.experiments.backends.sqlite import SQLiteBackend
 from luml.experiments.tracker import ExperimentTracker
 from tests.artifacts.snapshot_helpers import extract_snapshot_db, live_database_state
@@ -126,3 +127,93 @@ def test_rejected_replacement_keeps_the_existing_attachment(tmp_path: Path) -> N
     tracker.end_experiment()
     assert isinstance(tracker.backend, SQLiteBackend)
     tracker.backend.close()
+
+
+def test_eval_media_stays_with_its_sample_and_export(
+    tracker: ExperimentTracker, tmp_path: Path
+) -> None:
+    exp = tracker.start_experiment()
+    voice = tmp_path / "voice.MP3"
+    voice.write_bytes(b"recording")
+    inputs = {"path": str(voice), "voice": EvalMedia("audio", voice)}
+    tracker.log_eval_sample(
+        "../sample",
+        "dataset",
+        inputs,
+        outputs={"frame": EvalMedia("image", b"frame")},
+        references={"clip": EvalMedia("video", b"movie")},
+        scores={"quality": 1},
+    )
+    assert isinstance(inputs["voice"], EvalMedia)
+    tracker.end_experiment()
+    assert tracker.get_media_panels(exp) == []
+    sample = tracker.get_experiment_evals(exp).items[0]
+    assert sample.inputs["path"] == str(voice)
+    assert sample.outputs
+    assert sample.refs
+    assert sample.scores == {"quality": 1}
+    archive = tmp_path / "experiment.luml"
+    tracker.export(str(archive), experiment_id=exp)
+    copy = tmp_path / "copy.db"
+    extract_snapshot_db(archive, copy)
+    with sqlite3.connect(copy) as conn, tarfile.open(archive) as tar:
+        fields = conn.execute("SELECT inputs, outputs, refs FROM evals").fetchone()
+        assert list(map(json.loads, fields)) == [
+            sample.inputs,
+            sample.outputs,
+            sample.refs,
+        ]
+        index_file = tar.extractfile("attachments.index.json")
+        data = tar.extractfile("attachments.tar")
+        assert index_file
+        assert data
+        index = json.load(index_file)
+        for value, kind, extension, content in (
+            (sample.inputs["voice"], "audio", ".mp3", b"recording"),
+            (sample.outputs["frame"], "image", ".png", b"frame"),
+            (sample.refs["clip"], "video", ".mp4", b"movie"),
+        ):
+            name = value["_media"]["file_path"]
+            assert name.startswith("_media/evals/")
+            assert name.endswith(extension)
+            assert value == {
+                "_media": {"kind": kind, "file_path": name, "size": len(content)}
+            }
+            assert tracker.get_attachment(name, exp) == content
+            start, size = index["attachments/" + name]
+            data.seek(start)
+            assert data.read(size) == content
+
+
+def test_eval_replacement_is_atomic_and_scoped_to_dataset(
+    tracker: ExperimentTracker, tmp_path: Path
+) -> None:
+    exp = tracker.start_experiment()
+    for dataset in ("one", "two"):
+        tracker.log_eval_sample("1", dataset, {"x": EvalMedia("image", b"old")})
+    original = tracker.list_attachments(exp)
+    assert len(original) == 2
+    with pytest.raises(ValueError, match="Unsupported"):
+        tracker.log_eval_sample(
+            "1",
+            "one",
+            {"x": EvalMedia("audio", b"new")},
+            outputs={"y": EvalMedia("video", "clip.png")},
+        )
+    folder = tmp_path / "experiments" / exp
+    with sqlite3.connect(folder / "exp.db") as db:
+        db.execute("""
+            CREATE TRIGGER reject BEFORE INSERT ON evals
+            BEGIN SELECT RAISE(ABORT, 'rejected'); END
+        """)
+    with pytest.raises(sqlite3.IntegrityError, match="rejected"):
+        tracker.log_eval_sample("1", "one", {"x": EvalMedia("image", b"new")})
+    assert tracker.list_attachments(exp) == original
+    assert len(list((folder / "attachments").rglob("*.*"))) == 2
+    with sqlite3.connect(folder / "exp.db") as db:
+        db.execute("DROP TRIGGER reject")
+    tracker.log_eval_sample("1", "one", {"x": EvalMedia("image", b"new")})
+    tracker.log_eval_sample("1", "two", {"x": "text"})
+    (remaining,) = tracker.list_attachments(exp)
+    assert tracker.get_attachment(remaining.name) == b"new"
+    assert all(not (folder / "attachments" / old.name).exists() for old in original)
