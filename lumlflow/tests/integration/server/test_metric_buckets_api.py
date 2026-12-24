@@ -752,3 +752,30 @@ def test_distribution_catalog_and_points(
     assert client.get(base + "/distributions?key=unknown").json() == []
     missing = "/api/experiments/missing/distributions?key=x"
     assert client.get(missing).status_code == 404
+
+
+def test_run_status_recovers_then_reports_final_size(
+    tracker: ExperimentTracker, client: TestClient, store: Path
+) -> None:
+    exp = tracker.start_experiment()
+    tracker.log_image("sample", b"picture", step=4)
+    url = f"/api/experiments/{exp}/run-status"
+    with sqlite3.connect(store / "meta.db") as db:
+        db.execute("UPDATE experiments SET alive_ms=0 WHERE id=?", (exp,))
+        db.commit()
+    response = client.get(url)
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json()["running"] is False
+    assert response.json()["per_day"] is None
+    assert response.json()["status"] == "active"
+    tracker.backend.record_heartbeat(exp)
+    live = client.get(url).json()
+    assert live["running"] is True
+    assert live["last_step"] == 4
+    assert live["logged_size"] is None
+    tracker.end_experiment()
+    finished = client.get(url).json()
+    assert finished["status"] == "completed"
+    assert finished["running"] is False
+    assert finished["logged_size"].endswith(" KB")
+    assert client.get("/api/experiments/missing/run-status").status_code == 404

@@ -10,7 +10,7 @@ from luml.experiments.backends._exceptions import (
     InvalidBucketLevelError,
     TooManyBucketsError,
 )
-from luml.experiments.backends.data_types import DistributionPoint, MediaItem
+from luml.experiments.backends.data_types import DistributionPoint, MediaItem, RunStatus
 from luml.experiments.backends.data_types import TraceState as SdkTraceState
 from luml.experiments.backends.metric_store import MAX_BUCKET_LEVEL
 from luml.experiments.tracker import ExperimentTracker
@@ -104,6 +104,13 @@ class ExperimentsHandler:
             source=experiment.source if hasattr(experiment, "source") else "",
             models=[Model.model_validate(m) for m in models],
         )
+
+    def get_run_status(self, experiment_id: str) -> RunStatus:
+        with _metric_read_errors():
+            status = self.tracker.get_run_status(experiment_id)
+        if status is None:
+            raise NotFound("Experiment not found")
+        return status
 
     def get_layout(self, experiment_id: str) -> ExperimentLayout:
         experiment = self.tracker.get_experiment_record(experiment_id)

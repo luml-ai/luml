@@ -5,15 +5,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ExperimentDetailsPage from '../ExperimentDetailsPage.vue'
 
 const harness = vi.hoisted(() => ({
+  experiment: null as { id: string; name: string; status: string } | null,
+  status: vi.fn(),
+  refresh: vi.fn().mockResolvedValue(new Map()),
   fetchExperiment: vi.fn(),
   resetExperiment: vi.fn(),
   resetProvider: vi.fn(),
   toastAdd: vi.fn(),
 }))
 
+vi.mock('@/api/api.service', () => ({ apiService: { getRunStatus: harness.status } }))
 vi.mock('@/store/experiment', () => ({
   useExperimentStore: () => ({
-    experiment: null,
+    experiment: harness.experiment,
     fetchExperiment: harness.fetchExperiment,
     resetExperiment: harness.resetExperiment,
   }),
@@ -34,9 +38,13 @@ vi.mock('@/hooks/useExperimentProvider', async () => {
 vi.mock('primevue', () => ({
   useToast: () => ({ add: harness.toastAdd }),
   Skeleton: { render: () => null },
+  Tag: { props: ['value'], template: '<span>{{ value }}</span>' },
+  Button: { props: ['label'], template: '<a>{{ label }}</a>' },
+  Message: { template: '<div><slot /></div>' },
 }))
 vi.mock('@luml/experiments', () => ({
   useEvalsStore: () => ({ resetProvider: vi.fn() }),
+  useDynamicMetricsStore: () => ({ catalogs: {}, refresh: harness.refresh }),
   useAnnotationsStore: () => ({ allowEdit: vi.fn() }),
   provideTheme: vi.fn(),
   TracesDialog: { render: () => null },
@@ -59,7 +67,11 @@ describe('ExperimentDetailsPage', () => {
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [
-        { path: '/details/:experimentId?/:tab?', component: ExperimentDetailsPage },
+        {
+          path: '/details/:experimentId?/:tab?',
+          name: 'experiment-metrics',
+          component: ExperimentDetailsPage,
+        },
         { path: '/home', component: { render: () => h('div', 'home') } },
       ],
     })
@@ -84,7 +96,49 @@ describe('ExperimentDetailsPage', () => {
       )
   })
 
-  afterEach(() => wrapper?.unmount())
+  afterEach(() => {
+    wrapper?.unmount()
+    harness.experiment = null
+    vi.useRealTimers()
+  })
+
+  it('pauses stale panels, recovers after a disconnect and reads the final flush', async () => {
+    vi.useFakeTimers()
+    harness.experiment = { id: 'first', name: 'Run', status: 'active' }
+    const live = { status: 'active', running: true, last_step: 0 }
+    const heavy = { ...live, per_day: '9 GB', distribution_size: '3.1 GB', layers: 212 }
+    harness.status
+      .mockResolvedValueOnce(heavy)
+      .mockResolvedValueOnce({ status: 'active', running: false })
+      .mockRejectedValueOnce(new Error('Offline'))
+      .mockResolvedValueOnce({ ...live, last_step: 400 })
+      .mockResolvedValueOnce({ status: 'completed', running: false, logged_size: '27 GB' })
+
+    await mountPage('/details/first/metrics')
+    expect(wrapper!.text()).toContain('Running')
+    expect(wrapper!.text()).toContain('Step 0 · panels update as new steps arrive')
+    expect(wrapper!.text()).toContain('growing by about 9 GB a day')
+    expect(wrapper!.text()).toContain('212 layers')
+    expect(wrapper!.text()).toContain('3.1 GB')
+    expect(wrapper!.get('a').attributes('href')).toContain('#how-to-log-less')
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(wrapper!.text()).toContain('Not responding')
+    expect(wrapper!.text()).not.toContain('Running')
+    expect(wrapper!.text()).not.toContain('growing')
+    expect(harness.refresh).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(wrapper!.text()).toContain('Running')
+    expect(wrapper!.text()).toContain('Step 400')
+    expect(wrapper!.text()).not.toContain('growing')
+    expect(harness.refresh).toHaveBeenCalledExactlyOnceWith(['first'])
+
+    await vi.advanceTimersByTimeAsync(20000)
+    expect(wrapper!.text()).toContain('27 GB logged')
+    expect(wrapper!.text()).not.toContain('Running')
+    expect(harness.refresh).toHaveBeenCalledTimes(2)
+    expect(harness.status).toHaveBeenCalledTimes(5)
+  })
 
   it('loads the initial experiment and reloads when its route id changes', async () => {
     const router = await mountPage()

@@ -31,6 +31,7 @@ from luml.experiments.backends.data_types import (
     MetricTimes,
     Model,
     PaginatedResponse,
+    RunStatus,
     SpanRecord,
     TraceColumns,
     TraceDetails,
@@ -162,6 +163,12 @@ class Backend(ABC):
         tags: list[str] | None = None,
     ) -> Experiment | None:
         pass
+
+    def record_heartbeat(self, experiment_id: str) -> None:
+        raise NotImplementedError
+
+    def get_run_status(self, experiment_id: str) -> RunStatus | None:
+        raise NotImplementedError
 
     def log_media(
         self,

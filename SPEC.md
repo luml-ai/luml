@@ -838,7 +838,7 @@ describes the tools.
   Both SDK calls feed heatmaps, step histograms and exports; steps with NaN or infinite
   values stay marked in long runs.
 - [x] Collect system metrics and draw them over time
-- [ ] Update panels during a run and warn about heavy logging
+- [x] Update panels during a run and warn about heavy logging
   Live updates recover after interrupted heartbeats. Heavy logging warnings appear in Flow
   and the SDK; finished runs show logged size.
 - [ ] Log checkpoints and re-runs and mark them on charts

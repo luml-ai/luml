@@ -17,11 +17,21 @@ export interface Experiment {
   description: string
   static_params: Record<string, string | number> | null
   dynamic_params: Record<string, number | string> | null
-  status: 'active' | 'completed'
+  status: 'active' | 'completed' | 'error'
   source: string | null
   group_name: string | null
   group_id: string | null
   metadata: Record<string, unknown>
+}
+
+export interface RunStatus {
+  status: Experiment['status']
+  running: boolean
+  last_step: number | null
+  logged_size: string | null
+  per_day: string | null
+  layers: number
+  distribution_size: string | null
 }
 
 export interface UpdateExperimentPayload {

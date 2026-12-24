@@ -26,6 +26,7 @@ import type {
   Eval,
   Experiment,
   ExperimentMetricHistory,
+  RunStatus,
   Model,
   Span,
   Trace,
@@ -104,6 +105,14 @@ export const apiService = {
 
   getExperiment: async (experimentId: string) => {
     const { data } = await api.get<Experiment>(`/experiments/${experimentId}`)
+    return data
+  },
+
+  getRunStatus: async (experimentId: string, signal: AbortSignal) => {
+    const { data } = await api.get<RunStatus>(
+      `/experiments/${encodeURIComponent(experimentId)}/run-status`,
+      { signal, timeout: 30000 },
+    )
     return data
   },
 

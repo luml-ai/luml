@@ -127,6 +127,32 @@ describe('ExperimentSnapshotApiProvider metric catalog and buckets', () => {
     ])
   })
 
+  it('keeps media and distributions paused for runs omitted from a live refresh', async () => {
+    const getMediaItems = vi.fn().mockResolvedValue([{ step: 1 }])
+    const getDistributionPoints = vi.fn().mockResolvedValue([{ step: 1 }])
+    const instance = await provider({
+      getExperimentMetricCatalog: vi.fn().mockResolvedValue(catalogWire),
+      getMediaItems,
+      getDistributionPoints,
+    })
+    const ids = ['e1', 'e2']
+    await instance.getMetricCatalogs()
+    await instance.getMediaItems('sample', ids)
+    await instance.getDistributionPoints('weights', ids)
+    await instance.getMetricCatalogs({ modelIds: ['e2'], refresh: true })
+    getMediaItems.mockResolvedValue([{ step: 2 }])
+    getDistributionPoints.mockResolvedValue([{ step: 2 }])
+    const expected = [
+      { modelId: 'e1', value: [{ step: 1 }] },
+      { modelId: 'e2', value: [{ step: 2 }] },
+    ]
+    expect(await instance.getMediaItems('sample', ids)).toMatchObject(expected)
+    expect(await instance.getDistributionPoints('weights', ids)).toMatchObject(expected)
+    for (const read of [getMediaItems, getDistributionPoints]) {
+      expect(read.mock.calls.map(([id]) => id)).toEqual(['e1', 'e2', 'e2'])
+    }
+  })
+
   it('refetches only the chosen experiments on a refresh', async () => {
     const getExperimentMetricCatalog = vi.fn().mockResolvedValue(catalogWire)
     const instance = await provider({ getExperimentMetricCatalog })

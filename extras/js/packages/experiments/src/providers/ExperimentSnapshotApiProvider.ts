@@ -28,6 +28,8 @@ import {
   NEEDS_NEWER_READER,
   READ_FAILED,
   TOO_MANY_BUCKETS,
+  type DistributionPoint,
+  type MediaItem,
   type ExperimentMetricCatalog,
   type ExperimentReadError,
   type ExperimentResult,
@@ -151,6 +153,10 @@ function apiReadError(error: unknown): ExperimentReadError {
 export class ExperimentSnapshotApiProvider implements ExperimentSnapshotProvider {
   private _artifacts: ArtifactInfo[] | null = null
   private catalogResults = new Map<string, ExperimentResult<ExperimentMetricCatalog>>()
+  // A refresh replaces only the live runs' catalogs. Keep the other runs'
+  // media and distributions at the same step as their line charts.
+  private media = new WeakMap<ExperimentMetricCatalog, Map<string, MediaItem[]>>()
+  private distributions = new WeakMap<ExperimentMetricCatalog, Map<string, DistributionPoint[]>>()
   private _datasetsCursors: Record<string, Array<string | null>> = {}
   private _tracesCursors: Record<string, Array<string | null>> = {}
 
@@ -204,26 +210,45 @@ export class ExperimentSnapshotApiProvider implements ExperimentSnapshotProvider
     return results
   }
 
-  async getDistributionPoints(key: string, modelIds: string[], signal?: AbortSignal) {
+  private async panelData<T>(
+    cache: WeakMap<ExperimentMetricCatalog, Map<string, T[]>>,
+    key: string,
+    modelIds: string[],
+    signal: AbortSignal | undefined,
+    read: (id: string) => Promise<T[]>,
+  ) {
     return Promise.all(
       modelIds.map((id) =>
         this.apiResult(id, signal, async () => {
-          if (!this.apiService.getDistributionPoints) throw new Error('Distributions unavailable')
-          return this.apiService.getDistributionPoints(id, key, signal)
+          const catalog = this.catalogResults.get(id)
+          if (!catalog?.ok || this.artifacts.length === 1) return read(id)
+          let panels = cache.get(catalog.value)
+          if (!panels) {
+            panels = new Map()
+            cache.set(catalog.value, panels)
+          }
+          const previous = panels.get(key)
+          if (previous) return previous
+          const data = await read(id)
+          panels.set(key, data)
+          return data
         }),
       ),
     )
   }
 
+  async getDistributionPoints(key: string, modelIds: string[], signal?: AbortSignal) {
+    return this.panelData(this.distributions, key, modelIds, signal, (id) => {
+      if (!this.apiService.getDistributionPoints) throw new Error('Distributions unavailable')
+      return this.apiService.getDistributionPoints(id, key, signal)
+    })
+  }
+
   async getMediaItems(key: string, modelIds: string[], signal?: AbortSignal) {
-    return Promise.all(
-      modelIds.map((id) =>
-        this.apiResult(id, signal, async () => {
-          if (!this.apiService.getMediaItems) throw new Error('Media unavailable')
-          return this.apiService.getMediaItems(id, key, signal)
-        }),
-      ),
-    )
+    return this.panelData(this.media, key, modelIds, signal, (id) => {
+      if (!this.apiService.getMediaItems) throw new Error('Media unavailable')
+      return this.apiService.getMediaItems(id, key, signal)
+    })
   }
 
   async readAttachment(id: string, path: string) {

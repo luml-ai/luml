@@ -68,6 +68,7 @@ from luml.experiments.backends.data_types import (
     MetricTimes,
     Model,
     PaginatedResponse,
+    RunStatus,
     SpanRecord,
     TraceColumns,
     TraceDetails,
@@ -163,6 +164,13 @@ def _sqlite_utc_now() -> str:
 
 def _utc_now_ms() -> int:
     return time.time_ns() // 1_000_000
+
+
+def _format_size(size: int) -> str:
+    for unit, divisor in (("TB", 10**12), ("GB", 10**9), ("MB", 10**6), ("KB", 1000)):
+        if size >= divisor:
+            return f"{size / divisor:.1f}".removesuffix(".0") + f" {unit}"
+    return f"{size} B"
 
 
 class ConnectionPool:
@@ -1649,6 +1657,166 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
             f"{sorted(self._STANDARD_EXPERIMENT_SORT_COLUMNS)} "
             "or a valid dynamic metric / static param key."
         )
+
+    def record_heartbeat(self, experiment_id: str) -> None:
+        with self._get_meta_connection(write=True) as conn:
+            conn.execute(
+                "UPDATE experiments SET alive_ms = ? WHERE id = ? AND status = 'active'",
+                (_utc_now_ms(), experiment_id),
+            )
+            conn.commit()
+
+    def get_run_status(self, experiment_id: str) -> RunStatus | None:  # noqa: C901
+        with self._get_meta_connection() as conn:
+            row = conn.execute(
+                "SELECT status, created_at, alive_ms FROM experiments WHERE id = ?",
+                (experiment_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        status, created, alive = row
+        now = _utc_now_ms()
+        active = status == "active"
+        # Older writers never sent a heartbeat.
+        running = active and (alive is None or now - alive < 120_000)
+        result = RunStatus(status, running)
+        if active and not running:
+            return result
+
+        # Use a separate read snapshot. The sampler must neither flush pending
+        # writes nor hold the writer's connection lock while measuring a run.
+        path = self._get_experiment_db_path(experiment_id)
+        with contextlib.closing(
+            sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True)
+        ) as db:
+            db.execute("BEGIN")
+            schema = read_experiment_schema(db)
+            self._check_readable(experiment_id, schema)
+            if running:
+                if schema.has_metric_points:
+                    result.last_step = db.execute("""
+                        SELECT max((SELECT max(step) FROM metric_points WHERE metric_id=k.id))
+                        FROM metric_keys k WHERE key NOT GLOB 'system/*'
+                    """).fetchone()[0]
+                else:
+                    result.last_step = db.execute(
+                        "SELECT max(step) FROM dynamic_metrics WHERE typeof(step)='integer' AND key NOT GLOB 'system/*'"
+                    ).fetchone()[0]
+                if schema.revision >= 5:
+                    for kind, table in (
+                        ("media", "media_items"),
+                        ("distribution", "distribution_points"),
+                    ):
+                        last = db.execute(
+                            f"SELECT max((SELECT max(step) FROM {table} WHERE {kind}_id=k.id)) FROM {kind}_keys k"
+                        ).fetchone()[0]
+                        if last is not None and (
+                            result.last_step is None or last > result.last_step
+                        ):
+                            result.last_step = last
+                if now - int(created.timestamp() * 1000) < 600_000:
+                    return result
+
+            # Include committed pages still in the WAL exactly once.
+            pages = db.execute("PRAGMA page_count").fetchone()[0]
+            database = pages * db.execute("PRAGMA page_size").fetchone()[0]
+            if not active:
+                if schema.revision >= 5:
+                    database += db.execute(
+                        "SELECT coalesce(sum(size), 0) FROM media_items"
+                    ).fetchone()[0]
+                result.logged_size = _format_size(database)
+                return result
+
+            # Pages contain rows of different ages. Estimate only the rows in
+            # this window, using payload lengths plus fixed fields and indexes.
+            cutoff = now - 600_000
+            media = recent = distribution_bytes = 0
+            layers: set[str] = set()
+            if schema.revision >= 5:
+                media, recent = db.execute(
+                    """SELECT coalesce(sum(size), 0),
+                              coalesce(sum(32 + length(item) + length(file_path)), 0)
+                       FROM media_items WHERE logged_ms BETWEEN ? AND ?""",
+                    (cutoff, now),
+                ).fetchone()
+            if (database + media) * 144 <= 5_000_000_000:
+                return result
+
+            if schema.revision >= 5:
+                for key, first, last, count, size, start in db.execute(
+                    """
+                    SELECT k.key, min(p.step), max(p.step), count(*),
+                           sum(60 + length(CAST(p.counts AS BLOB))),
+                           (SELECT min(step) FROM distribution_points
+                            WHERE distribution_id = k.id)
+                    FROM distribution_points p JOIN distribution_keys k ON k.id=p.distribution_id
+                    WHERE p.logged_ms BETWEEN ? AND ?
+                    GROUP BY p.distribution_id
+                    """,
+                    (cutoff, now),
+                ):
+                    recent += size
+                    if (
+                        count > 1
+                        and count == last - first + 1
+                        and key.startswith(("weights/", "gradients/"))
+                    ):
+                        layers.add(key.split("/", 1)[1])
+                        # Estimate the total using this layer's mean histogram size.
+                        distribution_bytes += size * (last - start + 1) // count
+
+            if schema.has_metric_points:
+                recent += db.execute(
+                    "SELECT 48 * count(*) FROM metric_points WHERE logged_ms BETWEEN ? AND ?",
+                    (cutoff, now),
+                ).fetchone()[0]
+            sources = [
+                (
+                    "spans",
+                    "created_at",
+                    128,
+                    "name attributes events links status_message",
+                ),
+                ("evals", "updated_at", 96, "inputs outputs refs scores metadata"),
+                ("attachments", "created_at", 96, "name file_path"),
+                (
+                    "eval_traces_bridge",
+                    "created_at",
+                    64,
+                    "id eval_dataset_id eval_id trace_id",
+                ),
+                ("eval_annotations", "created_at", 80, "value rationale"),
+                ("span_annotations", "created_at", 80, "value rationale"),
+            ]
+            if not schema.has_metric_points:
+                sources.append(("dynamic_metrics", "logged_at", 48, "key"))
+            tables = {
+                r[0]
+                for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            }
+            for table, stamp, fixed, columns in sources:
+                if table not in tables:
+                    continue
+                size_sql = str(fixed) + "".join(
+                    f" + coalesce(length(CAST({column} AS BLOB)),0)"
+                    for column in columns.split()
+                )
+                recent += db.execute(
+                    f"""SELECT coalesce(sum({size_sql}), 0) FROM {table}
+                        WHERE {stamp} BETWEEN datetime(?, 'unixepoch') AND datetime(?, 'unixepoch')""",
+                    (cutoff / 1000, now / 1000),
+                ).fetchone()[0]
+
+            per_day = (media + min(database, recent)) * 144
+            if per_day > 5_000_000_000:
+                result.per_day = _format_size(per_day)
+                if layers:
+                    result.layers = len(layers)
+                    result.distribution_size = _format_size(
+                        min(database, distribution_bytes)
+                    )
+            return result
 
     def get_experiment(self, experiment_id: str) -> Experiment | None:
         """

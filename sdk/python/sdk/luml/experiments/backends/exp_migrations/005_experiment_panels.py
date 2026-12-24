@@ -54,6 +54,9 @@ def up(conn: sqlite3.Connection) -> None:
             logged_ms INTEGER
         )
     """)
+    # Bound rolling growth reads to the most recent ten minutes of panel data.
+    for table in ("metric_points", "distribution_points", "media_items"):
+        conn.execute(f"CREATE INDEX {table}_logged ON {table}(logged_ms)")
     conn.execute("ALTER TABLE metric_buckets ADD COLUMN first_logged_ms INTEGER")
     conn.execute("ALTER TABLE metric_buckets ADD COLUMN last_logged_ms INTEGER")
     conn.execute("DROP TRIGGER dynamic_metrics_no_legacy_insert")

@@ -42,6 +42,7 @@ from luml.experiments.backends.data_types import (
     MetricTimes,
     Model,
     PaginatedResponse,
+    RunStatus,
     SpanRecord,
     TraceColumns,
     TraceDetails,
@@ -241,14 +242,15 @@ class ExperimentTracker:
             experiment_id, group, name, tags, source=self._detect_source()
         )
         self.current_experiment_id = experiment_id
-        if self._system_metrics:
-            with contextlib.suppress(Exception):
-                from luml.experiments._system_metrics import SystemMetrics
+        with contextlib.suppress(Exception):
+            from luml.experiments._system_metrics import SystemMetrics
 
-                sampler = SystemMetrics(self.backend, experiment_id)
+            sampler = SystemMetrics(self.backend, experiment_id, self._system_metrics)
+            sampler.heartbeat(initial=True)
+            if self._system_metrics:
                 sampler.sample(initial=True)
-                sampler.start()
-                self._active_experiment.samplers[experiment_id] = sampler
+            sampler.start()
+            self._active_experiment.samplers[experiment_id] = sampler
         return experiment_id
 
     def end_experiment(self, experiment_id: str | None = None) -> None:
@@ -1317,6 +1319,10 @@ class ExperimentTracker:
             user,
             rationale,
         )
+
+    def get_run_status(self, experiment_id: str) -> RunStatus | None:
+        """Return liveness, the latest training step and any logging warning."""
+        return self.backend.get_run_status(experiment_id)
 
     def get_experiment_record(self, experiment_id: str) -> Experiment | None:
         """

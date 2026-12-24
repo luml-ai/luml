@@ -1,4 +1,6 @@
+import sys
 import threading
+import time
 from contextlib import suppress
 from importlib import import_module
 
@@ -7,15 +9,20 @@ import psutil
 from luml.experiments.backends import Backend
 
 SAMPLE_INTERVAL = 10.0
+HEARTBEAT_INTERVAL = 30.0
 
 
 class SystemMetrics(threading.Thread):
     """One sampler per running experiment, without keeping the tracker alive."""
 
-    def __init__(self, backend: Backend, experiment_id: str) -> None:
+    def __init__(
+        self, backend: Backend, experiment_id: str, system_metrics: bool
+    ) -> None:
         super().__init__(daemon=True)
         self.backend = backend
         self.experiment_id = experiment_id
+        self.system_metrics = system_metrics
+        self.warned = False
         self.stopped = threading.Event()
 
     def stop(self) -> None:
@@ -23,12 +30,34 @@ class SystemMetrics(threading.Thread):
         if self is not threading.current_thread():
             self.join()
 
-    def run(self) -> None:
-        # psutil tracks the previous CPU reading separately for each thread.
+    def heartbeat(self, *, initial: bool = False) -> None:
         with suppress(Exception):
-            psutil.cpu_percent()
-        while not self.stopped.wait(SAMPLE_INTERVAL):
-            self.sample()
+            self.backend.record_heartbeat(self.experiment_id)
+        if not initial and not self.warned:
+            with suppress(Exception):
+                status = self.backend.get_run_status(self.experiment_id)
+                if status and status.per_day:
+                    sys.stderr.write(
+                        f"This experiment is growing by about {status.per_day} a day\n"
+                    )
+                    self.warned = True
+
+    def run(self) -> None:
+        if self.system_metrics:
+            # psutil tracks the previous CPU reading separately for each thread.
+            with suppress(Exception):
+                psutil.cpu_percent()
+        now = time.monotonic()
+        heartbeat = now + HEARTBEAT_INTERVAL
+        sample = now + SAMPLE_INTERVAL if self.system_metrics else float("inf")
+        while not self.stopped.wait(min(heartbeat, sample) - time.monotonic()):
+            now = time.monotonic()
+            if now >= heartbeat:
+                heartbeat = now + HEARTBEAT_INTERVAL
+                self.heartbeat()
+            if now >= sample:
+                sample = now + SAMPLE_INTERVAL
+                self.sample()
 
     def sample(self, *, initial: bool = False) -> None:
         # Missing sensors and failed writes must not interrupt training or

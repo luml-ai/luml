@@ -46,6 +46,7 @@ import { computed, onBeforeMount, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useToast } from 'primevue'
 import { errorToast } from '@/toasts'
+import { useLivePanels } from '@/hooks/useLivePanels'
 import { useExperimentProvider } from '@/hooks/useExperimentProvider'
 import {
   ComparisonHeader,
@@ -70,6 +71,7 @@ const loading = ref(true)
 const error = ref<string | null>(null)
 
 const experiments = ref<Experiment[]>([])
+useLivePanels(() => experiments.value)
 
 const experimentsIds = computed(() => {
   const ids = route.query.ids

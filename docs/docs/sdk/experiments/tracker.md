@@ -251,6 +251,30 @@ Use `tracker.get_distribution_panels(exp_id)` to list names in logging order
 and `tracker.get_distribution_points(exp_id, "activations/encoder.out")` to
 read the histograms in step order.
 
+#### How to log less
+
+After the first 10 minutes, the SDK and Flow estimate daily growth from
+the last 10 minutes of experiment data and media. Above 5 GB a day, the SDK
+prints a warning once. Flow shows it on **Metrics** while the rate stays high.
+Logging continues. When the run ends, Flow shows the total size logged.
+
+Keep the loss curve detailed and sample the larger outputs less often.
+For example, log a preview every 100 steps and distributions for two layers
+every 500 steps.
+
+```python
+tracker.log_dynamic("train/loss", loss.item(), step=step)
+if step % 100 == 0:
+    tracker.log_image("samples/frame", "preview.png", step=step)
+tracker.log_distributions(
+    model, step=step, layers=["encoder.embed", "decoder.proj"], every_n_steps=500
+)
+```
+
+For media, choose a few representative items and use smaller images or shorter
+clips. For activations, put `log_distribution` inside the same step check as
+the preview.
+
 <a id="luml.experiments.tracker.ExperimentTracker.log_span"></a>
 
 #### log_span

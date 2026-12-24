@@ -5,7 +5,7 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import Response
-from luml.experiments.backends.data_types import DistributionPoint, MediaItem
+from luml.experiments.backends.data_types import DistributionPoint, MediaItem, RunStatus
 
 from lumlflow.file_response import file_bytes_response
 from lumlflow.handlers.experiments import ExperimentsHandler
@@ -35,6 +35,12 @@ models_handler = ModelsHandler()
 @experiments_router.get("/{experiment_id}", response_model=ExperimentDetails)
 def get_experiment(experiment_id: str) -> ExperimentDetails:
     return experiments_handler.get_experiment(experiment_id)
+
+
+@experiments_router.get("/{experiment_id}/run-status")
+def get_run_status(experiment_id: str, response: Response) -> RunStatus:
+    response.headers["Cache-Control"] = "no-store"
+    return experiments_handler.get_run_status(experiment_id)
 
 
 @experiments_router.get("/{experiment_id}/layout")

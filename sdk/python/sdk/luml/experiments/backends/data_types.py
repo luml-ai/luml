@@ -5,6 +5,17 @@ from typing import Any, Literal
 
 
 @dataclass
+class RunStatus:
+    status: str
+    running: bool
+    last_step: int | None = None
+    logged_size: str | None = None
+    per_day: str | None = None
+    layers: int = 0
+    distribution_size: str | None = None
+
+
+@dataclass
 class MediaPanel:
     position: int
     key: str

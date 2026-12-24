@@ -13,7 +13,7 @@
       label="How to log them"
       variant="text"
       size="small"
-      href="https://docs.luml.ai/sdk/experiments/tracker/#log_dynamic"
+      href="https://docs.luml.ai/sdk/experiments/tracker/#logging-media"
       target="_blank"
       rel="noopener noreferrer"
     >
