@@ -16,10 +16,15 @@
     :models-info="artifactsInfo"
     :theme="themeStore.getCurrentTheme"
     :panel-source="source"
-  ></ExperimentSnapshot>
+  >
+    <template #rerun="{ rerun }">
+      <RerunParent :id="rerun.id" :name="rerun.name" />
+    </template>
+  </ExperimentSnapshot>
 </template>
 
 <script setup lang="ts">
+import RerunParent from './RerunParent.vue'
 import type { ModelInfo } from '@luml/experiments'
 import { ExperimentSnapshot } from '@luml/experiments'
 import { computed, onBeforeMount, ref } from 'vue'

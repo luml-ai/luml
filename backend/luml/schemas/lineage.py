@@ -6,7 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, model_validator
 
 from luml.constants import LINEAGE_MAX_BATCH_ITEMS
-from luml.schemas.artifacts import ArtifactListed
+from luml.schemas.artifacts import ArtifactListed, ArtifactType, ExperimentOrigin
 from luml.schemas.base import BaseOrmConfig
 
 LineageNodePair = tuple[UUID, UUID]
@@ -66,6 +66,7 @@ class LineageEdge(BaseModel, BaseOrmConfig):
 
 
 class LineageNode(BaseModel):
+    experiment_id: str | None = None
     id: UUID
     artifact_id: UUID | None
     type: str
@@ -75,6 +76,12 @@ class LineageNode(BaseModel):
     y: float | None
     is_deleted: bool
     data: ArtifactListed | None
+
+
+class ExperimentArtifact(BaseModel):
+    artifact_id: UUID
+    type: ArtifactType
+    origin: ExperimentOrigin
 
 
 class LineageGraph(BaseModel):

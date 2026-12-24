@@ -550,6 +550,7 @@ export interface PublishedAsset {
 export type ExperimentUploadType = 'auto' | 'model' | 'experiment'
 
 export interface ExperimentPublishOptions {
+  include_ancestors?: boolean
   upload_type: ExperimentUploadType
   embed_experiment: boolean
 }

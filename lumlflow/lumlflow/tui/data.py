@@ -87,6 +87,8 @@ from lumlflow.schemas.luml import (
     UploadArtifactForm,
     UploadFileForm,
     UploadModelForm,
+    UploadPreview,
+    UploadType,
 )
 from lumlflow.schemas.models import Model, UpdateModel
 
@@ -717,6 +719,22 @@ class DataFacade:
                 start_after=start_after,
                 limit=limit,
                 search=search,
+            ),
+            lock=False,
+        )
+
+    def preview_upload(
+        self,
+        experiment_id: str,
+        organization_id: str,
+        orbit_id: str,
+        upload_type: UploadType,
+        embed: bool,
+        model_id: str | None,
+    ) -> Result[UploadPreview | None]:
+        return self._read(
+            lambda: self.artifacts.preview_upload(
+                experiment_id, organization_id, orbit_id, upload_type, embed, model_id
             ),
             lock=False,
         )

@@ -37,6 +37,7 @@
       :experiment-id="flowStore.uploadExperimentTarget?.experimentId"
       :publish-experiment="flowStore.publishExperiment"
       :model-count="flowStore.uploadExperimentTarget?.models.length ?? 0"
+      :model-output-sizes="modelOutputSizes"
       :default-name="experimentUploadName"
     />
     <UploadModal
@@ -93,6 +94,15 @@ const isUploadModalVisible = computed({
     if (!visible) flowStore.setUploadExperimentTarget(null)
   },
 })
+
+async function modelOutputSizes() {
+  const target = flowStore.uploadExperimentTarget
+  if (!target) return []
+  const outputs = await Promise.all(
+    target.models.map((name) => flowStore.fetchAssetPreview(target.slug, name)),
+  )
+  return outputs.flatMap((output) => (output.size === null ? [] : [output.size]))
+}
 
 const experimentUploadName = computed(() => {
   const target = flowStore.uploadExperimentTarget

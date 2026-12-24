@@ -19,6 +19,7 @@ from luml.schemas.artifacts import (
     ArtifactCreateIn,
     ArtifactStatus,
     ArtifactType,
+    ExperimentOrigin,
     LumlArtifactManifest,
     Manifest,
 )
@@ -212,6 +213,7 @@ class TestArtifactCreation:
         assert create_model.name == expected_name
         assert create_model.created_by_user == expected_creator
         assert "lineage_inputs" not in create_model.model_dump()
+        assert create_model.experiment_origin == artifact_in.experiment_origin
         mocks.repository.get_artifacts_by_ids_in_orbit.assert_not_awaited()
         mocks.lineage_handler.link_inputs.assert_not_awaited()
         stubs.get_storage_client.assert_awaited_once()
@@ -254,6 +256,7 @@ class TestArtifactCreation:
         artifact_in = _artifact_create_input(
             manifest, [experiment_id, dataset_id, experiment_id]
         )
+        artifact_in.experiment_origin = ExperimentOrigin(id="second", rerun_of="first")
 
         result = await mocks.handler.create_artifact(
             USER_ID,

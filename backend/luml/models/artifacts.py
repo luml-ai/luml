@@ -67,6 +67,9 @@ class ArtifactOrm(TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String, nullable=False)
     description: Mapped[str | None] = mapped_column(String, nullable=True)
     extra_values: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    experiment_origin: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB(none_as_null=True)
+    )
     manifest: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     file_hash: Mapped[str] = mapped_column(String, nullable=False)
     file_index: Mapped[dict[str, tuple[int, int]]] = mapped_column(

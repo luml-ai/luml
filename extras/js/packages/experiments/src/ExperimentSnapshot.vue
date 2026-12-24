@@ -1,7 +1,9 @@
 <template>
   <div class="content">
     <p v-if="rerun" class="rerun-note">
-      <Flag :size="14" /> Re-run of {{ rerun.name }} from its checkpoint at step
+      <Flag :size="14" /> Re-run of
+      <slot name="rerun" :rerun="rerun">{{ rerun.name }}</slot>
+      from its checkpoint at step
       {{ rerun.step.toLocaleString('en-US') }}
     </p>
     <ExperimentStatusNotices :statuses="dynamicMetricsStore.statuses" :models-info="modelsInfo" />

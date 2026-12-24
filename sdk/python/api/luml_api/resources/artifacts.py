@@ -742,6 +742,7 @@ class ArtifactResource(ArtifactResourceBase, ListedResource):
         *,
         collection_id: str | None = None,
         on_progress: BaseProgressHandler | None = None,
+        experiment_origin: dict[str, str] | None = None,
     ) -> Artifact:
         """Upload artifact file to the collection.
 
@@ -755,6 +756,7 @@ class ArtifactResource(ArtifactResourceBase, ListedResource):
             name: Name for the artifact. If not provided, uses the file name.
             description: Optional description of the model.
             tags: Optional list of tags for organizing models.
+            experiment_origin: Tracker IDs for an uploaded experiment snapshot.
             lineage_inputs: Optional IDs of artifacts used to produce this artifact.
             collection_id: ID of the collection to upload to. If not provided,
                 uses the default collection set in the client.
@@ -868,6 +870,7 @@ class ArtifactResource(ArtifactResourceBase, ListedResource):
             description=description,
             tags=tags,
             lineage_inputs=lineage_inputs,
+            experiment_origin=experiment_origin,
             collection_id=collection_id,
         )
         artifact = created_artifact_data.artifact
@@ -987,6 +990,8 @@ class ArtifactResource(ArtifactResourceBase, ListedResource):
         description: str | None = None,
         tags: builtins.list[str] | None = None,
         lineage_inputs: builtins.list[str] | None = None,
+        *,
+        experiment_origin: dict[str, str] | None = None,
     ) -> CreatedArtifact:
         """Create new artifact record with upload URL.
 
@@ -1004,6 +1009,7 @@ class ArtifactResource(ArtifactResourceBase, ListedResource):
             name: Optional name for the model.
             description: Optional description.
             tags: Optional list of tags.
+            experiment_origin: Tracker IDs for an uploaded experiment snapshot.
             lineage_inputs: Optional IDs of artifacts used to produce this artifact.
 
         Returns:
@@ -1115,6 +1121,8 @@ class ArtifactResource(ArtifactResourceBase, ListedResource):
             "description": description,
             "tags": tags,
         }
+        if experiment_origin is not None:
+            payload["experiment_origin"] = experiment_origin
         if lineage_inputs is not None:
             payload["lineage_inputs"] = lineage_inputs
 

@@ -203,7 +203,14 @@ class ArtifactUpdateIn(BaseModel):
     ) = None
 
 
+class ExperimentOrigin(BaseModel):
+    id: str
+    rerun_of: str | None = None
+    model_id: str | None = None
+
+
 class ArtifactIn(BaseModel):
+    experiment_origin: ExperimentOrigin | None = None
     file_name: ArtifactNamesField
     name: str | None = None
     description: str | None = None
@@ -260,6 +267,7 @@ class Artifact(ArtifactBase):
 
 
 class ArtifactListed(Artifact):
+    experiment_origin: ExperimentOrigin | None = None
     deployments: list[DeploymentBase] = []
     collection_name: str = Field(validation_alias=AliasPath("collection", "name"))
 

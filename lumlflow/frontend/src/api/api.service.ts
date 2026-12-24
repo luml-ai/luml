@@ -47,6 +47,7 @@ import type {
   OrbitInfo,
   OrganizationInfo,
   UploadArtifactPayload,
+  UploadPreview,
 } from '@/components/upload/upload.interface'
 import { attachmentsApi } from './slices/attachments/attachments.api'
 import { modelApi } from './slices/model/model.api'
@@ -416,6 +417,11 @@ export const apiService = {
     const { data } = await api.get<PaginatedResponse<CollectionInfo>>(`/luml/collections`, {
       params: { ...rest, start_after: cursor },
     })
+    return data
+  },
+
+  previewUpload: async (params: Omit<UploadArtifactPayload, 'collection_id' | 'artifact'>) => {
+    const { data } = await api.get<UploadPreview | null>('/luml/artifact/preview', { params })
     return data
   },
 

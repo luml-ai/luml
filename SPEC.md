@@ -848,7 +848,7 @@ describes the tools.
   starts with a copy of the first experiment's metrics and distributions up to the
   checkpoint, and its steps continue from there. Its charts mark the copied range.
   Deleting the first experiment keeps its re-runs.
-- [ ] Upload a re-run to LUML with the experiments it was re-run from
+- [x] Upload a re-run to LUML with the experiments it was re-run from
   The upload dialog and the TUI publish screen offer the chain and its size. Flow records
   lineage between a re-run and the experiment it came from. The LUML app links a re-run to
   that experiment and marks a deleted one.

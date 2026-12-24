@@ -286,8 +286,10 @@ def test_upload_success_marks_uploaded(
         )
         service_cls.return_value.upload_file.return_value = Mock(status_code=200)
 
-        resource.upload("model.fnnx")
+        origin = {"id": "second", "rerun_of": "first"}
+        resource.upload("model.fnnx", experiment_origin=origin)
 
+    assert mock_sync_client.post.call_args.kwargs["json"]["experiment_origin"] == origin
     patch_json = mock_sync_client.patch.call_args.kwargs["json"]
     assert patch_json["status"] == ArtifactStatus.UPLOADED.value
 
