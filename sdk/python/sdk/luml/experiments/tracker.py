@@ -49,6 +49,7 @@ if TYPE_CHECKING:
 
 _FLAVOR_REGISTRY: dict[str, tuple[str, str]] = {
     "function": ("luml.integrations.function.packaging", "save_function"),
+    "keras": ("luml.integrations.keras.packaging", "save_keras"),
     "torch": ("luml.integrations.torch.packaging", "save_torch"),
     "transformers": ("luml.integrations.transformers.packaging", "save_transformers"),
     "onnx": ("luml.integrations.onnx.packaging", "save_onnx"),
@@ -62,6 +63,7 @@ _FLAVOR_REGISTRY: dict[str, tuple[str, str]] = {
 }
 
 _MODULE_PREFIX_TO_FLAVOR: dict[str, str] = {
+    "keras": "keras",
     "torch": "torch",
     "transformers": "transformers",
     "onnx": "onnx",
@@ -819,11 +821,11 @@ class ExperimentTracker:
             flavor (str | None): Serialization flavor (e.g. ``"sklearn"``,
                 ``"xgboost"``). Auto-detected from the model's module if not
                 provided. Supported flavors: sklearn, xgboost, lightgbm, catboost,
-                torch, onnx, langgraph, pydantic_ai, dspy, function. A Python
+                torch, keras, onnx, langgraph, pydantic_ai, dspy, function. A Python
                 function is never auto-detected: pass ``flavor="function"``.
             inputs (Any): Sample input data used for model signature inference.
-                Required by ``sklearn`` and ``torch``, optional for ``xgboost`` and
-                ``lightgbm``,
+                Required by ``sklearn``, ``keras`` and ``torch``, optional for
+                ``xgboost`` and ``lightgbm``,
                 and not used by ``catboost``, ``langgraph``, ``pydantic_ai``,
                 ``dspy`` or ``onnx``.
             experiment_id (str | None): Experiment ID. Uses current experiment if

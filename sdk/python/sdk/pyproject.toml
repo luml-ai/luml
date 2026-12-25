@@ -63,6 +63,13 @@ packages = ["luml"]
 
 
 [dependency-groups]
+keras = [
+    "keras>=3.16.0,<4",
+    "tensorflow>=2.20.0,<3",
+    "jax>=0.7.0,<1",
+    "scipy>=1.17.0",
+    { include-group = "torch" },
+]
 transformers = [
     "transformers==4.57.6",
     "torch>=2.5.1",
@@ -188,6 +195,7 @@ error-on-warning = true
 [[tool.ty.overrides]]
 include = [
     "luml/integrations/torch/**",
+    "luml/integrations/keras/**",
     "luml/integrations/transformers/**",
     "luml/integrations/onnx/**",
     "luml/integrations/pydantic_ai/**",

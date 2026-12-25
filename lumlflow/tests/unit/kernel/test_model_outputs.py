@@ -234,14 +234,34 @@ def test_a_flavor_is_told_by_the_package_and_not_by_a_longer_name(
 
 
 @pytest.mark.parametrize(
-    ("name", "module", "flavor"),
+    ("name", "module", "flavor", "how"),
     [
-        ("Agent", "pydantic_ai.agent", "pydantic_ai"),
-        ("Predict", "dspy.predict.predict", "dspy"),
+        (
+            "Agent",
+            "pydantic_ai.agent",
+            "pydantic_ai",
+            "build it in a function, package it with "
+            '`ctx.tracker.log_model(make_model, flavor="pydantic_ai")`',
+        ),
+        (
+            "Predict",
+            "dspy.predict.predict",
+            "dspy",
+            "build it in a function, package it with "
+            '`ctx.tracker.log_model(make_model, flavor="dspy")`',
+        ),
+        (
+            "Functional",
+            "keras.src.models.functional",
+            "keras",
+            "package it with "
+            '`ctx.tracker.log_model(model, inputs=sample, flavor="keras")`, '
+            "where `sample` is a batch of arrays or tensors",
+        ),
     ],
 )
 def test_a_model_of_a_flavor_packaged_in_the_cell_says_how_to_package_it(
-    tmp_path: Path, name: str, module: str, flavor: str
+    tmp_path: Path, name: str, module: str, flavor: str, how: str
 ) -> None:
     kernel, _ = make_kernel(tmp_path)
 
@@ -259,8 +279,7 @@ def test_a_model_of_a_flavor_packaged_in_the_cell_says_how_to_package_it(
     assert record["error"]["message"] == (
         f"`model` is declared as a `model`, but the cell returned a `{name}` "
         f"(module `{module}`), a `{flavor}` model, which is a flavor that must be "
-        "packaged in the cell. build it in a function, package it with "
-        f'`ctx.tracker.log_model(make_model, flavor="{flavor}")` (the cell also '
+        f"packaged in the cell. {how} (the cell also "
         "declares an `experiment` output) and return the `ModelReference` "
         "that call returns"
     )

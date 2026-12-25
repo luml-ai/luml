@@ -36,7 +36,10 @@ gives does not resolve, pass that path to `context` instead.
   return that `ModelReference`. A transformers pipeline takes texts, not a
   dataframe: package it in the cell with
   `ctx.tracker.log_model(pipeline, inputs=texts, flavor="transformers")` and
-  return that `ModelReference`. Anything
+  return that `ModelReference`. A Keras model takes tensors or arrays too, and
+  returned as is it fails: package it in the cell with
+  `ctx.tracker.log_model(model, inputs=sample, flavor="keras")` and return
+  that `ModelReference`. Anything
   else, such as a dict of weights, numpy arrays, a custom class or metrics, is
   an `asset`. A cell that declares `model` and returns something else fails.
 - Some flavors must be packaged in the cell, such as Pydantic AI agents and
