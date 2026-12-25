@@ -28,7 +28,7 @@
           id="bucket"
         ></Select>
         <p class="message">
-          Please contact <a href="mailto:contact@dataforce.solutions" class="link">Support</a> to
+          Please contact <a href="mailto:hi@luml.ai" class="link">Support</a> to
           change the bucket
         </p>
       </div>
