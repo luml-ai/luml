@@ -1,5 +1,9 @@
 <template>
-  <section v-if="summary.layers.length || initialView === 'Graph'" class="weights">
+  <section
+    v-if="summary.layers.length || initialView === 'Graph'"
+    class="weights"
+    :class="{ folded: hidden }"
+  >
     <h3>
       <button
         v-if="collapsible"
@@ -251,6 +255,10 @@ button {
   align-items: center;
   gap: 6px;
   cursor: pointer;
+}
+/* The title's negative margin pulls the next row closer. Folded, there is no next row. */
+.folded h3 {
+  margin: 0;
 }
 .fold,
 .fold[aria-expanded='true'] {

@@ -9,7 +9,12 @@
     </div>
     <Skeleton style="height: 210px; margin-bottom: 20px"></Skeleton>
   </div>
-  <ModelWeights v-if="summary" :summary="summary" :graph="summary.graph" class="mb-5" />
+  <ModelWeights
+    v-if="summary"
+    :summary="summary"
+    :graph="summary.graph"
+    style="margin-bottom: 20px"
+  />
   <p v-if="summaryError" role="alert">Could not read the weights summary.</p>
   <ExperimentSnapshot
     v-if="
