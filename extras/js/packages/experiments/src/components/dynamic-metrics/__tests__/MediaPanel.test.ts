@@ -4,6 +4,7 @@ import { createPinia } from 'pinia'
 import { defineComponent, ref, shallowRef } from 'vue'
 import PrimeVue from 'primevue/config'
 import ToastService from 'primevue/toastservice'
+import Tooltip from 'primevue/tooltip'
 import { captureFrame } from '@/helpers/videoFrame'
 import { useMediaSteps } from '@/hooks/useMediaSteps'
 import { PanelProviderKey } from '@/hooks/usePanelProvider'
@@ -72,6 +73,7 @@ async function mountPanel(kind: MediaKind, steps: number[], view: MediaSettings[
     global: {
       plugins: [createPinia(), [PrimeVue, { unstyled: true }], ToastService],
       provide: { [PanelProviderKey]: provider as unknown as ExperimentSnapshotProvider },
+      directives: { tooltip: Tooltip },
       stubs: {
         DynamicMetricsItemContent: { template: '<div><slot name="actions" /><slot /></div>' },
         Dialog: {
@@ -175,6 +177,7 @@ describe('linked step sliders', () => {
       global: {
         plugins: [createPinia(), [PrimeVue, { unstyled: true }], ToastService],
         provide: { [PanelProviderKey]: provider as unknown as ExperimentSnapshotProvider },
+        directives: { tooltip: Tooltip },
         stubs: {
           DynamicMetricsItemContent: {
             template: '<div><slot name="actions" /><slot /></div>',
@@ -202,8 +205,8 @@ describe('linked step sliders', () => {
     expect([shown('a'), shown('b')]).toEqual([20, 20])
     const toggle = panel('a').get('.link')
     expect(toggle.attributes('aria-pressed')).toBe('true')
-    expect(toggle.attributes('title')).toBe(
-      'Step sliders of media panels move together. Click to move this one on its own.',
+    expect(toggle.attributes('aria-label')).toBe(
+      'a: Step sliders of media panels move together. Click to move this one on its own.',
     )
   })
 
@@ -213,8 +216,8 @@ describe('linked step sliders', () => {
     await panel('a').get('.link').trigger('click')
     await settle(1)
     expect(panel('a').get('.link').attributes('aria-pressed')).toBe('false')
-    expect(panel('a').get('.link').attributes('title')).toBe(
-      'This step slider moves on its own. Click to move it with the other media panels.',
+    expect(panel('a').get('.link').attributes('aria-label')).toBe(
+      'a: This step slider moves on its own. Click to move it with the other media panels.',
     )
     expect([shown('a'), max('a')]).toEqual([20, 2])
 

@@ -135,12 +135,12 @@
           <span>{{ current }}</span>
           <button
             v-if="linkable || own"
+            v-tooltip.top="linkHint"
             type="button"
             class="link"
             :class="{ own }"
             :aria-pressed="!own"
             :aria-label="`${name}: ${linkHint}`"
-            :title="linkHint"
             @click="toggleLink"
           >
             <component :is="own ? Unlink2 : Link2" :size="14" />
