@@ -317,6 +317,27 @@ async function action(view: VueWrapper, label: string, index = 0) {
 }
 
 describe('panel layouts', () => {
+  it('always offers the layout menu on an uploaded experiment and enables its actions after a change', async () => {
+    localStorage.removeItem(artifactKey)
+    const { wrapper: view } = await mountMetrics(sample, undefined, artifact)
+    const item = (label: string) =>
+      view.findAll('[role="menuitem"]').find((node) => node.text() === label)!
+    await click(view, 'Layout')
+    expect(view.text()).toContain(
+      'This is the uploaded layout. Changes you make are kept in this browser only.',
+    )
+    expect(item('Show automatic order').attributes('aria-disabled')).toBe('true')
+    expect(item('Reset layout').attributes('aria-disabled')).toBe('true')
+
+    await click(view, 'Layout')
+    await action(view, 'Pin to top')
+    await click(view, 'Layout')
+    expect(view.text()).toContain('Your layout changes are kept in this browser only.')
+    expect(item('Show automatic order').attributes('aria-disabled')).not.toBe('true')
+    expect(item('Reset layout').attributes('aria-disabled')).not.toBe('true')
+    localStorage.removeItem(artifactKey)
+  })
+
   it('distinguishes logged prefixes from reserved sections and persists individual folds', async () => {
     const data = {
       m1: Object.fromEntries(

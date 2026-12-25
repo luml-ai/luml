@@ -699,8 +699,15 @@ const layoutLabel = computed(() => {
   if (own.value) return 'Layout · this experiment'
   return groupName.value ? `Layout · ${groupName.value}` : 'Layout'
 })
+const changed = computed(() => !!(view.value.layout || linked.value))
 const layoutHint = computed(() => {
-  if (temporary.value || !tracker.value) return undefined
+  if (temporary.value || !editable.value) return undefined
+  if (!tracker.value) {
+    if (changed.value) return 'Your layout changes are kept in this browser only.'
+    return canShare.value
+      ? 'This is the uploaded layout. Changes you make are kept in this browser only.'
+      : 'Changes you make are kept in this browser only.'
+  }
   if (own.value) return 'Changes apply only to this experiment.'
   return groupName.value ? `Changes apply to every experiment in ${groupName.value}.` : undefined
 })
@@ -726,11 +733,18 @@ const layoutItems = computed(() => {
   const { pinned, hidden, wide, log_scale, added } = saved.value
   const arranged =
     pinned.length || hidden.length || wide.length || log_scale.length || Object.keys(added).length
-  if (arranged) items.push({ label: 'Show automatic order', command: () => showAutomatic(true) })
-  const canReset = tracker.value ? arranged : view.value.layout || linked.value
-  if (editable.value && canReset) {
+  // Where the layout can be changed both actions are always listed, so that they can be found.
+  if (arranged || editable.value)
+    items.push({
+      label: 'Show automatic order',
+      disabled: !arranged,
+      command: () => showAutomatic(true),
+    })
+  const canReset = tracker.value ? arranged : changed.value
+  if (editable.value) {
     items.push({
       label: 'Reset layout',
+      disabled: !canReset,
       command: () => {
         const personal = own.value
         const scope = personal
