@@ -1,9 +1,18 @@
 import uuid
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
+from unittest.mock import Mock
 
 import pytest
-from luml.models import OrganizationOrm, UserOrm
+from luml.models import (
+    AgentOrm,
+    OrbitOrm,
+    OrganizationMemberOrm,
+    OrganizationOrm,
+    RelayOrm,
+    TrackOrm,
+    UserOrm,
+)
 from luml.repositories.artifacts import ArtifactRepository
 from luml.repositories.tracks import TrackEntryRepository, TrackRepository
 from luml.repositories.users import UserRepository
@@ -17,10 +26,11 @@ from luml.schemas.user import (
     UpdateUser,
     User,
 )
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from tests.support.seeds import CollectionFixtureData
+from tests.support.builders import set_signed_up_at
+from tests.support.seeds import CollectionFixtureData, OrganizationFixtureData
 
 TRACK_ENTRY_AUTHOR = "Track Author"
 
@@ -135,6 +145,176 @@ class TestUserRepository:
         assert [org.id for org in await repository.get_user_organizations(user.id)] == [
             organization.id
         ]
+
+    async def test_delete_expired_signups_removes_user_organization_and_membership(
+        self, repository: UserRepository, engine: AsyncEngine, new_user: CreateUser
+    ) -> None:
+        long_ago = datetime.now(UTC) - UserRepository.unconfirmed_signup_lifetime
+        for _ in range(2):
+            expired = await repository.create_user(
+                new_user.model_copy(
+                    update={"email": f"expired_{uuid.uuid4().hex}@example.com"}
+                )
+            )
+            await set_signed_up_at(engine, expired.id, long_ago)
+        recent = await repository.create_user(new_user)
+        recent_organization = (await repository.get_user_organizations(recent.id))[0]
+
+        await repository.delete_expired_signups()
+
+        async with AsyncSession(engine) as session:
+            assert list(await session.scalars(select(UserOrm.id))) == [recent.id]
+            assert list(await session.scalars(select(OrganizationOrm.id))) == [
+                recent_organization.id
+            ]
+            assert list(
+                await session.scalars(select(OrganizationMemberOrm.user_id))
+            ) == [recent.id]
+
+    @pytest.mark.parametrize(
+        ("age", "deleted"),
+        [
+            (UserRepository.unconfirmed_signup_lifetime - timedelta.resolution, False),
+            (UserRepository.unconfirmed_signup_lifetime, True),
+        ],
+        ids=["last-moment", "expiry-moment"],
+    )
+    async def test_delete_expired_signups_starts_once_the_lifetime_has_passed(
+        self,
+        repository: UserRepository,
+        engine: AsyncEngine,
+        new_user: CreateUser,
+        monkeypatch: pytest.MonkeyPatch,
+        age: timedelta,
+        deleted: bool,
+    ) -> None:
+        signed_up_at = datetime(2026, 1, 1, 12, tzinfo=UTC)
+        user = await repository.create_user(new_user)
+        await set_signed_up_at(engine, user.id, signed_up_at)
+        clock = Mock()
+        clock.now.return_value = signed_up_at + age
+        monkeypatch.setattr("luml.repositories.users.datetime", clock)
+
+        await repository.delete_expired_signups()
+
+        assert (await repository.get_user_by_id(user.id) is None) is deleted
+
+    @pytest.mark.parametrize(
+        "kept_because",
+        [
+            "confirmed",
+            "google",
+            "microsoft",
+            "disabled",
+            "api_key",
+            "other_member",
+            "orbit",
+            "agent",
+            "skill",
+            "relay",
+        ],
+    )
+    async def test_delete_expired_signups_keeps_accounts_that_are_not_plain_signups(
+        self,
+        repository: UserRepository,
+        seeded_organization: OrganizationFixtureData,
+        new_user: CreateUser,
+        kept_because: str,
+    ) -> None:
+        engine = seeded_organization.engine
+        long_ago = datetime.now(UTC) - UserRepository.unconfirmed_signup_lifetime * 2
+        user = await repository.create_user(
+            new_user.model_copy(update={"email": "signup@example.com"})
+        )
+        organization = (await repository.get_user_organizations(user.id))[0]
+        plain_signup = await repository.create_user(
+            new_user.model_copy(update={"email": "plain-signup@example.com"})
+        )
+        for signed_up in (user, plain_signup):
+            await set_signed_up_at(engine, signed_up.id, long_ago)
+        user_changes = {
+            "confirmed": {"email_verified": True},
+            "google": {"auth_method": AuthProvider.GOOGLE.value},
+            "microsoft": {"auth_method": AuthProvider.MICROSOFT.value},
+            "disabled": {"disabled": True},
+            "api_key": {"hashed_api_key": "api-key-hash"},
+        }
+        async with AsyncSession(engine) as session, session.begin():
+            if kept_because in user_changes:
+                await session.execute(
+                    update(UserOrm)
+                    .where(UserOrm.id == user.id)
+                    .values(**user_changes[kept_because])
+                )
+            elif kept_because == "other_member":
+                session.add(
+                    OrganizationMemberOrm(
+                        user_id=seeded_organization.user.id,
+                        organization_id=organization.id,
+                        role=OrgRole.MEMBER,
+                    )
+                )
+            elif kept_because == "orbit":
+                session.add(
+                    OrbitOrm(
+                        name="orbit",
+                        organization_id=organization.id,
+                        bucket_secret_id=seeded_organization.bucket_secret.id,
+                    )
+                )
+            elif kept_because == "agent":
+                session.add(AgentOrm(organization_id=organization.id))
+            elif kept_because == "skill":
+                session.add(
+                    TrackOrm(
+                        organization_id=organization.id,
+                        name="skill",
+                        artifact_type="skill",
+                    )
+                )
+            else:
+                session.add(
+                    RelayOrm(
+                        organization_id=organization.id,
+                        label="relay",
+                        base_domain="relay.example.com",
+                        agent_url="wss://relay.example.com",
+                        token_hash="relay-token-hash",
+                    )
+                )
+
+        await repository.delete_expired_signups()
+
+        assert await repository.get_user_by_id(plain_signup.id) is None
+        assert await repository.get_user_by_id(user.id) is not None
+        assert [org.id for org in await repository.get_user_organizations(user.id)] == [
+            organization.id
+        ]
+
+    async def test_delete_expired_signups_keeps_an_account_with_a_bucket_secret(
+        self,
+        repository: UserRepository,
+        seeded_organization: OrganizationFixtureData,
+    ) -> None:
+        data = seeded_organization
+        await set_signed_up_at(
+            data.engine,
+            data.user.id,
+            datetime.now(UTC) - UserRepository.unconfirmed_signup_lifetime * 2,
+        )
+        async with AsyncSession(data.engine) as session:
+            organizations_before = await session.scalar(
+                select(func.count()).select_from(OrganizationOrm)
+            )
+
+        await repository.delete_expired_signups()
+
+        assert await repository.get_user_by_id(data.user.id) is not None
+        async with AsyncSession(data.engine) as session:
+            assert (
+                await session.scalar(select(func.count()).select_from(OrganizationOrm))
+                == organizations_before
+            )
 
     async def test_get_user_returns_user(
         self, repository: UserRepository, seeded_user: UserFixtureData

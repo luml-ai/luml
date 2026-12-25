@@ -1,20 +1,29 @@
 import asyncio
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from uuid import uuid7
 
 import pytest
 from httpx2 import ASGITransport, AsyncClient
 from luml.handlers.auth import AuthHandler
-from luml.models import UserOrm
+from luml.handlers.emails import EmailHandler
+from luml.models import OrganizationInviteOrm, OrganizationOrm, UserOrm
+from luml.repositories.invites import InviteRepository
 from luml.repositories.token_blacklist import TokenBlackListRepository
 from luml.repositories.users import UserRepository
-from luml.schemas.user import CreateUser, User
+from luml.schemas.organization import CreateOrganizationInvite, OrgRole
+from luml.schemas.user import AuthProvider, CreateUser, User
 from luml.service import AppService
 from luml.settings import config
-from sqlalchemy import update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+
+from tests.support.builders import (
+    lift_organization_limits,
+    set_invite_sent_at,
+    set_signed_up_at,
+)
 
 PASSWORD = "original-password"
 NEW_PASSWORD = "replacement-password"
@@ -30,6 +39,9 @@ async def client(
     await UserRepository(engine).create_user(new_user)
     monkeypatch.setattr(
         AuthHandler, "_AuthHandler__user_repository", UserRepository(engine)
+    )
+    monkeypatch.setattr(
+        AuthHandler, "_AuthHandler__invites_repository", InviteRepository(engine)
     )
     monkeypatch.setattr(
         AuthHandler,
@@ -341,3 +353,129 @@ class TestLegacyTokens:
         assert response.status_code == (400 if replaced else 200)
         if purpose == "password_reset":
             await signin(client, new_user.email, PASSWORD if replaced else NEW_PASSWORD)
+
+
+class TestExpiredRecords:
+    @pytest.mark.parametrize("trigger", ["signin", "refresh"])
+    async def test_signing_in_or_refreshing_deletes_expired_invites_and_signups(
+        self,
+        client: AsyncClient,
+        engine: AsyncEngine,
+        new_user: CreateUser,
+        trigger: str,
+    ) -> None:
+        assert new_user.id is not None
+        users = UserRepository(engine)
+        invites = InviteRepository(engine)
+        if trigger == "refresh":
+            await signin(client, new_user.email, PASSWORD)
+        organization = (await users.get_user_organizations(new_user.id))[0]
+        await lift_organization_limits(engine, organization.id)
+        expired_signup, recent_signup = [
+            await users.create_user(
+                CreateUser(
+                    email=f"{name}-signup@example.com",
+                    auth_method=AuthProvider.EMAIL,
+                    hashed_password="hashed-password",
+                )
+            )
+            for name in ("expired", "recent")
+        ]
+        expired_invite, pending_invite = [
+            await invites.create_organization_invite(
+                CreateOrganizationInvite(
+                    email=f"{name}-invite@example.com",
+                    role=OrgRole.MEMBER,
+                    organization_id=organization.id,
+                    invited_by=new_user.id,
+                )
+            )
+            for name in ("expired", "pending")
+        ]
+        now = datetime.now(UTC)
+        await set_signed_up_at(
+            engine, expired_signup.id, now - UserRepository.unconfirmed_signup_lifetime
+        )
+        await set_invite_sent_at(
+            engine, expired_invite.id, now - OrganizationInviteOrm.lifetime
+        )
+
+        if trigger == "signin":
+            await signin(client, new_user.email, PASSWORD)
+        else:
+            assert (await client.post("/v1/auth/refresh")).status_code == 200
+
+        assert await users.get_user_by_id(expired_signup.id) is None
+        assert await users.get_user_by_id(recent_signup.id) is not None
+        assert await invites.get_invite(expired_invite.id) is None
+        assert await invites.get_invite(pending_invite.id) is not None
+
+    async def test_email_of_an_expired_signup_can_sign_up_again(
+        self,
+        client: AsyncClient,
+        engine: AsyncEngine,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        users = UserRepository(engine)
+        send_email = AsyncMock()
+        monkeypatch.setattr(EmailHandler, "send_activation_email", send_email)
+        stale = await users.create_user(
+            CreateUser(
+                email="again@example.com",
+                auth_method=AuthProvider.EMAIL,
+                hashed_password=AuthHandler._get_password_hash(PASSWORD),
+            )
+        )
+        await set_signed_up_at(
+            engine,
+            stale.id,
+            datetime.now(UTC) - UserRepository.unconfirmed_signup_lifetime,
+        )
+
+        response = await client.post(
+            "/v1/auth/signup",
+            json={"email": "again@example.com", "password": NEW_PASSWORD},
+        )
+
+        assert response.status_code == 200
+        fresh = await users.get_user("again@example.com")
+        assert fresh is not None
+        assert fresh.id != stale.id
+        assert not fresh.email_verified
+        assert fresh.hashed_password is not None
+        assert AuthHandler._verify_password(NEW_PASSWORD, fresh.hashed_password)
+        send_email.assert_awaited_once()
+        async with AsyncSession(engine) as session:
+            assert (
+                await session.scalar(select(func.count()).select_from(OrganizationOrm))
+                == 2
+            )
+
+    async def test_confirmation_link_of_a_deleted_signup_asks_to_sign_up_again(
+        self, client: AsyncClient, engine: AsyncEngine, new_user: CreateUser
+    ) -> None:
+        users = UserRepository(engine)
+        signup = await users.create_user(
+            CreateUser(
+                email="late@example.com",
+                auth_method=AuthProvider.EMAIL,
+                hashed_password="hashed-password",
+            )
+        )
+        handler = AuthHandler(secret_key=config.AUTH_SECRET_KEY)
+        confirmation_token = handler._generate_email_confirmation_token(signup)
+        await set_signed_up_at(
+            engine,
+            signup.id,
+            datetime.now(UTC) - UserRepository.unconfirmed_signup_lifetime,
+        )
+        await signin(client, new_user.email, PASSWORD)
+
+        response = await client.get(
+            "/v1/auth/confirm-email", params={"confirmation_token": confirmation_token}
+        )
+
+        assert response.status_code == 400
+        assert response.json() == {
+            "detail": "This confirmation link is no longer valid. Please sign up again."
+        }

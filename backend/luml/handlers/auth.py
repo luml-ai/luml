@@ -29,6 +29,7 @@ from luml.infra.exceptions import (
 )
 from luml.infra.observability import traced
 from luml.repositories.base import violates
+from luml.repositories.invites import InviteRepository
 from luml.repositories.token_blacklist import TokenBlackListRepository
 from luml.repositories.users import UserRepository
 from luml.schemas.auth import OAuthLogin, Token
@@ -53,6 +54,7 @@ logger = logging.getLogger(__name__)
 
 class AuthHandler:
     __user_repository = UserRepository(engine)
+    __invites_repository = InviteRepository(engine)
     __token_black_list_repository = TokenBlackListRepository(engine)
     __emails_handler = EmailHandler()
     _password_hasher: PasswordHasher = PasswordHasher()
@@ -60,6 +62,9 @@ class AuthHandler:
     password_reset_token_expire = 3600
     email_change_token_expire = 86400
     legacy_token_clock_skew = 60
+    signup_gone_message = (
+        "This confirmation link is no longer valid. Please sign up again."
+    )
 
     def __init__(
         self,
@@ -230,7 +235,15 @@ class AuthHandler:
             raise AuthError("Email not verified", 400)
         return user
 
+    async def _delete_expired_records(self) -> None:
+        try:
+            await self.__invites_repository.delete_expired_invites()
+            await self.__user_repository.delete_expired_signups()
+        except Exception:
+            logger.exception("Expired invitations and sign-ups could not be deleted")
+
     async def handle_signup(self, create_user_in: CreateUserIn) -> dict[str, str]:
+        await self._delete_expired_records()
         existing_user = await self.__user_repository.get_user(create_user_in.email)
         if existing_user:
             if (
@@ -275,6 +288,7 @@ class AuthHandler:
 
     async def handle_signin(self, user: SignInUser) -> SignInResponse:
         db_user = await self._authenticate_user(user.email, user.password)
+        await self._delete_expired_records()
         tokens = self._create_tokens(db_user)
         return SignInResponse(token=tokens, user_id=db_user.id)
 
@@ -294,6 +308,7 @@ class AuthHandler:
             refresh_token, int(payload["exp"])
         ):
             raise RefreshTokenReusedError
+        await self._delete_expired_records()
         return self._create_tokens(service_user)
 
     async def update_user(self, user_id: UUID, update_user: UpdateUserIn) -> bool:
@@ -556,6 +571,7 @@ class AuthHandler:
                 )
             )
 
+        await self._delete_expired_records()
         return OAuthLogin(
             token=self._create_tokens(user),
             user_id=user.id,
@@ -584,12 +600,13 @@ class AuthHandler:
             payload, self.email_confirmation_token_expire, fingerprinted=False
         )
         if service_user is None:
-            raise AuthError("Invalid token", 400)
+            raise AuthError(self.signup_gone_message, 400)
         if service_user.email_verified:
             return
-        await self.__user_repository.update_user_by_id(
+        if not await self.__user_repository.update_user_by_id(
             service_user.id, {"email_verified": True}
-        )
+        ):
+            raise AuthError(self.signup_gone_message, 400)
 
     async def handle_reset_password(self, token: str, new_password: str) -> None:
         try:

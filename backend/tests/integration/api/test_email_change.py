@@ -10,6 +10,7 @@ from luml.handlers.api_keys import APIKeyHandler
 from luml.handlers.auth import AuthHandler
 from luml.handlers.emails import EmailHandler
 from luml.models import UserOrm
+from luml.repositories.invites import InviteRepository
 from luml.repositories.token_blacklist import TokenBlackListRepository
 from luml.repositories.users import UserRepository
 from luml.schemas.user import AuthProvider, CreateUser
@@ -33,6 +34,9 @@ async def client(
     await UserRepository(engine).create_user(new_user)
     monkeypatch.setattr(
         AuthHandler, "_AuthHandler__user_repository", UserRepository(engine)
+    )
+    monkeypatch.setattr(
+        AuthHandler, "_AuthHandler__invites_repository", InviteRepository(engine)
     )
     monkeypatch.setattr(
         AuthHandler,

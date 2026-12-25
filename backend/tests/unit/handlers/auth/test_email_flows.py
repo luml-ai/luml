@@ -142,13 +142,33 @@ class TestAuthEmailFlows:
     ) -> None:
         mocks.user_repository.get_user_by_id.return_value = None
 
-        with pytest.raises(AuthError, match="Invalid token") as error:
+        with pytest.raises(AuthError) as error:
             await mocks.handler.handle_email_confirmation(
                 mocks.handler._generate_email_confirmation_token(user)
             )
 
         assert error.value.status_code == 400
+        assert error.value.message == (
+            "This confirmation link is no longer valid. Please sign up again."
+        )
         mocks.user_repository.update_user_by_id.assert_not_awaited()
+
+    async def test_handle_email_confirmation_raises_when_signup_is_deleted_meanwhile(
+        self, mocks: CollaboratorMocks[AuthHandler], user: User
+    ) -> None:
+        unverified = _unverified(user)
+        mocks.user_repository.get_user_by_id.return_value = unverified
+        mocks.user_repository.update_user_by_id.return_value = False
+
+        with pytest.raises(AuthError) as error:
+            await mocks.handler.handle_email_confirmation(
+                mocks.handler._generate_email_confirmation_token(unverified)
+            )
+
+        assert error.value.status_code == 400
+        assert error.value.message == (
+            "This confirmation link is no longer valid. Please sign up again."
+        )
 
     async def test_handle_email_confirmation_raises_when_token_invalid(
         self, mocks: CollaboratorMocks[AuthHandler]
@@ -195,7 +215,7 @@ class TestAuthEmailFlows:
                 user.id, {"email_verified": True}
             )
         else:
-            with pytest.raises(AuthError, match="Invalid token"):
+            with pytest.raises(AuthError, match="no longer valid"):
                 await mocks.handler.handle_email_confirmation(legacy)
             mocks.user_repository.update_user_by_id.assert_not_awaited()
         mocks.user_repository.get_user_created_before.assert_awaited_once_with(

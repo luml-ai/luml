@@ -158,6 +158,8 @@ class TestAuthTokens:
             refresh_token, ANY
         )
         create_tokens.assert_called_once_with(user)
+        mocks.invites_repository.delete_expired_invites.assert_awaited_once_with()
+        mocks.user_repository.delete_expired_signups.assert_awaited_once_with()
 
     async def test_handle_refresh_token_raises_when_token_type_is_not_refresh(
         self, mocks: CollaboratorMocks[AuthHandler], user: User

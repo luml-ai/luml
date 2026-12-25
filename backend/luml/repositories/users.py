@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -7,7 +7,7 @@ from sqlalchemy import case, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.orm import aliased, joinedload, selectinload
 
 from luml.infra import agent_transports
 from luml.infra.agent_gateway import disconnect_organization
@@ -25,11 +25,13 @@ from luml.models import (
     AgentOrm,
     ArtifactOrm,
     BeltOrm,
+    BucketSecretOrm,
     OrbitMembersOrm,
     OrbitOrm,
     OrganizationInviteOrm,
     OrganizationMemberOrm,
     OrganizationOrm,
+    RelayOrm,
     TokenBlackListOrm,
     TrackArtifactOrm,
     TrackOrm,
@@ -118,6 +120,8 @@ async def _organization_has_belts(session: AsyncSession, organization_id: UUID) 
 
 
 class UserRepository(RepositoryBase, CrudMixin):
+    unconfirmed_signup_lifetime = timedelta(days=30)
+
     async def create_user(
         self,
         create_user: CreateUser,
@@ -281,6 +285,60 @@ class UserRepository(RepositoryBase, CrudMixin):
                 )
             )
             await session.execute(delete(UserOrm).where(UserOrm.id == user_id))
+
+    async def delete_expired_signups(self) -> None:
+        membership = aliased(OrganizationMemberOrm)
+        other_member = aliased(OrganizationMemberOrm)
+        organization_in_use = or_(
+            select(other_member.id)
+            .where(
+                other_member.organization_id == membership.organization_id,
+                other_member.user_id != membership.user_id,
+            )
+            .exists(),
+            *(
+                select(resource.id)
+                .where(resource.organization_id == membership.organization_id)
+                .exists()
+                for resource in (
+                    OrbitOrm,
+                    BucketSecretOrm,
+                    AgentOrm,
+                    TrackOrm,
+                    RelayOrm,
+                )
+            ),
+        )
+        async with self._get_session() as session, session.begin():
+            user_ids = (
+                await session.scalars(
+                    select(UserOrm.id)
+                    .where(
+                        UserOrm.email_verified.is_(False),
+                        UserOrm.auth_method == AuthProvider.EMAIL.value,
+                        UserOrm.disabled.is_(False),
+                        UserOrm.hashed_api_key.is_(None),
+                        UserOrm.created_at
+                        <= datetime.now(UTC) - self.unconfirmed_signup_lifetime,
+                        ~select(membership.id)
+                        .where(membership.user_id == UserOrm.id, organization_in_use)
+                        .exists(),
+                    )
+                    .with_for_update(skip_locked=True)
+                )
+            ).all()
+            if not user_ids:
+                return
+            await session.execute(
+                delete(OrganizationOrm).where(
+                    OrganizationOrm.id.in_(
+                        select(OrganizationMemberOrm.organization_id).where(
+                            OrganizationMemberOrm.user_id.in_(user_ids)
+                        )
+                    )
+                )
+            )
+            await session.execute(delete(UserOrm).where(UserOrm.id.in_(user_ids)))
 
     async def update_user(
         self,

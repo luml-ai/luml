@@ -7,6 +7,7 @@ from httpx2 import ASGITransport, AsyncClient
 from luml.handlers.auth import AuthHandler
 from luml.handlers.emails import EmailHandler
 from luml.models import OrganizationMemberOrm, OrganizationOrm, UserOrm
+from luml.repositories.invites import InviteRepository
 from luml.repositories.users import UserRepository
 from luml.schemas.user import CreateUser, CreateUserIn, User
 from luml.service import AppService
@@ -32,6 +33,9 @@ async def test_concurrent_signup_with_same_email_returns_uniform_response(
 
     monkeypatch.setattr(repository, "get_user", check_email)
     monkeypatch.setattr(AuthHandler, "_AuthHandler__user_repository", repository)
+    monkeypatch.setattr(
+        AuthHandler, "_AuthHandler__invites_repository", InviteRepository(engine)
+    )
     send_email = AsyncMock()
     monkeypatch.setattr(EmailHandler, "send_activation_email", send_email)
 
@@ -77,6 +81,9 @@ async def test_predeployment_confirmation_link_activates_only_its_account(
             .values(created_at=datetime.now(UTC) - timedelta(hours=1))
         )
     monkeypatch.setattr(AuthHandler, "_AuthHandler__user_repository", repository)
+    monkeypatch.setattr(
+        AuthHandler, "_AuthHandler__invites_repository", InviteRepository(engine)
+    )
     old_token = AuthHandler(secret_key=config.AUTH_SECRET_KEY)._create_token(
         {"sub": user.email, "type": "email_confirmation"},
         expires_delta=AuthHandler.email_confirmation_token_expire - 120,
