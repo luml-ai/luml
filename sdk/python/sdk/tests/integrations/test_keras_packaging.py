@@ -158,6 +158,32 @@ def test_unresolved_object(local_project: LocalProject, keras_path: str) -> None
     np.testing.assert_allclose(actual["output"], SAMPLE**2)
 
 
+def test_custom_object_missing_from_config(
+    keras_path: str, local_project: LocalProject
+) -> None:
+    def my_fn(x: object) -> object:
+        return keras.ops.square(x)
+
+    class ByName(keras.layers.Layer):
+        def __init__(self, fn: str, **kwargs) -> None:
+            super().__init__(**kwargs)
+            self.fn = fn
+            self.functions = [keras.activations.deserialize(fn)]
+
+        def call(self, x: object) -> object:
+            return self.functions[0](x)
+
+        def get_config(self) -> dict:
+            return {**super().get_config(), "fn": self.fn}
+
+    custom_objects = {"my_fn": my_fn}
+    with keras.saving.custom_object_scope(custom_objects):
+        model = keras.Sequential([keras.Input((2,)), ByName("my_fn")])
+    ref = save_keras(model, SAMPLE, custom_objects=custom_objects, path=keras_path)
+    actual = Runtime(ref.path).compute({"input": SAMPLE}, {})
+    np.testing.assert_allclose(actual["output"], SAMPLE**2)
+
+
 def test_ambiguous_layers(keras_path: str, local_project: LocalProject) -> None:
     def scale(factor: int) -> keras.layers.Layer:
         class Scale(keras.layers.Layer):

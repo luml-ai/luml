@@ -63,11 +63,12 @@ def _resolve_objects(
         if callable(value) and hasattr(value, "__name__")
     )
     candidates.update(_unique_objects(type(layer) for layer in layers))
-    objects = {}
+    # custom code may look up names that the model config does not show
+    objects = dict(custom_objects)
     replaced = False
     for name in sorted(names):
         found = keras.saving.get_registered_object(name, module_objects=candidates)
-        obj = custom_objects.get(name) or found
+        obj = custom_objects.get(name, found)
         if obj is None:
             raise ValueError(f"Cannot resolve {name!r}. Pass it in custom_objects.")
         objects[name] = obj
