@@ -276,7 +276,7 @@ def test_account_routes_act_on_the_authenticated_user_id(
         patch(
             f"luml.api.auth.auth_handler.{handler}", new_callable=AsyncMock
         ) as mocked,
-        patch("luml.api.auth.limit_auth_attempts", new_callable=AsyncMock),
+        patch("luml.api.auth.limit_auth_attempts"),
     ):
         if handler == "handle_change_password":
             mocked.return_value = Token(

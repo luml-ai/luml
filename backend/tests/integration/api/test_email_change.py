@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from collections.abc import AsyncIterator
 from unittest.mock import AsyncMock
 from urllib.parse import parse_qs, urlparse
@@ -14,7 +15,7 @@ from luml.repositories.token_blacklist import TokenBlackListRepository
 from luml.repositories.users import UserRepository
 from luml.schemas.user import AuthProvider, CreateUser
 from luml.service import AppService
-from luml.settings import config
+from luml.settings import RateLimit, config
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
@@ -283,6 +284,82 @@ async def test_sso_request_is_rejected_and_auth_request_is_limited(
     )
     assert response.status_code == 429
     mail[0].assert_not_awaited()
+
+
+async def test_sixth_email_change_request_within_an_hour_is_refused_without_email(
+    client: AsyncClient, mail: tuple[AsyncMock, AsyncMock]
+) -> None:
+    responses = [
+        await client.post(
+            "/v1/auth/change-email",
+            json={"new_email": NEW_EMAIL, "current_password": PASSWORD},
+        )
+        for _ in range(6)
+    ]
+    assert [response.status_code for response in responses] == [200] * 5 + [429]
+    assert mail[0].await_count == 5
+    assert [
+        (
+            response.headers["X-RateLimit-Limit"],
+            response.headers["X-RateLimit-Remaining"],
+        )
+        for response in responses
+    ] == [("5", remaining) for remaining in ("4", "3", "2", "1", "0", "0")]
+    assert all(
+        0 < int(response.headers["X-RateLimit-Reset"]) <= 3600 for response in responses
+    )
+    assert responses[-1].json()["detail"] == "Too many authentication attempts"
+    assert 60 < int(responses[-1].headers["Retry-After"]) <= 3600
+
+
+async def test_log_only_email_change_limit_passes_and_warns_with_the_user_id(
+    client: AsyncClient,
+    engine: AsyncEngine,
+    new_user: CreateUser,
+    mail: tuple[AsyncMock, AsyncMock],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(
+        config,
+        "RATE_LIMITS",
+        config.RATE_LIMITS.model_copy(
+            update={
+                "email_change_request_per_user": RateLimit(
+                    value=2, window_seconds=3600, mode="log-only"
+                )
+            }
+        ),
+    )
+    user = await UserRepository(engine).get_user(new_user.email)
+    assert user is not None
+    with caplog.at_level(logging.WARNING, logger="luml.infra.rate_limits"):
+        for _ in range(5):
+            response = await client.post(
+                "/v1/auth/change-email",
+                json={"new_email": NEW_EMAIL, "current_password": PASSWORD},
+            )
+            assert response.status_code == 200
+            assert "X-RateLimit-Remaining" not in response.headers
+    assert mail[0].await_count == 5
+    assert [
+        (
+            record.getMessage(),
+            getattr(record, "rate_limit.name"),
+            getattr(record, "rate_limit.count"),
+            getattr(record, "rate_limit.caller_id"),
+        )
+        for record in caplog.records
+        if record.name == "luml.infra.rate_limits"
+    ] == [
+        (
+            "Log-only rate limit exceeded",
+            "email_change_request_per_user",
+            count,
+            str(user.id),
+        )
+        for count in (3, 5)
+    ]
 
 
 async def test_api_key_members_and_invitations_keep_the_same_user(

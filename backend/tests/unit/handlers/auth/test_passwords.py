@@ -1,3 +1,5 @@
+import asyncio
+import time
 from unittest.mock import Mock, patch
 
 import pytest
@@ -79,3 +81,42 @@ class TestAuthPasswords:
 
         assert exc.value.status_code == 400
         mocks.user_repository.update_password.assert_not_awaited()
+
+    async def test_password_checks_and_hashes_leave_the_event_loop_free(
+        self,
+        mocks: CollaboratorMocks[AuthHandler],
+        monkeypatch: pytest.MonkeyPatch,
+        user: User,
+    ) -> None:
+        def check(plain_password: str, hashed_password: str) -> bool:
+            time.sleep(0.1)
+            return True
+
+        def hash_password(password: str) -> str:
+            time.sleep(0.1)
+            return "new-password-hash"
+
+        mocks.user_repository.get_user_by_id.return_value = user
+        mocks.user_repository.update_password.return_value = True
+        monkeypatch.setattr(mocks.handler, "_verify_password", check)
+        monkeypatch.setattr(mocks.handler, "_get_password_hash", hash_password)
+        ticks = 0
+
+        async def tick() -> None:
+            nonlocal ticks
+            while True:
+                await asyncio.sleep(0.01)
+                ticks += 1
+
+        ticker = asyncio.create_task(tick())
+        try:
+            await mocks.handler.handle_change_password(
+                user.id,
+                ChangePasswordIn(
+                    current_password="current-password", new_password="new-password"
+                ),
+            )
+        finally:
+            ticker.cancel()
+
+        assert ticks >= 5

@@ -153,7 +153,9 @@ INFO and above, including the platform admin logger.
 Before OTLP export, an allowlist retains timings, trace context, HTTP methods,
 route templates, status codes, database system, exception types, log levels and
 source locations. It removes SQL text and parameters, URL paths and queries,
-headers and bodies, log arguments, baggage and unknown attributes. Log messages,
+headers and bodies, log arguments, baggage and unknown attributes, but keeps the
+`rate_limit.name`, `rate_limit.count` and `rate_limit.caller_id` attributes of
+log-only rate limit warnings. Log messages,
 exception messages and stacktraces are exported after scrubbing: Logfire's
 default patterns (password, secret, auth, api key, session, cookie, jwt and
 others) are extended with `token`, `dsn`, `bearer`, email addresses and URL
@@ -179,23 +181,64 @@ model servers and the SDK is unchanged. No App Platform specs are tracked here.
 References: [Logfire API](https://pydantic.dev/docs/logfire/api/logfire/),
 [OTLP connection settings](https://pydantic.dev/docs/logfire/guides/alternative-clients/).
 
-## Authentication rate limits
+## Rate limits
 
-Sign-in, sign-up, forgot-password, reset-password, and the platform-admin password
-grant allow 20 requests per client IP and 5 requests per email per endpoint within
-a one-minute window that starts at the first request. Reset-password uses the
-email from a verified reset token; invalid tokens count against the IP limit.
-Requests over either limit receive HTTP 429 with a `Retry-After` header in
-seconds. Denied requests also count towards the limit.
+Each limit has a value, a window in seconds and a mode, `enforced` or `log-only`,
+read from the `RATE_LIMITS` setting. Every route has its own counters:
+
+| Limit | Counted per | Default |
+| --- | --- | --- |
+| `signup_per_ip` | IP | 20 per hour |
+| `signup_per_email` | email | 5 per hour |
+| `signin_failures_per_ip` | IP, failed sign-ins only | 60 per minute |
+| `signin_per_email` | email | 5 per minute |
+| `password_reset_request_per_ip` | IP | 20 per hour |
+| `password_reset_request_per_email` | email | 5 per hour |
+| `password_reset_per_ip` | IP | 60 per minute |
+| `password_reset_per_email` | account of a verified reset token | 5 per minute |
+| `email_change_request_per_user` | user | 5 per hour |
+| `email_change_confirmation_per_ip` | IP | 60 per minute |
+| `platform_admin_token_per_ip` | IP, password grant | 60 per minute |
+| `platform_admin_token_per_email` | email, password grant | 5 per minute |
+
+All limits are enforced by default. Set one field of a limit with a nested
+variable, for example `RATE_LIMITS__SIGNUP_PER_IP__VALUE=50` or
+`RATE_LIMITS__SIGNIN_FAILURES_PER_IP__MODE=log-only`; `VALUE`,
+`WINDOW_SECONDS` and `MODE` can be set, and the fields not named keep their
+defaults. A change takes effect after a restart.
+
+A request over an enforced limit receives HTTP 429 with `Too many authentication
+attempts` and a `Retry-After` header in seconds. Refused requests count too. A
+window starts at the first request. On sign-in only failed attempts count
+towards the IP limit, also when they arrive at the same time, but once an IP is
+over it, every sign-in from it is refused until the window resets. An IPv6
+client is counted as its /64 network.
+
+A request over a log-only limit passes. The warning `Log-only rate limit
+exceeded` is logged when the count first goes over the value and each time it
+doubles in the same window (requests 601, 1201 and 2401 for a value of 600). It
+carries `rate_limit.name`, `rate_limit.count` and, for a limit counted per user,
+`rate_limit.caller_id`; IPs and emails are never logged.
+
+A response from a route with an enforced limit counted per user carries
+`X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` (seconds)
+for the limit closest to running out. Limits counted per IP or email never
+appear in these headers. CORS exposes them and `Retry-After` to the allowed
+origins.
 
 Counters live in Redis (`REDIS_URL`) and are shared across API workers; keys are
-HMAC digests of the endpoint and the scope, so Redis never stores addresses or
-emails in clear text, and they expire with the window. When Redis is unreachable
-the limiter logs the failure and lets the request through, so a Redis outage
-degrades to the previous unthrottled behaviour instead of blocking sign-in.
+HMAC digests of the limit name and the scope, so Redis never stores addresses,
+emails or user ids in clear text, and they expire with the window. The limiter
+waits for Redis at most `RATE_LIMIT_REDIS_TIMEOUT_SECONDS` (0.2 by default),
+counting only time in which the event loop keeps up: it checks four times within
+the wait, and a check that comes more than 10 ms late does not count, so time
+the process spends on other work is never taken for a slow Redis.
+After an error or a late answer it lets every request through for 5 seconds
+without calling Redis and logs the error `Rate limiter is unavailable` once per
+such pause. No limit holds during the pause, sign-in included.
 
 `REDIS_URL` is mandatory: the backend refuses to start without it, so a
-deployment can never silently run without authentication rate limits.
+deployment can never silently run without rate limits.
 
 The IP limit needs the address of the client, not of the proxy in front of the
 API. By default the application uses the request client address, so behind a

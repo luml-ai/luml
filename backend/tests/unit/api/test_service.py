@@ -1,5 +1,6 @@
 from fastapi.testclient import TestClient
 from luml.service import AppService
+from luml.settings import config
 
 
 class TestService:
@@ -55,3 +56,25 @@ class TestService:
         )
 
         assert response.status_code == 422
+
+    def test_retry_after_and_rate_limit_headers_are_exposed_to_the_web_app(
+        self,
+    ) -> None:
+        app = AppService()
+
+        @app.get("/cors-check")
+        def cors_check() -> dict[str, bool]:
+            return {"ok": True}
+
+        origin = config.CORS_ORIGINS.split(",")[0].strip()
+        response = TestClient(app).get("/cors-check", headers={"Origin": origin})
+
+        assert response.status_code == 200
+        assert response.headers["access-control-allow-origin"] == origin
+        exposed = response.headers["access-control-expose-headers"].lower().split(",")
+        assert {name.strip() for name in exposed} >= {
+            "retry-after",
+            "x-ratelimit-limit",
+            "x-ratelimit-remaining",
+            "x-ratelimit-reset",
+        }

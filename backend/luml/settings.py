@@ -4,8 +4,56 @@ from typing import Annotated, Literal, Self
 
 import httpx2
 from packaging.version import Version
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    PositiveInt,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class RateLimit(BaseModel):
+    value: PositiveInt
+    window_seconds: PositiveInt
+    mode: Literal["enforced", "log-only"]
+
+
+class RateLimits(BaseModel):
+    signup_per_ip: RateLimit = RateLimit(value=20, window_seconds=3600, mode="enforced")
+    signup_per_email: RateLimit = RateLimit(
+        value=5, window_seconds=3600, mode="enforced"
+    )
+    signin_failures_per_ip: RateLimit = RateLimit(
+        value=60, window_seconds=60, mode="enforced"
+    )
+    signin_per_email: RateLimit = RateLimit(value=5, window_seconds=60, mode="enforced")
+    password_reset_request_per_ip: RateLimit = RateLimit(
+        value=20, window_seconds=3600, mode="enforced"
+    )
+    password_reset_request_per_email: RateLimit = RateLimit(
+        value=5, window_seconds=3600, mode="enforced"
+    )
+    password_reset_per_ip: RateLimit = RateLimit(
+        value=60, window_seconds=60, mode="enforced"
+    )
+    password_reset_per_email: RateLimit = RateLimit(
+        value=5, window_seconds=60, mode="enforced"
+    )
+    email_change_request_per_user: RateLimit = RateLimit(
+        value=5, window_seconds=3600, mode="enforced"
+    )
+    email_change_confirmation_per_ip: RateLimit = RateLimit(
+        value=60, window_seconds=60, mode="enforced"
+    )
+    platform_admin_token_per_ip: RateLimit = RateLimit(
+        value=60, window_seconds=60, mode="enforced"
+    )
+    platform_admin_token_per_email: RateLimit = RateLimit(
+        value=5, window_seconds=60, mode="enforced"
+    )
 
 
 class Settings(BaseSettings):
@@ -16,6 +64,8 @@ class Settings(BaseSettings):
     POSTGRESQL_DSN: str
     REDIS_URL: str
     CLIENT_IP_HEADER: str | None = None
+    RATE_LIMITS: RateLimits = RateLimits()
+    RATE_LIMIT_REDIS_TIMEOUT_SECONDS: Annotated[float, Field(gt=0.0)] = 0.2
 
     GOOGLE_CLIENT_ID: str
     GOOGLE_CLIENT_SECRET: str
@@ -114,6 +164,8 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(
         env_file=".env.test" if "PYTEST_VERSION" in os.environ else ".env",
+        env_nested_delimiter="__",
+        nested_model_default_partial_update=True,
         extra="ignore",
         hide_input_in_errors=True,
     )

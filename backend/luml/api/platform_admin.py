@@ -10,9 +10,9 @@ from luml.handlers.platform_admin_auth import (
     PlatformAdminAuthHandler,
     PlatformAdminConfig,
 )
-from luml.infra.auth_rate_limits import limit_auth_attempts
 from luml.infra.endpoint_responses import endpoint_responses
 from luml.infra.exceptions import AuthError
+from luml.infra.rate_limits import Count, limit_auth_attempts
 from luml.schemas.platform_admin import (
     CODE_CHALLENGE_PATTERN,
     OrganizationLimitsUpdate,
@@ -95,7 +95,11 @@ async def issue_token(
     request: Request, grant: PlatformAdminTokenRequest
 ) -> PlatformAdminToken:
     if isinstance(grant, PasswordGrant):
-        await limit_auth_attempts(request, grant.email)
+        async with limit_auth_attempts(
+            Count.per_ip("platform_admin_token_per_ip", request),
+            Count.per_email("platform_admin_token_per_email", grant.email),
+        ):
+            return await platform_admin_auth_handler.issue_token(grant)
     return await platform_admin_auth_handler.issue_token(grant)
 
 

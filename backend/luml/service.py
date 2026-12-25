@@ -31,6 +31,7 @@ from luml.infra.middleware import (
     CrossOriginBlockMiddleware,
     SecurityHeadersMiddleware,
 )
+from luml.infra.rate_limits import RateLimitHeadersMiddleware
 from luml.infra.security import JWTAuthenticationBackend
 from luml.settings import config
 
@@ -61,6 +62,7 @@ class AppService(FastAPI):
         self.openapi()
 
         self.add_middleware(SecurityHeadersMiddleware)
+        self.add_middleware(RateLimitHeadersMiddleware)
 
         allowed_origins = [origin.strip() for origin in config.CORS_ORIGINS.split(",")]
         self.add_middleware(CookieCSRFMiddleware, allowed_origins=allowed_origins)
@@ -70,6 +72,12 @@ class AppService(FastAPI):
             allow_credentials=True,
             allow_methods=["*"],
             allow_headers=["*"],
+            expose_headers=[
+                "Retry-After",
+                "X-RateLimit-Limit",
+                "X-RateLimit-Remaining",
+                "X-RateLimit-Reset",
+            ],
         )
 
         if platform_admin_config.enabled:
