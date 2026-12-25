@@ -59,7 +59,11 @@ def test_a_new_store_has_the_indexes(tmp_path: Path) -> None:
     backend.close()
 
     conn = sqlite3.connect(tmp_path / EXP_ID / "exp.db")
-    assert _indexes(conn) == set(TRACE_EVAL_INDEXES)
+    assert _indexes(conn) == set(TRACE_EVAL_INDEXES) | {
+        "metric_points_logged",
+        "media_items_logged",
+        "distribution_points_logged",
+    }
     conn.close()
 
 

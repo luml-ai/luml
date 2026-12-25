@@ -562,7 +562,7 @@ describe('opening several experiments when one of them cannot open', () => {
   })
 
   async function futureSnapshot(): Promise<StoredObject> {
-    const db = await revision3Database(generatedMetrics(3), { minReaderRevision: 5 })
+    const db = await revision3Database(generatedMetrics(3), { minReaderRevision: 6 })
     return { bytes: writeTar([{ name: 'exp.db', data: db }]), member: 'exp.db' }
   }
 

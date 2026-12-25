@@ -52,7 +52,9 @@ from tests.helpers.tui import settle_workers
 
 @pytest.fixture
 def tracker(tmp_path: Path) -> ExperimentTracker:
-    return ExperimentTracker(f"sqlite://{tmp_path / 'experiments'}")
+    return ExperimentTracker(
+        f"sqlite://{tmp_path / 'experiments'}", system_metrics=False
+    )
 
 
 @pytest.fixture

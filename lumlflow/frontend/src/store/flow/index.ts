@@ -65,6 +65,8 @@ export interface LiveRun {
   run_id: string
   slug: string
   phase: 'queued' | 'running'
+  experiment_id?: string
+  store?: string
 }
 
 export type CellLiveState =
@@ -413,6 +415,7 @@ export const useFlowStore = defineStore('flow', () => {
   const uploadExperimentTarget = ref<ExperimentUploadTarget | null>(null)
   const uploadModelTarget = ref<{ slug: string; output: string } | null>(null)
   const experimentRemovals = ref<Record<string, number>>({})
+  const journalCatchUps = ref(0)
 
   const laneTree = computed(() => buildLaneTree(branches.value, stepsByBranch.value))
   const currentBranch = computed(() => branches.value.find((branch) => branch.checked_out) ?? null)
@@ -850,9 +853,13 @@ export const useFlowStore = defineStore('flow', () => {
       return
     }
     if (frame.type === 'caught_up') {
+      // State frames such as experiment_removed aren't replayed on reconnect.
+      journalCatchUps.value++
       liveRuns.value = frame.running.map((entry) => ({
         run_id: entry.run_id,
         slug: entry.slug,
+        experiment_id: entry.experiment_id,
+        store: entry.store,
         phase: 'running',
       }))
       if (frame.claim_idle_s) claimIdleMs.value = frame.claim_idle_s * 1000
@@ -922,6 +929,14 @@ export const useFlowStore = defineStore('flow', () => {
         liveRuns.value = others
       } else if (!held) {
         liveRuns.value = [...others, { run_id: runId, slug: frame.slug ?? '', phase: 'queued' }]
+      }
+      return
+    }
+    if (frame.event === 'experiment_started') {
+      const run = liveRuns.value.find((entry) => entry.run_id === runId)
+      if (run) {
+        run.experiment_id = frame.experiment_id
+        run.store = frame.store
       }
       return
     }
@@ -1424,5 +1439,6 @@ export const useFlowStore = defineStore('flow', () => {
     isAnythingRunning,
     receiveLiveFrame,
     experimentRemovals,
+    journalCatchUps,
   }
 })

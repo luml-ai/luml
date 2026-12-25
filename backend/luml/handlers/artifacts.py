@@ -47,6 +47,7 @@ from luml.schemas.artifacts import (
     ArtifactUpdate,
     ArtifactUpdateIn,
     CreateArtifactResponse,
+    ExperimentOrigin,
     LumlArtifactManifest,
     SatelliteArtifactResponse,
 )
@@ -264,10 +265,21 @@ class ArtifactHandler:
             bucket_location, artifact.size
         )
 
+        origin = artifact.experiment_origin
+        if artifact_type == ArtifactType.EXPERIMENT and isinstance(
+            artifact.manifest, LumlArtifactManifest
+        ):
+            local_id = artifact.manifest.payload.get("local_experiment_id")
+            if isinstance(local_id, str) and local_id:
+                origin = ExperimentOrigin(
+                    id=local_id, rerun_of=origin.rerun_of if origin else None
+                )
+
         created_artifact = await self.__repository.create_artifact(
             ArtifactCreate(
                 collection_id=collection_id,
                 file_name=artifact.file_name,
+                experiment_origin=origin,
                 name=artifact.name or artifact.file_name,
                 description=artifact.description,
                 extra_values=artifact.extra_values,

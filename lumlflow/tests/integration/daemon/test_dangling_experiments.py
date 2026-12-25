@@ -151,6 +151,7 @@ async def test_an_experiment_from_a_different_store_is_unreachable(
     other_store = tmp_path / "other-experiments"
     other = TrackerProvider(lambda: other_store)
     with other.bind(ThreadSafeTracker(f"sqlite://{other_store}")):
+        other.delete_experiment(ref.experiment_id)  # No such experiment here.
         async with daemon_api(root, tracker=other) as api:
             await api.flow_open({"flow": "churn"})
             state = queries.experiment_state(api.hub.session("churn"), ref)
@@ -198,6 +199,29 @@ async def test_an_experiment_carried_with_its_store_stays_reachable(
     assert shown["tracker"]["url"] is not None
     assert _cell(listed, "report")["auto_declined"] is None
     assert _cell(listed, "report")["state"] == "synced"
+
+
+async def test_deleted_carried_experiment_stays_missing_after_reopening(
+    tmp_path: Path, tracker: TrackerProvider
+) -> None:
+    async with _materialized_flow(tmp_path, tracker) as (root, first_api):
+        ref = _tracker_ref(first_api)
+        first_api.hub.session("churn").store.close()
+
+    moved = tmp_path / "moved"
+    shutil.copytree(root, moved / "project")
+    shutil.copytree(tracker.store_path, moved / "experiments")
+    for deleting in (True, False):
+        carried = TrackerProvider(lambda: moved / "experiments")
+        with carried.bind(ThreadSafeTracker(f"sqlite://{moved / 'experiments'}")):
+            async with daemon_api(moved / "project", tracker=carried) as api:
+                await api.flow_open({"flow": "churn"})
+                target = {"flow": "churn", "target": "evaluate.metrics"}
+                if deleting:
+                    assert (await api.asset_preview(target))["tracker"]["state"] == "ok"
+                    carried.delete_experiment(ref.experiment_id)
+                preview = await api.asset_preview(target)
+                assert preview["tracker"]["state"] == "missing"
 
 
 async def test_an_external_delete_expires_and_flow_open_drops_the_cache(

@@ -37,20 +37,20 @@
 
 <script setup lang="ts">
 import { Bolt } from '@lucide/vue'
-import { Button, InputText, useConfirm, useToast } from 'primevue'
+import { Button, InputText, useToast } from 'primevue'
 import { Form, FormField, type FormSubmitEvent } from '@primevue/forms'
 import { ref, useId } from 'vue'
 import { experimentResolver } from '@/forms/resolvers/experiment'
 import { useExperimentsStore } from '@/store/experiments'
 import { watch } from 'vue'
-import { deleteExperimentConfirmOptions } from '@/confirm/confirm'
+import { useDeleteExperiments } from '@/hooks/useDeleteExperiments'
 import { errorToast } from '@/toasts'
 import RightFullHeightDialog from '@/dialogs/RightFullHeightDialog.vue'
 import UiTagsSelect from '@/components/ui/UiTagsSelect.vue'
 
 const tagsId = useId()
 const experimentsStore = useExperimentsStore()
-const confirm = useConfirm()
+const confirmDelete = useDeleteExperiments()
 const toast = useToast()
 
 const visible = ref(false)
@@ -58,17 +58,7 @@ const isSubmitting = ref(false)
 
 function onDelete() {
   const experiment = experimentsStore.editableExperiment
-  if (!experiment) return
-  confirm.require(deleteExperimentConfirmOptions(onDeleteConfirm, [experiment]))
-}
-
-async function onDeleteConfirm() {
-  if (!experimentsStore.editableExperiment) return
-  try {
-    await experimentsStore.deleteExperiments([experimentsStore.editableExperiment.id])
-  } catch (error) {
-    toast.add(errorToast(error))
-  }
+  if (experiment) confirmDelete([experiment])
 }
 
 async function onSubmit(event: FormSubmitEvent) {

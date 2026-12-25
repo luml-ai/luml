@@ -20,6 +20,7 @@ from luml.repositories.orbits import OrbitRepository
 from luml.repositories.users import UserRepository
 from luml.schemas.artifacts import ArtifactListed
 from luml.schemas.lineage import (
+    ExperimentArtifact,
     LineageBatchIn,
     LineageBatchResult,
     LineageCoordinates,
@@ -134,6 +135,7 @@ class LineageHandler:
         return LineageNode(
             id=node.id,
             artifact_id=node.artifact_id,
+            experiment_id=node.experiment_id,
             type=data.type.value if data else node.type,
             name=(data.name or node.name) if data else node.name,
             collection_name=data.collection_name if data else node.collection_name,
@@ -515,6 +517,36 @@ class LineageHandler:
         )
 
         return result.deleted[0]
+
+    async def experiment_artifacts(
+        self, user_id: UUID, organization_id: UUID, orbit_id: UUID, ids: list[str]
+    ) -> list[ExperimentArtifact]:
+        await self._check_access(user_id, organization_id, orbit_id, Action.READ)
+        return await self.__repository.experiment_artifacts(orbit_id, ids)
+
+    async def experiment_input(
+        self,
+        user_id: UUID,
+        organization_id: UUID,
+        orbit_id: UUID,
+        artifact_id: UUID,
+        experiment_id: str,
+    ) -> LineageNode | None:
+        await self._check_access(user_id, organization_id, orbit_id, Action.READ)
+        await self._get_artifacts(orbit_id, [artifact_id])
+        target = await self.__repository.get_node_by_artifact_id(orbit_id, artifact_id)
+        if target is None:
+            return None
+        node = await self.__repository.experiment_input(
+            orbit_id, target.id, experiment_id
+        )
+        if node is None:
+            return None
+        data = None
+        if node.artifact_id is not None:
+            live = await self._get_live_artifacts(orbit_id, [node])
+            data = live.get(node.artifact_id)
+        return self._build_lineage_node(node, data)
 
     async def get_graph(
         self,

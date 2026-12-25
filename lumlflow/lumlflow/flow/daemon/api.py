@@ -46,7 +46,7 @@ from lumlflow.flow.scheduler.planner import Plan, Preflight, reading_order, spli
 from lumlflow.flow.scheduler.queue import RunOutcome
 from lumlflow.flow.store import gc
 from lumlflow.flow.store.flowstore import FlowStore, store_dir
-from lumlflow.flow.store.index import VersionRow
+from lumlflow.flow.store.index import MaterializationRow, VersionRow
 from lumlflow.flow.store.models import (
     AgentBegin,
     AgentEnd,
@@ -225,7 +225,9 @@ class Api:
             "file.inspect": self.file_inspect,
             "file.publish": self.file_publish,
             "asset.publish": self.asset_publish,
+            "experiment.read": self.experiment_read,
             "experiment.publish": self.experiment_publish,
+            "experiment.models": self.experiment_models,
             "export": self.export,
             "import": self.import_cells,
             "fork": self.fork,
@@ -407,25 +409,45 @@ class Api:
         folders = listing.folders[
             max(0, offset - folder_start) : max(0, end - folder_start)
         ]
-        files = listing.files[max(0, offset - file_start) : max(0, end - file_start)]
-        return {
+        listed = listing.files[max(0, offset - file_start) : max(0, end - file_start)]
+        store = self.hub.tracker.store_path
+
+        def marked(row: dict[str, Any], path: Path) -> dict[str, Any]:
+            # The file list offers no rename, move or delete for these.
+            if files.in_tracker_store(store, path):
+                row["read_only"] = True
+            return row
+
+        page = {
             "directory": str(directory),
             "flows": [
-                {
-                    "name": ref.name,
-                    "path": ref.address,
-                    "relative_path": ref.relpath,
-                    "is_symlink": ref.path.is_symlink(),
-                }
+                marked(
+                    {
+                        "name": ref.name,
+                        "path": ref.address,
+                        "relative_path": ref.relpath,
+                        "is_symlink": ref.path.is_symlink(),
+                    },
+                    ref.path,
+                )
                 for ref in listing.flows[offset:end]
             ],
             "folders": [
-                row for p in folders if (row := workspace.entry_row(p, file=False))
+                marked(row, p)
+                for p in folders
+                if (row := workspace.entry_row(p, file=False))
             ],
-            "files": [row for p in files if (row := workspace.entry_row(p, file=True))],
+            "files": [
+                marked(row, p)
+                for p in listed
+                if (row := workspace.entry_row(p, file=True))
+            ],
             "total": total,
             "next_offset": end if end < total else None,
         }
+        if directory.resolve().is_relative_to(store):
+            page["read_only"] = True  # Nothing can be created in the store either.
+        return page
 
     async def workspace_file(self, params: dict[str, Any]) -> dict[str, Any]:
         try:
@@ -435,6 +457,8 @@ class Api:
         row = workspace.entry_row(path, file=True)
         if row is not None:
             row["path"] = params["path"]
+            if files.in_tracker_store(self.hub.tracker.store_path, path):
+                row["read_only"] = True
         return {"file": row}
 
     def sync_agents(self) -> list[dict[str, Any]]:
@@ -598,6 +622,7 @@ class Api:
             params.get("path", ""), self.file_watcher.check_write
         )
         self.hub.check_available(target)
+        files.check_tracker_store(self.hub.tracker.store_path, target)
         # Keep the check and replacement in one event-loop turn so another RPC
         # cannot split the save.
         info, revision = files.write_text(
@@ -631,6 +656,7 @@ class Api:
             directory=folder,
         )
         self.hub.check_available(target)
+        files.check_tracker_store(self.hub.tracker.store_path, target)
         files.create(target, folder=folder)
         return {"path": str(target)}
 
@@ -876,7 +902,11 @@ class Api:
         from lumlflow.flow.daemon.archives import inspect_archive, luml_file
 
         path = luml_file(params.get("path", ""))
-        return await asyncio.to_thread(inspect_archive, path)
+        return await asyncio.to_thread(
+            inspect_archive,
+            path,
+            include_graph=params.get("include_graph", True) is True,
+        )
 
     async def file_publish(self, params: dict[str, Any]) -> dict[str, Any]:
         from lumlflow.flow.daemon.archives import luml_file
@@ -911,7 +941,7 @@ class Api:
             )
         form = _publish_form(params)
         bundle, packaged = await self._package_model(
-            session, here, uid, slug, output, record
+            session, here.mats[uid], slug, output, record
         )
         try:
             job_id = self._start_upload(bundle, form, cleanup=[bundle])
@@ -927,6 +957,9 @@ class Api:
             "flavor": packaged.get("flavor"),
             "size": packaged.get("size"),
         }
+
+    async def experiment_read(self, params: dict[str, Any]) -> dict[str, Any]:
+        return await asyncio.to_thread(queries.experiment, self.hub.tracker, params)
 
     async def experiment_publish(self, params: dict[str, Any]) -> dict[str, Any]:
         """Publish a cell's experiment together with its models.
@@ -974,29 +1007,14 @@ class Api:
                 artifact_handler.tracker.get_models, tracker["id"]
             )
         ]
-        # A model output the cell's last run did not record (it failed, or
-        # never got that far) is not one of its models: the experiment goes
-        # without it. One recorded but not persisted still refuses below.
         mat = here.mats.get(uid)
-        outputs = (
-            []
-            if linked
-            else [
-                name
-                for name, spec in produces.items()
-                if spec.type == "model" and mat is not None and name in mat.outputs
-            ]
-        )
+        outputs = {} if linked or not mat else _model_outputs(here.versions[uid], mat)
         plan = upload_plan(upload_type, embed_experiment, len(linked or outputs))
         bundles: list[tuple[Path, str]] = []
         try:
-            for model in outputs if plan.models else []:
-                record = here.mats[uid].outputs.get(model) if uid in here.mats else None
-                if record is None or record.value_ref is None:
-                    raise ValueNotStored(_unstored(slug, model, record is not None))
-                bundle, _ = await self._package_model(
-                    session, here, uid, slug, model, record
-                )
+            for model, record in outputs.items() if plan.models else []:
+                assert mat is not None
+                bundle, _ = await self._package_model(session, mat, slug, model, record)
                 bundles.append((bundle, f"{slug}.{model}"))
             job_id = self._start_experiment_upload(
                 bundles,
@@ -1004,6 +1022,7 @@ class Api:
                     **form,
                     "upload_type": upload_type,
                     "embed_experiment": embed_experiment,
+                    "include_ancestors": params.get("include_ancestors") is True,
                     "experiment_id": tracker["id"],
                 },
             )
@@ -1021,17 +1040,41 @@ class Api:
             "experiment_id": tracker["id"],
         }
 
+    async def experiment_models(self, params: dict[str, Any]) -> dict[str, Any]:
+        """List stored sizes or package one model for a history upload."""
+        key = str(params["experiment_id"])
+        requested = params.get("model")
+        session = await self._session(params)
+        index = session.store.index
+        mat = index.experiment_materialization(key)
+        if mat is not None and (version := index.version(mat.version_id)) is not None:
+            outputs = _model_outputs(version, mat)
+            if requested is None:
+                return {
+                    f"{version.slug}.{name}": record.size
+                    for name, record in outputs.items()
+                }
+            for name, record in outputs.items():
+                if requested == f"{version.slug}.{name}":
+                    path, _ = await self._package_model(
+                        session, mat, version.slug, name, record
+                    )
+                    return {"path": str(path)}
+        if requested is not None:
+            raise ValueNotStored(f"Model {requested} is no longer available")
+        return {}
+
     async def _package_model(
         self,
         session: FlowSession,
-        here: queries.Slice,
-        uid: str,
+        mat: MaterializationRow,
         slug: str,
         output: str,
         record: OutputRecord,
     ) -> tuple[Path, dict[str, Any]]:
         value_ref = record.value_ref
-        assert value_ref is not None
+        if value_ref is None:
+            raise ValueNotStored(_unstored(slug, output, True))
         # Named inside the daemon's own temp dir: the kernel writes it, the
         # uploader reads it, and it is gone once the job has ended. One dot
         # only: the LUML client reads the format as what follows the first.
@@ -1044,7 +1087,7 @@ class Api:
                 value_ref,
                 record.kind,
                 destination=destination,
-                samples=queries.training_frames(session, here.mats[uid]),
+                samples=queries.training_frames(session, mat),
             )
         except Exception:
             destination.unlink(missing_ok=True)
@@ -2316,6 +2359,17 @@ def _scaffold(
             else ()
         ),
     )
+
+
+def _model_outputs(
+    version: VersionRow, mat: MaterializationRow
+) -> dict[str, OutputRecord]:
+    # A failed run may have recorded only some of its declared outputs.
+    return {
+        name: mat.outputs[name]
+        for name, spec in version.manifest.produces.items()
+        if spec.type == "model" and name in mat.outputs
+    }
 
 
 def _unstored(

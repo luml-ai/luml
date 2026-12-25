@@ -263,8 +263,8 @@ def _extracted(name: str, dest: Path) -> Path:
 
 def test_a_fresh_export_has_the_frozen_format(tmp_path: Path) -> None:
     """Changing what an export writes must come with new fixtures."""
-    frozen = _expected("p_gen2_rev4_sdk_0_6_0")
-    tracker = ExperimentTracker(f"sqlite://{tmp_path / 'store'}")
+    transport = _expected("p_gen2_rev4_sdk_0_6_0")
+    tracker = ExperimentTracker(f"sqlite://{tmp_path / 'store'}", system_metrics=False)
     exp_id = tracker.start_experiment(name="fresh", tags=["fixture"])
     tracker.log_dynamic("loss", 0.5, step=0)
     tracker.log_attachment("notes.txt", "hello")
@@ -280,16 +280,17 @@ def test_a_fresh_export_has_the_frozen_format(tmp_path: Path) -> None:
         ]
         assert tar.getnames() == [
             "manifest.json",
-            frozen["snapshot_member"],
+            transport["snapshot_member"],
             "attachments.tar",
             "attachments.index.json",
         ]
-    assert _producer_tag(artifact, "experiment") == frozen["producer_tag"]
+    assert _producer_tag(artifact, "experiment") == transport["producer_tag"]
     payload = read_json_member(artifact, "manifest.json")["payload"]
-    assert sorted(payload) == sorted(frozen["manifest_payload"])
+    assert sorted(payload) == sorted(transport["manifest_payload"])
     db = tmp_path / "exp.db"
     extract_snapshot_db(artifact, db)
-    assert _header(db) == (frozen["page_size"], frozen["wal_header"])
+    assert _header(db) == (transport["page_size"], transport["wal_header"])
+    frozen = _expected("revision_5_schema")
     facts = _schema_facts(db)
     omitted = set() if exports_key_catalogs() else set(KEY_CATALOG_TABLES)
     frozen["tables"] = [name for name in frozen["tables"] if name not in omitted]

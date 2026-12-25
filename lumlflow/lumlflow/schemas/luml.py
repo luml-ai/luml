@@ -1,7 +1,7 @@
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AliasPath, BaseModel, Field
 
 from lumlflow.schemas.base import BaseOrmConfig
 
@@ -54,7 +54,28 @@ class ArtifactIn(BaseModel):
     tags: list[str] | None = None
 
 
+class RemoteSnapshot(BaseModel):
+    artifact_id: str
+    type: Literal["model", "experiment"]
+    experiment_id: str = Field(validation_alias=AliasPath("origin", "id"))
+    rerun_of: str | None = Field(None, validation_alias=AliasPath("origin", "rerun_of"))
+    model_id: str | None = Field(None, validation_alias=AliasPath("origin", "model_id"))
+
+
+class UploadPreviewItem(BaseModel):
+    name: str
+    size: int
+    kinds: list[Literal["experiment", "model"]]
+    uploaded: bool = False
+
+
+class UploadPreview(BaseModel):
+    items: list[UploadPreviewItem]
+    missing: str | None = None
+
+
 class UploadArtifactForm(BaseModel):
+    include_ancestors: bool = False
     upload_type: UploadType
     embed_experiment: bool = False
     experiment_id: str
@@ -89,6 +110,7 @@ class UploadModelForm(BaseModel):
     to embed when `embed_experiment` is set.
     """
 
+    include_ancestors: bool = False
     model_id: str
     experiment_id: str
     embed_experiment: bool = False

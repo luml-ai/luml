@@ -59,6 +59,8 @@ vi.mock('@/lib/bucket-service', () => ({
 
 vi.mock('@/lib/fnnx/FnnxService', () => ({
   FnnxService: {
+    findAttachmentsTarPath: () => 'attachments.tar',
+    findAttachmentsIndexPath: () => 'attachments.index.json',
     findExperimentSnapshotArchiveName: (fileIndex: Record<string, unknown>) =>
       Object.keys(fileIndex)[0] ?? 'exp.db.zip',
   },
@@ -309,6 +311,46 @@ describe('experiment snapshot worker lifecycle', () => {
     expect(mocks.getFileFromBucket).toHaveBeenCalledOnce()
     workers[0].emit({ type: 'result', requestId: message.requestId, data: true })
     await initialized
+    wrapper.unmount()
+  })
+
+  it('reads the same media name against the index and tar offset of each compared artifact', async () => {
+    const wrapper = mount(Harness)
+    mocks.getDownloadUrl.mockResolvedValue('https://bucket/artifact')
+    const models = ['a', 'b'].map((id, i) => ({
+      id,
+      name: id,
+      file_index: {
+        'exp.db': [1024, 32768],
+        'attachments.tar': [40000 + i * 1000, 1000],
+        'attachments.index.json': [43000, 256],
+      },
+    }))
+    const initialized = init(models as unknown as ModelArtifact[])
+    await vi.waitFor(() => expect(workers[0].postMessage).toHaveBeenCalled())
+    await initialize(workers[0], initialized)
+    const provider = mocks.experimentSnapshotProvider as ExperimentSnapshotWorkerProxy
+    expect(mocks.getFileFromBucket).not.toHaveBeenCalled()
+    const path = '_media/panels/frame.png'
+    const member = 'attachments/' + path
+    for (const [i, model] of models.entries()) {
+      const index = { [member]: [512, i + 1] }
+      mocks.getFileFromBucket
+        .mockResolvedValueOnce(index)
+        .mockResolvedValueOnce(new ArrayBuffer(i + 1))
+      const blob = await provider.readAttachment?.(model.id, path)
+      expect(blob?.size).toBe(i + 1)
+      expect(mocks.getFileFromBucket).toHaveBeenCalledWith(
+        model.file_index,
+        'attachments.index.json',
+      )
+      expect(mocks.getFileFromBucket).toHaveBeenLastCalledWith(
+        index,
+        member,
+        true,
+        40000 + i * 1000,
+      )
+    }
     wrapper.unmount()
   })
 

@@ -4,6 +4,7 @@ from datetime import datetime
 from enum import IntEnum, StrEnum
 from typing import Annotated, Any, NamedTuple
 
+from luml.experiments.backends.data_types import DistributionPanel, MediaPanel
 from pydantic import BaseModel, Field, PlainSerializer, field_validator
 
 from lumlflow.schemas.annotations import AnnotationSummary
@@ -61,8 +62,33 @@ class ExperimentData(BaseModel, BaseOrmConfig):
     attachments: dict[str, Any] | None = None
 
 
+class RerunLink(BaseModel):
+    id: str
+    name: str
+    group_id: str | None
+    step: int
+
+
+class Rerun(RerunLink):
+    time_shift_ms: int | None = None
+    origin_ms: int | None = None
+    copied_ms: dict[str, int] = Field(default_factory=dict)
+    previous_shifts: list[tuple[int, int]] = Field(default_factory=list)
+
+
+class CheckpointInfo(BaseModel):
+    step: int
+    path: str
+    size: int | None
+    format: str | None
+    logged_ms: int | None
+    exists: bool | None
+    reruns: list[RerunLink]
+
+
 class ExperimentDetails(Experiment):
     models: list[Model] | None = None
+    rerun: RerunLink | None = None
 
 
 class UpdateExperiment(BaseModel):
@@ -127,6 +153,10 @@ class MetricCatalog(BaseModel):
     bucket_max_level: int | None
     skipped_rows: int
     metrics: list[MetricSummary]
+    distributions: list[DistributionPanel] = Field(default_factory=list)
+    media: list[MediaPanel] = Field(default_factory=list)
+    checkpoints: list[CheckpointInfo] = Field(default_factory=list)
+    rerun: Rerun | None = None
 
 
 MAX_KEYS_PER_BUCKET_REQUEST = 1000
@@ -139,6 +169,7 @@ class MetricBucketsRequest(BaseModel):
     start_step: int | None = None
     end_step: int | None = None
     level: int
+    include_time: bool = False
 
 
 class MetricBucket(NamedTuple):
@@ -161,11 +192,13 @@ class MetricBucketSeries(BaseModel):
     last_step: int | None
     buckets: list[MetricBucket]
     skipped_rows: int
+    logged_ms: list[tuple[int | None, int | None]] | None = None
 
 
 class MetricBuckets(BaseModel):
     level: int
     series: list[MetricBucketSeries]
+    start_ms: int | None = None
 
 
 class Span(BaseModel, BaseOrmConfig):

@@ -15,6 +15,8 @@ from lumlflow.schemas.luml import (
     Organization,
     PaginatedCollections,
     UploadArtifactForm,
+    UploadPreview,
+    UploadType,
 )
 
 luml_router = APIRouter(prefix="/api/luml", tags=["luml"])
@@ -50,6 +52,19 @@ def get_luml_collections(
         limit=limit,
         search=search,
         types=types,
+    )
+
+
+@luml_router.get("/artifact/preview")
+def preview_upload(
+    experiment_id: str,
+    organization_id: str,
+    orbit_id: str,
+    upload_type: UploadType = UploadType.AUTO,
+    embed_experiment: bool = False,
+) -> UploadPreview | None:
+    return artifact_handler.preview_upload(
+        experiment_id, organization_id, orbit_id, upload_type, embed_experiment
     )
 
 

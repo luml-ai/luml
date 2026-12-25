@@ -1,18 +1,53 @@
 <template>
   <div class="plot-wrapper" :style="{ height }">
-    <div ref="plotRef" class="plot" data-testid="metric-plot"></div>
-    <div v-if="!shown.length && loading" class="plot-overlay">
+    <div ref="plotRef" class="plot" :class="{ invisible: noTime }" data-testid="metric-plot"></div>
+    <div v-if="noTime" class="plot-overlay plot-message">
+      <span>No time was logged for this metric. </span>
+      <span>Switch the X axis to Step to see it.</span>
+    </div>
+    <div v-else-if="!shown.length && loading" class="plot-overlay">
       <ProgressSpinner style="width: 48px; height: 48px" />
     </div>
     <div v-else-if="!shown.length && failed" class="plot-overlay plot-message">
       Data could not be loaded.
     </div>
   </div>
+  <ul v-if="!noTime && (comparison || added.length)" class="legend">
+    <template v-if="comparison">
+      <li v-for="id in drawnModels" :key="id">
+        <span class="dot" :style="{ backgroundColor: modelsInfo[id]?.color }"></span>
+        {{ modelsInfo[id]?.name ?? id }}
+      </li>
+    </template>
+    <template v-if="added.length">
+      <li v-for="(key, index) in keys" :key="key">
+        <svg width="24" height="2" aria-hidden="true">
+          <line
+            x2="24"
+            y1="1"
+            y2="1"
+            stroke-width="2"
+            :stroke="metricColor(index)"
+            :stroke-dasharray="metricDash(index)"
+          />
+        </svg>
+        {{ key }}
+        <button
+          v-if="index"
+          type="button"
+          :aria-label="'Remove ' + key"
+          @click="emit('remove', key)"
+        >
+          <X :size="12" />
+        </button>
+      </li>
+    </template>
+  </ul>
 </template>
 
 <script setup lang="ts">
 import type { ModelInfo } from '@/interfaces/interfaces'
-import type { PlotState, PlotStatus } from './dynamic-metrics.interface'
+import type { ExportFormat, PlotState, PlotStatus } from './dynamic-metrics.interface'
 import type {
   ChartSeries,
   ChartState,
@@ -21,19 +56,28 @@ import type {
 } from '@/metric-buckets/MetricBucketStore'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, unref, watch } from 'vue'
 import { ProgressSpinner } from 'primevue'
+import { X } from '@lucide/vue'
+import { from } from 'arquero'
+import { downloadFileFromBlob, spreadsheetText } from '@/helpers/files'
+import { MODELS_COLORS } from '@/constants/colors'
 import { useVariableValue } from '@/hooks/useVariableValue'
 import { useInView } from '@/hooks/useInView'
 import { useTheme } from '@/lib/theme/ThemeProvider'
 import { plotlyLineChartLayout } from '@/lib/plotly/layouts'
 import { cutStringOnMiddle } from '@/helpers/helpers'
 import { plotlyService } from '@/services/PlotlyService'
-import type { ExperimentReadErrorCode } from '@/metric-buckets/types'
+import type { ExperimentMetricCatalog, ExperimentReadErrorCode } from '@/metric-buckets/types'
+import { checkpointMarks, type CopiedBoundary } from '@/lib/metric-charts/checkpoints'
 import { readErrorText } from '@/components/experiment-status/readErrorText'
 import {
   axisStepRange,
   BAND_OPACITY,
   DARK_BAND_OPACITY,
+  bucketAverage,
+  bucketBounds,
   bucketBudgetForWidth,
+  lineValues,
+  timeRange,
   buildBucketTraces,
   maxShownLevel,
   paddedRange,
@@ -47,7 +91,12 @@ const DRAW_ERROR_TEXT = 'Data could not be loaded.'
 
 type Props = {
   store: MetricBucketStore
+  catalog?: ExperimentMetricCatalog
   metricName: string
+  added?: string[]
+  smoothing?: number
+  byTime?: boolean
+  logScale?: boolean
   modelIds: string[]
   fullRange: StepRange
   modelsInfo: Record<string, ModelInfo>
@@ -58,6 +107,7 @@ type Props = {
 
 type Emits = {
   status: [PlotStatus]
+  remove: [string]
 }
 
 type RelayoutEvent = Record<string, unknown>
@@ -66,7 +116,7 @@ type PlotElement = HTMLDivElement & {
   on?: (event: string, handler: (data: RelayoutEvent) => void) => void
 }
 
-const props = withDefaults(defineProps<Props>(), { lazy: false })
+const props = withDefaults(defineProps<Props>(), { lazy: false, added: () => [] })
 const emit = defineEmits<Emits>()
 
 const { getVariablesValues } = useVariableValue()
@@ -96,19 +146,83 @@ let drawGeneration = 0
 let resizeObserver: ResizeObserver | null = null
 let resizeTimeout: ReturnType<typeof setTimeout> | null = null
 
-const axisRange = computed<[number, number]>(
-  () => zoomRange.value ?? axisStepRange(props.fullRange),
+const keys = computed(() => [props.metricName, ...props.added])
+const byTime = computed(() => props.byTime || keys.value.some((key) => key.startsWith('system/')))
+const comparison = computed(() => props.modelIds.length > 1)
+const copied = computed<CopiedBoundary | undefined>(() => {
+  const rerun = props.catalog?.rerun
+  if (comparison.value || rerun?.time_shift_ms == null || props.fullRange.first > rerun.step)
+    return undefined
+  if (!byTime.value) return { x: rerun.step, rerun }
+  // Use the last copied point across the panel, even if a bucket spans the boundary.
+  const times = keys.value.map((key) => rerun.copied_ms?.[key] ?? -Infinity)
+  const x = Math.max(...times.filter(Number.isFinite)) / 60000
+  return Number.isFinite(x) ? { x, rerun } : undefined
+})
+const drawnModels = computed(() => [
+  ...new Set(shown.value.filter((s) => s.buckets.length).map((s) => s.modelId)),
+])
+const elapsed = computed(() => (byTime.value ? timeRange(shown.value) : null))
+const noTime = computed(
+  () =>
+    byTime.value &&
+    !loading.value &&
+    !failed.value &&
+    shown.value.some((series) => series.buckets.length && !timeRange([series])),
 )
+const axisRange = computed<[number, number]>(() => {
+  if (zoomRange.value) return zoomRange.value
+  if (!byTime.value) {
+    let { first, last } = props.fullRange
+    if (!comparison.value) {
+      for (const checkpoint of props.catalog?.checkpoints ?? []) {
+        if (checkpoint.exists === false) continue
+        first = Math.min(first, checkpoint.step)
+        last = Math.max(last, checkpoint.step)
+      }
+    }
+    return axisStepRange({ first, last: Math.max(last, copied.value?.x ?? -Infinity) })
+  }
+  return axisStepRange(elapsed.value ?? { first: 0, last: 1 })
+})
+const options = computed(() => ({
+  byTime: byTime.value,
+  logScale: props.logScale,
+  smoothing: props.smoothing,
+  rerunStep: copied.value?.rerun.step,
+}))
 
-const requestRange = computed<StepRange>(() =>
-  zoomRange.value ? requestStepRange(zoomRange.value, props.fullRange) : props.fullRange,
-)
+// The store reads steps. On a time zoom refine the buckets that intersect the selected minutes.
+const timeZoomSteps = ref<StepRange | null>(null)
+const requestRange = computed<StepRange>(() => {
+  if (!zoomRange.value) return props.fullRange
+  return byTime.value
+    ? (timeZoomSteps.value ?? props.fullRange)
+    : requestStepRange(zoomRange.value, props.fullRange)
+})
 
-function styleOf(modelId: string): SeriesStyle {
+function metricDash(index: number) {
+  return comparison.value ? [undefined, '6 4', '2 3'][index % 3] : undefined
+}
+
+function metricColor(index: number) {
+  if (comparison.value) return 'var(--p-text-muted-color)'
+  return index ? MODELS_COLORS[index % MODELS_COLORS.length]! : 'var(--p-primary-color)'
+}
+
+function styleOf(modelId: string, key: string): SeriesStyle {
   const info = props.modelsInfo[modelId]
-  const [color] = getVariablesValues([info?.color ?? 'var(--p-primary-color)'])
+  const index = keys.value.indexOf(key)
+  const variable = !comparison.value && props.added.length ? metricColor(index) : info?.color
+  const [color] = getVariablesValues([variable ?? 'var(--p-primary-color)'])
   const name = info?.name ?? modelId
-  return { name: name.length > 24 ? cutStringOnMiddle(name, 24) : name, color: color ?? '' }
+  const run = name.length > 24 ? cutStringOnMiddle(name, 24) : name
+  return {
+    id: props.added.length ? JSON.stringify([modelId, key]) : modelId,
+    name: !props.added.length ? run : comparison.value ? run + ' · ' + key : key,
+    color: color ?? '',
+    dash: metricDash(index),
+  }
 }
 
 function chartErrorText(modelId: string, code: ExperimentReadErrorCode): string {
@@ -163,7 +277,8 @@ function syncSubscription() {
   subscription ??= props.store.subscribe(onState, { series: shown.value })
   subscription.request({
     modelIds: props.modelIds,
-    keys: [props.metricName],
+    keys: keys.value,
+    ...(byTime.value && { includeTime: true }),
     startStep: requestRange.value.first,
     endStep: requestRange.value.last,
     bucketBudget: budget.value,
@@ -195,17 +310,91 @@ function buildLayout() {
     gridColor: gridColor ?? '',
   })
   const [first, last] = axisRange.value
-  const values = visibleValueRange(shown.value, { first, last })
+  const values = visibleValueRange(shown.value, { first, last }, options.value)
+  const marks = checkpointMarks(
+    textColor?.trim() || '#64748b',
+    axisRange.value,
+    comparison.value || byTime.value ? [] : props.catalog?.checkpoints,
+    copied.value,
+  )
   return {
     ...base,
-    uirevision: props.metricName,
+    ...marks,
+    ...(marks.annotations.length && { margin: { ...base.margin, t: 21, r: 10 } }),
+    uirevision: byTime.value ? 'time:' + props.metricName : props.metricName,
     dragmode: 'zoom',
-    xaxis: { ...base.xaxis, range: [first, last], autorange: false },
-    yaxis: values
-      ? { ...base.yaxis, fixedrange: true, autorange: false, range: paddedRange(values) }
-      : { ...base.yaxis, fixedrange: true },
+    xaxis: {
+      ...base.xaxis,
+      range: [first, last],
+      autorange: false,
+      ticksuffix: byTime.value ? 'm' : '',
+    },
+    yaxis: {
+      ...base.yaxis,
+      type: props.logScale ? 'log' : 'linear',
+      minorloglabels: 'complete',
+      fixedrange: true,
+      ...(values && { autorange: false, range: paddedRange(values) }),
+    },
   }
 }
+
+function traces() {
+  const bandAlpha = unref(theme) === 'dark' ? DARK_BAND_OPACITY : BAND_OPACITY
+  return buildBucketTraces(shown.value, styleOf, bandAlpha, options.value)
+}
+
+async function exportChart(format: ExportFormat) {
+  if (noTime.value || !shown.value.some((s) => s.buckets.length) || loading.value || shownError()) {
+    throw new Error('Chart unavailable')
+  }
+  const filename = props.metricName.replace(/[^\p{L}\p{N}_.-]+/gu, '_') || 'chart'
+  if (format === 'csv') {
+    const [left, right] = axisRange.value
+    const rows = shown.value.flatMap((series) => {
+      const values = lineValues(series, options.value)
+      const experiment = spreadsheetText(props.modelsInfo[series.modelId]?.name ?? series.modelId)
+      const metric = spreadsheetText(series.key)
+      return series.buckets.flatMap((bucket, i) => {
+        const bounds = bucketBounds(bucket, byTime.value)
+        if (!bounds || bounds.last < left || bounds.first > right) return []
+        return [
+          {
+            experiment,
+            metric,
+            first_step: bucket.first_step,
+            last_step: bucket.last_step,
+            ...(byTime.value && { minutes: (bounds.first + bounds.last) / 2 }),
+            count: bucket.count,
+            min: bucket.min,
+            max: bucket.max,
+            value: bucketAverage(bucket),
+            ...(props.smoothing && { smoothed: values[i] }),
+          },
+        ]
+      })
+    })
+    if (!rows.length) throw new Error('No visible values')
+    downloadFileFromBlob(new Blob([from(rows).toCSV()], { type: 'text/csv' }), filename + '.csv')
+    return
+  }
+  const layout = buildLayout()
+  const data = traces().map((trace) => ({ ...trace, showlegend: trace.hoverinfo !== 'skip' }))
+  const figure = {
+    data,
+    layout: {
+      ...layout,
+      title: { text: keys.value.join(', ') },
+      xaxis: { ...layout.xaxis, title: { text: byTime.value ? 'Time from start' : 'Step' } },
+      showlegend: comparison.value || !!props.added.length,
+      margin: { l: 60, r: 30, t: 60, b: 60 },
+    },
+  }
+  const Plotly = await plotlyService.getPlotly()
+  await Plotly.downloadImage(figure, { format, filename, width: 1200, height: 600 })
+}
+
+defineExpose({ exportChart })
 
 async function render() {
   const element = plotRef.value
@@ -217,9 +406,7 @@ async function render() {
     const Plotly = await plotlyService.getPlotly()
     if (!isCurrent()) return
     const series = shown.value
-    const bandAlpha = unref(theme) === 'dark' ? DARK_BAND_OPACITY : BAND_OPACITY
-    const traces = buildBucketTraces(series, styleOf, bandAlpha)
-    await Plotly.react(element, traces, buildLayout(), {
+    await Plotly.react(element, traces(), buildLayout(), {
       displayModeBar: false,
       responsive: true,
       doubleClick: false,
@@ -251,7 +438,21 @@ function onRelayout(event: RelayoutEvent) {
   const pair = event['xaxis.range']
   const start = Array.isArray(pair) ? pair[0] : event['xaxis.range[0]']
   const end = Array.isArray(pair) ? pair[1] : event['xaxis.range[1]']
-  if (typeof start === 'number' && typeof end === 'number') zoomRange.value = [start, end]
+  if (typeof start !== 'number' || typeof end !== 'number') return
+  if (byTime.value) {
+    let first = Infinity
+    let last = -Infinity
+    for (const series of shown.value) {
+      for (const bucket of series.buckets) {
+        const bounds = bucketBounds(bucket, true)
+        if (!bounds || bounds.last < start || bounds.first > end) continue
+        first = Math.min(first, bucket.first_step)
+        last = Math.max(last, bucket.last_step)
+      }
+    }
+    timeZoomSteps.value = first <= last ? { first, last } : null
+  }
+  zoomRange.value = [start, end]
 }
 
 function resetZoom() {
@@ -275,12 +476,16 @@ function observeResize(element: HTMLElement) {
   resizeObserver.observe(element)
 }
 
+watch(byTime, () => {
+  zoomRange.value = null
+  timeZoomSteps.value = null
+})
 watch(
-  [inView, () => props.store, () => props.modelIds, () => props.metricName, requestRange, budget],
+  [inView, () => props.store, () => props.modelIds, keys, byTime, requestRange, budget],
   syncSubscription,
 )
 
-watch(zoomRange, render)
+watch([zoomRange, options, () => props.catalog], render)
 watch(theme, render)
 
 onMounted(() => {
@@ -325,7 +530,42 @@ onBeforeUnmount(async () => {
   pointer-events: none;
 }
 
+.invisible {
+  visibility: hidden;
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding-left: 36px;
+  margin: 8px 0 0;
+  list-style: none;
+  color: var(--p-text-muted-color);
+  font-size: 12px;
+}
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.legend button {
+  display: flex;
+  border: none;
+  padding: 2px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
 .plot-message {
+  flex-direction: column;
+  gap: 4px;
+  text-align: center;
   font-size: 14px;
   color: var(--p-text-muted-color);
 }

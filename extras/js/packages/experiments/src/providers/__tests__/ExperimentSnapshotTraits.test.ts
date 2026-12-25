@@ -1,3 +1,4 @@
+import { readMetricCatalog } from '../snapshotMetricQueries'
 import { describe, it, expect } from 'vitest'
 import { readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -37,10 +38,10 @@ const SUMMARY_TABLES = [
 describe('readSnapshotTraits', () => {
   it('flags a revision newer than the viewer knows and reads it like the newest known one', async () => {
     const db = await memoryDatabase()
-    db.run(`PRAGMA user_version = 5; ${REVISION_2_TABLES} ${REVISION_3_TABLES}`)
+    db.run(`PRAGMA user_version = 6; ${REVISION_2_TABLES} ${REVISION_3_TABLES}`)
 
     expect(readSnapshotTraits(db)).toEqual({
-      revision: 5,
+      revision: 6,
       unknownNewerRevision: true,
       minReaderRevision: 2,
       needsNewerReader: false,
@@ -72,12 +73,12 @@ describe('readSnapshotTraits', () => {
   it('refuses a DB whose min_reader_revision is above the newest known revision', async () => {
     const db = await memoryDatabase()
     db.run(`PRAGMA user_version = 6; ${REVISION_2_TABLES} ${REVISION_3_TABLES}
-      UPDATE exp_schema_info SET value = '5' WHERE key = 'min_reader_revision';`)
+      UPDATE exp_schema_info SET value = '6' WHERE key = 'min_reader_revision';`)
 
     expect(readSnapshotTraits(db)).toEqual({
       revision: 6,
       unknownNewerRevision: true,
-      minReaderRevision: 5,
+      minReaderRevision: 6,
       needsNewerReader: true,
       hasExperimentTables: false,
       hasEvalAnnotations: false,
@@ -125,7 +126,7 @@ describe('readSnapshotTraits', () => {
   })
 
   it('reads span trees by structure from revision 3 on, and never before', async () => {
-    for (const revision of [0, 1, 2, 3, 4]) {
+    for (const revision of [0, 1, 2, 3, 4, 5]) {
       const db = await memoryDatabase()
       db.run(`PRAGMA user_version = ${revision}; ${REVISION_2_TABLES} ${SPANS_TABLE}
         ${revision >= 3 ? REVISION_3_TABLES : ''}`)
@@ -171,5 +172,39 @@ describe('readSnapshotTraits', () => {
 
     expect(migrationRevisions.length).toBeGreaterThan(0)
     expect(KNOWN_SCHEMA_REVISIONS).toEqual(expect.arrayContaining(migrationRevisions))
+  })
+})
+
+describe('exported layout metadata', () => {
+  it.each([2, 5])('reads the copy and logging order on revision %i', async (revision) => {
+    const db = await memoryDatabase()
+    db.run(`PRAGMA user_version = ${revision};
+      CREATE TABLE experiment_info (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      INSERT INTO experiment_info VALUES
+        ('group_id','abc'), ('group_name','tts'), ('group_layout_ms','1700000000000'),
+        ('group_layout','{"pinned":["train/loss"]}'), ('layout','{"pinned":["val/loss"]}');`)
+    if (revision === 5) {
+      db.run(`CREATE TABLE metric_keys (id INTEGER PRIMARY KEY, key TEXT UNIQUE);
+        CREATE TABLE metric_points (metric_id INTEGER, step INTEGER, value REAL);
+        INSERT INTO metric_keys VALUES (1,'val/loss'),(2,'train/loss');
+        INSERT INTO metric_points VALUES (1,1,1),(2,0,2);`)
+    } else {
+      db.run(`CREATE TABLE dynamic_metrics (key TEXT, step INTEGER, value REAL, PRIMARY KEY (key,step));
+        INSERT INTO dynamic_metrics VALUES ('val/loss',1,1),('train/loss',0,2);`)
+    }
+    const traits = readSnapshotTraits(db)
+    expect(traits.unknownNewerRevision).toBe(false)
+    expect(readMetricCatalog(db, traits)).toMatchObject({
+      panelOrder: ['val/loss', 'train/loss'],
+      layoutCopy: {
+        group_id: 'abc',
+        group_name: 'tts',
+        group_layout_ms: 1700000000000,
+        group_layout: { pinned: ['train/loss'] },
+        layout: { pinned: ['val/loss'] },
+      },
+    })
+    db.run("UPDATE experiment_info SET value = 'broken' WHERE key = 'layout'")
+    expect(readMetricCatalog(db, traits).layoutCopy?.layout).toBeNull()
   })
 })

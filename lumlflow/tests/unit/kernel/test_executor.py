@@ -687,3 +687,74 @@ def _unpersisted_input(record: dict[str, Any], output: str) -> dict[str, Any]:
         "unpersisted_ref": produced["content_hash"],
         "kind": produced["kind"],
     }
+
+
+def test_experiment_preview_keeps_panel_references_in_logging_order(
+    tmp_path, monkeypatch
+):
+    pytest.importorskip("luml.experiments.tracker")
+    store = tmp_path / "tracker"
+    monkeypatch.setenv("BACKEND_STORE_URI", str(store))
+    kernel, _ = make_kernel(tmp_path)
+    record = run(
+        kernel,
+        """
+        def materialize(self, ctx):
+            t = ctx.tracker
+            t.log_metric("accuracy", 0.9)
+            t.log_image("sample", b"first", step=0)
+            t.log_metric("loss", 3)
+            t.log_distribution("activations", [1, 2])
+            t.log_audio("sound", b"sound")
+            t.log_metric("loss", 1)
+            t.log_video("clip", b"clip")
+            t.log_image("sample", b"next", step=10000)
+            return {"run": t.record}
+        """,
+        produces={"run": "experiment"},
+    )
+    assert record["state"] == "succeeded", record
+    ref = {"experiment_id": record["experiment_id"], "store": str(store)}
+    assert stored_preview(kernel, record, "run")["blocks"] == [
+        {"block": "markdown", "text": "**metrics**"},
+        {"block": "kv", "entries": {"accuracy": 0.9}},
+        {"block": "media", "key": "sample", **ref},
+        {"block": "markdown", "text": "**metrics**"},
+        {
+            "block": "series",
+            "name": "loss",
+            "points": [[0, 3], [1, 1]],
+            "total_points": 2,
+        },
+        {"block": "distribution", "key": "activations", **ref},
+        {"block": "media", "key": "sound", **ref},
+        {"block": "media", "key": "clip", **ref},
+    ]
+
+
+def test_model_distributions_are_the_only_blocks_in_a_panel_only_run(
+    tmp_path, monkeypatch
+):
+    pytest.importorskip("luml.experiments.tracker")
+    monkeypatch.setenv("BACKEND_STORE_URI", str(tmp_path / "tracker"))
+    kernel, _ = make_kernel(tmp_path)
+    record = run(
+        kernel,
+        """
+        def materialize(self, ctx):
+            from types import SimpleNamespace
+            weights = [1, 2]
+            layer = SimpleNamespace(name="dense", weights=[weights])
+            model = SimpleNamespace(layers=[layer], trainable_variables=[weights])
+            ctx.tracker.log_distributions(model, gradients=[[0.1, 0.2]])
+            ctx.tracker.log_distributions(None, step=1)
+            return {"run": ctx.tracker.record}
+        """,
+        produces={"run": "experiment"},
+    )
+    assert record["state"] == "succeeded", record
+    blocks = stored_preview(kernel, record, "run")["blocks"]
+    assert [(block["block"], block["key"]) for block in blocks] == [
+        ("distribution", "weights/dense"),
+        ("distribution", "gradients/dense"),
+    ]

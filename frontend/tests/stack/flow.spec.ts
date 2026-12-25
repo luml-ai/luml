@@ -56,6 +56,7 @@ interface OtherExperiment extends FlowExperiment {
 
 interface FlowData {
   store: string
+  previous_viewer: FlowExperiment
   new: FlowExperiment
   live: FlowExperiment
   old?: FlowExperiment
@@ -265,7 +266,7 @@ function recordEvalsApi(page: Page, experimentId: string): ExperimentReads {
   return reads
 }
 
-// DynamicMetrics shows this many charts a page (METRICS_LIMIT).
+// ExperimentPanels loads this many charts per section (METRICS_LIMIT).
 const CHARTS_PER_PAGE = 50
 
 const EVALS_VIEW_READS = {
@@ -329,6 +330,23 @@ test('an old-schema experiment of luml-sdk 0.5.0 is shown and not migrated', asy
   expect(steps[old.id]).toBe(lastBucketMiddle(old.steps!, await displayedLevel(page, KEY)))
   expect(calls.fullHistory).toEqual([])
   expect(userVersion(old.db!)).toBe(2)
+})
+
+test('previous Flow renders loss and acc alongside unknown media and distributions', async ({
+  page,
+}) => {
+  const { group_id, id } = data.previous_viewer
+  await open(page, `/experiments/${group_id}/${id}/metrics`, env('E2E_PREVIOUS_FLOW_URL'))
+  const steps = Array.from({ length: 50 }, (_, step) => step)
+  for (const key of ['loss', 'acc']) {
+    await drawn(page, key, [id])
+    await expect(chartPlot(page, key).locator('.scatterlayer path.js-line')).toBeVisible()
+  }
+  // The final infinite loss is a gap after the 50 finite points.
+  expect(await lineSteps(page, 'loss', id)).toEqual([...steps, 50])
+  expect(await lineValues(page, 'loss', id)).toEqual([...steps.map((step) => step / 2), null])
+  expect(await lineSteps(page, 'acc', id)).toEqual(steps.map((step) => step * 2))
+  expect(await lineValues(page, 'acc', id)).toEqual(steps)
 })
 
 test('the comparison page draws old, new and live experiments of one store', async ({ page }) => {
@@ -453,7 +471,7 @@ for (const [format, key] of [
   }) => {
     test.skip(!data[key], 'no luml-sdk 0.5.0 venv: E2E_OLD_SDK_PYTHON is not set')
     const experiment = data[key]!
-    expect(experiment.user_version).toBe(format === 'new' ? 4 : 2)
+    expect(experiment.user_version).toBe(format === 'new' ? 5 : 2)
     const { large, medium, small, root } = TRACES.big
     const calls = recordTraceApi(page, experiment.id)
     await open(page, `/experiments/${experiment.group_id}/${experiment.id}/traces`)
@@ -516,7 +534,7 @@ for (const [format, key] of [
   }) => {
     test.skip(!data[key], 'no luml-sdk 0.5.0 venv: E2E_OLD_SDK_PYTHON is not set')
     const experiment = data[key]!
-    expect(experiment.user_version).toBe(format === 'new' ? 4 : 2)
+    expect(experiment.user_version).toBe(format === 'new' ? 5 : 2)
     const reads = recordEvalsApi(page, experiment.id)
     const traceCalls = recordTraceApi(page, experiment.id)
     await open(page, `/experiments/${experiment.group_id}/${experiment.id}/evals`)
@@ -937,7 +955,7 @@ async function expectUsableWhileLoading(page: Page, ids: string[], path: string)
   await open(page, path, SLOW_FLOW)
   const card = chartCard(page, KEY)
   await expect(card.locator('.p-progressspinner').first()).toBeVisible()
-  await card.locator('.header-right').getByRole('button').click()
+  await card.getByRole('button', { name: 'Maximize' }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible()
   await page.keyboard.press('Escape')
@@ -1486,7 +1504,7 @@ test.describe('Flow functions on a store', () => {
 
     await test.step('this SDK writes a metric point, which migrates the store', async () => {
       const lastStep = appendWithThisSdk(experiment.id, 100)
-      expect(userVersion(db)).toBe(4)
+      expect(userVersion(db)).toBe(5)
       await page.getByRole('tab', { name: 'Metrics' }).click()
       await drawn(page, KEY, [experiment.id])
       await refreshButton(page).click()
@@ -1514,7 +1532,7 @@ test.describe('Flow functions on a store', () => {
         timeout: 10_000,
       })
       await expectAll()
-      expect(userVersion(db)).toBe(4)
+      expect(userVersion(db)).toBe(5)
     })
 
     await test.step('a metric point of luml-sdk 0.5.0 is refused by the migrated store', async () => {
@@ -1525,7 +1543,7 @@ test.describe('Flow functions on a store', () => {
         { encoding: 'utf-8' },
       )
       expect(refused.status).not.toBe(0)
-      expect(refused.stderr).toContain('this experiment uses schema revision 4')
+      expect(refused.stderr).toContain('this experiment uses schema revision 5')
       await page.getByRole('tab', { name: 'Metrics' }).click()
       await drawn(page, KEY, [experiment.id])
     })
@@ -1730,7 +1748,7 @@ test.describe('a store that changes while Flow shows it', () => {
         `overwritten_${appended}`,
         String(points),
       ])
-      expect(userVersion(join(data.store, experiment.id, 'exp.db'))).toBe(4)
+      expect(userVersion(join(data.store, experiment.id, 'exp.db'))).toBe(5)
       const calls = recordBucketKeys(page, experiment.id)
       await open(page, experimentPath(experiment, 'metrics'))
       for (const key of [CHANGED, STEADY]) {

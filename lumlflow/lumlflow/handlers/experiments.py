@@ -1,4 +1,5 @@
 import re
+from collections import defaultdict
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
@@ -10,6 +11,7 @@ from luml.experiments.backends._exceptions import (
     InvalidBucketLevelError,
     TooManyBucketsError,
 )
+from luml.experiments.backends.data_types import DistributionPoint, MediaItem, RunStatus
 from luml.experiments.backends.data_types import TraceState as SdkTraceState
 from luml.experiments.backends.metric_store import MAX_BUCKET_LEVEL
 from luml.experiments.tracker import ExperimentTracker
@@ -20,6 +22,7 @@ from lumlflow.schemas.base import SortOrder
 from lumlflow.schemas.experiments import (
     AttachmentRecord,
     BatchEval,
+    CheckpointInfo,
     Eval,
     EvalColumns,
     EvalTypedColumns,
@@ -38,6 +41,8 @@ from lumlflow.schemas.experiments import (
     PaginatedBatchEvals,
     PaginatedEvals,
     PaginatedTraces,
+    Rerun,
+    RerunLink,
     SearchValidationResult,
     Span,
     Trace,
@@ -48,6 +53,7 @@ from lumlflow.schemas.experiments import (
     TraceTypedColumns,
     UpdateExperiment,
 )
+from lumlflow.schemas.layouts import ExperimentLayout, UpdateLayout
 from lumlflow.schemas.models import Model
 from lumlflow.settings import get_tracker
 
@@ -83,6 +89,7 @@ class ExperimentsHandler:
 
         try:
             models = self.tracker.get_models(experiment_id)
+            parent = self.tracker.get_rerun(experiment_id)
         except Exception as e:
             raise ApplicationError(str(e), status_code=500) from e
 
@@ -101,7 +108,44 @@ class ExperimentsHandler:
             group_name=experiment.group_name,
             source=experiment.source if hasattr(experiment, "source") else "",
             models=[Model.model_validate(m) for m in models],
+            rerun=RerunLink.model_validate(parent) if parent else None,
         )
+
+    def get_reruns(self, experiment_id: str) -> list[RerunLink]:
+        if not self.tracker.get_experiment_record(experiment_id):
+            raise NotFound("Experiment not found")
+        return [
+            RerunLink.model_validate(run)
+            for run in self.tracker.get_reruns(experiment_id)
+        ]
+
+    def get_run_status(self, experiment_id: str) -> RunStatus:
+        with _metric_read_errors():
+            status = self.tracker.get_run_status(experiment_id)
+        if status is None:
+            raise NotFound("Experiment not found")
+        return status
+
+    def get_layout(self, experiment_id: str) -> ExperimentLayout:
+        experiment = self.tracker.get_experiment_record(experiment_id)
+        if not experiment:
+            raise NotFound("Experiment not found")
+        return ExperimentLayout(
+            group_id=experiment.group_id or "",
+            group_name=experiment.group_name or "",
+            group_layout=self.tracker.get_group_layout(experiment.group_id)
+            if experiment.group_id
+            else None,
+            layout=self.tracker.get_experiment_layout(experiment_id),
+        )
+
+    def set_layout(self, experiment_id: str, body: UpdateLayout) -> None:
+        try:
+            self.tracker.set_experiment_layout(
+                experiment_id, body.model_dump()["layout"]
+            )
+        except ValueError as exc:
+            raise NotFound("Experiment not found") from exc
 
     def delete_experiment(self, experiment_id: str) -> None:
         if not self.tracker.get_experiment_record(experiment_id):
@@ -143,12 +187,28 @@ class ExperimentsHandler:
             history=[MetricPoint(**p) for p in raw],
         )
 
-    def get_metric_catalog(self, experiment_id: str) -> MetricCatalog:
+    def get_metric_catalog(
+        self, experiment_id: str, *, logged: bool = False
+    ) -> MetricCatalog:
         if not self.tracker.get_experiment_record(experiment_id):
             raise NotFound("Experiment not found")
         with _metric_read_errors():
             catalog = self.tracker.get_metric_catalog(experiment_id)
-        return MetricCatalog(
+            media = []
+            distributions = []
+            checkpoints = []
+            parent = None
+            if logged:
+                parent = self.tracker.get_rerun(experiment_id)
+                checkpoints = self.tracker.get_checkpoints(experiment_id)
+                distributions = self.tracker.get_distribution_panels(experiment_id)
+                media = self.tracker.get_media_panels(experiment_id)
+                keys = self.tracker.get_metric_panel_keys(experiment_id)
+                order = {key: i for i, key in enumerate(keys)}
+                catalog.metrics.sort(
+                    key=lambda metric: order.get(metric.key, len(keys))
+                )
+        result = MetricCatalog(
             revision=catalog.revision,
             bucket_min_level=catalog.bucket_min_level,
             bucket_max_level=catalog.bucket_max_level,
@@ -156,40 +216,88 @@ class ExperimentsHandler:
             metrics=[MetricSummary(**asdict(metric)) for metric in catalog.metrics],
         )
 
+        if distributions:
+            result.distributions = distributions
+        if media:
+            result.media = media
+        if parent:
+            result.rerun = Rerun.model_validate(parent)
+        if checkpoints:
+            by_step: dict[int, list[RerunLink]] = defaultdict(list)
+            for run in self.get_reruns(experiment_id):
+                by_step[run.step].append(run)
+            result.checkpoints = [
+                CheckpointInfo(**asdict(c), exists=c.exists, reruns=by_step[c.step])
+                for c in checkpoints
+            ]
+        return result
+
+    def get_media_items(self, experiment_id: str, key: str) -> list[MediaItem]:
+        if not self.tracker.get_experiment_record(experiment_id):
+            raise NotFound("Experiment not found")
+        with _metric_read_errors():
+            return self.tracker.get_media_items(experiment_id, key)
+
+    def get_distribution_points(
+        self, experiment_id: str, key: str
+    ) -> list[DistributionPoint]:
+        if not self.tracker.get_experiment_record(experiment_id):
+            raise NotFound("Experiment not found")
+        with _metric_read_errors():
+            return self.tracker.get_distribution_points(experiment_id, key)
+
     def get_metric_buckets(
         self, experiment_id: str, request: MetricBucketsRequest
     ) -> MetricBuckets:
-        if not self.tracker.get_experiment_record(experiment_id):
+        experiment = self.tracker.get_experiment_record(experiment_id)
+        if not experiment:
             raise NotFound("Experiment not found")
-        series: list[MetricBucketSeries] = []
+        response = MetricBuckets(level=request.level, series=[])
         total_buckets = 0
         with _metric_read_errors():
             # Checked up front so an empty key list still rejects a bad level.
             if not 0 <= request.level <= MAX_BUCKET_LEVEL:
                 raise InvalidBucketLevelError(request.level, MAX_BUCKET_LEVEL)
-            for key in dict.fromkeys(request.keys):
-                result = self.tracker.get_metric_buckets(
-                    experiment_id,
-                    key,
-                    level=request.level,
-                    start_step=request.start_step,
-                    end_step=request.end_step,
+            if request.include_time:
+                response.start_ms = (
+                    int(experiment.created_at.timestamp() * 1000)
+                    if experiment.created_at is not None
+                    else self.tracker.get_first_metric_time_ms(experiment_id)
                 )
+            for key in dict.fromkeys(request.keys):
+                logged_ms = None
+                if request.include_time:
+                    result, logged_ms = self.tracker.get_timed_metric_buckets(
+                        experiment_id,
+                        key,
+                        request.level,
+                        request.start_step,
+                        request.end_step,
+                    )
+                else:
+                    result = self.tracker.get_metric_buckets(
+                        experiment_id,
+                        key,
+                        level=request.level,
+                        start_step=request.start_step,
+                        end_step=request.end_step,
+                    )
                 total_buckets += len(result.buckets)
                 if total_buckets > MAX_BUCKETS_PER_REQUEST:
                     raise TooManyBucketsError(MAX_BUCKETS_PER_REQUEST)
-                series.append(
-                    MetricBucketSeries(
-                        key=key,
-                        first_step=result.first_step,
-                        last_step=result.last_step,
-                        buckets=[
-                            MetricBucket(**asdict(bucket)) for bucket in result.buckets
-                        ],
-                        skipped_rows=result.skipped_rows,
-                    )
+                series = MetricBucketSeries(
+                    key=key,
+                    first_step=result.first_step,
+                    last_step=result.last_step,
+                    buckets=[
+                        MetricBucket(**asdict(bucket)) for bucket in result.buckets
+                    ],
+                    skipped_rows=result.skipped_rows,
                 )
-        return MetricBuckets(level=request.level, series=series)
+                if logged_ms is not None:
+                    series.logged_ms = logged_ms
+                response.series.append(series)
+        return response
 
     def get_experiment_traces(
         self,

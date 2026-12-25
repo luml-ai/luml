@@ -43,6 +43,7 @@ class LineageNodeOrm(TimestampMixin, Base):
         ForeignKey("artifacts.id", ondelete="SET NULL"),
         nullable=True,
     )
+    experiment_id: Mapped[str | None] = mapped_column(String)
     name: Mapped[str] = mapped_column(String, nullable=False)
     type: Mapped[str] = mapped_column(String, nullable=False)
     collection_name: Mapped[str | None] = mapped_column(String, nullable=True)

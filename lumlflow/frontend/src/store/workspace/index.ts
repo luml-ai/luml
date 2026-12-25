@@ -188,6 +188,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       path: flow.path,
       size: 0,
       is_symlink: flow.is_symlink,
+      read_only: flow.read_only,
     })),
     ...folders.value.map((folder) => ({
       ...folder,
@@ -249,6 +250,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   return {
     currentDirectory,
     isNotebookListing: computed(() => flows.value.some((flow) => flow.relative_path === '.')),
+    isReadOnlyListing: computed(() => !!pages.value[0]?.read_only),
     files,
     total,
     nextOffset,

@@ -107,6 +107,19 @@ def _rows_of(path: Path) -> dict[str, list[tuple[Any, ...]]]:
         rows = table_rows(conn)
     finally:
         conn.close()
+    # Snapshot-only layout values and the time origin are checked separately.
+    if "experiment_info" in rows:
+        exported = {
+            "start_ms",
+            "layout",
+            "group_id",
+            "group_name",
+            "group_layout",
+            "group_layout_ms",
+        }
+        rows["experiment_info"] = [
+            row for row in rows["experiment_info"] if row[0] not in exported
+        ]
     return {name: v for name, v in rows.items() if name not in SUMMARY_TABLES}
 
 
@@ -214,7 +227,7 @@ def test_standalone_artifact_is_generation_2_and_round_trips(
         "status": "completed",
         "group": manifest["payload"]["group"],
         "tags": ["a"],
-        "schema_revision": 4,
+        "schema_revision": 5,
         "min_reader_revision": 2,
     }
     assert ref.validate()
@@ -384,7 +397,7 @@ def test_revision_2_store_is_migrated_in_the_copy_only(
 
     manifest = _manifest(artifact)
     assert manifest["producer_tags"] == ["luml.ai::experiment_snapshot:v2"]
-    assert manifest["payload"]["schema_revision"] == 4
+    assert manifest["payload"]["schema_revision"] == 5
     snapshot = tmp_path / "snapshot.db"
     assert extract_snapshot_db(artifact, snapshot) == "exp.db"
     assert_publishable_db(snapshot)
@@ -392,7 +405,7 @@ def test_revision_2_store_is_migrated_in_the_copy_only(
     expected = tmp_path / "expected.db"
     copy_with_layout(db_path, expected)
     conn = sqlite3.connect(expected)
-    assert ExperimentMigrationRunner(conn).migrate() == [3, 4]
+    assert ExperimentMigrationRunner(conn).migrate() == [3, 4, 5]
     conn.close()
     assert _rows_without_migration_times(snapshot) == _rows_without_migration_times(
         expected
@@ -464,8 +477,11 @@ def test_rows_revision_3_cannot_store_fall_back_to_generation_1(
         assert archive.namelist() == ["exp.db"]
     snapshot = tmp_path / "snapshot.db"
     extract_snapshot_db(artifact, snapshot)
-    assert _rows_of(snapshot) == before["rows"]
-    assert _objects_of(snapshot) == before["schema"]
+    expected = {**before["rows"], "experiment_info": []}
+    assert _rows_of(snapshot) == expected
+    assert [o for o in _objects_of(snapshot) if o[1] != "experiment_info"] == before[
+        "schema"
+    ]
 
     meta, members = _embedded_names(dummy_model_file)
     assert read_json_member(dummy_model_file, meta)[0]["tags"] == [
@@ -475,7 +491,7 @@ def test_rows_revision_3_cannot_store_fall_back_to_generation_1(
     assert "experiment_snapshot~c~v1~~et~~" in members[0]
     embedded = tmp_path / "embedded.db"
     extract_snapshot_db(dummy_model_file, embedded)
-    assert _rows_of(embedded) == before["rows"]
+    assert _rows_of(embedded) == expected
     assert live_database_state(db_path) == before
     assert _work_dirs(store) == []
 
@@ -1007,7 +1023,7 @@ def test_experiment_reference_accepts_both_generations(
         assert reference.snapshot_member() == member
         assert reference.get_manifest().payload.schema_revision is None
     assert generation_2.validate()
-    assert generation_2.get_manifest().payload.schema_revision == 4
+    assert generation_2.get_manifest().payload.schema_revision == 5
 
     without_database = tmp_path / "no-db.tar"
     with tarfile.open(without_database, "w") as tar:

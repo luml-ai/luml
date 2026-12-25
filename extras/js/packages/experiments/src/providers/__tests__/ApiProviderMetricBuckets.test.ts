@@ -127,6 +127,32 @@ describe('ExperimentSnapshotApiProvider metric catalog and buckets', () => {
     ])
   })
 
+  it('keeps media and distributions paused for runs omitted from a live refresh', async () => {
+    const getMediaItems = vi.fn().mockResolvedValue([{ step: 1 }])
+    const getDistributionPoints = vi.fn().mockResolvedValue([{ step: 1 }])
+    const instance = await provider({
+      getExperimentMetricCatalog: vi.fn().mockResolvedValue(catalogWire),
+      getMediaItems,
+      getDistributionPoints,
+    })
+    const ids = ['e1', 'e2']
+    await instance.getMetricCatalogs()
+    await instance.getMediaItems('sample', ids)
+    await instance.getDistributionPoints('weights', ids)
+    await instance.getMetricCatalogs({ modelIds: ['e2'], refresh: true })
+    getMediaItems.mockResolvedValue([{ step: 2 }])
+    getDistributionPoints.mockResolvedValue([{ step: 2 }])
+    const expected = [
+      { modelId: 'e1', value: [{ step: 1 }] },
+      { modelId: 'e2', value: [{ step: 2 }] },
+    ]
+    expect(await instance.getMediaItems('sample', ids)).toMatchObject(expected)
+    expect(await instance.getDistributionPoints('weights', ids)).toMatchObject(expected)
+    for (const read of [getMediaItems, getDistributionPoints]) {
+      expect(read.mock.calls.map(([id]) => id)).toEqual(['e1', 'e2', 'e2'])
+    }
+  })
+
   it('refetches only the chosen experiments on a refresh', async () => {
     const getExperimentMetricCatalog = vi.fn().mockResolvedValue(catalogWire)
     const instance = await provider({ getExperimentMetricCatalog })
@@ -321,4 +347,109 @@ describe('ExperimentSnapshotApiProvider metric catalog and buckets', () => {
       ['e2', true],
     ])
   })
+})
+
+it('requests and decodes optional times alongside the original bucket tuples', async () => {
+  const getExperimentMetricBuckets = vi.fn().mockResolvedValue({
+    level: 4,
+    start_ms: 100,
+    series: [
+      {
+        ...lossWire,
+        logged_ms: [
+          [120, 310],
+          [null, null],
+          [400, 440],
+        ],
+      },
+    ],
+  })
+  const instance = await provider({ getExperimentMetricBuckets }, ['e1'])
+  const [answer] = await instance.getMetricBuckets({ keys: ['loss'], level: 4, include_time: true })
+  expect(getExperimentMetricBuckets.mock.calls[0]?.[1]).toMatchObject({ include_time: true })
+  expect(answer).toMatchObject({
+    ok: true,
+    value: {
+      series: [
+        {
+          buckets: [
+            { start_ms: 100, first_logged_ms: 120, last_logged_ms: 310 },
+            { start_ms: 100, first_logged_ms: null, last_logged_ms: null },
+            { start_ms: 100, first_logged_ms: 400, last_logged_ms: 440 },
+          ],
+        },
+      ],
+    },
+  })
+})
+
+it('routes media and attachment reads to the selected experiment', async () => {
+  const media = [{ position: 1, key: 'voice', kind: 'audio' as const }]
+  const item = {
+    item: 'sample',
+    step: 3,
+    file_path: '_media/panels/sample.wav',
+    size: 12,
+    logged_ms: 60,
+  }
+  const getMediaItems = vi.fn().mockResolvedValue([item])
+  const getAttachmentContent = vi.fn().mockResolvedValue(new Blob(['voice']))
+  const api = await provider({
+    getExperimentMetricCatalog: async () => ({ ...catalogWire, media }),
+    getMediaItems,
+    getAttachmentContent,
+  })
+  expect((await api.getMetricCatalogs())[1]).toMatchObject({ modelId: 'e2', value: { media } })
+  expect(await api.getMediaItems('voice', ['e2'])).toEqual([
+    { modelId: 'e2', ok: true, value: [item] },
+  ])
+  expect(getMediaItems).toHaveBeenCalledWith('e2', 'voice', undefined)
+  await api.readAttachment('e2', item.file_path)
+  expect(getAttachmentContent).toHaveBeenCalledWith('e2', { file_path: item.file_path })
+})
+
+it('routes distribution reads to the requested runs and isolates failures', async () => {
+  const distributions = [{ position: 1, key: 'weights/linear' }]
+  const point = { step: 4, min: 1, max: 1, counts: [5], nan_count: 0, inf_count: 1, logged_ms: 10 }
+  const getDistributionPoints = vi
+    .fn()
+    .mockResolvedValueOnce([point])
+    .mockRejectedValueOnce(new Error())
+  const api = await provider({
+    getExperimentMetricCatalog: async () => ({ ...catalogWire, distributions }),
+    getDistributionPoints,
+  })
+  expect((await api.getMetricCatalogs())[1]).toMatchObject({
+    modelId: 'e2',
+    value: { distributions },
+  })
+  expect(await api.getDistributionPoints('weights/linear', ['e2', 'e1'])).toMatchObject([
+    { modelId: 'e2', ok: true, value: [point] },
+    { modelId: 'e1', ok: false },
+  ])
+  expect(getDistributionPoints).toHaveBeenNthCalledWith(1, 'e2', 'weights/linear', undefined)
+})
+
+it('aligns a bucket spanning a re-run boundary and keeps checkpoints during comparison', async () => {
+  const rerun = { id: 'first', name: 'First', step: 50, origin_ms: 1000, time_shift_ms: 8000 }
+  const checkpoints = [
+    { step: 60, path: 'ref', format: null, size: null, logged_ms: null, exists: false },
+  ]
+  const api = await provider({
+    getExperimentMetricCatalog: vi.fn().mockResolvedValue({ ...catalogWire, rerun, checkpoints }),
+    getExperimentMetricBuckets: vi.fn().mockResolvedValue({
+      level: 4,
+      start_ms: 9500,
+      series: [{ ...lossWire, buckets: [lossWire.buckets[0]], logged_ms: [[1050, 9600]] }],
+    }),
+  })
+  for (const result of await api.getMetricCatalogs())
+    expect(result).toMatchObject({ ok: true, value: { rerun, checkpoints } })
+  for (const result of await api.getMetricBuckets({ keys: ['loss'], level: 4, include_time: true }))
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        series: [{ buckets: [{ first_logged_ms: 1050, last_logged_ms: 1600, start_ms: 1000 }] }],
+      },
+    })
 })

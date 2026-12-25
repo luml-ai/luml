@@ -1,5 +1,11 @@
 <template>
   <div class="content">
+    <p v-if="rerun" class="rerun-note">
+      <Flag :size="14" /> Re-run of
+      <slot name="rerun" :rerun="rerun">{{ rerun.name }}</slot>
+      from its checkpoint at step
+      {{ rerun.step.toLocaleString('en-US') }}
+    </p>
     <ExperimentStatusNotices :statuses="dynamicMetricsStore.statuses" :models-info="modelsInfo" />
     <TracesWrapper
       v-if="modelsIds[0] && modelsIds.length === 1"
@@ -19,7 +25,7 @@
       ></StaticParametersMultiple>
     </template>
 
-    <DynamicMetrics :models-info="modelsInfo"></DynamicMetrics>
+    <ExperimentPanels :models-info="modelsInfo" :panel-source="panelSource" />
 
     <EvalsDatasetsList
       v-if="evalsStore.getProvider"
@@ -52,13 +58,14 @@ import type {
   ExperimentSnapshotStaticParams,
   ModelsInfo,
 } from './interfaces/interfaces'
+import { Flag } from '@lucide/vue'
 import { useToast, Skeleton } from 'primevue'
 import { showReadErrorToast } from './lib/primevue/data/toasts'
 import { useEvalsStore } from './store/evals'
 import { useDynamicMetricsStore } from './store/dynamic-metrics'
 import { provideTheme } from './lib/theme/ThemeProvider'
 import StaticParameters from './components/static-parameters/StaticParameters.vue'
-import DynamicMetrics from './components/dynamic-metrics/DynamicMetrics.vue'
+import ExperimentPanels from './components/dynamic-metrics/ExperimentPanels.vue'
 import StaticParametersMultiple from './components/static-parameters-multiple/StaticParametersMultiple.vue'
 import TracesDialog from './components/evals/traces/TracesDialog.vue'
 import TraceDialog from './components/evals/traces/trace/TraceDialog.vue'
@@ -66,7 +73,10 @@ import EvalsDatasetsList from './components/evals/EvalsDatasetsList.vue'
 import TracesWrapper from './components/traces/TracesWrapper.vue'
 import ExperimentStatusNotices from './components/experiment-status/ExperimentStatusNotices.vue'
 
+import type { PanelSource } from './panels/layout'
+
 type Props = {
+  panelSource?: PanelSource
   provider: ExperimentSnapshotProvider
   modelsIds: string[]
   modelsInfo: ModelsInfo
@@ -80,6 +90,11 @@ const toast = useToast()
 const evalsStore = useEvalsStore()
 // The statuses come with the catalogs the metrics section loads.
 const dynamicMetricsStore = useDynamicMetricsStore()
+const rerun = computed(() =>
+  props.modelsIds.length === 1
+    ? dynamicMetricsStore.catalogs?.catalogs.get(props.modelsIds[0]!)?.rerun
+    : undefined,
+)
 
 let staticParamsController: AbortController | null = null
 
@@ -144,6 +159,13 @@ watch(
 </script>
 
 <style scoped>
+.rerun-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--p-text-muted-color);
+  font-size: 14px;
+}
 .content {
   display: flex;
   flex-direction: column;

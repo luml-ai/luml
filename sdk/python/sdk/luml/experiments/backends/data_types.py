@@ -4,6 +4,50 @@ from enum import IntEnum, StrEnum
 from typing import Any, Literal
 
 
+@dataclass
+class RunStatus:
+    status: str
+    running: bool
+    last_step: int | None = None
+    logged_size: str | None = None
+    per_day: str | None = None
+    layers: int = 0
+    distribution_size: str | None = None
+
+
+@dataclass
+class MediaPanel:
+    position: int
+    key: str
+    kind: str
+
+
+@dataclass
+class MediaItem:
+    step: int
+    item: str
+    file_path: str
+    size: int | None
+    logged_ms: int | None
+
+
+@dataclass
+class DistributionPanel:
+    position: int
+    key: str
+
+
+@dataclass
+class DistributionPoint:
+    step: int
+    min: float | None
+    max: float | None
+    counts: list[int]
+    nan_count: int
+    inf_count: int
+    logged_ms: int | None
+
+
 class ColumnType(StrEnum):
     STRING = "string"
     NUMBER = "number"
@@ -298,6 +342,9 @@ class MetricCatalog:
     bucket_min_level: int | None = None
     bucket_max_level: int | None = None
     skipped_rows: int = 0
+
+
+type MetricTimes = list[tuple[int | None, int | None]]
 
 
 @dataclass

@@ -5,11 +5,13 @@ import type {
   PreviewBlock,
   SeriesBlock,
   TableBlock,
+  TrackerPanelBlock,
 } from '@/api/slices/workspace/workspace.interface'
 
 export type KvValue = string | number | boolean | null
 
 export type PreviewSection =
+  | { kind: 'panel'; title: string | null; block: TrackerPanelBlock }
   | { kind: 'lines'; title: string | null; series: SeriesBlock[] }
   | { kind: 'bars'; title: string | null; entries: [string, number][] }
   | { kind: 'kv'; title: string | null; entries: [string, KvValue][] }
@@ -58,6 +60,10 @@ export function previewSections(blocks: PreviewBlock[]): PreviewSection[] {
     }
     const last = sections[sections.length - 1]
     switch (block.block) {
+      case 'media':
+      case 'distribution':
+        sections.push({ kind: 'panel', title: take(), block })
+        break
       case 'series':
         if (last?.kind === 'lines' && title === null) last.series.push(block)
         else sections.push({ kind: 'lines', title: take(), series: [block] })

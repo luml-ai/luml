@@ -11,6 +11,7 @@ dependencies = [
     "pydantic>=2.11.7,<3.0.0",
     "sqlparse>=0.4.4,<1.0.0",
     "numpy>=2.0.0,<3.0.0",
+    "psutil>=5.9.0,<8.0.0",
 ]
 
 [project.urls]

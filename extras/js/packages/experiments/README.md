@@ -29,7 +29,7 @@ Vue 3 component library for visualizing and analysing ML experiment snapshots. P
 | `@primevue/themes` | `^4.3.9` |
 | `pinia` | `>=2.2.6` |
 | `@vueuse/core` | `^14.2.1` |
-| `plotly.js-basic-dist-min` | `^3.5.0` |
+| `plotly.js-cartesian-dist-min` | `^3.5.0` |
 | `@sqlite.org/sqlite-wasm` | `^3.53.4-build2` |
 | `arquero` | `^7.2.1` |
 | `@lucide/vue` | `^1.84.0` |
@@ -131,7 +131,7 @@ Enable sourcemaps by setting `LUML_BUILD_SOURCEMAP=1` before building.
 | `ComparisonHeader` | — | Header bar for multi-model comparison view |
 | `ComparisonModelsList` | — | List of models in the active comparison |
 | `EvalsDatasetsList` | `modelsInfo`, `loaderHeight` | Browsable list of evaluation datasets |
-| `DynamicMetrics` | `metricsNames`, `modelsInfo` | Plotly metric charts per training run |
+| `ExperimentPanels` | `modelsInfo`, `panelSource`, `showTitle` | Searchable sections of Plotly charts. Omit the source for read-only archives. |
 | `TracesWrapper` | `artifactId`, `showEmptyTable` | Trace table with search and pagination |
 | `TracesDialog` | — | Modal showing traces for a selected eval row |
 | `TraceDialog` | — | Span hierarchy viewer for a single trace |
@@ -172,7 +172,7 @@ All stores must be used inside a component tree where Pinia is installed.
 |---|---|---|
 | `useEvalsStore()` | `datasets`, `currentEvalData`, `loading` | `setProvider()`, `initDatasets()`, `initDataset()`, `refresh()` |
 | `useTraceStore()` | `traces`, `requestParams`, `loading` | `getNextPage()`, `setRequestParams()`, `refresh()` |
-| `useDynamicMetricsStore()` | `metrics`, `metricsNames`, `page` | `setMetricsNames()`, `setPage()`, `refresh()`, `reset()` |
+| `useDynamicMetricsStore()` | `entries`, `metricsNames`, `catalogs` | `load()`, `refresh()`, `reset()` |
 | `useAnnotationsStore()` | `evalAnnotations`, `spanAnnotations` | `addEvalAnnotation()`, `updateEvalAnnotation()`, `deleteEvalAnnotation()` |
 
 ### Utilities

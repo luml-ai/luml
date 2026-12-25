@@ -2,18 +2,23 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Rerun } from '@luml/experiments'
 import ExperimentDetailsPage from '../ExperimentDetailsPage.vue'
 
 const harness = vi.hoisted(() => ({
+  experiment: null as { id: string; name: string; status: string; rerun?: Rerun } | null,
+  status: vi.fn(),
+  refresh: vi.fn().mockResolvedValue(new Map()),
   fetchExperiment: vi.fn(),
   resetExperiment: vi.fn(),
   resetProvider: vi.fn(),
   toastAdd: vi.fn(),
 }))
 
+vi.mock('@/api/api.service', () => ({ apiService: { getRunStatus: harness.status } }))
 vi.mock('@/store/experiment', () => ({
   useExperimentStore: () => ({
-    experiment: null,
+    experiment: harness.experiment,
     fetchExperiment: harness.fetchExperiment,
     resetExperiment: harness.resetExperiment,
   }),
@@ -34,9 +39,13 @@ vi.mock('@/hooks/useExperimentProvider', async () => {
 vi.mock('primevue', () => ({
   useToast: () => ({ add: harness.toastAdd }),
   Skeleton: { render: () => null },
+  Tag: { props: ['value'], template: '<span>{{ value }}</span>' },
+  Button: { props: ['label'], template: '<a>{{ label }}</a>' },
+  Message: { template: '<div><slot /></div>' },
 }))
 vi.mock('@luml/experiments', () => ({
   useEvalsStore: () => ({ resetProvider: vi.fn() }),
+  useDynamicMetricsStore: () => ({ catalogs: {}, refresh: harness.refresh }),
   useAnnotationsStore: () => ({ allowEdit: vi.fn() }),
   provideTheme: vi.fn(),
   TracesDialog: { render: () => null },
@@ -59,7 +68,11 @@ describe('ExperimentDetailsPage', () => {
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [
-        { path: '/details/:experimentId?/:tab?', component: ExperimentDetailsPage },
+        {
+          path: '/details/:experimentId?/:tab?/:groupId?',
+          name: 'experiment-metrics',
+          component: ExperimentDetailsPage,
+        },
         { path: '/home', component: { render: () => h('div', 'home') } },
       ],
     })
@@ -68,6 +81,7 @@ describe('ExperimentDetailsPage', () => {
     wrapper = mount(
       routed ? defineComponent({ render: () => h(RouterView) }) : ExperimentDetailsPage,
       {
+        attachTo: document.body,
         global: { plugins: [router] },
       },
     )
@@ -84,7 +98,88 @@ describe('ExperimentDetailsPage', () => {
       )
   })
 
-  afterEach(() => wrapper?.unmount())
+  afterEach(() => {
+    wrapper?.unmount()
+    harness.experiment = null
+    vi.useRealTimers()
+  })
+
+  it('links to the parent experiment in its own group', async () => {
+    harness.experiment = {
+      id: 'first',
+      name: 'Run',
+      status: 'completed',
+      rerun: { id: 'source', name: 'Training', step: 1200, group_id: 'other' },
+    }
+    await mountPage()
+    const note = wrapper!.get('p')
+    expect(note.text()).toContain('Re-run of Training from its checkpoint at step 1,200')
+    expect(note.get('a').attributes('href')).toContain('source/other')
+  })
+
+  it.each([
+    ['first', 'Decoder'],
+    ['second', 'Projection'],
+  ])('shows the deleted parent as plain text with a tooltip on the %s re-run', async (id, name) => {
+    harness.experiment = {
+      id,
+      name,
+      status: 'completed',
+      rerun: { id: 'source', name: 'tts-ft-v2', step: 750, group_id: null },
+    }
+    await mountPage(`/details/${id}/overview`)
+    expect(wrapper!.get('h1').text()).toBe(name)
+    const note = wrapper!.get('p')
+    expect(note.text()).toBe('Re-run of tts-ft-v2 from its checkpoint at step 750')
+    expect(note.find('a').exists()).toBe(false)
+    const parent = note.get('span')
+    expect(parent.text()).toBe('tts-ft-v2')
+    await parent.trigger('mouseenter')
+    await vi.waitFor(() => {
+      expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(
+        'This experiment is not in this tracker',
+      )
+    })
+    await parent.trigger('mouseleave')
+  })
+
+  it('pauses stale panels, recovers after a disconnect and reads the final flush', async () => {
+    vi.useFakeTimers()
+    harness.experiment = { id: 'first', name: 'Run', status: 'active' }
+    const live = { status: 'active', running: true, last_step: 0 }
+    const heavy = { ...live, per_day: '9 GB', distribution_size: '3.1 GB', layers: 212 }
+    harness.status
+      .mockResolvedValueOnce(heavy)
+      .mockResolvedValueOnce({ status: 'active', running: false })
+      .mockRejectedValueOnce(new Error('Offline'))
+      .mockResolvedValueOnce({ ...live, last_step: 400 })
+      .mockResolvedValueOnce({ status: 'completed', running: false, logged_size: '27 GB' })
+
+    await mountPage('/details/first/metrics')
+    expect(wrapper!.text()).toContain('Running')
+    expect(wrapper!.text()).toContain('Step 0 · panels update as new steps arrive')
+    expect(wrapper!.text()).toContain('growing by about 9 GB a day')
+    expect(wrapper!.text()).toContain('212 layers')
+    expect(wrapper!.text()).toContain('3.1 GB')
+    expect(wrapper!.get('a').attributes('href')).toContain('#how-to-log-less')
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(wrapper!.text()).toContain('Not responding')
+    expect(wrapper!.text()).not.toContain('Running')
+    expect(wrapper!.text()).not.toContain('growing')
+    expect(harness.refresh).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(wrapper!.text()).toContain('Running')
+    expect(wrapper!.text()).toContain('Step 400')
+    expect(wrapper!.text()).not.toContain('growing')
+    expect(harness.refresh).toHaveBeenCalledExactlyOnceWith(['first'])
+
+    await vi.advanceTimersByTimeAsync(20000)
+    expect(wrapper!.text()).toContain('27 GB logged')
+    expect(wrapper!.text()).not.toContain('Running')
+    expect(harness.refresh).toHaveBeenCalledTimes(2)
+    expect(harness.status).toHaveBeenCalledTimes(5)
+  })
 
   it('loads the initial experiment and reloads when its route id changes', async () => {
     const router = await mountPage()

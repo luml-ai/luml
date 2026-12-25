@@ -70,6 +70,7 @@ from lumlflow.schemas.experiments import (
     PaginatedEvals,
     PaginatedExperiments,
     PaginatedTraces,
+    RerunLink,
     SearchValidationResult,
     Span,
     TraceColumns,
@@ -86,6 +87,8 @@ from lumlflow.schemas.luml import (
     UploadArtifactForm,
     UploadFileForm,
     UploadModelForm,
+    UploadPreview,
+    UploadType,
 )
 from lumlflow.schemas.models import Model, UpdateModel
 
@@ -366,6 +369,9 @@ class DataFacade:
 
     def get_experiment(self, experiment_id: str) -> Result[ExperimentDetails]:
         return self._read(lambda: self.experiments.get_experiment(experiment_id))
+
+    def get_reruns(self, experiment_id: str) -> Result[list[RerunLink]]:
+        return self._read(lambda: self.experiments.get_reruns(experiment_id))
 
     def update_experiment(
         self, experiment_id: str, body: UpdateExperiment
@@ -713,6 +719,22 @@ class DataFacade:
                 start_after=start_after,
                 limit=limit,
                 search=search,
+            ),
+            lock=False,
+        )
+
+    def preview_upload(
+        self,
+        experiment_id: str,
+        organization_id: str,
+        orbit_id: str,
+        upload_type: UploadType,
+        embed: bool,
+        model_id: str | None,
+    ) -> Result[UploadPreview | None]:
+        return self._read(
+            lambda: self.artifacts.preview_upload(
+                experiment_id, organization_id, orbit_id, upload_type, embed, model_id
             ),
             lock=False,
         )

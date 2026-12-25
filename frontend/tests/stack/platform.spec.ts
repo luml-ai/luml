@@ -2464,7 +2464,7 @@ test.describe('slow network to storage', () => {
     errors.expect({ kind: 'error state', text: /^full-screen chart$/ })
     await openSnapshot(page, storage, large)
     await settledChart(page, 'train/loss', [large.id])
-    await chartCard(page, 'train/loss').locator('.header-right').getByRole('button').click()
+    await chartCard(page, 'train/loss').getByRole('button', { name: 'Maximize' }).click()
     const dialog = page.getByRole('dialog')
     const status = dialog.getByTestId('scaled-status')
     await expect(dialog.getByTestId('metric-plot')).toBeVisible()

@@ -49,7 +49,7 @@ vi.mock('@luml/experiments', () => {
     useAnnotationsStore: () => ({ disallowEdit: vi.fn() }),
     useDynamicMetricsStore: () => ({ loading: false, catalogs: null, metricsNames: [] }),
     useEvalsStore: () => ({ reset: vi.fn(), resetProvider: vi.fn(), setProvider: vi.fn() }),
-    DynamicMetrics: stub,
+    ExperimentPanels: stub,
     EvalsDatasetsList: stub,
     ExperimentStatusNotices: stub,
     TraceDialog: stub,

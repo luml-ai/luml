@@ -107,6 +107,87 @@ def test_range_edges_inside_a_bucket_return_the_whole_bucket(
     assert result.buckets[0].sum == sum(range(64, 128))
 
 
+def test_bucket_times_follow_replacements_and_batched_writes(
+    backend: SQLiteBackend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Touch enough level-3 buckets to trigger a set refresh, then replace the
+    # earliest and latest points with a small flush. Step order differs from time.
+    clock = iter([*range(100, 140), 200, 150, 125])
+    monkeypatch.setattr("luml.experiments.backends.sqlite._utc_now_ms", clock.__next__)
+    _log(backend, "m", [(64 * i, 1.0) for i in range(40)] + [(1, 2.0)])
+    db = sqlite3.connect(tmp_path / "store" / EXP_ID / "exp.db")
+    bounds = "SELECT first_logged_ms, last_logged_ms FROM metric_buckets WHERE level=12"
+    assert db.execute(bounds).fetchone() == (100, 200)
+    _log(backend, "m", [(0, 3.0), (1, 4.0)])
+    assert db.execute(bounds).fetchone() == (101, 150)
+    db.close()
+    result, times = backend.get_timed_metric_buckets(EXP_ID, "m", 3, 1, 64)
+    assert result == backend.get_metric_buckets(EXP_ID, "m", 3, 1, 64)
+    assert times == [(125, 150), (101, 101)]
+    assert backend.get_timed_metric_buckets(EXP_ID, "m", 31)[1] == [(101, 150)]
+
+
+@pytest.mark.parametrize("revision", [2, 3, 4, 5])
+def test_old_bucket_times_are_read_without_migrating(
+    tmp_path: Path, revision: int
+) -> None:
+    store = tmp_path / "store"
+    path = make_revision2_store(store, EXP_ID)
+    db = sqlite3.connect(path)
+    db.executemany(
+        LEGACY_INSERT,
+        [
+            ("m", 1, 0, "1970-01-01T01:00:00.9996+01:00"),
+            ("m", 2, 1, "1970-01-01 00:00:00.123"),
+            ("m", 3, 64, None),
+        ],
+    )
+    db.commit()
+    ExperimentMigrationRunner(db).migrate(revision)
+    db.close()
+    before = path.read_bytes()
+    reader = SQLiteBackend(str(store))
+    assert reader.get_first_metric_time_ms(EXP_ID) == 123
+    assert reader.get_timed_metric_buckets(EXP_ID, "m", 0)[1] == [
+        (999, 999),
+        (123, 123),
+        (None, None),
+    ]
+    assert reader.get_timed_metric_buckets(EXP_ID, "m", 3)[1] == [
+        (123, 999),
+        (None, None),
+    ]
+    assert reader.get_timed_metric_buckets(EXP_ID, "m", 13)[1] == [(123, 999)]
+    reader.close()
+    assert path.read_bytes() == before
+
+
+def test_new_parent_includes_unmigrated_sibling_times(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = tmp_path / "store"
+    path = make_revision2_store(store, EXP_ID)
+    db = sqlite3.connect(path)
+    db.execute(LEGACY_INSERT, ("m", 1, 0, "1970-01-01 00:00:00.001"))
+    db.commit()
+    db.close()
+    writer = SQLiteBackend(str(store))
+    monkeypatch.setattr("luml.experiments.backends.sqlite._utc_now_ms", lambda: 2)
+    _log(writer, "m", [(64, 2)])
+    assert writer.get_timed_metric_buckets(EXP_ID, "m", 3)[1] == [(1, 1), (2, 2)]
+    writer.close()
+    db = sqlite3.connect(path)
+    assert db.execute(
+        "SELECT first_logged_ms, last_logged_ms FROM metric_buckets "
+        "WHERE level = 3 AND bucket = 0"
+    ).fetchone() == (None, None)
+    assert db.execute(
+        "SELECT DISTINCT first_logged_ms, last_logged_ms "
+        "FROM metric_buckets WHERE level > 3"
+    ).fetchall() == [(1, 2)]
+    db.close()
+
+
 @pytest.mark.parametrize("level", [0, 1, 2, 3, 7, 12, 13, 16, 31])
 def test_every_level_matches_brute_force(backend: SQLiteBackend, level: int) -> None:
     rng = random.Random(level)
@@ -182,7 +263,7 @@ def test_values_beyond_the_summable_limit_count_but_are_not_summed(
     conn.close()
 
 
-def _vm_steps(db_path: Path, key: str) -> int:
+def _vm_steps(db_path: Path, key: str, include_time: bool) -> int:
     conn = sqlite3.connect(db_path)
     steps = 0
 
@@ -193,7 +274,7 @@ def _vm_steps(db_path: Path, key: str) -> int:
 
     schema = read_experiment_schema(conn)
     conn.set_progress_handler(count, 1)
-    fetch_metric_buckets(conn, schema, key, 12)
+    fetch_metric_buckets(conn, schema, key, 12, logged_ms=[] if include_time else None)
     conn.close()
     return steps
 
@@ -208,7 +289,10 @@ def test_a_coarse_read_costs_the_same_however_many_points(
     backend.flush()
     db_path = tmp_path / "store" / EXP_ID / "exp.db"
 
-    assert _vm_steps(db_path, "large") <= _vm_steps(db_path, "small") + 50
+    for include_time in (False, True):
+        assert _vm_steps(db_path, "large", include_time) <= (
+            _vm_steps(db_path, "small", include_time) + 50
+        )
 
 
 def test_stored_levels_are_read_from_the_bucket_table(
@@ -285,7 +369,7 @@ def test_catalog(backend: SQLiteBackend) -> None:
     catalog = backend.get_metric_catalog(EXP_ID)
 
     assert (catalog.revision, catalog.bucket_min_level, catalog.bucket_max_level) == (
-        4,
+        5,
         3,
         12,
     )
@@ -368,7 +452,7 @@ def test_a_revision_3_store_tracks_writes_from_its_next_metric_write(
     _log(backend, "loss", [(1, 3.0)])
     backend.flush()
 
-    assert backend.get_experiment_ddl_version(EXP_ID) == 4
+    assert backend.get_experiment_ddl_version(EXP_ID) == 5
     markers = _write_markers(backend)
     assert markers["acc"] == 0
     assert isinstance(markers["loss"], int)
