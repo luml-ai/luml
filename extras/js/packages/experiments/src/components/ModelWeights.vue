@@ -106,9 +106,16 @@
                   preserveAspectRatio="none"
                   role="img"
                   :aria-label="`Distribution of ${open.name}`"
+                  @mousemove="point"
+                  @mouseleave="hover = undefined"
                 >
+                  <rect v-if="hover !== undefined" class="band" :x="hover" width="1" height="1" />
                   <path :d="bars(open.counts)" />
                 </svg>
+                <div v-if="tip" class="tip" role="tooltip" :style="{ left: tip.left }">
+                  <b>{{ tip.range }}</b>
+                  {{ tip.count }}
+                </div>
                 <span
                   v-for="(tick, i) in ticks"
                   :key="i"
@@ -204,6 +211,37 @@ watch(view, () => {
 })
 watch(layers, () => {
   open.value = undefined
+})
+// The bar under the pointer in the open layer's histogram.
+const hover = ref<number>()
+watch(open, () => {
+  hover.value = undefined
+})
+function point(event: MouseEvent) {
+  const { left, width } = (event.currentTarget as Element).getBoundingClientRect()
+  const bins = open.value!.counts.length
+  const index = Math.floor(((event.clientX - left) / width) * bins)
+  hover.value = width && index >= 0 && index < bins ? index : undefined
+}
+const tip = computed(() => {
+  const layer = open.value
+  if (!layer || hover.value === undefined) return undefined
+  const { counts, min, max } = layer
+  const count = counts[hover.value]!
+  const total = counts.reduce((sum, n) => sum + n, 0)
+  const values = `${count.toLocaleString('en-US')} ${count === 1 ? 'value' : 'values'}`
+  const share = total ? ` · ${Number(((count / total) * 100).toPrecision(2))}%` : ''
+  let range = 'No range'
+  if (min !== null && max !== null) {
+    const edge = (i: number) => statistic(min + ((max - min) * i) / counts.length)
+    range =
+      min === max ? String(statistic(min)) : `${edge(hover.value)} to ${edge(hover.value + 1)}`
+  }
+  return {
+    range,
+    count: values + share,
+    left: `${((hover.value + 0.5) / counts.length) * 100}%`,
+  }
 })
 const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
 function statistic(value: number | null) {
@@ -316,6 +354,24 @@ h4 {
   border-bottom: 2px solid var(--p-content-border-color);
   font-size: 12px;
   color: var(--p-text-muted-color);
+}
+.band {
+  fill: var(--p-content-hover-background);
+}
+.tip {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--p-tooltip-background);
+  color: var(--p-tooltip-color);
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 1;
 }
 .plot span {
   position: absolute;

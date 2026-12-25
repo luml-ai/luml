@@ -243,6 +243,43 @@ describe('Saved model graph', () => {
     expect(rows()).toEqual(['encoder.embed.weight', 'head.bias', 'tail'])
   })
 
+  it('tells the range and the number of values of the bar under the pointer', async () => {
+    localStorage.removeItem('luml.experiments.weights.folded')
+    const wrapper = mount(ModelWeights, {
+      props: {
+        summary: {
+          layers: [
+            {
+              name: 'w',
+              shape: [8],
+              parameters: 8,
+              min: 0,
+              max: 4,
+              mean: 2,
+              std: 1,
+              counts: [1, 5, 0, 2],
+            },
+          ],
+        },
+      },
+      global: { plugins: [PrimeVue], directives: { tooltip: {} } },
+    })
+    await wrapper.get('tbody tr button').trigger('click')
+    const plot = wrapper.get('[aria-label="Distribution of w"]')
+    vi.spyOn(plot.element, 'getBoundingClientRect').mockReturnValue({
+      left: 100,
+      width: 400,
+    } as DOMRect)
+    expect(wrapper.find('.tip').exists()).toBe(false)
+    await plot.trigger('mousemove', { clientX: 250 })
+    expect(wrapper.get('.tip').text()).toBe('1 to 2 5 values · 63%')
+    expect(wrapper.get('.tip').attributes('style')).toContain('left: 37.5%')
+    await plot.trigger('mousemove', { clientX: 101 })
+    expect(wrapper.get('.tip').text()).toBe('0 to 1 1 value · 13%')
+    await plot.trigger('mouseleave')
+    expect(wrapper.find('.tip').exists()).toBe(false)
+  })
+
   it('folds to its title and remembers that', async () => {
     localStorage.removeItem('luml.experiments.weights.folded')
     const { wrapper } = await render(blocks(2), ['head.bias'])
