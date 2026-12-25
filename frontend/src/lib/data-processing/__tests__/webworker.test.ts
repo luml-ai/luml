@@ -57,7 +57,62 @@ function startWorker() {
   return { self, postMessage, invoke, tasks, nativeFetch }
 }
 
-const route = { message: 'invokeRoute', payload: { route: '/pyfunc/compute', data: {} } }
+const route = {
+  message: 'invokeRoute',
+  payload: { route: '/prompt_optimization/predict', data: {} },
+}
+
+it('forwards training options from legacy tabular requests', async () => {
+  const { self, invoke } = startWorker()
+  const payload = {
+    task: 'tabular_regression',
+    data: { x: [1], site: ['a'], y: [2] },
+    target: 'y',
+    groups: ['site'],
+    preset: 'best',
+    time_limit: 30,
+  }
+  await self.onmessage({ data: { id: 1, message: 'tabular_train', payload } })
+  expect(invoke).toHaveBeenCalledWith('/tabular/train', payload)
+})
+
+it.each(['invokeRoute', 'tabular_train'])(
+  'transfers the artifact bytes for %s',
+  async (message) => {
+    const { self, postMessage, invoke } = startWorker()
+    const model = new Uint8Array([0, 1, 254, 255])
+    invoke.mockResolvedValue({ toJs: () => ({ status: 'success', model }) })
+    let received!: Uint8Array
+    postMessage.mockImplementation((response, transfer) => {
+      received = structuredClone(response, { transfer }).payload.model
+    })
+
+    await self.onmessage({
+      data: { id: 1, message, payload: { route: '/tabular/train', data: {} } },
+    })
+
+    expect(ArrayBuffer.isView(received)).toBe(true)
+    expect([...received]).toEqual([0, 1, 254, 255])
+    expect(model.byteLength).toBe(0)
+  },
+)
+
+it('returns exact decimal strings for unsafe preview integers', async () => {
+  const { self, postMessage, invoke } = startWorker()
+  invoke.mockResolvedValue({
+    toJs: () => ({
+      status: 'success',
+      predicted_data: { code: [9007199254740993n, -9007199254740992n, 42, undefined] },
+    }),
+  })
+  await self.onmessage({
+    data: { id: 1, message: 'invokeRoute', payload: { route: '/tabular/train', data: {} } },
+  })
+  expect(postMessage.mock.calls[0][0].payload).toEqual({
+    status: 'success',
+    predicted_data: { code: ['9007199254740993', '-9007199254740992', 42, null] },
+  })
+})
 
 describe('Pyodide worker initialization failures', () => {
   it.each(['script', 'runtime'])(
@@ -85,28 +140,39 @@ describe('Pyodide worker initialization failures', () => {
     },
   )
 
-  it('reports failed package downloads to the frontend without leaving requests pending', async () => {
-    const postMessage = vi.fn()
-    const self = { postMessage, onmessage: null as unknown as (event: object) => Promise<void> }
-    runInNewContext(source, {
-      self,
-      importScripts: vi.fn(),
-      loadPyodide: async () => ({
-        loadPackage: async () => {
-          throw new Error('Package download failed')
-        },
-      }),
-      Error,
-      AbortController,
-      AbortSignal,
-    })
-    await self.onmessage({ data: { id: 1, message: 'LOAD_PYODIDE' } })
-    expect(postMessage).toHaveBeenCalledWith({
-      id: 1,
-      message: 'LOAD_PYODIDE',
-      error: 'Package download failed',
-    })
-  })
+  it.each(['loadPackage', 'micropip'])(
+    'reports %s download failures to the frontend',
+    async (failure) => {
+      const postMessage = vi.fn()
+      const self = { postMessage, onmessage: null as unknown as (event: object) => Promise<void> }
+      runInNewContext(source, {
+        self,
+        importScripts: vi.fn(),
+        loadPyodide: async () => ({
+          loadPackage: async (
+            _names: string[],
+            options: { errorCallback: (message: string) => void },
+          ) => {
+            if (failure === 'loadPackage') options.errorCallback('Package download failed')
+          },
+          pyimport: () => ({
+            install: async () => {
+              throw new Error('PyPI download failed')
+            },
+          }),
+        }),
+        Error,
+        AbortController,
+        AbortSignal,
+      })
+      await self.onmessage({ data: { id: 1, message: 'LOAD_PYODIDE' } })
+      expect(postMessage).toHaveBeenCalledWith({
+        id: 1,
+        message: 'LOAD_PYODIDE',
+        error: failure === 'loadPackage' ? 'Package download failed' : 'PyPI download failed',
+      })
+    },
+  )
 })
 
 describe('Pyodide worker request failures', () => {
@@ -212,7 +278,7 @@ describe('route cancellation', () => {
       await self.onmessage({ data: { id: 1, message: 'interrupt' } })
       await self.onmessage({ data: { id: 2, message: 'interrupt' } })
       await self.onmessage({
-        data: { id: 3, message, payload: { route: '/pyfunc/compute', data: {} } },
+        data: { id: 3, message, payload: route.payload },
       })
       expect(invoke).toHaveBeenCalledOnce()
       expect(postMessage).toHaveBeenLastCalledWith({

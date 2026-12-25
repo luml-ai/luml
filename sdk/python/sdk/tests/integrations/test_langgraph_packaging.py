@@ -1,7 +1,9 @@
+import io
 import json
 import subprocess
 import sys
 import tarfile
+import zipfile
 from pathlib import Path
 from textwrap import indent
 from typing import TypedDict
@@ -27,7 +29,8 @@ def _increment(state: _State) -> _State:
 
 
 def _build_graph() -> Pregel:
-    builder = StateGraph(_State)
+    # ty cannot match TypedDict's key metadata to LangGraph's state protocol.
+    builder = StateGraph(_State)  # ty: ignore[invalid-argument-type]
     builder.add_node("increment", _increment)
     builder.set_entry_point("increment")
     builder.set_finish_point("increment")
@@ -81,6 +84,26 @@ def test_save_warns_when_dependency_discovery_is_empty(
             path=str(tmp_path / "graph.luml"),
             extra_code_modules=None,
         )
+
+
+def test_saved_graph_card_supports_app_and_system_themes(tmp_path: Path) -> None:
+    reference = save_langgraph(
+        _build_graph,
+        path=str(tmp_path / "graph.luml"),
+        extra_code_modules=None,
+    )
+    (card,) = (
+        name for name in reference.list_files() if name.endswith("model_card.zip")
+    )
+    with zipfile.ZipFile(io.BytesIO(reference.extract_file(card))) as archive:
+        html = archive.read("index.html").decode()
+
+    assert "increment" in html
+    assert 'data-luml-theme="auto"' in html
+    assert "prefers-color-scheme: dark" in html
+    assert "luml:theme" in html
+    assert "fill: var(--card-" in html
+    assert "stroke: var(--card-" in html
 
 
 _NODES = "def increment(state):\n    return {'value': state['value'] + 1}\n"

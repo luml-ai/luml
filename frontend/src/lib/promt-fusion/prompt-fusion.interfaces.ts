@@ -16,23 +16,24 @@ export interface BaseProviderInfo {
 
 export enum ProvidersEnum {
   openAi = 'openAi',
-  ollama = 'ollama',
+  anthropic = 'anthropic',
+  custom = 'custom',
 }
 
 export enum ProviderModelsEnum {
-  gpt4o = 'gpt-4o',
-  gpt4o_mini = 'gpt-4o-mini',
-  gpt4_1 = 'gpt-4.1',
-  gpt4_1_mini = 'gpt-4.1-mini',
-  gpt4_1_nano = 'gpt-4.1-nano',
-  gemma3_4b = 'gemma3:4b',
-  llama3_1_8b = 'llama3.1:8b',
-  llama3_2_3b = 'llama3.2:3b',
-  llama3_3_70b = 'llama3.3:70b',
-  mistral_small3_1_24b = 'mistral-small3.1:24b',
-  qwen2_5_7b = 'qwen2.5:7b',
-  phi4_14b = 'phi4:14b',
-  phi4_mini_3_8b = 'phi4-mini:3.8b',
+  astra = 'gpt-6.3-astra',
+  sol = 'gpt-6.2-sol',
+  terra = 'gpt-6.1-terra',
+  luna = 'gpt-6-luna',
+  gpt5_5 = 'gpt-5.5',
+  gpt5_4_mini = 'gpt-5.4-mini',
+  gpt5_4_nano = 'gpt-5.4-nano',
+  opus = 'claude-opus-5-5',
+  sonnet = 'claude-sonnet-5-5',
+  haiku = 'claude-haiku-5-5',
+  sonnet4_6 = 'claude-sonnet-4-6',
+  haiku4_5 = 'claude-haiku-4-5',
+  custom = 'custom',
 }
 
 export enum ModelTypeEnum {
@@ -52,7 +53,7 @@ export enum EvaluationModesEnum {
 }
 
 export interface ProviderSetting {
-  id: string
+  id: 'apiKey' | 'apiBase' | 'apiFormat' | 'model'
   label: string
   required: boolean
   placeholder: string
@@ -120,16 +121,6 @@ export interface PayloadSettings {
 
 export interface PayloadProviderData {
   providerId: ProvidersEnum
-  modelId: ProviderModelsEnum
+  modelId: string
   providerSettings: Record<string, string>
-}
-
-export enum ProviderDynamicAttributesTagsEnum {
-  'dataforce.studio/prompt-fusion::provider_api_key:v1' = 'apiKey',
-  'dataforce.studio/prompt-fusion::provider_base_url:v1' = 'apiBase',
-}
-
-export enum ProviderAttributesMap {
-  'apiKey' = 'api_key',
-  'apiBase' = 'api_base',
 }

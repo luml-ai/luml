@@ -664,12 +664,12 @@ and the temporary file is cleaned up.
 - `model` _ModelReference | Any_ - A ``ModelReference`` pointing to an already-saved model, or a raw model object to be serialized.
 - `name` _str | None_ - Optional display name for the model.
 - `tags` _list[str] | None_ - Optional tags to associate with the model.
-- `flavor` _str | None_ - Serialization flavor (e.g. ``"sklearn"``, ``"xgboost"``). Auto-detected from the model's module if not provided. Supported flavors: sklearn, xgboost, lightgbm, catboost, langgraph.
-- `inputs` _Any_ - Sample input data used for model signature inference. Required by ``sklearn``, optional for ``xgboost`` and ``lightgbm``, and not used by ``catboost`` or ``langgraph``.
+- `flavor` _str | None_ - Serialization flavor (e.g. ``"sklearn"``, ``"xgboost"``). Auto-detected from the model's module if not provided. Supported flavors: sklearn, xgboost, lightgbm, catboost, torch, onnx, langgraph, pydantic_ai, dspy, function. A Python function is never auto-detected: pass ``flavor="function"``.
+- `inputs` _Any_ - Sample input data used for model signature inference. Required by ``sklearn`` and ``torch``, optional for ``xgboost`` and ``lightgbm``, and not used by ``catboost``, ``langgraph``, ``pydantic_ai``, ``dspy`` or ``onnx``.
 - `experiment_id` _str | None_ - Experiment ID. Uses current experiment if not specified.
 - `dependencies` _Literal["default", "all"] | list[str]_ - Dependency capture strategy. ``"default"`` captures direct dependencies, ``"all"`` captures the full environment, or pass an explicit list of package names.
 - `extra_dependencies` _list[str] | None_ - Additional package dependencies to include beyond those captured by ``dependencies``.
-- `extra_code_modules` _list[str] | Literal["auto"] | None_ - Extra Python modules to bundle with the model. ``"auto"`` attempts automatic detection.
+- `extra_code_modules` _list[str] | Literal["auto"] | None_ - Extra Python modules to bundle with the model. ``"auto"`` attempts automatic detection, ``None`` keeps the flavor's default and ``[]`` bundles nothing.
 - `manifest_model_name` _str | None_ - Model name for the artifact manifest.
 - `manifest_model_version` _str | None_ - Model version for the artifact manifest.
 - `manifest_model_description` _str | None_ - Model description for the artifact manifest.

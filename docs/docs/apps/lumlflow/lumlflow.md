@@ -18,6 +18,22 @@ uv tool install lumlflow
 lumlflow ui
 ```
 
+Flow takes its settings from environment variables:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `LUML_BACKEND_STORE_URI` | `~/.luml/experiments` | The experiment store; `--path` overrides it. |
+| `LUML_API_KEY` | — | Key for uploading to LUML, used when no key is saved in Flow. |
+| `LUML_BASE_URL` | `https://api.luml.ai` | Address of the LUML API. |
+| `LUMLFLOW_SESSION_TOKEN` | generated, kept in `.lumlflow-session-token` next to the store | Session token that guards the Flow API. |
+
+Since lumlflow 0.4.0, Flow does not read a `.env` file, and ignores one without a warning. If the store or the API key used to come from `.env`, Flow now shows the default store and asks for the key. Load the file in the shell before starting Flow:
+
+```bash
+set -a; source .env; set +a
+lumlflow ui
+```
+
 For experiments to surface correctly in Flow, the producing code must use the LUML SDK to record runs. See the [SDK documentation](../../sdk/experiments/tracker.md) for the logging API.
 
 ## Notebooks

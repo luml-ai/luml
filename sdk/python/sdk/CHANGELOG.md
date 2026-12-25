@@ -1,16 +1,87 @@
 # Changelog
 
+## 0.7.0
+
+### Before you upgrade
+
+- `luml-sdk` requires `numpy` 2 and `fnnx` 0.2. An environment that pins
+  `numpy` 1 cannot install this version. `pyyaml` is a new dependency, and
+  `pyfnx-utils` is no longer installed.
+- The reference profile of a model is stored as fnnx metadata, under
+  `meta_artifacts/`, and no longer as `reference_profile.json` at the root of
+  the artifact. A model that `luml-sdk` 0.6 saved with reference data keeps
+  the old layout, which `read_reference_profile` and the model server of this
+  release do not read. Save such a model again to monitor it.
+- The `flow` extra requires `luml-api` 0.7 and `luml-relay` 0.1.2.
+
+### Added
+
+- `save_function` packages a Python function or a `PyFunc` subclass as a
+  model. The function is stored by value, so starting the model does not run
+  the script that defined it. Schemas come from example inputs and outputs,
+  and an optional loader prepares state from bundled files. Install the
+  `function` extra.
+- `save_torch` packages a PyTorch module, or an exported program that accepts
+  dynamic batches. The same artifact loads on CPU and on CUDA. Install the
+  `torch` extra.
+- `save_transformers` packages a Transformers text pipeline with its
+  safetensors weights and tokenizer. The signature follows the task, the
+  inference settings are stored with the model and a request can override
+  them. Install the `transformers` extra.
+- `save_onnx` packages an ONNX file or an in-memory ONNX model and keeps its
+  tensor schemas and external weights. Install the `onnx` extra.
+- `save_dspy` packages a typed DSPy program with its optimized prompts and
+  demonstrations. Install the `dspy` extra.
+- `save_pydantic_ai` packages a Pydantic AI agent with typed outputs and a
+  conversation history that callers can pass between requests. Install the
+  `pydantic-ai` extra.
+- `ExperimentTracker.log_model` recognises `torch`, `transformers`, `onnx`,
+  `dspy` and `pydantic_ai` models. A function is never detected: pass
+  `flavor="function"`.
+- A model can declare pip dependencies with a condition and with pip options,
+  for example different packages for CPU and CUDA environments.
+- The `luml-inspect` command and the `luml.inspect` module read experiments
+  from the local store, `.luml` files and artifacts on the platform
+  (`luml://ORGANIZATION_ID/ORBIT_ID/COLLECTION_ID/ARTIFACT_ID` with
+  `LUML_API_KEY`): parameters, metrics and their history, traces, evals,
+  attachments, a comparison of runs, and the manifest, files, card and
+  metadata of an artifact. `--json` writes JSON. Install the `inspect` extra.
+  The command shipped with `luml-prisma` before.
+- `python -m luml pack-skill <folder>` and `pack_skill` pack a skill folder
+  with its `SKILL.md` into a skill artifact, and `SkillReference` checks one.
+- A model card follows the light or dark colour scheme of the system, and of
+  the page that embeds it.
+- The agent skill that ships with the package covers LUML Express.
+
+### Changed
+
+- `ModelReference.get_manifest()` and the `info()` of a dataset apply the
+  manifest patches of an artifact.
+
+### Fixed
+
+- A packaged LangGraph workflow accepts partial state updates and chat
+  messages given as roles, as the graph itself does. An explicit input schema
+  keeps its required fields, and a calling script that the graph does not need
+  is no longer bundled.
+- Dependencies installed outside the site-packages directories, as with
+  `uv run --with`, are recorded in the artifact. A warning is shown when no
+  dependency is found, or when a saved graph does not list LangGraph.
+
 ## 0.6.0
 
 ### Before you upgrade
 
-- The experiment store has a new layout for metrics. A store created by an
-  earlier version is migrated on its first metric write with this version.
-  After that, `luml-sdk` 0.5 can still read the store but can no longer log
-  metrics to it, so upgrade every process that logs to the same store. Other
-  writes, such as tags, spans and evals, do not migrate the store.
+- Experiments have a new layout for metrics. An experiment created by an
+  earlier version is migrated the first time this version logs a metric to it.
+  Reading it, and writing tags, spans or evals, does not migrate it.
+- After that, `luml-sdk` 0.5 can still read the experiment but can no longer
+  log metrics to it: it fails with `upgrade luml-sdk to write to it`. Upgrade
+  every process that logs metrics to the same experiments, such as a cluster
+  job and a notebook, together, and do not go back to 0.5 to keep logging to
+  an experiment that 0.6 has written to.
 - `log_dynamic` steps must be integers. A fractional step raises `TypeError`.
-  Stores that already hold fractional steps stay readable.
+  Experiments that already hold fractional steps stay readable.
 
 ### Added
 

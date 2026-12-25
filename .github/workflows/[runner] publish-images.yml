@@ -1,0 +1,95 @@
+name: Publish Runner Images
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main]
+    tags:
+      - "runner/session/v*"
+      - "runner/client/v*"
+    paths:
+      - runner/**
+      - prisma/**
+      - sdk/python/sdk/**
+      - sdk/python/api/**
+      - '.github/workflows/*runner*publish-images.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: publish-runner-images-${{ github.ref_name }}
+  cancel-in-progress: true
+
+env:
+  GHCR_REGISTRY: ghcr.io
+
+jobs:
+  tests:
+    uses: "./.github/workflows/[runner] tests-and-linters.yml"
+
+  resolve-image-tag:
+    runs-on: ubuntu-latest
+    outputs:
+      image_tag: ${{ steps.set.outputs.image_tag }}
+      images: ${{ steps.set.outputs.images }}
+    steps:
+      - id: set
+        run: |
+          session='{"image":"session","name":"luml-session","context":".","file":"runner/Dockerfile","target":"session"}'
+          client='{"image":"client","name":"luml-client","context":".","file":"runner/Dockerfile","target":"client"}'
+
+          if [[ "${{ github.ref_type }}" == "tag" ]]; then
+            TAG="${{ github.ref_name }}"
+
+            if [[ ! "$TAG" =~ ^runner/(session|client)/v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "Unsupported release tag: $TAG" >&2
+              exit 1
+            fi
+
+            component="${BASH_REMATCH[1]}"
+            echo "image_tag=${TAG##*/}" >> "$GITHUB_OUTPUT"
+            echo "images={\"include\":[${!component}]}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          case "${{ github.ref_name }}" in
+            main)
+              echo "image_tag=dev" >> "$GITHUB_OUTPUT"
+              echo "images={\"include\":[$session,$client]}" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "Unsupported publish branch: ${{ github.ref_name }}; staging and production are promoted by [images] promote.yml" >&2
+              exit 1
+              ;;
+          esac
+
+  push-image:
+    name: push-image (${{ matrix.image }})
+    needs: [resolve-image-tag, tests]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.resolve-image-tag.outputs.images) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ${{ env.GHCR_REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          target: ${{ matrix.target }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.GHCR_REGISTRY }}/${{ github.repository_owner }}/${{ matrix.name }}:${{ github.sha }}
+            ${{ env.GHCR_REGISTRY }}/${{ github.repository_owner }}/${{ matrix.name }}:${{ needs.resolve-image-tag.outputs.image_tag }}

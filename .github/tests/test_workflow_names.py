@@ -14,6 +14,8 @@ RELEASE_NAMES = {
     "[satellite-kubernetes] publish-chart.yml": "Publish Kubernetes Satellite Chart",
     "[model-server] publish-image.yml": "Publish Model Server Image",
     "[relay] publish-image.yml": "Publish Relay Image",
+    "[runner] publish-images.yml": "Publish Runner Images",
+    "[gateway] publish-image.yml": "Publish Gateway Image",
     "[python-packages] publish.yml": "Publish Python Package",
     "[images] promote.yml": "Promote Images",
 }
@@ -59,6 +61,15 @@ class WorkflowNameTests(unittest.TestCase):
             ],
             "[relay] publish-image.yml": [
                 ("[relay] publish-image.yml", "push"),
+                ("[images] promote.yml", "push"),
+            ],
+            "[runner] publish-images.yml": [
+                ("[runner] publish-images.yml", "push"),
+                ("[runner] tests-and-linters.yml", "pull_request"),
+                ("[images] promote.yml", "push"),
+            ],
+            "[gateway] publish-image.yml": [
+                ("[gateway] publish-image.yml", "push"),
                 ("[images] promote.yml", "push"),
             ],
             "[satellite-kubernetes] publish-chart.yml": [

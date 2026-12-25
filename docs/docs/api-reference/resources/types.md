@@ -20,7 +20,7 @@ Options: "s3", "azure
 class CollectionType(StrEnum)
 ```
 
-Options: "model", "dataset", "experiment", "model_dataset",
+Options: "model", "dataset", "experiment", "skill", "model_dataset",
 "dataset_experiment", "model_experiment", "mixed".
 
 <a id="luml_api._types.CollectionTypeFilter"></a>
@@ -31,7 +31,7 @@ Options: "model", "dataset", "experiment", "model_dataset",
 class CollectionTypeFilter(StrEnum)
 ```
 
-Options: "model", "dataset", "experiment", "mixed".
+Options: "model", "dataset", "experiment", "skill", "mixed".
 
 <a id="luml_api._types.ArtifactType"></a>
 
@@ -41,7 +41,7 @@ Options: "model", "dataset", "experiment", "mixed".
 class ArtifactType(StrEnum)
 ```
 
-Options: "model", "experiment", "dataset"
+Options: "model", "experiment", "dataset", "skill"
 
 <a id="luml_api._types.ArtifactStatus"></a>
 
@@ -83,6 +83,73 @@ class CollectionSortBy(StrEnum)
 ```
 
 Options: "created_at", "name", "description", "type", "total_artifacts"
+
+<a id="luml_api._types.SkillAgent"></a>
+
+## SkillAgent Objects
+
+```python
+class SkillAgent(BaseModel)
+```
+
+An active agent that has a skill and the version it gets now.
+
+``stage_id`` is set when the agent follows a stage, and is ``None`` when it
+is pinned to ``version_id``.
+
+<a id="luml_api._types.SkillAgentIn"></a>
+
+## SkillAgentIn Objects
+
+```python
+class SkillAgentIn(BaseModel)
+```
+
+An agent that keeps or gets a skill in ``client.skills.update``.
+
+Set ``stage_id`` to follow a stage or ``version_id`` to pin a version. With
+neither, an agent that has the skill keeps its choice and a new one gets
+the default: Production if a version has it, else the latest version.
+
+<a id="luml_api._types.AgentSkillIn"></a>
+
+## AgentSkillIn Objects
+
+```python
+class AgentSkillIn(BaseModel)
+```
+
+A skill to give to an agent; the same choice as ``SkillAgentIn``.
+
+<a id="luml_api._types.AgentSecret"></a>
+
+## AgentSecret Objects
+
+```python
+class AgentSecret(BaseModel)
+```
+
+A secret of the organization for agents; its value is never returned.
+
+<a id="luml_api._types.OwnAgentSecret"></a>
+
+## OwnAgentSecret Objects
+
+```python
+class OwnAgentSecret(BaseModel)
+```
+
+A secret of one agent only; its value is never returned.
+
+<a id="luml_api._types.GivenAgentSecret"></a>
+
+## GivenAgentSecret Objects
+
+```python
+class GivenAgentSecret(BaseModel)
+```
+
+A secret of the organization that an agent has.
 
 <a id="luml_api._types.Deployment"></a>
 

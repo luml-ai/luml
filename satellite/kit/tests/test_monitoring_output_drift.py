@@ -372,6 +372,54 @@ class TestMonitoringOutputDrift:
         signal = next(s for s in result.signals if s.key.startswith("probability."))
         assert signal.severity is Severity.CRITICAL
 
+    @pytest.mark.parametrize("name", ["probabilities", None])
+    def test_confidence_and_probability_drift_use_the_profile_output(
+        self, name: str | None
+    ) -> None:
+        profile = _confident_profile()
+        reference = PROBA_REF.copy()
+        if name is None:
+            del reference["name"]
+        else:
+            reference["name"] = name
+        profile["probability_summary"] = reference
+        output = {"y": ["cat", "dog"], name or "y_proba": [[0.9, 0.1], [0.3, 0.7]]}
+
+        result = _compute([_event(output)], profile)
+
+        confidence = result.values["confidence"]
+        assert confidence["count"] == 2
+        assert confidence["mean"] == pytest.approx(0.8)
+        assert confidence["low_confidence_rate"] == pytest.approx(0.5)
+        classes = result.values["probabilities"]["per_class"]
+        assert {item["label"]: item["mean"] for item in classes} == pytest.approx(
+            {"cat": 0.6, "dog": 0.4}
+        )
+
+    def test_explicit_confidence_takes_precedence_per_event(self) -> None:
+        profile = _confident_profile()
+        profile["probability_summary"] = PROBA_REF
+        events = _events(
+            [
+                {"y": ["dog"], "y_proba": [[0.2, 0.8]], "y_score": [0.6]},
+                {"y": ["cat"], "y_proba": [[0.9, 0.1]]},
+            ]
+        )
+
+        confidence = _compute(events, profile).values["confidence"]
+
+        assert confidence["count"] == 2
+        assert confidence["mean"] == pytest.approx(0.75)
+
+    def test_invalid_probability_vectors_do_not_create_confidence_scores(self) -> None:
+        profile = _confident_profile()
+        profile["probability_summary"] = PROBA_REF
+        rows = [[], [0.8], [0.2, None], [True, 0.5], [float("nan"), 0.5]]
+        result = _compute([_event({"y": ["cat"] * len(rows), "y_proba": rows})], profile)
+
+        assert result.values["count"] == len(rows)
+        assert "confidence" not in result.values
+
     def test_the_coin_flip_zone_is_measured_against_training(self) -> None:
         """Predictions huddling at the decision boundary are decisions in name only."""
         rows = [[0.48, 0.52]] * 10 + [[0.1, 0.9]] * 10
