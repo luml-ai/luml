@@ -121,6 +121,13 @@ class Settings(BaseSettings):
     def blank_is_unset(cls, value: str | None) -> str | None:
         return (value or "").strip() or None
 
+    @field_validator("TERMS_VERSION")
+    @classmethod
+    def terms_version_fits_a_request(cls, version: str | None) -> str | None:
+        if version and len(version) > 64:
+            raise ValueError("The Terms version must fit in 64 characters")
+        return version
+
     @model_validator(mode="after")
     def terms_settings_come_together(self) -> Settings:
         terms = (self.TERMS_VERSION, self.TERMS_URL, self.PRIVACY_POLICY_URL)

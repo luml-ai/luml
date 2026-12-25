@@ -86,3 +86,20 @@ class TestSettings:
     def test_terms_settings_must_come_together(self, given: dict[str, Any]) -> None:
         with pytest.raises(ValidationError, match="must be set together"):
             Settings(**given)
+
+    def test_terms_version_longer_than_a_request_accepts_is_rejected(self) -> None:
+        with pytest.raises(ValidationError, match="64 characters"):
+            Settings(
+                TERMS_VERSION="v" * 65,
+                TERMS_URL="https://example.com/terms",
+                PRIVACY_POLICY_URL="https://example.com/privacy",
+            )
+
+    def test_terms_version_is_measured_without_surrounding_whitespace(self) -> None:
+        settings = Settings(
+            TERMS_VERSION=f" {'v' * 64} ",
+            TERMS_URL="https://example.com/terms",
+            PRIVACY_POLICY_URL="https://example.com/privacy",
+        )
+
+        assert settings.TERMS_VERSION == "v" * 64

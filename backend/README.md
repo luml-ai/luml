@@ -205,8 +205,8 @@ startup.
 - The invitations list says that work in an organization is covered by that
   organization's agreement, with a link to the Terms.
 
-`TERMS_VERSION` is a label of your choice, for example the "Last updated" date
-of the published Terms. Change it on the day a new version takes effect and
+`TERMS_VERSION` is a label of your choice, at most 64 characters, for example
+the "Last updated" date of the published Terms. Change it on the day a new version takes effect and
 users must accept it: every user is then asked at the next visit, and the rows
 for earlier versions are kept.
 
