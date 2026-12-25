@@ -157,6 +157,59 @@ describe('Saved model graph', () => {
     expect(wrapper.findAll('.matched, .holds')).toHaveLength(0)
   })
 
+  it('filters the layer table by name and by module type and carries the search to the graph', async () => {
+    localStorage.removeItem('luml.experiments.weights.folded')
+    const names = [
+      'encoder.embed.weight',
+      'layers.0.attn.weight',
+      'layers.1.attn.weight',
+      'head.bias',
+    ]
+    const { wrapper, flow } = await render(blocks(2), names)
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Layers')!
+      .trigger('click')
+    const rows = () => wrapper.findAll('tbody tr').map((row) => row.find('button').text())
+    const input = wrapper.get('input')
+    expect(rows()).toEqual(names)
+    await input.setValue('ATTN')
+    expect(rows()).toEqual(['layers.0.attn.weight', 'layers.1.attn.weight'])
+    expect(wrapper.get('.found').text()).toBe('2 of 4')
+    await input.setValue('linear')
+    expect(rows()).toEqual(['head.bias'])
+    await input.setValue('missing')
+    expect(wrapper.get('.found').text()).toBe('No layers match')
+    expect(wrapper.find('table').exists()).toBe(false)
+
+    await input.setValue('linear')
+    flow.setCenter.mockClear()
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Graph')!
+      .trigger('click')
+    await new Promise((resolve) => setTimeout(resolve))
+    expect((wrapper.get('input').element as HTMLInputElement).value).toBe('linear')
+    expect(wrapper.get('.picked .name').text()).toBe('head')
+    expect(flow.setCenter).toHaveBeenCalledOnce()
+  })
+
+  it('folds to its title and remembers that', async () => {
+    localStorage.removeItem('luml.experiments.weights.folded')
+    const { wrapper } = await render(blocks(2), ['head.bias'])
+    const fold = wrapper.get('.fold')
+    expect(fold.attributes('aria-expanded')).toBe('true')
+    await fold.trigger('click')
+    expect(fold.attributes('aria-expanded')).toBe('false')
+    expect(fold.text()).toContain('1 layer')
+    expect(wrapper.find('input').exists()).toBe(false)
+    expect(wrapper.find('.node').exists()).toBe(false)
+    expect(localStorage.getItem('luml.experiments.weights.folded')).toBe('true')
+    await fold.trigger('click')
+    expect(wrapper.find('input').exists()).toBe(true)
+    localStorage.removeItem('luml.experiments.weights.folded')
+  })
+
   it('selects folded modules, nested stacks and frames by full path, keeping histograms usable', async () => {
     const { wrapper } = await render(blocks(12, 'encoder.layers'), [
       'encoder.weight',

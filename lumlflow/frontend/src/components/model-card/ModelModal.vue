@@ -41,6 +41,7 @@
           :summary="modelCardStore.modelGraph.weights_summary ?? { layers: [] }"
           :graph="modelCardStore.modelGraph.model_graph"
           initial-view="Graph"
+          :collapsible="false"
         />
         <div
           v-else-if="modelCardStore.modelGraphError"

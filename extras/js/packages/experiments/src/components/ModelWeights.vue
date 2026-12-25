@@ -1,7 +1,22 @@
 <template>
   <section v-if="summary.layers.length || initialView === 'Graph'" class="weights">
-    <h3>Weights</h3>
-    <div class="head">
+    <h3>
+      <button
+        v-if="collapsible"
+        type="button"
+        class="fold"
+        :aria-expanded="!folded"
+        @click="folded = !folded"
+      >
+        <component :is="folded ? ChevronRight : ChevronDown" :size="14" />
+        Weights
+        <span v-if="folded" class="count"
+          >{{ summary.layers.length }} {{ summary.layers.length === 1 ? 'layer' : 'layers' }}</span
+        >
+      </button>
+      <template v-else>Weights</template>
+    </h3>
+    <div v-if="!hidden" class="head">
       <SelectButton
         v-if="summary.layers.length"
         v-model="view"
@@ -12,16 +27,32 @@
       />
       <ModelGraph
         v-if="view === 'Graph' && graph"
+        v-model:query="query"
         :graph="graph"
         :layers="summary.layers"
         @select="paths = $event"
       />
+      <div v-else-if="view === 'Layers'" class="search">
+        <IconField>
+          <InputIcon><Search :size="12" /></InputIcon>
+          <InputText
+            v-model="query"
+            v-tooltip.top="searchHint"
+            :placeholder="graph ? 'Search by name or type' : 'Search by name'"
+            aria-label="Search layers"
+            size="small"
+          />
+        </IconField>
+        <span v-if="query.trim()" class="found">
+          {{ layers.length ? `${layers.length} of ${summary.layers.length}` : 'No layers match' }}
+        </span>
+      </div>
     </div>
-    <div v-if="view === 'Graph' && !graph" class="empty-message">
+    <div v-if="!hidden && view === 'Graph' && !graph" class="empty-message">
       <span>No graph for this model</span>
       <span>It could not be read from the model's code when the model was saved.</span>
     </div>
-    <template v-if="layers.length">
+    <template v-if="!hidden && layers.length">
       <DataTable :value="layers" size="small" data-key="name" @row-click="toggle($event.data)">
         <Column field="name" header="Layer" sortable>
           <template #body="{ data }">
@@ -81,8 +112,9 @@
 
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
-import { ChevronDown, ChevronRight } from '@lucide/vue'
-import { Column, DataTable, SelectButton } from 'primevue'
+import { useLocalStorage } from '@vueuse/core'
+import { ChevronDown, ChevronRight, Search } from '@lucide/vue'
+import { Column, DataTable, IconField, InputIcon, InputText, SelectButton } from 'primevue'
 
 import ModelGraph from './ModelGraph.vue'
 import type { ModelGraphData } from '../lib/modelGraph'
@@ -107,14 +139,46 @@ const props = withDefaults(
     summary: WeightsSummary
     graph?: ModelGraphData
     initialView?: 'Layers' | 'Graph'
+    /** The block can be folded to its title. The choice is kept in the browser. */
+    collapsible?: boolean
   }>(),
-  { initialView: 'Layers' },
+  { initialView: 'Layers', collapsible: true },
+)
+const folded = useLocalStorage('luml.experiments.weights.folded', false)
+const hidden = computed(() => props.collapsible && folded.value)
+const query = ref('')
+const searchHint = computed(() =>
+  props.graph
+    ? 'Finds layers by name and by the type of their module, such as Linear.'
+    : 'Finds layers by name.',
 )
 const view = ref<string>(props.initialView)
 const open = shallowRef<WeightLayer>()
 const paths = ref<string[]>([])
+// The type of the module that owns each parameter, when the graph knows it.
+const types = computed(() => {
+  const types = new Map(Object.entries(props.graph?.modules ?? {}))
+  for (const node of props.graph?.nodes ?? [])
+    if (node.module !== undefined) types.set(node.module, node.type)
+  return types
+})
+function ownerType(name: string) {
+  for (let path = name; path; ) {
+    path = path.slice(0, Math.max(0, path.lastIndexOf('.')))
+    const type = types.value.get(path)
+    if (type !== undefined) return type
+  }
+  return ''
+}
 const layers = computed(() => {
-  if (view.value === 'Layers') return props.summary.layers
+  if (view.value === 'Layers') {
+    const term = query.value.trim().toLowerCase()
+    if (!term) return props.summary.layers
+    return props.summary.layers.filter(
+      ({ name }) =>
+        name.toLowerCase().includes(term) || ownerType(name).toLowerCase().includes(term),
+    )
+  }
   return props.summary.layers.filter((layer) =>
     paths.value.some((path) =>
       path ? layer.name.startsWith(path + '.') : !layer.name.includes('.'),
@@ -187,6 +251,23 @@ button {
   align-items: center;
   gap: 6px;
   cursor: pointer;
+}
+.fold,
+.fold[aria-expanded='true'] {
+  font-weight: 500;
+  color: inherit;
+}
+.count,
+.found {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--p-text-muted-color);
+}
+.search {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
 }
 button[aria-expanded='true'] {
   font-weight: 600;

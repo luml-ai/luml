@@ -185,6 +185,8 @@ const edges = computed<Edge[]>(() =>
 function place(instance: VueFlowStore) {
   flow = instance
   flow.fitView({ maxZoom: 1 })
+  // The search may have been typed on the Layers tab.
+  if (matches.value.length) nextTick(() => move(0))
 }
 function select(item: GraphItem) {
   selected.value = item
@@ -211,7 +213,7 @@ async function expandAll() {
   flow.fitView({ maxZoom: 1 })
 }
 
-const query = ref('')
+const query = defineModel<string>('query', { default: '' })
 const current = ref(0)
 const matches = computed(() => {
   const term = query.value.trim().toLowerCase()
@@ -255,7 +257,7 @@ const marks = computed(() => {
 })
 watch(matches, () => {
   current.value = 0
-  move(0)
+  if (flow) move(0)
 })
 function move(delta: number) {
   const count = matches.value.length
