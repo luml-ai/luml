@@ -409,25 +409,45 @@ class Api:
         folders = listing.folders[
             max(0, offset - folder_start) : max(0, end - folder_start)
         ]
-        files = listing.files[max(0, offset - file_start) : max(0, end - file_start)]
-        return {
+        listed = listing.files[max(0, offset - file_start) : max(0, end - file_start)]
+        store = self.hub.tracker.store_path
+
+        def marked(row: dict[str, Any], path: Path) -> dict[str, Any]:
+            # The file list offers no rename, move or delete for these.
+            if files.in_tracker_store(store, path):
+                row["read_only"] = True
+            return row
+
+        page = {
             "directory": str(directory),
             "flows": [
-                {
-                    "name": ref.name,
-                    "path": ref.address,
-                    "relative_path": ref.relpath,
-                    "is_symlink": ref.path.is_symlink(),
-                }
+                marked(
+                    {
+                        "name": ref.name,
+                        "path": ref.address,
+                        "relative_path": ref.relpath,
+                        "is_symlink": ref.path.is_symlink(),
+                    },
+                    ref.path,
+                )
                 for ref in listing.flows[offset:end]
             ],
             "folders": [
-                row for p in folders if (row := workspace.entry_row(p, file=False))
+                marked(row, p)
+                for p in folders
+                if (row := workspace.entry_row(p, file=False))
             ],
-            "files": [row for p in files if (row := workspace.entry_row(p, file=True))],
+            "files": [
+                marked(row, p)
+                for p in listed
+                if (row := workspace.entry_row(p, file=True))
+            ],
             "total": total,
             "next_offset": end if end < total else None,
         }
+        if directory.resolve().is_relative_to(store):
+            page["read_only"] = True  # Nothing can be created in the store either.
+        return page
 
     async def workspace_file(self, params: dict[str, Any]) -> dict[str, Any]:
         try:
@@ -437,6 +457,8 @@ class Api:
         row = workspace.entry_row(path, file=True)
         if row is not None:
             row["path"] = params["path"]
+            if files.in_tracker_store(self.hub.tracker.store_path, path):
+                row["read_only"] = True
         return {"file": row}
 
     def sync_agents(self) -> list[dict[str, Any]]:

@@ -4,6 +4,7 @@ import { deleteFlowConfirmOptions } from '@/confirm/confirm'
 import type { IWorkspaceFolderItem } from './interface'
 
 export const FILE_PATH_NOTE = 'Cells that read this file by path are not updated.'
+export const READ_ONLY_NOTE = 'Read-only. The experiment store lives here.'
 export const ENTRY_DIALOG_PT = {
   root: { class: 'w-[600px] max-w-[95vw] rounded-lg!' },
   header: { class: 'text-xl uppercase' },

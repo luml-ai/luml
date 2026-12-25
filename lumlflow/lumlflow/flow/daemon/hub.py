@@ -435,6 +435,7 @@ class Hub:
     async def init_flow(self, directory: Path, name: str) -> FlowSession:
         ref = _new_flow_ref(directory.resolve(), name)
         self.check_available(ref.path)
+        files.check_tracker_store(self.tracker.store_path, ref.path)
         if ref.path.exists() or ref.path.is_symlink():
             raise FlowAlreadyExists(f"`{ref.relpath}` already exists")
         store = FlowStore.init(ref.path, name=ref.name)

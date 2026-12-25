@@ -8,11 +8,14 @@ export interface WorkspaceFlow {
   path: string
   relative_path: string
   is_symlink: boolean
+  /** Part of the experiment store: no rename, move or delete. */
+  read_only?: boolean
 }
 
 export interface WorkspaceFolder {
   modified_at: string
   is_symlink: boolean
+  read_only?: boolean
   name: string
   path: string
 }
@@ -63,6 +66,8 @@ export interface WorkspaceListing {
   files: WorkspaceFile[]
   total: number
   next_offset: number | null
+  /** The directory is inside the experiment store: nothing can be created in it. */
+  read_only?: boolean
 }
 
 export interface CreatedFlow {

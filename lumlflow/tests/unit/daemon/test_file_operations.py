@@ -160,6 +160,37 @@ async def test_the_tracker_store_cannot_be_changed_but_can_be_read(
         assert not (store / "folder").exists()
         read = await api.methods["file.read_text"]({"path": str(notes)})
         assert read["text"] == "kept"
+        with pytest.raises(StoreProtected):
+            await api.methods["flow.init"]({"directory": str(store), "name": "nb"})
+
+
+async def test_listings_mark_what_the_tracker_store_keeps_read_only(
+    tmp_path: Path,
+) -> None:
+    root = make_workspace(tmp_path / "project")
+    async with daemon_api(root) as api:
+        store = api.hub.tracker.store_path
+        (store / "experiment").mkdir(parents=True)
+        (store / "notes.txt").write_text("kept")
+        (tmp_path / "plain.txt").write_text("free")
+
+        inside = await api.methods["workspace.list"]({"directory": str(store)})
+        assert inside["read_only"] is True
+        assert [row.get("read_only") for row in inside["folders"]] == [True]
+        assert "notes.txt" in [row["name"] for row in inside["files"]]
+        assert all(row.get("read_only") for row in inside["files"])
+
+        above = await api.methods["workspace.list"]({"directory": str(tmp_path)})
+        assert "read_only" not in above
+        marks = {row["name"]: row.get("read_only") for row in above["folders"]}
+        assert marks[store.name] is True
+        assert marks["project"] is None
+        assert [row.get("read_only") for row in above["files"]] == [None]
+
+        row = await api.methods["workspace.file"]({"path": str(store / "notes.txt")})
+        assert row["file"]["read_only"] is True
+        row = await api.methods["workspace.file"]({"path": str(tmp_path / "plain.txt")})
+        assert "read_only" not in row["file"]
 
 
 async def test_an_attached_ui_folder_and_a_spawned_daemon_folder_can_be_deleted(
