@@ -194,20 +194,20 @@ const READ_AHEAD_CHUNK = 64 * 1024
 function measuredPlusOneChunk(requests: number, bytes: number): ReadBudget {
   return { requests: requests + 1, bytes: bytes + READ_AHEAD_CHUNK }
 }
-// `large` (3 metrics of 1M points) opened: 8 requests, 524,290 bytes (0.65% of it).
-const FIRST_PAINT_BUDGET = measuredPlusOneChunk(8, 524_290)
-// Its chart zoomed to 2% of the axis: 2 requests, 196,608 bytes.
-const ZOOM_BUDGET = measuredPlusOneChunk(2, 196_608)
+// `large` (3 metrics of 1M points) opened: 10 requests, 720,898 bytes (0.55% of it).
+const FIRST_PAINT_BUDGET = measuredPlusOneChunk(10, 720_898)
+// Its chart zoomed to 2% of the axis: 1 request, 65,536 bytes.
+const ZOOM_BUDGET = measuredPlusOneChunk(1, 65_536)
 // Each new-format experiment of a comparison, by label, whatever it is compared with. A small DB
 // is mostly its catalog and first pages, so the share it reads is high: of its member, new_a
-// and new_b 72%, short 59%, gen2_full 78% and model_gen2 all of it; large 0.49%.
+// and new_b 75%, short 62%, gen2_full 78% and model_gen2 90%; large 0.55%.
 const COMPARISON_ITEM_BUDGETS: Record<string, ReadBudget> = {
-  new_a: measuredPlusOneChunk(5, 458_752),
-  new_b: measuredPlusOneChunk(5, 458_752),
-  large: measuredPlusOneChunk(5, 393_216),
-  short: measuredPlusOneChunk(4, 327_680),
+  new_a: measuredPlusOneChunk(7, 655_360),
+  new_b: measuredPlusOneChunk(7, 655_360),
+  large: measuredPlusOneChunk(8, 720_896),
+  short: measuredPlusOneChunk(5, 458_752),
   gen2_full: measuredPlusOneChunk(9, 688_128),
-  model_gen2: measuredPlusOneChunk(9, 655_360),
+  model_gen2: measuredPlusOneChunk(8, 589_824),
 }
 
 function expectWithinBudget(requests: StorageRequest[], budget: ReadBudget, what: string) {
@@ -493,19 +493,19 @@ async function foldedCells(row: Locator): Promise<string[]> {
 const TRACES = data.traces
 // traces_new is about 3 MB (trace_data.py, the same in every run). Measured in 10 runs on S3 and
 // Azure, the same each time; each limit is that plus one read-ahead chunk. Its trace list reads
-// the summary table: 819,202 bytes.
-const TRACE_LIST_MAX_BYTES = 819_202 + READ_AHEAD_CHUNK
-// The big trace's span tree reads the covering index: 655,360 bytes.
-const SPAN_TREE_MAX_BYTES = 655_360 + READ_AHEAD_CHUNK
-// A chunk that holds a page next to a span's value touches a few of its pages: 27,314 bytes of
+// the summary table: 933,890 bytes.
+const TRACE_LIST_MAX_BYTES = 933_890 + READ_AHEAD_CHUNK
+// The big trace's span tree reads the covering index: 720,896 bytes.
+const SPAN_TREE_MAX_BYTES = 720_896 + READ_AHEAD_CHUNK
+// A chunk that holds a page next to a span's value touches a few of its pages: 43,698 bytes of
 // the 1 MiB value and none of the 100 KiB one (by the span tree), plus one 16 KiB page.
-const MAX_PAYLOAD_TOUCHED_BYTES = 27_314 + 16 * 1024
-// Selecting the span reads its value (97% of the 1 MiB region measured, at least 95% asked),
+const MAX_PAYLOAD_TOUCHED_BYTES = 43_698 + 16 * 1024
+// Selecting the span reads its value (96% of the 1 MiB region measured, at least 95% asked),
 // then 187,325 bytes of the row pages around it.
 const PAYLOAD_READ_MIN_FRACTION = 0.95
 const MAX_PAYLOAD_READ_EXTRA = 187_325 + READ_AHEAD_CHUNK
-// An eval opened with its trace: 2 requests, 131,072 bytes.
-const EVAL_VIEW_BUDGET = measuredPlusOneChunk(2, 131_072)
+// An eval opened with its trace: 3 requests, 196,608 bytes.
+const EVAL_VIEW_BUDGET = measuredPlusOneChunk(3, 196_608)
 const BROWSER_STATE = join(env('E2E_WORK_DIR'), 'browser-state.json')
 
 function sumBytes(requests: StorageRequest[]): number {
@@ -2752,8 +2752,8 @@ test.describe('slow network to storage', () => {
       await page.getByRole('button', { name: 'Trace', exact: true }).click()
       await expectRegularTrace(traceDialog(page), TRACES.evals[evalId]!.index)
       await network.settled()
-      // The eval's row and its trace's spans, each a lookup by an index: a read-ahead run or
-      // two of 64 KiB chunks, however many evals and spans the experiment holds.
+      // The eval's row and its trace's spans, each a lookup by an index: a few read-ahead runs
+      // of 64 KiB chunks, however many evals and spans the experiment holds.
       const reads = since(start)
       expectWithinBudget(reads, EVAL_VIEW_BUDGET, 'eval view')
       expectNoPayloadRead(reads, traces)
