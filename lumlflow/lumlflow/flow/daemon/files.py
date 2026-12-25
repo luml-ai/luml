@@ -23,6 +23,7 @@ from lumlflow.flow.errors import (
     NotText,
     OsError,
     Protected,
+    StoreProtected,
     TooLarge,
 )
 from lumlflow.flow.store.flowstore import FLOW_SUFFIX, STORE_DIRNAME
@@ -511,7 +512,7 @@ def check_tracker_store(store: Path, *paths: Path) -> None:
     for path in paths:
         real = entry_path(path, strict=False)
         if real.is_relative_to(store) or store.is_relative_to(real):
-            raise Protected(f"`{path}` belongs to the experiment store")
+            raise StoreProtected(f"`{path}` belongs to the experiment store")
 
 
 def target_path(parent: Path, name: str, *, directory: bool) -> Path:

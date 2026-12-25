@@ -20,6 +20,8 @@ export function invalidName(name: string) {
 export function operationError(error: unknown) {
   if (!(error instanceof WorkspaceRefusedError)) return error
   if (error.kind === 'Protected') return new Error('This directory is protected.')
+  if (error.kind === 'StoreProtected')
+    return new Error('Files in the experiment store cannot be changed here.')
   if (error.kind === 'NotAFile')
     return new Error('This operation is unavailable for notebook or internal files.')
   return error

@@ -22,6 +22,7 @@ from lumlflow.flow.errors import (
     NotAFile,
     OsError,
     Protected,
+    StoreProtected,
 )
 from typer.testing import CliRunner
 
@@ -151,7 +152,7 @@ async def test_the_tracker_store_cannot_be_changed_but_can_be_read(
             ("file.mkdir", {"directory": str(store), "name": "folder"}),
             ("file.write_text", {"path": str(notes), "text": "changed"}),
         ]:
-            with pytest.raises(Protected, match="experiment store"):
+            with pytest.raises(StoreProtected, match="experiment store"):
                 await api.methods[method](params)
         assert model.read_bytes() == b"model"
         assert outside.read_text() == "moved"
