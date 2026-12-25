@@ -20,7 +20,10 @@ from tests.integrations._utils import _bundled
 
 keras = pytest.importorskip("keras")
 from luml.integrations.keras import save_keras  # noqa: E402
-from luml.integrations.keras.packaging._templates.pyfunc import KerasFunc  # noqa: E402
+from luml.integrations.keras.packaging._templates.pyfunc import (  # noqa: E402
+    KerasFunc,
+    configure_device,
+)
 
 pytest_plugins = ["tests.integrations._keras_fixtures"]
 BACKEND = keras.backend.backend()
@@ -310,6 +313,24 @@ def test_no_gpu() -> None:
     }
     with no_gpu[BACKEND], pytest.raises(ValueError, match="CUDA.*environment.*GPU"):
         KerasFunc(context).warmup()
+
+
+@pytest.mark.skipif(BACKEND != "tensorflow", reason="requires TensorFlow")
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+def test_initialized_tensorflow(device: str) -> None:
+    error = RuntimeError("cannot be modified after being initialized")
+    with (
+        patch("tensorflow.config.get_visible_devices", return_value=["GPU:0"]),
+        patch(
+            "tensorflow.config.set_visible_devices", side_effect=error
+        ) as set_visible,
+        patch(
+            "tensorflow.config.experimental.set_memory_growth", side_effect=error
+        ) as set_growth,
+    ):
+        configure_device("tensorflow", device)
+    assert set_visible.called == (device == "cpu")
+    assert set_growth.called == (device == "cuda")
 
 
 @pytest.mark.parametrize("device", ["cuda:0", "gpu", None, "CPU"])

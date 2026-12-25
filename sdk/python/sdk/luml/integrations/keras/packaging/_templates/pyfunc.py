@@ -2,7 +2,7 @@ import os
 import sys
 import threading
 from collections.abc import Mapping
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from typing import Any
 
 import cloudpickle
@@ -32,14 +32,18 @@ def configure_device(backend: str, device: str) -> None:
     if backend == "tensorflow":
         import tensorflow as tf
 
+        # an already initialized TensorFlow rejects these settings; the model is
+        # still placed by the keras.device scope around loading and inference
         if device == "cpu":
-            tf.config.set_visible_devices([], "GPU")
+            with suppress(RuntimeError):
+                tf.config.set_visible_devices([], "GPU")
         else:
             gpus = tf.config.get_visible_devices("GPU")
             if not gpus:
                 raise ValueError(error)
             for gpu in gpus:
-                tf.config.experimental.set_memory_growth(gpu, True)
+                with suppress(RuntimeError):
+                    tf.config.experimental.set_memory_growth(gpu, True)
     elif backend == "torch" and device == "cuda":
         import torch
 
