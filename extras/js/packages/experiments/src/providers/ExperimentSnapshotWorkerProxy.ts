@@ -220,7 +220,9 @@ export class ExperimentSnapshotWorkerProxy implements ExperimentSnapshotProvider
       // The worker skips a call still queued at its deadline: nobody waits for its answer.
       const deadline = Math.min(callerDeadline, Date.now() + this.requestTimeoutMs)
       const posted =
-        message.type === 'call' ? { ...message, requestId, deadline } : { ...message, requestId }
+        message.type === 'call'
+          ? { ...message, requestId, deadline, sentAt: Date.now() }
+          : { ...message, requestId }
       try {
         if (transfer.length) this.worker.postMessage(posted, transfer)
         else this.worker.postMessage(posted)

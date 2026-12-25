@@ -2213,10 +2213,12 @@ test.describe('slow network to storage', () => {
       // One read of the failing member per call; a 500 gets one retry with the same link, which
       // is too young to renew, a 403 none.
       const perCall = status === 500 ? 2 : 1
+      // A search is two calls, the evals it finds and their averages; each needs pages of
+      // traces_new that the first page did not hold.
+      const perSearch = 2 * perCall
       const notice = page.getByTestId('experiment-status-notice')
 
       await test.step('a read that needs pages not read yet leaves the member out', async () => {
-        // The search reads the averages of the evals it finds, which the first page did not hold.
         await page.getByPlaceholder('Search evals').fill('eval-0299')
         await expect(notice).toHaveCount(1, { timeout: 60_000 })
         await expect(notice).toHaveAttribute('data-code', 'snapshot-source-expired')
@@ -2226,7 +2228,7 @@ test.describe('slow network to storage', () => {
           page.locator('.evals-table tbody tr').filter({ hasText: 'traces_old' }),
         ).toHaveCount(1)
         await network.settled()
-        expect(failedReads()).toBe(perCall)
+        expect(failedReads()).toBe(perSearch)
       })
 
       await test.step('the others read on: a trace, a zoom and the datasets', async () => {
@@ -2238,7 +2240,7 @@ test.describe('slow network to storage', () => {
         const evalDialog = page
           .getByRole('dialog')
           .filter({ has: page.getByRole('button', { name: 'Trace', exact: true }) })
-        await evalDialog.getByRole('button', { name: 'Trace', exact: true }).nth(1).click()
+        await evalDialog.getByRole('button', { name: 'Trace', exact: true }).last().click()
         await expectRegularTrace(traceDialog(page), TRACES.evals['eval-0299']!.index)
         await page.keyboard.press('Escape')
         await page.keyboard.press('Escape')
@@ -2251,14 +2253,14 @@ test.describe('slow network to storage', () => {
         await settledChart(page, 'train/loss', [newA.id])
         await expect(datasetCard(page, TRACES.dataset)).toBeVisible()
         await network.settled()
-        expect(failedReads()).toBe(perCall)
+        expect(failedReads()).toBe(perSearch)
       })
 
       await test.step('an export rejects with the read error and saves no file', async () => {
         await tableToolbar(page, 'Search evals').getByRole('button', { name: 'Export CSV' }).click()
         await expect(page.locator(`.${ERROR_TOAST}`)).toContainText(storageError)
         await network.settled()
-        expect(failedReads()).toBe(2 * perCall)
+        expect(failedReads()).toBe(perSearch + perCall)
         expect(downloads).toEqual([])
       })
 
@@ -2268,7 +2270,7 @@ test.describe('slow network to storage', () => {
         await expect.poll(() => scoredIds(page, 'accuracy')).toEqual([failing.id, old.id].sort())
         await expect(notice).toHaveCount(0)
         await expect(page.locator('.evals-table tbody tr')).toHaveCount(2)
-        expect(failedReads()).toBe(2 * perCall)
+        expect(failedReads()).toBe(perSearch + perCall)
       })
     })
   }
@@ -2599,7 +2601,7 @@ test.describe('slow network to storage', () => {
     const evalDialog = page
       .getByRole('dialog')
       .filter({ has: page.getByRole('button', { name: 'Trace', exact: true }) })
-    await evalDialog.getByRole('button', { name: 'Trace', exact: true }).nth(1).click()
+    await evalDialog.getByRole('button', { name: 'Trace', exact: true }).last().click()
     await expectRegularTrace(traceDialog(page), TRACES.evals['eval-0299']!.index)
     await page.keyboard.press('Escape')
     await page.keyboard.press('Escape')

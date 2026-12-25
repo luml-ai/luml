@@ -135,6 +135,8 @@ export interface SnapshotFailedSource {
 export interface SnapshotCallContext {
   /** When the caller gives up (epoch ms). */
   deadline?: number
+  /** When the caller sent the call (epoch ms). */
+  sentAt?: number
   /** Experiments whose expired source the caller renews and then retries the call. */
   renewableSources?: string[]
   /** Experiments a comparison read leaves out without reading them. */
@@ -143,11 +145,17 @@ export interface SnapshotCallContext {
 
 interface ActiveCall {
   deadline: number
+  sentAt: number
   renewable: ReadonlySet<string>
-  failed: ReadonlyMap<string, ExperimentReadError>
+  failed: Map<string, ExperimentReadError>
 }
 
-const NO_CALL: ActiveCall = { deadline: Infinity, renewable: new Set(), failed: new Map() }
+const NO_CALL: ActiveCall = {
+  deadline: Infinity,
+  sentAt: Infinity,
+  renewable: new Set(),
+  failed: new Map(),
+}
 
 interface OpenedSnapshot {
   modelId: string
@@ -222,6 +230,7 @@ export class ExperimentSnapshotDatabaseProvider implements ExperimentSnapshotPro
     this.rawOptions = {
       ...DEFAULT_RAW_SNAPSHOT_OPTIONS,
       readDeadline: () => this.activeCall.deadline,
+      callSentAt: () => this.activeCall.sentAt,
       ...options.raw,
     }
   }
@@ -233,6 +242,7 @@ export class ExperimentSnapshotDatabaseProvider implements ExperimentSnapshotPro
   async runCall<T>(context: SnapshotCallContext, run: () => T | Promise<T>): Promise<T> {
     this.activeCall = {
       deadline: context.deadline ?? Infinity,
+      sentAt: context.sentAt ?? Infinity,
       renewable: new Set(context.renewableSources),
       failed: new Map((context.failedSources ?? []).map(({ modelId, error }) => [modelId, error])),
     }
@@ -558,8 +568,13 @@ export class ExperimentSnapshotDatabaseProvider implements ExperimentSnapshotPro
     return true
   }
 
-  /** Reported by the experiment's status, as a failure at open is; the next read tries again. */
+  /**
+   * Reported by the experiment's status, as a failure at open is; the next call tries again.
+   * The rest of the running call leaves the experiment out: a second read of it would ask the
+   * failed storage once more and could mix its rows into an answer made without it.
+   */
   private noteReadFailure(modelId: string, error: ExperimentReadError): void {
+    if (this.activeCall !== NO_CALL) this.activeCall.failed.set(modelId, error)
     if (!this.readFailures.has(modelId)) {
       console.warn(`Experiment '${modelId}' could not be read: ${redactSecrets(error.message)}`)
       this._readFailuresVersion++
