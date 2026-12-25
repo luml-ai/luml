@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import tarfile
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -190,6 +191,17 @@ def test_custom_object_missing_from_config(
     ref = save_keras(model, SAMPLE, custom_objects=custom_objects, path=keras_path)
     actual = Runtime(ref.path).compute({"input": SAMPLE}, {})
     np.testing.assert_allclose(actual["output"], SAMPLE**2)
+
+
+def test_unpicklable_custom_object(
+    keras_path: str, local_project: LocalProject
+) -> None:
+    model = keras.Sequential([keras.Input((2,)), keras.layers.Dense(1)])
+    custom_objects = {"fine": len, "broken": threading.Lock()}
+    with pytest.raises(ValueError, match=r"custom_objects: \['broken'\]") as error:
+        save_keras(model, SAMPLE, custom_objects=custom_objects, path=keras_path)
+    assert isinstance(error.value.__cause__, TypeError)
+    assert not Path(keras_path).exists()
 
 
 def test_ambiguous_layers(keras_path: str, local_project: LocalProject) -> None:

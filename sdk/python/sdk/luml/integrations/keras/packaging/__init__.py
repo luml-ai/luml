@@ -83,6 +83,20 @@ def _resolve_objects(
     return objects, replaced
 
 
+def _dump_objects(objects: dict[str, Any], path: str) -> None:
+    try:
+        data = cloudpickle.dumps(objects)
+    except Exception as error:
+        failed = []
+        for name, value in objects.items():
+            try:
+                cloudpickle.dumps(value)
+            except Exception:
+                failed.append(name)
+        raise ValueError(f"Cannot pickle custom_objects: {failed}") from error
+    Path(path).write_bytes(data)
+
+
 def _tensor_spec(name: str, array: np.ndarray) -> NDJSON:
     if array.ndim == 0 or array.shape[0] == 0:
         raise ValueError("inputs and outputs must have a nonempty batch dimension")
@@ -213,8 +227,7 @@ def save_keras(
         with ZipFile(model_path) as archive:
             names = set(_custom_names(json.loads(archive.read("config.json"))))
         objects, replaced = _resolve_objects(model, names, custom_objects or {})
-        with open(objects_path, "wb") as file:
-            cloudpickle.dump(objects, file)
+        _dump_objects(objects, objects_path)
         copy = load_model(model_path, objects_path)
         outputs = run_model(copy, sample, style)
         # an explicit replacement may change the outputs on purpose
