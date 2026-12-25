@@ -2,7 +2,7 @@
 
 Revision ID: 052
 Revises: 051
-Create Date: 2026-12-11 20:25:15.442685
+Create Date: 2026-12-25 23:46:49.617719
 
 """
 
@@ -36,7 +36,19 @@ def upgrade() -> None:
             "user_id", "version", name="uq_terms_acceptances_user_version"
         ),
     )
+    op.create_index(
+        "ix_terms_acceptances_account_deleted_at",
+        "terms_acceptances",
+        ["account_deleted_at"],
+        unique=False,
+        postgresql_where=sa.text("account_deleted_at IS NOT NULL"),
+    )
 
 
 def downgrade() -> None:
+    op.drop_index(
+        "ix_terms_acceptances_account_deleted_at",
+        table_name="terms_acceptances",
+        postgresql_where=sa.text("account_deleted_at IS NOT NULL"),
+    )
     op.drop_table("terms_acceptances")

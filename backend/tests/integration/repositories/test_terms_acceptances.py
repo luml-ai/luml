@@ -357,3 +357,19 @@ class TestTermsAcceptances:
 
         await acceptance
         assert await _acceptances(engine) == []
+
+    async def test_purge_of_expired_acceptances_can_use_the_deletion_date_index(
+        self, engine: AsyncEngine
+    ) -> None:
+        async with AsyncSession(engine) as session, session.begin():
+            await session.execute(text("SET LOCAL enable_seqscan = off"))
+            plan = list(
+                await session.scalars(
+                    text(
+                        "EXPLAIN DELETE FROM terms_acceptances "
+                        "WHERE account_deleted_at < now() - interval '90 days'"
+                    )
+                )
+            )
+
+        assert any("ix_terms_acceptances_account_deleted_at" in line for line in plan)

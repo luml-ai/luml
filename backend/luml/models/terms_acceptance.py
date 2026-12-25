@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import UUID, DateTime, String, UniqueConstraint
+from sqlalchemy import UUID, DateTime, Index, String, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
 
@@ -13,6 +13,11 @@ class TermsAcceptanceOrm(Base):
     __table_args__ = (
         UniqueConstraint(
             "user_id", "version", name="uq_terms_acceptances_user_version"
+        ),
+        Index(
+            "ix_terms_acceptances_account_deleted_at",
+            "account_deleted_at",
+            postgresql_where=text("account_deleted_at IS NOT NULL"),
         ),
     )
 
