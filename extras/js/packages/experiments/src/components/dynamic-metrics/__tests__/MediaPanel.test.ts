@@ -233,6 +233,34 @@ describe('linked step sliders', () => {
     expect([shown('a'), shown('b')]).toEqual([0, 0])
   })
 
+  it('jumps to the next and the previous logged step with the arrows', async () => {
+    const { panel, shown } = await mountPair()
+    const [previous, next] = panel('b').findAll('.jump')
+    expect(next!.attributes('disabled')).toBeDefined()
+    await previous!.trigger('click')
+    await previous!.trigger('click')
+    expect([shown('a'), shown('b')]).toEqual([10, 10])
+    await next!.trigger('click')
+    expect([shown('a'), shown('b')]).toEqual([20, 20])
+    for (let i = 0; i < 2; i++) await previous!.trigger('click')
+    expect(shown('b')).toBe(0)
+    expect(previous!.attributes('disabled')).toBeDefined()
+  })
+
+  it('says that the slider stops only at steps with logged media', async () => {
+    const { panel } = await mountPair()
+    expect(panel('a').get('.label').attributes('aria-label')).toBe(
+      'The slider stops only at steps where media was logged in the linked media panels: ' +
+        '4 steps, from 0 to 30.',
+    )
+    await panel('a').get('.link').trigger('click')
+    await settle(1)
+    expect(panel('a').get('.label').attributes('aria-label')).toBe(
+      'The slider stops only at steps where media was logged in this panel: ' +
+        '3 steps, from 0 to 20.',
+    )
+  })
+
   it('offers no link toggle to the only media panel', async () => {
     const { view } = await mountPanel('audio', [1, 2])
     expect(view.find('.link').exists()).toBe(false)

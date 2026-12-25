@@ -123,7 +123,9 @@
           </button>
         </div>
         <div v-if="view === 'step' && shown.length" class="slider">
-          Step
+          <div v-tooltip.top="stepsHint" class="label" tabindex="0" :aria-label="stepsHint">
+            Step <Info :size="12" />
+          </div>
           <StepSlider
             :model-value="shown.indexOf(current)"
             :min="0"
@@ -132,7 +134,27 @@
             :aria-label="`${name} step`"
             @update:model-value="choose(shown[Number($event)]!)"
           />
+          <button
+            v-tooltip.top="'Previous logged step'"
+            type="button"
+            class="jump"
+            :aria-label="`${name}: previous logged step`"
+            :disabled="position <= 0"
+            @click="choose(shown[position - 1]!)"
+          >
+            <ChevronLeft :size="14" />
+          </button>
           <span>{{ current }}</span>
+          <button
+            v-tooltip.top="'Next logged step'"
+            type="button"
+            class="jump"
+            :aria-label="`${name}: next logged step`"
+            :disabled="position >= shown.length - 1"
+            @click="choose(shown[position + 1]!)"
+          >
+            <ChevronRight :size="14" />
+          </button>
           <button
             v-if="linkable || own"
             v-tooltip.top="linkHint"
@@ -154,7 +176,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { Button, Select, SelectButton } from 'primevue'
-import { Link2, Plus, Unlink2, X } from '@lucide/vue'
+import { ChevronLeft, ChevronRight, Info, Link2, Plus, Unlink2, X } from '@lucide/vue'
 import type { ModelsInfo } from '@/interfaces/interfaces'
 import type { MediaKind } from '@/metric-buckets/types'
 import type { MediaSettings } from '@/panels/storage'
@@ -207,6 +229,15 @@ const current = computed(() => {
   return selected !== undefined && shown.value.includes(selected)
     ? selected
     : shown.value[shown.value.length - 1]!
+})
+const position = computed(() => shown.value.indexOf(current.value))
+const stepsHint = computed(() => {
+  const steps = shown.value
+  const where = own.value || !props.linkable ? 'this panel' : 'the linked media panels'
+  return steps.length === 1
+    ? `Media was logged at one step only: ${steps[0]}.`
+    : `The slider stops only at steps where media was logged in ${where}: ` +
+        `${steps.length} steps, from ${steps[0]} to ${steps[steps.length - 1]}.`
 })
 const linkHint = computed(() =>
   own.value
@@ -433,6 +464,20 @@ p {
 .slider :deep(.p-slider) {
   flex: 1 1 auto;
 }
+.label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: help;
+}
+.slider > span {
+  margin: 0 -8px;
+}
+.jump:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.jump,
 .link {
   display: flex;
   padding: 4px;
@@ -445,12 +490,16 @@ p {
 .link.own {
   color: var(--p-text-muted-color);
 }
+.jump {
+  color: var(--p-text-muted-color);
+}
+.jump:hover:not(:disabled),
 .link:hover {
   background: var(--p-content-hover-background);
 }
 .slider > span {
   min-width: 32px;
-  text-align: right;
+  text-align: center;
   color: var(--p-text-color);
 }
 </style>
