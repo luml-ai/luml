@@ -7,6 +7,8 @@ import { useOrbitsStore } from '@/stores/orbits'
 import { useOrganizationStore } from '@/stores/organization'
 import { LocalStorageService } from '@/utils/services/LocalStorageService'
 import OrganizationDelete from '@/components/organizations/OrganizationDelete.vue'
+import OrganizationLimits from '@/components/organizations/OrganizationLimits.vue'
+import UiCircleProgress from '@/components/ui/UiCircleProgress.vue'
 import OrganizationPage from '../index.vue'
 
 const harness = vi.hoisted(() => ({
@@ -44,14 +46,14 @@ const orbitsByOrganization: Record<string, Orbit[]> = {
   'organization-b': [{ id: 'orbit-b', name: 'Orbit B' } as Orbit],
 }
 
-function mountPage() {
+function mountPage(renderLimits = false) {
   return shallowMount(OrganizationPage, {
     global: {
       stubs: {
         UiPageLoader: true,
         OrganizationLocked: true,
         OrganizationInfo: true,
-        OrganizationLimits: true,
+        OrganizationLimits: !renderLimits,
         OrganizationTabs: true,
         RouterView: true,
       },
@@ -70,12 +72,65 @@ describe('OrganizationPage', () => {
       async (id: string) => orbitsByOrganization[id],
     )
     vi.mocked(api.getOrganization).mockImplementation(
-      async (id: string) => ({ id, orbits: [] }) as never,
+      async (id: string) =>
+        ({ id, orbits: [], members: [], invites: [], usage_limits: [] }) as never,
     )
     vi.mocked(api.getOrbitDetails).mockResolvedValue({} as never)
   })
 
   afterEach(() => wrapper?.unmount())
+
+  it('renders package rows and updates occupied member slots when an invite is removed', async () => {
+    const store = useOrganizationStore()
+    const rows = [
+      { name: 'members', label: 'users limit per organization', used: 3, limit: 3 },
+      { name: 'reports', label: 'reports per month', used: 5, limit: 5 },
+      { name: 'disabled', label: 'disabled limit', used: 0, limit: 0 },
+    ]
+    vi.mocked(api.getOrganization).mockResolvedValue({
+      id: organizationB.id,
+      members: [{ id: 'one' }, { id: 'two' }],
+      invites: [{ id: 'pending' }],
+      orbits: [],
+      usage_limits: rows,
+    } as never)
+    vi.mocked(api.getOrganizations).mockResolvedValue([organizationB])
+    await store.getAvailableOrganizations()
+    wrapper = mountPage(true)
+    await flushPromises()
+    const card = wrapper.getComponent(OrganizationLimits)
+    expect(card.text()).toContain('5/5')
+    expect(card.text()).toContain('reports per month')
+    expect(card.text()).toContain('3/3')
+    expect(card.text()).toContain('1 pending invite')
+    expect(card.findAllComponents(UiCircleProgress).map((ring) => ring.props('progress'))).toEqual([
+      100, 100, 0,
+    ])
+
+    store.removeInviteFromCurrentOrganization('pending')
+    await wrapper.vm.$nextTick()
+    expect(card.text()).toContain('2/3')
+    expect(card.text()).not.toContain('pending invite')
+    expect(card.findAllComponents(UiCircleProgress)[0].props('progress')).toBeCloseTo(200 / 3)
+  })
+
+  it('shows a package row whose usage is unknown without a number', async () => {
+    const store = useOrganizationStore()
+    vi.mocked(api.getOrganization).mockResolvedValue({
+      id: organizationB.id,
+      members: [],
+      invites: [],
+      orbits: [],
+      usage_limits: [{ name: 'reports', label: 'reports per month', used: null, limit: 5 }],
+    } as never)
+    vi.mocked(api.getOrganizations).mockResolvedValue([organizationB])
+    await store.getAvailableOrganizations()
+    wrapper = mountPage(true)
+    await flushPromises()
+    const card = wrapper.getComponent(OrganizationLimits)
+    expect(card.text()).toContain('–/5')
+    expect(card.getComponent(UiCircleProgress).props('progress')).toBe(0)
+  })
 
   it('loads the URL organization orbits when reloaded before the organization list resolves', async () => {
     LocalStorageService.set('currentOrganizationId', organizationA.id)

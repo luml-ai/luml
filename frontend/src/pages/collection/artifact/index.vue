@@ -18,7 +18,8 @@
           v-if="isDeployButtonVisible"
           variant="text"
           severity="secondary"
-          v-tooltip="'Deploy'"
+          v-tooltip="organizationStore.readOnlyReason ?? 'Deploy'"
+          :disabled="!!organizationStore.readOnlyReason"
           @click="initDeploy"
         >
           <template #icon>
@@ -43,10 +44,11 @@
       :card-disabled="!isCardAvailable"
       :experiment-snapshot-disabled="!isExperimentSnapshotCardAvailable"
       :show-data-tab="isDataTabVisible"
-      :show-card="true"
+      :show-card="!isSkill"
       :show-experiment-snapshot="isExperimentSnapshotVisible"
       :model-attachments-disabled="!isModelAttachmentsAvailable"
       :show-model-attachments="isModelAttachmentsVisible"
+      :show-files="isSkill"
     ></ArtifactTabs>
     <div class="view-wrapper">
       <RouterView></RouterView>
@@ -81,6 +83,7 @@ import { FnnxService } from '@/lib/fnnx/FnnxService'
 import { Button, useToast } from 'primevue'
 import { Bolt, Rocket, Download } from '@lucide/vue'
 import { useOrbitsStore } from '@/stores/orbits'
+import { useOrganizationStore } from '@/stores/organization'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import { useCollectionsStore } from '@/stores/collections'
 import { simpleErrorToast } from '@/lib/primevue/data/toasts'
@@ -96,6 +99,7 @@ const artifactsStore = useArtifactsStore()
 const route = useRoute()
 const router = useRouter()
 const orbitsStore = useOrbitsStore()
+const organizationStore = useOrganizationStore()
 const collectionsStore = useCollectionsStore()
 const toast = useToast()
 const datasetsStore = useDatasetsStore()
@@ -106,6 +110,8 @@ const modelForEdit = ref<Artifact | null>(null)
 const isDeployButtonVisible = computed(() => {
   return artifactsStore.currentArtifact?.type === ArtifactTypeEnum.model
 })
+
+const isSkill = computed(() => artifactsStore.currentArtifact?.type === ArtifactTypeEnum.skill)
 
 const isDataTabVisible = computed(() => {
   if (!artifactsStore.currentArtifact) return false

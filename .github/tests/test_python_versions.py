@@ -20,6 +20,7 @@ PUBLISHED_PACKAGES = {
     "prisma": "[prisma] tests-and-linters.yml",
     "extras/python/luml-mlflow": "[luml-mlflow] tests-and-linters.yml",
     "relay": "[relay] tests-and-linters.yml",
+    "wasm/packages/luml-express": "[wasm] tests-and-linters.yml",
 }
 
 
@@ -27,8 +28,10 @@ def load_toml(relative):
     return tomllib.loads((ROOT / relative).read_text())
 
 
-def minimum_version(requires_python):
-    major, minor = re.fullmatch(r">=(\d+)\.(\d+)", requires_python).groups()
+def minimum_version(requires_python: str) -> tuple[int, int]:
+    match = re.fullmatch(r">=(\d+)\.(\d+)", requires_python)
+    assert match is not None, requires_python
+    major, minor = match.groups()
     return int(major), int(minor)
 
 

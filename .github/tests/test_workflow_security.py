@@ -140,7 +140,11 @@ class WorkflowSecurityTests(unittest.TestCase):
         install = steps["Install dependencies"]
         migrations = steps["Run migrations"]
         for step in (install, migrations):
-            self.assertEqual(step["if"], "vars.MIGRATIONS_IN_APP_PLATFORM != 'true'")
+            self.assertEqual(
+                step["if"],
+                "vars.MIGRATIONS_IN_APP_PLATFORM != 'true'"
+                " && vars.DEPLOYED_FROM_DOWNSTREAM != 'true'",
+            )
         self.assertNotIn("POSTGRESQL_DSN", install.get("env", {}))
         self.assertIn("POSTGRESQL_DSN", migrations["env"])
         self.assertIn("uv sync --locked", install["run"])

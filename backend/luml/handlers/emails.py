@@ -1,5 +1,8 @@
 import asyncio
+import logging
+from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import ClassVar
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from pydantic import EmailStr
@@ -10,8 +13,13 @@ from luml.infra.observability import traced
 from luml.schemas.organization import OwnershipTransfer
 from luml.settings import config
 
+logger = logging.getLogger(__name__)
+
+TransferRequestNotes = Callable[[OwnershipTransfer], Awaitable[list[str]]]
+
 
 class EmailHandler:
+    transfer_request_notes: ClassVar[list[TransferRequestNotes]] = []
     _email_client = SendGridAPIClient(config.SENDGRID_API_KEY)
     _templates_dir = Path(__file__).resolve().parent.parent / "templates" / "emails"
     _html_templates = Environment(
@@ -31,7 +39,7 @@ class EmailHandler:
         self.sender_email = sender_email
 
     async def _send(
-        self, email: EmailStr, subject: str, template: str, **context: str
+        self, email: EmailStr, subject: str, template: str, **context: object
     ) -> None:
         text = self._text_templates.get_template(f"{template}.txt").render(**context)
         html = self._html_templates.get_template(f"{template}.html").render(**context)
@@ -138,4 +146,17 @@ class EmailHandler:
             invite_sender=request.sender_email,
             organization=request.organization_name,
             open_platform_link=f"{config.APP_URL}/invitations",
+            notes=await self._transfer_request_notes(request),
         )
+
+    async def _transfer_request_notes(self, request: OwnershipTransfer) -> list[str]:
+        notes: list[str] = []
+        for source in self.transfer_request_notes:
+            try:
+                notes += await source(request)
+            except Exception:
+                logger.exception(
+                    "Adding a note to the ownership transfer email of %s failed",
+                    request.organization_id,
+                )
+        return notes

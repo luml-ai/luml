@@ -1,5 +1,6 @@
 import math
 from abc import ABC, abstractmethod
+from datetime import timedelta
 from typing import Any
 
 from luml.constants import MAX_FILE_SIZE_BYTES, USE_MULTIPART_BYTES
@@ -19,7 +20,18 @@ from luml.schemas.storage import (
 
 
 class BaseStorageClient(ABC):
-    _url_expire = 12  # hours
+    _url_expire: timedelta = timedelta(hours=12)
+    _create_only: bool = False
+
+    def use_short_expiry(self) -> None:
+        self._url_expire = timedelta(minutes=15)
+
+    def use_agent_artifact_access(self) -> None:
+        self.use_short_expiry()
+        self._create_only = True
+
+    def _lifetime(self, expires: timedelta | None) -> timedelta:
+        return expires if expires is not None else self._url_expire
 
     @staticmethod
     def _calculate_optimal_chunk_size(file_size: int) -> int:
@@ -34,7 +46,7 @@ class BaseStorageClient(ABC):
         return 1073741824  # 1gb
 
     @staticmethod
-    def _should_use_multipart(file_size: int) -> bool:
+    def should_use_multipart(file_size: int) -> bool:
         return file_size > USE_MULTIPART_BYTES  # 500 mb
 
     def _calculate_multipart_params(self, file_size: int) -> tuple[int, int]:
@@ -84,7 +96,9 @@ class BaseStorageClient(ABC):
         pass
 
     @abstractmethod
-    async def get_upload_url(self, object_name: str) -> str:
+    async def get_upload_url(
+        self, object_name: str, expires: timedelta | None = None
+    ) -> str:
         pass
 
     @abstractmethod

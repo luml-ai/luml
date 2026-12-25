@@ -46,7 +46,10 @@ class BucketSecretOrm(TimestampMixin, Base):
     type: Mapped[str] = mapped_column(String, nullable=False)
 
     organization: Mapped[OrganizationOrm] = relationship(
-        "OrganizationOrm", back_populates="bucket_secrets", lazy="selectin"
+        "OrganizationOrm",
+        back_populates="bucket_secrets",
+        lazy="selectin",
+        foreign_keys=[organization_id],
     )
     orbits: Mapped[list[OrbitOrm]] = relationship(
         "OrbitOrm",

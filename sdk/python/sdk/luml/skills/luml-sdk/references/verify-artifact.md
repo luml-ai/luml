@@ -31,6 +31,9 @@ error and `FAILED`. It needs `uv`.
 Conda build dependencies are not installed by this check. If the model needs
 one, the deployment installs it; mention it to the user.
 
+Secrets are not part of the artifact. If the model declares `env_vars`, set
+them in your shell before the check, for example `export LLM_API_KEY=...`.
+
 ## Reading a failure
 
 | Error | Cause | Fix |
@@ -41,6 +44,7 @@ one, the deployment installs it; mention it to the user.
 | `Can't instantiate abstract class ... compute_async` | PyFunc incomplete | Implement `warmup`, `compute` and `compute_async` |
 | `FileNotFoundError` for a data or prompt file | The model reads a project file | Add it with `add_file` and read it with `get_filepath` |
 | Unpickling error or version warning | Versions differ from training | Pin the training versions |
+| `KeyError` for an environment variable | A declared secret is not set | Set it in your shell and rerun; the packaging is fine |
 
 Fix the packaging, save again, and rerun until it prints `OK`.
 

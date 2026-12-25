@@ -10,6 +10,7 @@ import {
   TRACK_ID,
   DEPLOYMENT_ID,
   DEPLOYMENT_ID_2,
+  SATELLITE_ID,
   USER_FIXTURE,
   ORB_FULL_PERMISSIONS,
   Permission,
@@ -84,6 +85,15 @@ const artifactPageUrl = `${collectionPageUrl}/artifacts/${ARTIFACT_ID}`
 test.describe('Artifacts', () => {
   test.beforeEach(async ({ apiMocks }) => {
     await mockArtifactsBaseline(apiMocks)
+  })
+
+  test('shows the saved author of an agent-created artifact', async ({ page, apiMocks }) => {
+    await apiMocks.get(
+      `**/v1/organizations/${ORG_ID}/orbits/${ORBIT_ID}/collections/${COLLECTION_ID}/artifacts/${ARTIFACT_ID}`,
+      makeArtifact({ created_by_user: 'Retired training agent' }),
+    )
+    await page.goto(artifactPageUrl)
+    await expect(page.getByText('Retired training agent', { exact: true })).toBeVisible()
   })
 
   test('enables compare from the snapshot flag of listed artifacts', async ({ page, apiMocks }) => {
@@ -549,6 +559,62 @@ test.describe('Artifacts', () => {
       await firstCheckbox.check()
 
       await expect(page.getByText('1 Selected')).toBeVisible()
+    })
+  })
+
+  test('deploys a legacy prompt optimization model with the selected API key secret', async ({
+    page,
+    apiMocks,
+  }) => {
+    const orbitApi = `/v1/organizations/${ORG_ID}/orbits/${ORBIT_ID}`
+    const artifact = makeArtifact()
+    const secret = { id: 'secret-2', name: 'Prompt API key' }
+    await apiMocks.get(`**${orbitApi}/collections/${COLLECTION_ID}/artifacts/${ARTIFACT_ID}`, {
+      ...artifact,
+      manifest: {
+        ...artifact.manifest,
+        variant: 'pyfunc',
+        producer_tags: ['dataforce.studio::prompt_optimization:v1'],
+        dynamic_attributes: [{ name: 'api_key', tags: ['dataforce.studio::runtime_secret:v1'] }],
+      },
+    })
+    await apiMocks.get(`**${orbitApi}/secrets`, [{ id: 'secret-1', name: 'Other key' }, secret])
+    await apiMocks.get(`**${orbitApi}/satellites`, [
+      {
+        id: SATELLITE_ID,
+        name: 'Python satellite',
+        present_capabilities: ['deploy'],
+        capabilities: {
+          deploy: {
+            version: 1,
+            api_versions: [1],
+            facets: ['satellite', 'deployment'],
+            supported_variants: ['pyfunc'],
+            supported_tags_combinations: null,
+            extra_fields_form_spec: [],
+          },
+        },
+      },
+    ])
+    await apiMocks.post(`**${orbitApi}/deployments`, makeDeployment())
+
+    await page.goto(artifactPageUrl)
+    await page.locator('.toolbar button:has(.lucide-rocket)').click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('Name').fill('prompt-deployment')
+    await dialog.getByText('Select secret').click()
+    await page.getByRole('option', { name: secret.name }).click()
+    await dialog.getByText('Select satellite').click()
+    await page.getByRole('option', { name: 'Python satellite' }).click()
+
+    const request = page.waitForRequest(
+      (req) => req.method() === 'POST' && req.url().endsWith(`${orbitApi}/deployments`),
+    )
+    await dialog.getByRole('button', { name: 'Deploy', exact: true }).click()
+    expect((await request).postDataJSON()).toMatchObject({
+      artifact_id: ARTIFACT_ID,
+      satellite_id: SATELLITE_ID,
+      dynamic_attributes_secrets: { api_key: secret.id },
     })
   })
 

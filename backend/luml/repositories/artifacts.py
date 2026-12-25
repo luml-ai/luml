@@ -47,6 +47,14 @@ from luml.schemas.general import Cursor, PaginationParams
 
 
 @dataclass(slots=True)
+class PendingUpload:
+    orbit_id: UUID
+    artifact_id: UUID
+    size: int
+    owner_id: UUID | None
+
+
+@dataclass(slots=True)
 class ArtifactDeletionRecord:
     artifact: Artifact
     deployments: list[ArtifactDeleteDeployment]
@@ -512,12 +520,17 @@ class ArtifactRepository(RepositoryBase, CrudMixin):
             db_artifact = await self.get_model(session, ArtifactOrm, artifact_id)
             return db_artifact.to_artifact() if db_artifact else None
 
-    async def get_pending_upload_orbit(
+    async def get_pending_upload(
         self, bucket_secret_id: UUID, organization_id: UUID, bucket_location: str
-    ) -> UUID | None:
+    ) -> PendingUpload | None:
         async with self._get_session() as session:
-            orbit_id: UUID | None = await session.scalar(
-                select(CollectionOrm.orbit_id)
+            result = await session.execute(
+                select(
+                    CollectionOrm.orbit_id,
+                    ArtifactOrm.id,
+                    ArtifactOrm.size,
+                    ArtifactOrm.multipart_owner_id,
+                )
                 .join(ArtifactOrm, ArtifactOrm.collection_id == CollectionOrm.id)
                 .join(OrbitOrm, CollectionOrm.orbit_id == OrbitOrm.id)
                 .where(
@@ -528,7 +541,26 @@ class ArtifactRepository(RepositoryBase, CrudMixin):
                 )
                 .limit(1)
             )
-            return orbit_id
+            row = result.one_or_none()
+            return PendingUpload(*row) if row else None
+
+    async def bind_multipart_upload(self, artifact_id: UUID, upload_id: str) -> bool:
+        # S3 returns the ID to the client. Only the first ID may claim this upload.
+        async with self._get_session() as session, session.begin():
+            bound = await session.scalar(
+                update(ArtifactOrm)
+                .where(
+                    ArtifactOrm.id == artifact_id,
+                    ArtifactOrm.status == ArtifactStatus.PENDING_UPLOAD,
+                    or_(
+                        ArtifactOrm.multipart_upload_id.is_(None),
+                        ArtifactOrm.multipart_upload_id == upload_id,
+                    ),
+                )
+                .values(multipart_upload_id=upload_id)
+                .returning(ArtifactOrm.id)
+            )
+            return bound is not None
 
     async def get_artifacts_by_ids_in_orbit(
         self,

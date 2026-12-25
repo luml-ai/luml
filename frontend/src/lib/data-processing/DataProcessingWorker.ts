@@ -75,7 +75,7 @@ class DataProcessingWorkerClass {
         }
         const timeout = setTimeout(() => {
           this.resetWorker(new Error('Pyodide initialization timed out. Please try again.'), worker)
-        }, 120_000)
+        }, 300_000)
         try {
           const ready = await this.postMessage<boolean>(WebworkerMessage.LOAD_PYODIDE)
           if (!ready) throw new Error('Webworker is not ready')
@@ -164,43 +164,6 @@ class DataProcessingWorkerClass {
 
   async interrupt() {
     await this.sendMessage(WebworkerMessage.INTERRUPT)
-  }
-
-  async initPythonModel(model: ArrayBuffer): Promise<{ model_id: string; status: 'success' }> {
-    return this.sendMessage<{ model_id: string; status: 'success' }>(
-      WebworkerMessage.INVOKE_ROUTE,
-      WEBWORKER_ROUTES_ENUM.PYFUNC_INIT,
-      {
-        model,
-      },
-    )
-  }
-
-  async computePythonModel(payload: {
-    model_id: string
-    inputs: object
-    dynamic_attributes: object
-  }): Promise<{ status: 'success'; predictions: Record<string, Record<string, string>> }> {
-    return this.sendMessage<{
-      status: 'success'
-      predictions: Record<string, Record<string, string>>
-    }>(
-      WebworkerMessage.INVOKE_ROUTE,
-      WEBWORKER_ROUTES_ENUM.PYFUNC_COMPUTE,
-      JSON.parse(JSON.stringify(payload)),
-    )
-  }
-
-  async deinitPythonModel(modelId: string) {
-    const result = await this.sendMessage<{ status: string; error_message?: string }>(
-      WebworkerMessage.INVOKE_ROUTE,
-      WEBWORKER_ROUTES_ENUM.PYFUNC_DEINIT,
-      { model_id: modelId },
-    )
-    if (result?.status !== 'success') {
-      throw new Error(result?.error_message || 'Failed to deinitialize model')
-    }
-    return result
   }
 }
 

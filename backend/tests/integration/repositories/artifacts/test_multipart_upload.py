@@ -19,15 +19,19 @@ async def test_multipart_location_requires_pending_upload_artifact(
     )
     artifact = await repository.create_artifact(data)
 
-    orbit_id = await repository.get_pending_upload_orbit(
+    pending = await repository.get_pending_upload(
         seeded_collection.bucket_secret.id,
         seeded_collection.organization.id,
         artifact.bucket_location,
     )
 
-    assert orbit_id == (
-        seeded_collection.orbit.id if status == ArtifactStatus.PENDING_UPLOAD else None
-    )
+    if status == ArtifactStatus.PENDING_UPLOAD:
+        assert pending is not None
+        assert pending.orbit_id == seeded_collection.orbit.id
+        assert pending.artifact_id == artifact.id
+        assert pending.size == artifact.size
+    else:
+        assert pending is None
 
 
 @pytest.mark.parametrize("mismatch", ["bucket", "organization", "location"])
@@ -42,7 +46,7 @@ async def test_multipart_location_must_match_bucket_and_organization(
     )
     artifact = await repository.create_artifact(data)
 
-    result = await repository.get_pending_upload_orbit(
+    result = await repository.get_pending_upload(
         uuid4() if mismatch == "bucket" else seeded_collection.bucket_secret.id,
         uuid4() if mismatch == "organization" else seeded_collection.organization.id,
         artifact.bucket_location + "/other"

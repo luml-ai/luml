@@ -119,6 +119,7 @@ const footerActions = computed<FooterActions>(() => {
         type: 'submit',
         form: 'collection-edit-form',
         loading: loading.value,
+        disabled: loading.value,
       },
     },
   }

@@ -141,6 +141,7 @@ const footerActions = computed<FooterActions>(() => {
         type: 'submit',
         form: 'artifact-edit-form',
         loading: loading.value,
+        disabled: loading.value,
       },
     },
   }

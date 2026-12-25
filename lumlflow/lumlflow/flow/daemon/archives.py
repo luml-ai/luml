@@ -7,6 +7,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from luml.artifacts._base import MANIFEST_PATCH_PATTERN, read_effective_manifest
 from luml.artifacts.dataset import HFDatasetPayload, TabularDatasetPayload
 from luml.artifacts.model import ModelReference
 from pydantic import ValidationError
@@ -102,6 +103,11 @@ def inspect_archive(path: Path) -> dict[str, Any]:
                 {"name": name, "size": entry.size} for name, entry in members.items()
             ]
             manifest = _json_object(tar, members, "manifest.json")
+            if manifest is not None and any(map(MANIFEST_PATCH_PATTERN.match, members)):
+                try:
+                    manifest = read_effective_manifest(tar)
+                except (ValueError, LookupError, TypeError):
+                    pass  # a broken patch still leaves manifest.json to show
             result["manifest"] = manifest
             kind = (manifest or {}).get("artifact_type")
             if kind == "experiment":

@@ -136,6 +136,20 @@ def test_list_with_all_params(
     assert params["types"] == ["model"]
 
 
+def test_list_skill_artifacts(
+    mock_sync_client: Mock, sample_artifact: Artifact
+) -> None:
+    mock_sync_client.get.return_value = {
+        "items": [sample_artifact.model_dump() | {"type": "skill"}],
+        "cursor": None,
+    }
+
+    listed = ArtifactResource(mock_sync_client).list(types=[ArtifactType.SKILL])
+
+    assert mock_sync_client.get.call_args.kwargs["params"]["types"] == ["skill"]
+    assert listed.items[0].type == ArtifactType.SKILL
+
+
 @pytest.mark.asyncio
 async def test_async_list_with_all_params(
     mock_async_client: AsyncMock, sample_artifact: Artifact
@@ -219,6 +233,7 @@ async def test_async_upload_invalid_format(mock_async_client: AsyncMock) -> None
 def test_upload_failure_marks_failed(
     mock_sync_client: Mock, sample_artifact: Artifact, error_type: type[Exception]
 ) -> None:
+    mock_sync_client.collection = VALID_UUID
     mock_sync_client.post.return_value = _created_artifact_payload(sample_artifact)
     mock_sync_client.patch.return_value = sample_artifact.model_dump()
     resource = ArtifactResource(mock_sync_client)
@@ -238,6 +253,8 @@ def test_upload_failure_marks_failed(
 
     assert caught.value is error
     mock_sync_client.patch.assert_called_once()
+    path = mock_sync_client.patch.call_args.args[0]
+    assert f"/collections/{sample_artifact.collection_id}/artifacts/" in path
     patch_json = mock_sync_client.patch.call_args.kwargs["json"]
     assert patch_json["status"] == ArtifactStatus.UPLOAD_FAILED.value
 
@@ -247,6 +264,7 @@ def test_upload_failure_marks_failed(
 async def test_async_upload_failure_marks_failed(
     mock_async_client: AsyncMock, sample_artifact: Artifact, error_type: type[Exception]
 ) -> None:
+    mock_async_client.collection = VALID_UUID
     mock_async_client.post.return_value = _created_artifact_payload(sample_artifact)
     mock_async_client.patch.return_value = sample_artifact.model_dump()
     resource = AsyncArtifactResource(mock_async_client)
@@ -266,6 +284,8 @@ async def test_async_upload_failure_marks_failed(
 
     assert caught.value is error
     mock_async_client.patch.assert_awaited_once()
+    path = mock_async_client.patch.call_args.args[0]
+    assert f"/collections/{sample_artifact.collection_id}/artifacts/" in path
     patch_json = mock_async_client.patch.call_args.kwargs["json"]
     assert patch_json["status"] == ArtifactStatus.UPLOAD_FAILED.value
 
@@ -273,6 +293,8 @@ async def test_async_upload_failure_marks_failed(
 def test_upload_success_marks_uploaded(
     mock_sync_client: Mock, sample_artifact: Artifact
 ) -> None:
+    sample_artifact.collection_name = "Datasets (other types)"
+    mock_sync_client.collection = VALID_UUID
     mock_sync_client.post.return_value = _created_artifact_payload(sample_artifact)
     mock_sync_client.patch.return_value = sample_artifact.model_dump()
     resource = ArtifactResource(mock_sync_client)
@@ -286,8 +308,12 @@ def test_upload_success_marks_uploaded(
         )
         service_cls.return_value.upload_file.return_value = Mock(status_code=200)
 
-        resource.upload("model.fnnx")
+        uploaded = resource.upload("model.fnnx")
 
+    assert uploaded.collection_name == "Datasets (other types)"
+
+    path = mock_sync_client.patch.call_args.args[0]
+    assert f"/collections/{sample_artifact.collection_id}/artifacts/" in path
     patch_json = mock_sync_client.patch.call_args.kwargs["json"]
     assert patch_json["status"] == ArtifactStatus.UPLOADED.value
 

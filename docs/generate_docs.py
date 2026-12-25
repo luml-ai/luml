@@ -208,6 +208,11 @@ CHANGELOGS = [
         source=PROJECT_ROOT / "prisma" / "CHANGELOG.md",
         slug="prisma",
     ),
+    ChangelogTarget(
+        package="luml-express",
+        source=PROJECT_ROOT / "wasm" / "packages" / "luml-express" / "CHANGELOG.md",
+        slug="express",
+    ),
 ]
 
 

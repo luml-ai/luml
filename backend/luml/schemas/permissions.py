@@ -23,6 +23,9 @@ class Resource(StrEnum):
     TRACK = "track"
     LIVE_SESSION = "live_session"
     RELAY = "relay"
+    AGENT = "agent"
+    SKILL = "skill"
+    AGENT_SECRET = "agent_secret"
 
 
 class Action(StrEnum):
@@ -51,6 +54,13 @@ class OrbitPermission(BaseModel, BaseOrmConfig):
 
 organization_permissions = {
     OrgRole.OWNER: {
+        Resource.AGENT: [
+            Action.LIST,
+            Action.READ,
+            Action.CREATE,
+            Action.UPDATE,
+            Action.DELETE,
+        ],
         Resource.ORGANIZATION: [Action.READ, Action.UPDATE, Action.DELETE],
         Resource.ORGANIZATION_USER: [
             Action.LIST,
@@ -146,9 +156,30 @@ organization_permissions = {
             Action.UPDATE,
             Action.DELETE,
         ],
+        Resource.SKILL: [
+            Action.LIST,
+            Action.READ,
+            Action.CREATE,
+            Action.UPDATE,
+            Action.DELETE,
+        ],
+        Resource.AGENT_SECRET: [
+            Action.LIST,
+            Action.READ,
+            Action.CREATE,
+            Action.UPDATE,
+            Action.DELETE,
+        ],
         Resource.BILLING: [Action.READ, Action.UPDATE],
     },
     OrgRole.ADMIN: {
+        Resource.AGENT: [
+            Action.LIST,
+            Action.READ,
+            Action.CREATE,
+            Action.UPDATE,
+            Action.DELETE,
+        ],
         Resource.ORGANIZATION: [Action.READ, Action.UPDATE, Action.LEAVE],
         Resource.ORGANIZATION_USER: [
             Action.LIST,
@@ -238,8 +269,23 @@ organization_permissions = {
             Action.UPDATE,
             Action.DELETE,
         ],
+        Resource.SKILL: [
+            Action.LIST,
+            Action.READ,
+            Action.CREATE,
+            Action.UPDATE,
+            Action.DELETE,
+        ],
+        Resource.AGENT_SECRET: [
+            Action.LIST,
+            Action.READ,
+            Action.CREATE,
+            Action.UPDATE,
+            Action.DELETE,
+        ],
     },
     OrgRole.MEMBER: {
+        Resource.AGENT: [Action.LIST, Action.READ],
         Resource.ORGANIZATION: [Action.LEAVE],
         Resource.ORBIT: [Action.LIST],
         Resource.RELAY: [Action.LIST, Action.READ],

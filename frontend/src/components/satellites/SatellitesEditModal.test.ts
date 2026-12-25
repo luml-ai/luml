@@ -11,6 +11,7 @@ const { updateSatellite, addToast } = vi.hoisted(() => ({
 }))
 
 const orbitStore = reactive({ getCurrentOrbitPermissions: { satellite: [] as string[] } })
+vi.mock('@/stores/organization', () => ({ useOrganizationStore: () => ({ readOnlyReason: null }) }))
 vi.mock('@/stores/orbits', () => ({ useOrbitsStore: () => orbitStore }))
 
 vi.mock('@/stores/satellites', () => ({

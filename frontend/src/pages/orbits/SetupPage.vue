@@ -38,7 +38,12 @@
               </p>
             </div>
             <div class="actions">
-              <d-button label="Create orbit" @click="isCreateOrbitMode = true" />
+              <d-button
+                label="Create orbit"
+                :disabled="!!organizationStore.readOnlyReason"
+                v-tooltip.top="organizationStore.readOnlyReason"
+                @click="isCreateOrbitMode = true"
+              />
             </div>
           </template>
 

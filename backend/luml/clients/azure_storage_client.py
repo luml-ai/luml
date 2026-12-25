@@ -78,6 +78,7 @@ class AzureBlobClient(BaseStorageClient):
         blob_name: str,
         permission: BlobSasPermissions,
         content_settings: ContentSettings | None = None,
+        expires: timedelta | None = None,
     ) -> str:
         try:
             sas_token = generate_blob_sas(
@@ -86,7 +87,7 @@ class AzureBlobClient(BaseStorageClient):
                 blob_name=blob_name,
                 account_key=self._account_key,
                 permission=permission,
-                expiry=datetime.now(UTC) + timedelta(hours=self._url_expire),
+                expiry=datetime.now(UTC) + self._lifetime(expires),
                 content_settings=content_settings,
             )
 
@@ -96,10 +97,13 @@ class AzureBlobClient(BaseStorageClient):
         except Exception as error:
             raise BucketConnectionError("Failed to generate SAS URL.") from error
 
-    async def get_upload_url(self, object_name: str) -> str:
+    async def get_upload_url(
+        self, object_name: str, expires: timedelta | None = None
+    ) -> str:
         return self._generate_sas_url(
             object_name,
-            BlobSasPermissions(write=True, create=True),
+            BlobSasPermissions(create=True, write=not self._create_only),
+            expires=expires,
         )
 
     async def get_download_url(self, object_name: str) -> str:
@@ -117,7 +121,7 @@ class AzureBlobClient(BaseStorageClient):
     async def get_complete_url(self, object_name: str) -> str:
         url = self._generate_sas_url(
             object_name,
-            BlobSasPermissions(write=True, create=True),
+            BlobSasPermissions(create=True, write=not self._create_only),
         )
 
         separator = "&" if "?" in url else "?"
@@ -131,7 +135,7 @@ class AzureBlobClient(BaseStorageClient):
             for part_number in range(1, parts_count + 1):
                 url = self._generate_sas_url(
                     object_name,
-                    BlobSasPermissions(write=True, create=True),
+                    BlobSasPermissions(create=True, write=not self._create_only),
                 )
                 separator = "&" if "?" in url else "?"
                 urls.append(
@@ -165,7 +169,7 @@ class AzureBlobClient(BaseStorageClient):
 
         self.validate_size(size)
 
-        if self._should_use_multipart(size):
+        if self.should_use_multipart(size):
             return AzureUploadDetails(
                 type=BucketType.AZURE,
                 multipart=True,

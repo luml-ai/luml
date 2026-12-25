@@ -495,6 +495,8 @@ async def test_async_upload_forwards_on_progress(
         "bucket_location": "test/location",
         "bucket_secret_id": "0199c455-21ef-79d9-9dfc-fec3d72bf4b5",
     }
+    sample_artifact.collection_name = "Datasets (other types)"
+    mock_async_client.collection = "0199c337-09f4-7a01-9f5f-5f68a562cf70"
     mock_async_client.post.return_value = {
         "upload_details": upload_details,
         "artifact": sample_artifact.model_dump(),
@@ -522,8 +524,12 @@ async def test_async_upload_forwards_on_progress(
             return_value=Mock(status_code=200)
         )
 
-        await resource.upload("model.fnnx", on_progress=callback)
+        uploaded = await resource.upload("model.fnnx", on_progress=callback)
 
+    assert uploaded.collection_name == "Datasets (other types)"
+
+    path = mock_async_client.patch.call_args.args[0]
+    assert f"/collections/{sample_artifact.collection_id}/artifacts/" in path
     mock_upload_service_cls.return_value.upload_file.assert_called_once()
     call_kwargs = mock_upload_service_cls.return_value.upload_file.call_args.kwargs
     assert call_kwargs["on_progress"] is callback

@@ -1,0 +1,43 @@
+name: Lock Files
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '**/pyproject.toml'
+      - '**/uv.lock'
+      - '.github/workflows/*repo*lock-files.yml'
+  pull_request:
+    branches: [main, staging, production]
+    paths:
+      - '**/pyproject.toml'
+      - '**/uv.lock'
+      - '.github/workflows/*repo*lock-files.yml'
+  workflow_dispatch:
+
+jobs:
+  uv-locks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          python-version: '3.14'
+
+      - name: Check that every uv.lock matches its pyproject.toml
+        run: |
+          stale=0
+          while IFS= read -r lock; do
+            directory=$(dirname "$lock")
+            if (cd "$directory" && uv lock --check); then
+              echo "$lock is up to date"
+            else
+              echo "::error file=$lock::$lock is out of date. Run uv lock in $directory and commit the result"
+              stale=1
+            fi
+          done < <(git ls-files -- 'uv.lock' ':(glob)**/uv.lock')
+          exit "$stale"

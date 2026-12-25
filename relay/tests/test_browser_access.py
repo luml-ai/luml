@@ -86,6 +86,27 @@ async def test_script_reaches_a_session_with_the_token_header(
     assert not luml.tokens[view_token].launched
 
 
+@pytest.mark.parametrize("cookie", [False, True])
+async def test_next_view_requires_current_work_even_during_an_outage(
+    connected: None,
+    relay_port: int,
+    view_token: str,
+    luml: FakeRelayApi,
+    echo: EchoService,
+    cookie: bool,
+) -> None:
+    luml.tokens[view_token].work_scoped = True
+    headers = {"cookie": await launched_cookie(relay_port, view_token)} if cookie else {}
+    async with viewer(relay_port, None if cookie else view_token) as client:
+        assert (await client.get("/before", headers=headers)).status_code == 200
+        del luml.tokens[view_token]
+        luml.outage = Outage.FAILING
+        assert (await client.get("/outage", headers=headers)).status_code == 503
+        luml.outage = None
+        assert (await client.get("/revoked", headers=headers)).status_code == 401
+    assert [request.path for request in echo.requests] == ["/before"]
+
+
 async def test_grant_is_not_accepted_in_the_token_header(
     connected: None, relay_port: int, luml: FakeRelayApi, echo: EchoService
 ) -> None:

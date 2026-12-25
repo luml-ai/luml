@@ -3,68 +3,94 @@ import {
   ProvidersEnum,
   ProviderStatus,
   type BaseProviderInfo,
-  type ProviderModel,
+  type ProviderSetting,
   type ProviderWithModels,
 } from './prompt-fusion.interfaces'
-import OpenAi from '@/assets/img/providers/open-ai.svg'
-import Ollama from '@/assets/img/providers/ollama.svg'
-import GptModel from '@/assets/img/providers/gpt-model.svg'
-import OllamaModel from '@/assets/img/providers/ollama-model.svg'
-import {
-  getNonSecretProviderSettings,
-  loadSavedProviderSettings,
-  type SavedProviderSettings,
-} from './provider-settings.storage'
+import OpenAi from '@/assets/img/providers/gpt-model.svg'
+import Anthropic from '@/assets/img/providers/anthropic.svg'
+import Custom from '@/assets/img/providers/custom.svg'
+import { loadSavedProviderSettings, type SavedProviderSettings } from './provider-settings.storage'
 
-export const getProviders = (
-  saved: SavedProviderSettings = getNonSecretProviderSettings(),
-): BaseProviderInfo[] => {
-  const savedOpenAiSettings = saved[ProvidersEnum.openAi]
-  const savedOllamaSettings = saved[ProvidersEnum.ollama]
-  const data = [
+export const apiFormats = [
+  { label: 'OpenAI', value: 'openai' },
+  { label: 'Anthropic', value: 'anthropic' },
+]
+
+export function isValidBaseUrl(value: string): boolean {
+  if (!/^https?:\/\//i.test(value) || /[\s?#\\]/.test(value)) return false
+  try {
+    const url = new URL(value)
+    return !url.username && !url.password
+  } catch {
+    return false
+  }
+}
+
+export function getProviderStatus(settings: ProviderSetting[]): ProviderStatus {
+  const valid = settings.every(({ id, value, required }) => {
+    if (required && !value.trim()) return false
+    if (id === 'apiBase') return isValidBaseUrl(value)
+    if (id === 'apiFormat') return apiFormats.some((format) => format.value === value)
+    return true
+  })
+  return valid ? ProviderStatus.connected : ProviderStatus.disconnected
+}
+
+export const getProviders = (saved: SavedProviderSettings = {}): BaseProviderInfo[] => {
+  const apiKey = (provider: ProvidersEnum): ProviderSetting => ({
+    id: 'apiKey',
+    label: 'API Key',
+    required: provider !== ProvidersEnum.custom,
+    placeholder: provider === ProvidersEnum.custom ? 'Optional' : 'Enter your API Key',
+    value: saved[provider]?.apiKey || '',
+  })
+  const providers: Omit<BaseProviderInfo, 'status'>[] = [
     {
       id: ProvidersEnum.openAi,
       image: OpenAi,
       name: 'OpenAI',
-      status: ProviderStatus.disconnected,
-      settings: [
-        {
-          id: 'apiKey',
-          label: 'API Key',
-          required: true,
-          placeholder: 'Enter your API Key',
-          value: savedOpenAiSettings?.apiKey || '',
-        },
-      ],
+      settings: [apiKey(ProvidersEnum.openAi)],
     },
     {
-      id: ProvidersEnum.ollama,
-      image: Ollama,
-      name: 'Ollama',
-      status: ProviderStatus.disconnected,
-      disabled: false,
+      id: ProvidersEnum.anthropic,
+      image: Anthropic,
+      name: 'Anthropic',
+      settings: [apiKey(ProvidersEnum.anthropic)],
+    },
+    {
+      id: ProvidersEnum.custom,
+      image: Custom,
+      name: 'Custom',
       settings: [
         {
-          id: 'apiBase',
-          label: 'API Base',
+          id: 'apiFormat',
+          label: 'API format',
           required: true,
-          placeholder: 'http://localhost:11434',
-          value: savedOllamaSettings?.apiBase || '',
+          placeholder: 'Select an API format',
+          value: saved.custom?.apiFormat ?? 'openai',
         },
+        {
+          id: 'apiBase',
+          label: 'Base URL',
+          required: true,
+          placeholder: 'https://example.com/v1',
+          value: saved.custom?.apiBase || '',
+        },
+        {
+          id: 'model',
+          label: 'Model',
+          required: true,
+          placeholder: 'Enter the model ID',
+          value: saved.custom?.model || '',
+        },
+        apiKey(ProvidersEnum.custom),
       ],
     },
   ]
-  return data.map((provider) => {
-    return {
-      ...provider,
-      status: provider.disabled
-        ? ProviderStatus.disconnected
-        : provider.settings.reduce((acc: ProviderStatus, setting) => {
-            if (setting.required && !setting.value) return ProviderStatus.disconnected
-            return acc
-          }, ProviderStatus.connected),
-    }
-  })
+  return providers.map((provider) => ({
+    ...provider,
+    status: getProviderStatus(provider.settings),
+  }))
 }
 
 export const loadProviders = async (): Promise<BaseProviderInfo[]> =>
@@ -83,81 +109,35 @@ export const applySavedProviders = (
   }
 }
 
-export const openAiModels: ProviderModel[] = [
-  {
-    id: ProviderModelsEnum.gpt4o,
-    label: 'gpt-4o',
-    icon: GptModel,
-  },
-  {
-    id: ProviderModelsEnum.gpt4o_mini,
-    label: 'gpt-4o-mini',
-    icon: GptModel,
-  },
-  {
-    id: ProviderModelsEnum.gpt4_1,
-    label: 'gpt-4.1',
-    icon: GptModel,
-  },
-  {
-    id: ProviderModelsEnum.gpt4_1_mini,
-    label: 'gpt-4.1-mini',
-    icon: GptModel,
-  },
-  {
-    id: ProviderModelsEnum.gpt4_1_nano,
-    label: 'gpt-4.1-nano',
-    icon: GptModel,
-  },
-]
-
-export const ollamaModels: ProviderModel[] = [
-  {
-    id: ProviderModelsEnum.gemma3_4b,
-    label: 'gemma-3:4b',
-    icon: OllamaModel,
-  },
-  {
-    id: ProviderModelsEnum.llama3_1_8b,
-    label: 'llama-3.1:8b',
-    icon: OllamaModel,
-  },
-  {
-    id: ProviderModelsEnum.llama3_2_3b,
-    label: 'llama-3.2:3b',
-    icon: OllamaModel,
-  },
-  {
-    id: ProviderModelsEnum.llama3_3_70b,
-    label: 'llama-3.3:70b',
-    icon: OllamaModel,
-  },
-  {
-    id: ProviderModelsEnum.mistral_small3_1_24b,
-    label: 'mistral-small-3.1:24b',
-    icon: OllamaModel,
-  },
-  {
-    id: ProviderModelsEnum.qwen2_5_7b,
-    label: 'qwen-2.5:7b',
-    icon: OllamaModel,
-  },
-  {
-    id: ProviderModelsEnum.phi4_14b,
-    label: 'phi-4:14b',
-    icon: OllamaModel,
-  },
-  {
-    id: ProviderModelsEnum.phi4_mini_3_8b,
-    label: 'phi-4-mini-3:8b',
-    icon: OllamaModel,
-  },
-]
-
-export const getAllModels = (): ProviderWithModels[] => {
-  const openAi = { label: 'OpenAI', providerId: ProvidersEnum.openAi, items: openAiModels }
-  const ollama = { label: 'Ollama', providerId: ProvidersEnum.ollama, items: ollamaModels }
-  return [openAi, ollama]
+const modelLabels: Record<Exclude<ProviderModelsEnum, ProviderModelsEnum.custom>, string> = {
+  [ProviderModelsEnum.astra]: 'GPT-6.3 Astra',
+  [ProviderModelsEnum.sol]: 'GPT-6.2 Sol',
+  [ProviderModelsEnum.terra]: 'GPT-6.1 Terra',
+  [ProviderModelsEnum.luna]: 'GPT-6 Luna',
+  [ProviderModelsEnum.gpt5_5]: 'GPT-5.5',
+  [ProviderModelsEnum.gpt5_4_mini]: 'GPT-5.4 mini',
+  [ProviderModelsEnum.gpt5_4_nano]: 'GPT-5.4 nano',
+  [ProviderModelsEnum.opus]: 'Claude Opus 5.5',
+  [ProviderModelsEnum.sonnet]: 'Claude Sonnet 5.5',
+  [ProviderModelsEnum.haiku]: 'Claude Haiku 5.5',
+  [ProviderModelsEnum.sonnet4_6]: 'Claude Sonnet 4.6',
+  [ProviderModelsEnum.haiku4_5]: 'Claude Haiku 4.5',
 }
 
-export const allModels = getAllModels()
+export function getProviderModels(provider: BaseProviderInfo): ProviderWithModels {
+  const group = { label: provider.name, providerId: provider.id }
+  const icon = provider.image
+  if (provider.id === ProvidersEnum.custom) {
+    const model = provider.settings.find((setting) => setting.id === 'model')?.value
+    return {
+      ...group,
+      items: [{ id: ProviderModelsEnum.custom, label: `Custom · ${model}`, icon }],
+    }
+  }
+  const prefix = provider.id === ProvidersEnum.openAi ? 'gpt-' : 'claude-'
+  const items = Object.values(ProviderModelsEnum)
+    .filter((id) => id !== ProviderModelsEnum.custom)
+    .filter((id) => id.startsWith(prefix))
+    .map((id) => ({ id, label: modelLabels[id], icon }))
+  return { ...group, items }
+}

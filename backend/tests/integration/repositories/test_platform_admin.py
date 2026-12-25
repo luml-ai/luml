@@ -57,6 +57,17 @@ class TestPlatformAdminRepository:
         assert usage[seeded_satellite.organization.id] == OrganizationUsage(
             members=1, orbits=1, satellites=1, artifacts=1
         )
+        (empty_id,) = usage.keys() - {seeded_satellite.organization.id}
+        assert usage[empty_id].artifacts == 0
+
+        details = await repository.get_organization_details(empty_id)
+        assert details is not None
+        assert details.usage.artifacts == 0
+        updated = await repository.update_organization_limits(
+            empty_id, OrganizationLimitsUpdate(artifacts_limit=5)
+        )
+        assert updated is not None
+        assert updated.usage.artifacts == 0
 
     async def test_search_organizations_returns_case_insensitive_name_matches(
         self,

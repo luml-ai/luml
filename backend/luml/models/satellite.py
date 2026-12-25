@@ -8,6 +8,7 @@ from sqlalchemy.dialects.postgresql.json import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql.expression import text
 
+from luml.models.agent_work import AgentAuthorMixin
 from luml.models.base import Base, TimestampMixin
 from luml.schemas.satellite import (
     Satellite,
@@ -17,7 +18,7 @@ from luml.schemas.satellite import (
 )
 
 
-class SatelliteOrm(TimestampMixin, Base):
+class SatelliteOrm(AgentAuthorMixin, TimestampMixin, Base):
     __tablename__ = "satellites"
     __table_args__ = (
         CheckConstraint(

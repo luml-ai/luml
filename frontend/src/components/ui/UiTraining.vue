@@ -45,38 +45,50 @@ defineProps<Props>()
 
 <style scoped>
 .wrapper {
-  padding: 48px;
-  display: flex;
+  padding: 36px;
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
   align-items: center;
-  gap: 60px;
-  max-width: 901px;
-  width: 100%;
+  gap: 32px;
+  width: min(790px, 92vw);
 }
 .loader {
-  padding: 80px;
+  width: 160px;
+  justify-self: center;
 }
 .title {
   margin-bottom: 12px;
   font-size: 24px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
 }
 .text {
   margin-bottom: 28px;
   color: var(--p-text-muted-color);
-  line-height: 1.18;
+  font-size: 16px;
+  line-height: 1.25;
 }
 .actions {
   display: flex;
   justify-content: flex-end;
   margin-top: 40px;
 }
-@media (max-width: 992px) {
+@media (max-width: 640px) {
   .wrapper {
-    flex-direction: column;
-    gap: 36px;
-    max-width: 600px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    padding: 22px;
   }
   .loader {
-    padding: 48px;
+    width: 128px;
+  }
+  .title {
+    font-size: 21px;
+  }
+  .text {
+    font-size: 15px;
+    margin-bottom: 20px;
   }
 }
 </style>

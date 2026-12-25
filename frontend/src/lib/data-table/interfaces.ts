@@ -10,7 +10,7 @@ export interface IDataTable {
   getSelectedColumns(): string[]
   setFilters(filters: FilterItem[]): void
   getFilters(): FilterItem[]
-  getDataForTraining(): object
+  getDataForTraining(groups?: string[]): object
 }
 
 export enum FilterType {

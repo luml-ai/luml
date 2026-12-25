@@ -3,6 +3,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { nextTick, reactive } from 'vue'
 import { createMemoryHistory, createRouter, type RouteRecordRaw } from 'vue-router'
 import appRouter from '@/router'
+import { sidebarRegistryKey, type SidebarEntry } from '@/extensions'
 import LayoutSidebar from '../LayoutSidebar.vue'
 
 const ORG = '0199c50e-57ac-7823-b010-d5473e5eead1'
@@ -16,6 +17,7 @@ const route = reactive({
 })
 const organizationStore = reactive({ currentOrganization: null as { id: string } | null })
 const orbitsStore = reactive({ currentOrbitId: null as string | null })
+const authStore = reactive({ isAuth: false })
 
 vi.mock('vue-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-router')>()),
@@ -25,6 +27,7 @@ vi.mock('@/router/middlewares', () => ({ installMiddlewares: vi.fn() }))
 vi.mock('@/pages/HomePage.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('@/stores/organization', () => ({ useOrganizationStore: () => organizationStore }))
 vi.mock('@/stores/orbits', () => ({ useOrbitsStore: () => orbitsStore }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => authStore }))
 vi.mock('@/stores/theme', () => ({
   useThemeStore: () => ({ getCurrentTheme: 'light', changeTheme: vi.fn() }),
 }))
@@ -37,9 +40,10 @@ vi.mock('@/lib/analytics/AnalyticsService', () => ({
   AnalyticsTrackKeysEnum: {},
 }))
 
-function mountSidebar() {
+function mountSidebar(entries: SidebarEntry[] = []) {
   return mount(LayoutSidebar, {
     global: {
+      provide: { [sidebarRegistryKey as symbol]: entries },
       directives: { tooltip: () => undefined },
       stubs: {
         RouterLink: {
@@ -114,6 +118,80 @@ describe('LayoutSidebar Flow entry', () => {
   })
 })
 
+const Icon = { template: '<svg />' }
+const orbitEntry: SidebarEntry = {
+  id: 'board',
+  label: 'Board',
+  icon: Icon,
+  section: 'apps',
+  route: 'orbit-board',
+  orbit: true,
+}
+
+describe('LayoutSidebar extension entries', () => {
+  const labels = (wrapper: ReturnType<typeof mountSidebar>) =>
+    wrapper.findAll('.menu-link').map((link) => link.text())
+
+  beforeEach(() => {
+    route.name = 'home'
+    route.query = {}
+    route.meta = {}
+    route.matched = []
+    organizationStore.currentOrganization = { id: ORG }
+    orbitsStore.currentOrbitId = ORBIT
+    authStore.isAuth = true
+  })
+
+  it('adds an orbit entry after the section items with the current orbit params', () => {
+    const wrapper = mountSidebar([orbitEntry])
+    const link = wrapper.findAll('a.menu-link').find((a) => a.text() === 'Board')!
+
+    expect(labels(wrapper).slice(4, 6)).toEqual(['Flow', 'Board'])
+    expect(JSON.parse(link.attributes('data-to')!)).toEqual({
+      name: 'orbit-board',
+      params: { organizationId: ORG, id: ORBIT },
+    })
+  })
+
+  it('disables an orbit entry when no orbit is open', () => {
+    orbitsStore.currentOrbitId = null
+    const wrapper = mountSidebar([orbitEntry])
+
+    const item = wrapper.findAll('.menu-link.disabled').map((link) => link.text())
+    expect(item).toEqual(['Board'])
+  })
+
+  it('links a plain entry by route name', () => {
+    const wrapper = mountSidebar([{ ...orbitEntry, orbit: false, section: 'core' }])
+    const link = wrapper.findAll('a.menu-link').find((a) => a.text() === 'Board')!
+
+    expect(JSON.parse(link.attributes('data-to')!)).toEqual({ name: 'orbit-board' })
+    expect(labels(wrapper).indexOf('Board')).toBe(4)
+  })
+
+  it.each([
+    [undefined, true, true],
+    [undefined, false, true],
+    ['signed-in', true, true],
+    ['signed-in', false, false],
+    ['signed-out', true, false],
+    ['signed-out', false, true],
+  ] as const)('with auth %s and signed in %s shows the entry: %s', (auth, isAuth, shown) => {
+    authStore.isAuth = isAuth
+    const wrapper = mountSidebar([{ ...orbitEntry, auth }])
+
+    expect(labels(wrapper).includes('Board')).toBe(shown)
+  })
+
+  it('selects the entry on its route and only it', () => {
+    route.name = 'orbit-board'
+    route.matched = [{ name: 'orbit' }, { name: 'orbit-board' }]
+    const wrapper = mountSidebar([orbitEntry])
+
+    expect(wrapper.findAll('a.active').map((link) => link.text())).toEqual(['Board'])
+  })
+})
+
 describe('LayoutSidebar GitHub entry', () => {
   it('links to the luml repository', () => {
     const link = mountSidebar().get('a.menu-link--github')
@@ -166,10 +244,6 @@ const sidebarPages = [
   [`${orbitPath}/deployments/${ORG}/monitoring`, 'Deployments'],
   [`${orbitPath}/satellites`, 'Satellites'],
   [`${orbitPath}/flow`, 'Flow'],
-  ['/prisma', 'Prisma'],
-  ['/prisma/repos', 'Prisma'],
-  ['/prisma/tasks/task-id', 'Prisma'],
-  ['/prisma/runs/run-id', 'Prisma'],
 ]
 
 describe('LayoutSidebar subpage selection', () => {
@@ -188,6 +262,15 @@ describe('LayoutSidebar subpage selection', () => {
 
     expect(wrapper.findAll('a.active').map((link) => link.text())).toEqual([label])
     wrapper.unmount()
+  })
+
+  it('removes the local Prisma routes and sidebar entry', () => {
+    expect(appRouter.getRoutes().some(({ path }) => path.startsWith('/prisma'))).toBe(false)
+    expect(
+      mountSidebar()
+        .findAll('a')
+        .map((link) => link.text()),
+    ).not.toContain('Prisma')
   })
 
   it('updates the selection when navigating and going back and forward', async () => {
@@ -213,8 +296,8 @@ describe('LayoutSidebar subpage selection', () => {
     expect(selected()).toEqual(['Express tasks'])
     await router.push(`${artifactPath}/data`)
     expect(selected()).toEqual(['Registry'])
-    await router.push('/prisma/repos')
-    expect(selected()).toEqual(['Prisma'])
+    await router.push(`${orbitPath}/flow`)
+    expect(selected()).toEqual(['Flow'])
     await travel('back')
     expect(selected()).toEqual(['Registry'])
     await travel('back')

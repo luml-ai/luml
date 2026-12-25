@@ -24,7 +24,7 @@ from luml.experiments.backends.metric_schema import (
     NUMERIC_SQL,
     SUMMABLE_SQL,
 )
-from luml.experiments.backends.migration_runner import ExperimentSchema
+from luml.experiments.backends.migration_runner import ExperimentSchema, ReadConnection
 
 logger = logging.getLogger(__name__)
 
@@ -461,7 +461,7 @@ def _legacy_seek_queries(index: str) -> tuple[str, str]:
     return catalog, non_text_keys
 
 
-def _legacy_catalog(conn: sqlite3.Connection) -> tuple[list[MetricSummary], int]:
+def _legacy_catalog(conn: ReadConnection) -> tuple[list[MetricSummary], int]:
     """Revisions 0-2: count, min and max are None, as only the index is read.
 
     Fractional REAL steps of a listed key are left out of the steps but not counted
@@ -477,18 +477,18 @@ def _legacy_catalog(conn: sqlite3.Connection) -> tuple[list[MetricSummary], int]
         f'SELECT count(*) FROM dynamic_metrics INDEXED BY "{quoted}" '
         "WHERE key = ? AND step < ''"
     )
-    skipped_rows: int = conn.execute(non_text_keys_sql).fetchone()[0]
+    skipped_rows: int = next(conn.execute(non_text_keys_sql))[0]
     metrics: list[MetricSummary] = []
-    for key, first_step, last_step, skipped in conn.execute(catalog_sql).fetchall():
+    for key, first_step, last_step, skipped in conn.execute(catalog_sql):
         skipped_rows += skipped
         if first_step is not None:
             metrics.append(MetricSummary(key, first_step, last_step, None, None, None))
         else:
-            skipped_rows += conn.execute(unlisted_real_steps_sql, (key,)).fetchone()[0]
+            skipped_rows += next(conn.execute(unlisted_real_steps_sql, (key,)))[0]
     return metrics, skipped_rows
 
 
-def _legacy_scan_catalog(conn: sqlite3.Connection) -> tuple[list[MetricSummary], int]:
+def _legacy_scan_catalog(conn: ReadConnection) -> tuple[list[MetricSummary], int]:
     rows = conn.execute(
         f"""
         SELECT key, min(step), max(step), count(*),
@@ -499,15 +499,15 @@ def _legacy_scan_catalog(conn: sqlite3.Connection) -> tuple[list[MetricSummary],
         GROUP BY key
         ORDER BY key
         """
-    ).fetchall()
-    skipped_rows: int = conn.execute(
-        f"SELECT count(*) FROM dynamic_metrics WHERE NOT ({_LEGACY_ROW})"
-    ).fetchone()[0]
+    )
+    skipped_rows: int = next(
+        conn.execute(f"SELECT count(*) FROM dynamic_metrics WHERE NOT ({_LEGACY_ROW})")
+    )[0]
     return [MetricSummary(*row) for row in rows], skipped_rows
 
 
 def fetch_metric_catalog(
-    conn: sqlite3.Connection, schema: ExperimentSchema
+    conn: ReadConnection, schema: ExperimentSchema
 ) -> MetricCatalog:
     # The top stored level holds a few rows per metric and is contiguous in the
     # level-first key, so the catalog reads a handful of pages at any size.
@@ -523,7 +523,7 @@ def fetch_metric_catalog(
             ORDER BY k.key
             """,
             (schema.bucket_max_level,),
-        ).fetchall()
+        )
         metrics = [MetricSummary(*row) for row in rows]
         skipped_rows = 0
     else:
@@ -537,13 +537,13 @@ def fetch_metric_catalog(
     )
 
 
-def _metric_id(conn: sqlite3.Connection, key: str) -> int | None:
+def _metric_id(conn: ReadConnection, key: str) -> int | None:
     row = conn.execute("SELECT id FROM metric_keys WHERE key = ?", (key,)).fetchone()
     return None if row is None else row[0]
 
 
 def _metric_span(
-    conn: sqlite3.Connection, schema: ExperimentSchema, key: str, metric_id: int | None
+    conn: ReadConnection, schema: ExperimentSchema, key: str, metric_id: int | None
 ) -> tuple[int, int] | None:
     # One seek per subquery: a min() and a max() in one SELECT read every point.
     param: int | str
@@ -558,11 +558,13 @@ def _metric_span(
             "dynamic_metrics WHERE key = ?1 AND step < '' AND typeof(step) = 'integer'",
             key,
         )
-    row = conn.execute(
-        f"SELECT (SELECT step FROM {source} ORDER BY step LIMIT 1), "
-        f"(SELECT step FROM {source} ORDER BY step DESC LIMIT 1)",
-        (param,),
-    ).fetchone()
+    row = next(
+        conn.execute(
+            f"SELECT (SELECT step FROM {source} ORDER BY step LIMIT 1), "
+            f"(SELECT step FROM {source} ORDER BY step DESC LIMIT 1)",
+            (param,),
+        )
+    )
     return None if row[0] is None else (row[0], row[1])
 
 
@@ -619,7 +621,7 @@ def _bucket_source_query(schema: ExperimentSchema, level: int) -> tuple[str, str
 
 
 def fetch_metric_buckets(
-    conn: sqlite3.Connection,
+    conn: ReadConnection,
     schema: ExperimentSchema,
     key: str,
     level: int,
@@ -681,7 +683,7 @@ def fetch_metric_buckets(
         )
     else:
         params.update(low=low, high=high)
-    rows = conn.execute(query, params).fetchall()
+    rows = list(conn.execute(query, params))
     if unit == "legacy" and rows and rows[0][0] is None:
         result.skipped_rows = rows.pop(0)[3]
     if len(rows) > MAX_RETURNED_BUCKETS:

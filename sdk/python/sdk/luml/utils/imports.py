@@ -53,9 +53,10 @@ def get_object_path(obj: object) -> tuple[str, str]:  # noqa: C901
         )
 
     if module.__name__ == "__main__":
-        if module.__file__ is None:
+        main_file = getattr(module, "__file__", None)
+        if main_file is None or not os.path.isfile(main_file):
             raise ValueError("Cannot determine module file for __main__")
-        module_file = os.path.basename(module.__file__)
+        module_file = os.path.basename(main_file)
         module_name = os.path.splitext(module_file)[0]
     else:
         module_name = module.__name__
@@ -64,15 +65,6 @@ def get_object_path(obj: object) -> tuple[str, str]:  # noqa: C901
     object_path = f"{module_name}::{object_name}"
 
     return module_file, object_path
-
-
-def extract_top_level_modules(modules: list[str]) -> list[str]:
-    top_level = []
-    for m in modules:
-        normalized = os.path.normpath(m)
-        first_component = normalized.split(os.path.sep, 1)[0]
-        top_level.append(first_component)
-    return list(set(top_level))
 
 
 def dyn_import(spec: str) -> Any:  # noqa: ANN401

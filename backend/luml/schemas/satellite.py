@@ -231,6 +231,9 @@ class KitInfo(BaseModel):
 
 
 class Satellite(BaseModel, BaseOrmConfig):
+    created_by_agent: str | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     id: UUID
     orbit_id: UUID
     name: str

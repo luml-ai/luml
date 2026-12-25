@@ -202,8 +202,8 @@ def save_lightgbm(  # noqa: C901
             dependencies,
             extra_dependencies,
             extra_code_modules,
-            needs_pandas=needs_pandas,
-            framework="lightgbm",
+            default_packages=["lightgbm", "numpy", "scipy"]
+            + (["pandas"] if needs_pandas else []),
         )
 
         builder.save(path)

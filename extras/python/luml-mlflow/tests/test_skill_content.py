@@ -5,14 +5,14 @@ reference profile that passes the SDK skill's check. The settings the skill
 names must exist.
 """
 
-import json
 import re
-import tarfile
 import textwrap
 from pathlib import Path
 from typing import Any
 
 import pytest
+from luml.artifacts.model import ModelReference
+from luml.utils.packaging import read_reference_profile
 from luml_mlflow.config import Settings
 
 SKILL_DIR = Path(__file__).resolve().parents[1] / "luml_mlflow/skills/luml-mlflow"
@@ -64,9 +64,9 @@ def test_monitoring_steps_give_a_ready_profile(
     exec(compile(profile_block, "profile", "exec"), namespace)  # noqa: S102
 
     path = temp_store / namespace["logged"].path
-    with tarfile.open(path) as archive:
-        manifest = json.load(archive.extractfile("manifest.json"))
-        profile = json.load(archive.extractfile("reference_profile.json"))
+    manifest = ModelReference(str(path)).get_manifest()
+    profile = read_reference_profile(str(path))
+    assert profile is not None
     summaries = profile["feature_summaries"]
     profiled = set(summaries.get("numerical_features", {})) | set(
         summaries.get("categorical_features", {})

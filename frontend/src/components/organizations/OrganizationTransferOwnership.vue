@@ -36,13 +36,20 @@
         placeholder="Select new owner"
         class="select"
       />
+      <ExtensionOutlet
+        v-if="candidates.length && organizationStore.currentOrganization"
+        name="ownership-transfer-details"
+        :organization-id="organizationStore.currentOrganization.id"
+        @blocked="blocked = $event"
+        @details="details = $event"
+      />
     </div>
     <template #footer>
       <Button @click="visible = false" :disabled="loading">Cancel</Button>
       <Button
         severity="warn"
         outlined
-        :disabled="!selectedMemberId"
+        :disabled="!selectedMemberId || blocked"
         :loading="loading"
         @click="transferOwnership"
         >Send request</Button
@@ -55,7 +62,8 @@
 import { computed, ref, watch, onUnmounted } from 'vue'
 import { Button, Dialog, Select, useToast } from 'primevue'
 import { api } from '@/lib/api'
-import type { Member, OwnershipTransfer } from '@/lib/api/api.interfaces'
+import type { Member, OwnershipTransfer, OwnershipTransferDetails } from '@/lib/api/api.interfaces'
+import ExtensionOutlet from '@/extensions/ExtensionOutlet.vue'
 import { OrganizationRoleEnum } from '@/components/organizations/organization.interfaces'
 import { useOrganizationStore } from '@/stores/organization'
 import { useUserStore } from '@/stores/user'
@@ -101,6 +109,8 @@ async function cancel() {
 }
 const loading = ref(false)
 const selectedMemberId = ref<string | null>(null)
+const blocked = ref(false)
+const details = ref<OwnershipTransferDetails>({})
 
 const candidates = computed(() =>
   (organizationStore.organizationDetails?.members ?? []).filter(
@@ -117,15 +127,21 @@ function getMemberLabel(member: Member) {
 
 function open() {
   selectedMemberId.value = null
+  blocked.value = false
+  details.value = {}
   visible.value = true
 }
 
 async function transferOwnership() {
   const organization = organizationStore.currentOrganization
-  if (!organization || !selectedMemberId.value) return
+  if (!organization || !selectedMemberId.value || blocked.value) return
   loading.value = true
   try {
-    pending.value = await api.requestOrganizationOwnership(organization.id, selectedMemberId.value)
+    pending.value = await api.requestOrganizationOwnership(
+      organization.id,
+      selectedMemberId.value,
+      details.value,
+    )
     visible.value = false
     if (pending.value.email_delivery_failed) {
       toast.add(

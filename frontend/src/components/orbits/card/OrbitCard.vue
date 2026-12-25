@@ -39,7 +39,13 @@
 
     <div v-if="type === 'create'" class="content content--center">
       <template v-if="manageAvailable">
-        <Button severity="secondary" rounded @click="$emit('createNew')">
+        <Button
+          severity="secondary"
+          rounded
+          :disabled="!!organizationStore.readOnlyReason"
+          v-tooltip.top="organizationStore.readOnlyReason"
+          @click="$emit('createNew')"
+        >
           <template #icon>
             <Plus :size="14" />
           </template>
@@ -64,6 +70,7 @@ import { Plus, Lock, Orbit, EllipsisVertical } from '@lucide/vue'
 import { Button } from 'primevue'
 import OrbitEditor from '../editor/OrbitEditor.vue'
 import UiId from '@/components/ui/UiId.vue'
+import { useOrganizationStore } from '@/stores/organization'
 
 type Props = {
   type: 'default' | 'create'
@@ -78,6 +85,7 @@ type Emits = {
 defineProps<Props>()
 defineEmits<Emits>()
 
+const organizationStore = useOrganizationStore()
 const editVisible = ref(false)
 
 function openEdit() {

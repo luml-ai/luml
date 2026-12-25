@@ -75,7 +75,7 @@ class TestOrganizations:
 
         assert actual
         mocks.user_repository.get_organization_details.assert_awaited_once_with(
-            ORGANIZATION_ID
+            ORGANIZATION_ID, include_usage_limits=True
         )
         mocks.permissions_handler.check_permissions.assert_awaited_once_with(
             ORGANIZATION_ID, USER_ID, Resource.ORGANIZATION, Action.READ
@@ -93,7 +93,7 @@ class TestOrganizations:
             await mocks.handler.get_organization(USER_ID, ORGANIZATION_ID)
 
         mocks.user_repository.get_organization_details.assert_awaited_once_with(
-            ORGANIZATION_ID
+            ORGANIZATION_ID, include_usage_limits=True
         )
         mocks.permissions_handler.check_permissions.assert_awaited_once_with(
             ORGANIZATION_ID, USER_ID, Resource.ORGANIZATION, Action.READ

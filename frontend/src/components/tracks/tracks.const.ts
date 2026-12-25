@@ -1,5 +1,5 @@
 import { ArtifactTypeEnum } from '@/lib/api/artifacts/interfaces'
-import { CircuitBoard, FileChartColumn, FlaskConical } from '@lucide/vue'
+import { CircuitBoard, FileChartColumn, FlaskConical, Puzzle } from '@lucide/vue'
 import type {
   DataTablePassThroughOptions,
   DialogPassThroughOptions,
@@ -10,6 +10,7 @@ export const TRACKS_TYPE_OPTIONS = [
   { label: 'Model', value: ArtifactTypeEnum.model },
   { label: 'Experiment', value: ArtifactTypeEnum.experiment },
   { label: 'Dataset', value: ArtifactTypeEnum.dataset },
+  { label: 'Skill', value: ArtifactTypeEnum.skill },
 ]
 
 export const TRACKS_TYPE_SELECT_PT: MultiSelectPassThroughOptions = {
@@ -37,6 +38,7 @@ export const ARTIFACT_TYPE_OPTIONS = [
   { label: 'Model', value: ArtifactTypeEnum.model },
   { label: 'Experiment', value: ArtifactTypeEnum.experiment },
   { label: 'Dataset', value: ArtifactTypeEnum.dataset },
+  { label: 'Skill', value: ArtifactTypeEnum.skill },
 ]
 
 export const TRACK_TYPE_CONFIG = {
@@ -51,6 +53,10 @@ export const TRACK_TYPE_CONFIG = {
   [ArtifactTypeEnum.dataset]: {
     label: 'Dataset',
     icon: FileChartColumn,
+  },
+  [ArtifactTypeEnum.skill]: {
+    label: 'Skill',
+    icon: Puzzle,
   },
 }
 

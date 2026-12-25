@@ -1,5 +1,5 @@
 <template>
-  <div class="wrapper">
+  <div class="wrapper" :style="headerStyle">
     <LayoutHeader class="header" :is-actives-visible="false" />
     <main class="page">
       <slot />
@@ -8,7 +8,15 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import LayoutHeader from '@/components/layout/LayoutHeader.vue'
+import { useLayout } from '@/hooks/useLayout'
+
+const { headerSizes } = useLayout()
+
+const headerStyle = computed(() =>
+  headerSizes.value.height ? { '--clear-header-height': `${headerSizes.value.height}px` } : {},
+)
 </script>
 
 <style scoped>
@@ -22,7 +30,7 @@ import LayoutHeader from '@/components/layout/LayoutHeader.vue'
 
 .page {
   min-height: 100svh;
-  padding: 100px 16px 60px;
+  padding: calc(var(--clear-header-height, 64px) + 36px) 16px 60px;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -31,7 +39,7 @@ import LayoutHeader from '@/components/layout/LayoutHeader.vue'
 
 @media (max-width: 768px) {
   .page {
-    padding: 80px 15px 15px;
+    padding: calc(var(--clear-header-height, 64px) + 16px) 15px 15px;
   }
 }
 </style>

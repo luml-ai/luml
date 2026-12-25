@@ -2,6 +2,7 @@ import { flushPromises, shallowMount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { Organization, OrganizationDetails } from '@/lib/api/api.interfaces'
+import ExtensionOutlet from '@/extensions/ExtensionOutlet.vue'
 import { useOrganizationStore } from '@/stores/organization'
 import OrganizationDelete from './OrganizationDelete.vue'
 
@@ -140,5 +141,29 @@ it('allows deleting an organization when another one remains', async () => {
   const wrapper = mountDelete()
 
   expect(wrapper.findAll('button')[0].attributes('disabled')).toBeUndefined()
+  wrapper.unmount()
+})
+
+it('blocks deletion while an extension reports a blocker', async () => {
+  const store = selectFirstOf([
+    { id: 'organization-a', name: 'A' } as Organization,
+    { id: 'organization-b', name: 'B' } as Organization,
+  ])
+  vi.spyOn(store, 'deleteOrganization')
+  const wrapper = mountDelete()
+  const outlet = wrapper.findComponent(ExtensionOutlet)
+  const checkbox = wrapper.findComponent({ name: 'Checkbox' })
+
+  expect(outlet.props('name')).toBe('organization-delete-notice')
+  expect(outlet.attributes('organization-id')).toBe('organization-a')
+
+  await outlet.vm.$emit('blocked', true)
+  await checkbox.vm.$emit('update:modelValue', true)
+  expect(checkbox.attributes('disabled')).toBe('true')
+  expect(wrapper.findAll('button')[2].attributes('disabled')).toBeDefined()
+
+  await outlet.vm.$emit('blocked', false)
+  expect(checkbox.attributes('disabled')).toBe('false')
+  expect(wrapper.findAll('button')[2].attributes('disabled')).toBeUndefined()
   wrapper.unmount()
 })

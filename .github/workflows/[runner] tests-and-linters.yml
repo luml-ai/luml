@@ -1,0 +1,47 @@
+name: Runner
+
+permissions:
+  contents: read
+
+on:
+  pull_request:
+    branches: [main, staging, production]
+    paths:
+      - 'runner/**'
+      - 'prisma/**'
+      - 'sdk/python/sdk/**'
+      - 'sdk/python/api/**'
+      - '.github/workflows/*runner*tests-and-linters.yml'
+      - '.github/workflows/*runner*publish-images.yml'
+  workflow_dispatch:
+  workflow_call:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: runner
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          python-version: '3.14'
+
+      - name: Install dependencies with uv
+        run: uv sync --locked
+
+      - name: Check formatting
+        run: uv run ruff format --check .
+
+      - name: Linting
+        run: uv run ruff check .
+
+      - name: Type checking
+        run: uv run ty check
+
+      - name: Running tests
+        run: uv run pytest

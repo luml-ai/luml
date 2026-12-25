@@ -1,0 +1,40 @@
+[project]
+name = "luml-agent-gateway"
+version = "0.1.0"
+description = "Reference WebSocket wake-up gateway for LUML agents"
+requires-python = ">=3.12"
+dependencies = [
+    "anyio>=4,<5",
+    "fastapi>=0.162.4,<1",
+    "httpx2>=2.16.0,<3",
+    "pyjwt>=2.15.0,<3",
+    "uvicorn>=0.38,<1",
+    "websockets>=15.0.1,<18",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "ANN", "C4", "SIM"]
+
+[tool.ty.src]
+include = ["luml_agent_gateway", "tests"]
+
+[tool.ty.terminal]
+error-on-warning = true
+
+[dependency-groups]
+dev = [
+    "pytest>=9,<10",
+    "ruff>=0.15.4,<1",
+    "ty==0.0.104",
+]

@@ -34,6 +34,7 @@ class SessionClaims:
     kind: TokenKind
     user: str
     expires_at: datetime
+    work_scoped: bool = False
 
 
 @dataclass(frozen=True)
@@ -168,7 +169,9 @@ class LumlTokenVerifier:
         answer = await self._api.check_grant(grant)
         if answer is None:
             return None
-        return SessionClaims(answer.session, TokenKind.VIEW, answer.user, answer.expires_at)
+        return SessionClaims(
+            answer.session, TokenKind.VIEW, answer.user, answer.expires_at, answer.work_scoped
+        )
 
     async def _cached(
         self, key: str, ask: Callable[[], Awaitable[SessionClaims | None]]
@@ -184,6 +187,8 @@ class LumlTokenVerifier:
             self._note_no_answer(error)
             return _stale_claims(cached, now)
         self._relay_token_refused = False
+        if claims is not None and claims.work_scoped:
+            return claims
         fresh_until = now + self._cache_window
         if claims is not None:
             fresh_until = min(fresh_until, claims.expires_at.timestamp())
@@ -220,7 +225,9 @@ def _token_key(token: str) -> str:
 def _claims_of(answer: ActiveToken) -> SessionClaims | None:
     if answer.kind not in tuple(TokenKind):
         return None
-    return SessionClaims(answer.session, TokenKind(answer.kind), answer.user, answer.expires_at)
+    return SessionClaims(
+        answer.session, TokenKind(answer.kind), answer.user, answer.expires_at, answer.work_scoped
+    )
 
 
 def _stale_claims(cached: _Verdict | None, now: float) -> SessionClaims:

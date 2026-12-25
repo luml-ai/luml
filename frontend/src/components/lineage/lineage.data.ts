@@ -1,5 +1,5 @@
 import { ArtifactTypeEnum } from '@/lib/api/artifacts/interfaces'
-import { CircuitBoard, FlaskConical, FileChartColumn } from '@lucide/vue'
+import { CircuitBoard, FlaskConical, FileChartColumn, Puzzle } from '@lucide/vue'
 import type { DialogPassThroughOptions } from 'primevue'
 
 /**
@@ -22,6 +22,10 @@ export const LINEAGE_NODE_ICONS = {
   [ArtifactTypeEnum.dataset]: {
     icon: FileChartColumn,
     color: '#F97316',
+  },
+  [ArtifactTypeEnum.skill]: {
+    icon: Puzzle,
+    color: 'var(--p-badge-secondary-color)',
   },
 }
 

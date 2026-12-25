@@ -6,13 +6,14 @@
         id="model"
         :file="file"
         :error="isError"
-        accept-text="Accepts .luml files"
+        accept-text="Accepts tabular .luml and .dfs models"
         upload-text="upload a model"
         :loading="isModelLoading"
         loading-message="Model creating..."
         @select-file="selectFile"
         @remove-file="removeFile"
       />
+      <p v-if="unsupported" role="status">This model is not supported in the browser.</p>
       <span class="middle-divider">or</span>
       <div class="sample">
         <div class="sample-title">
@@ -39,8 +40,8 @@ import { useToast } from 'primevue'
 const toast = useToast()
 
 type Props = {
-  uploadCallback: (file: File) => unknown
-  removeCallback: () => unknown
+  uploadCallback: (file: File) => Promise<boolean>
+  removeCallback: () => void
 }
 type Emits = {
   continue: []
@@ -56,41 +57,35 @@ defineEmits<Emits>()
 const file = ref<FileData>({})
 const isModelLoading = ref(false)
 const isError = ref(false)
+const unsupported = ref(false)
 
 const isContinueAvailable = computed(
   () => !!file.value.name && !isModelLoading.value && !isError.value,
 )
 
-async function selectFile(event: File) {
+async function selectFile(event: File): Promise<void> {
   if (isModelLoading.value) return
+  file.value = {}
+  unsupported.value = false
   isError.value = false
   isModelLoading.value = true
   try {
-    await props.uploadCallback(event)
-
-    file.value = {
-      name: event.name,
-      size: event.size,
+    if (await props.uploadCallback(event)) {
+      file.value = { name: event.name, size: event.size }
+    } else {
+      unsupported.value = true
     }
-  } catch (e) {
-    toast.add(predictErrorToast(e as string))
-    isError.value = true
-  } finally {
-    isModelLoading.value = false
-  }
-}
-async function removeFile() {
-  isError.value = false
-  isModelLoading.value = true
-  try {
-    await props.removeCallback()
-    file.value = {}
   } catch (error) {
     toast.add(predictErrorToast(error instanceof Error ? error.message : String(error)))
     isError.value = true
   } finally {
     isModelLoading.value = false
   }
+}
+
+function removeFile(): void {
+  props.removeCallback()
+  file.value = {}
 }
 </script>
 
