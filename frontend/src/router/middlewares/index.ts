@@ -3,9 +3,11 @@ import { loadLayoutMiddleware } from './LoadLayoutMiddleware'
 import { authMiddleware } from './AuthMiddleware'
 import { orbitMiddleware, setupGuard } from './OrbitMiddleware'
 import { routeIdsMiddleware } from './RouteIdsMiddleware'
+import { pendingSignUpMiddleware } from './PendingSignUpMiddleware'
 
 export const installMiddlewares = (router: Router) => {
   router.beforeEach(routeIdsMiddleware)
+  router.beforeEach(pendingSignUpMiddleware)
   router.beforeEach(loadLayoutMiddleware)
   router.beforeEach(authMiddleware)
   router.beforeEach((to, from, next) => {

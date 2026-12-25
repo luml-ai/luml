@@ -204,6 +204,41 @@ test.describe('Invitation links', () => {
     await expect(page).toHaveURL(/\/sign-in$/)
   })
 
+  test('keeps the Terms step when the page is reloaded', async ({ page, apiMocks }) => {
+    await apiMocks.get('**/v1/auth/users/me', {
+      status: 401,
+      body: { detail: 'Not authenticated' },
+    })
+
+    await startProviderSignUp(page, apiMocks, 'google', 'Google')
+    await page.reload()
+
+    await expect(page).toHaveURL(/\/sign-up\/terms$/)
+    await expect(
+      page.getByText(/There is no LUML account for invitee@example\.com yet/),
+    ).toBeVisible()
+    await expect(
+      page.getByRole('checkbox', { name: 'I accept the Terms of Service' }),
+    ).not.toBeChecked()
+  })
+
+  test('drops the pending sign-up when the Terms step is left without cancelling', async ({
+    page,
+    apiMocks,
+  }) => {
+    await apiMocks.get('**/v1/auth/users/me', {
+      status: 401,
+      body: { detail: 'Not authenticated' },
+    })
+
+    await startProviderSignUp(page, apiMocks, 'google', 'Google')
+    await page.goBack()
+    await expect(page).toHaveURL(/\/sign-in\?redirect=/)
+
+    await page.goto('/sign-up/terms')
+    await expect(page).toHaveURL(/\/sign-in$/)
+  })
+
   test('shows the reason and stays on the Terms step when the sign-up session has expired', async ({
     page,
     apiMocks,

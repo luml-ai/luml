@@ -11,6 +11,7 @@ import { ref } from 'vue'
 import { useUserStore } from './user'
 import { AnalyticsService } from '@/lib/analytics/AnalyticsService'
 import { useRoute, useRouter } from 'vue-router'
+import { clearPendingOAuthSignUp } from '@/utils/pendingOAuthSignUp'
 
 export const useAuthStore = defineStore('auth', () => {
   const usersStore = useUserStore()
@@ -26,6 +27,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   const signIn = async (data: IPostSignInRequest) => {
     const response: IPostSignInResponse = await api.signIn(data)
+    clearPendingOAuthSignUp()
     authCheck = Promise.resolve()
     isAuth.value = true
     await usersStore.loadUser()
@@ -33,6 +35,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   const openProviderSession = async (response: IPostSignInResponse) => {
+    clearPendingOAuthSignUp()
     authCheck = Promise.resolve()
     isAuth.value = true
     await usersStore.loadUser()
@@ -65,6 +68,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   const clearSession = () => {
+    clearPendingOAuthSignUp()
     authCheck = Promise.resolve()
     usersStore.resetUser()
     isAuth.value = false
