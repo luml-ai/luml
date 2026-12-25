@@ -38,6 +38,57 @@ describe('terms store', () => {
     await store.loadTerms()
 
     expect(store.terms).toBeNull()
+    expect(store.status).toBe('loaded')
+  })
+
+  it('tells a load in progress from a finished one', async () => {
+    let finish = (_terms: ITerms) => {}
+    getTerms.mockReturnValue(
+      new Promise<ITerms>((resolve) => {
+        finish = resolve
+      }),
+    )
+    const store = useTermsStore()
+    expect(store.status).toBe('idle')
+
+    const request = store.loadTerms()
+    expect(store.status).toBe('loading')
+
+    finish(TERMS)
+    await request
+    expect(store.status).toBe('loaded')
+  })
+
+  it('tells a failed load from Terms that are not set up', async () => {
+    getTerms.mockRejectedValueOnce(new Error('Network unavailable')).mockResolvedValue(null)
+    const store = useTermsStore()
+
+    await store.loadTerms()
+    expect([store.terms, store.status]).toEqual([null, 'failed'])
+
+    await store.loadTerms()
+    expect([store.terms, store.status]).toEqual([null, 'loaded'])
+  })
+
+  it('keeps the result of a reload when the request before it fails later', async () => {
+    let failFirst = (_error: Error) => {}
+    getTerms
+      .mockReturnValueOnce(
+        new Promise((_resolve, reject) => {
+          failFirst = reject
+        }),
+      )
+      .mockResolvedValue(TERMS)
+    const store = useTermsStore()
+    const first = store.loadTerms()
+
+    await store.reloadTerms()
+    failFirst(new Error('Network unavailable'))
+    await first
+    await store.loadTerms()
+
+    expect([store.terms, store.status]).toEqual([TERMS, 'loaded'])
+    expect(getTerms).toHaveBeenCalledTimes(2)
   })
 
   it('tries again after a failed load', async () => {

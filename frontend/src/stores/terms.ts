@@ -3,19 +3,29 @@ import { ref } from 'vue'
 import { api } from '@/lib/api'
 import type { ITerms } from '@/lib/api/api.interfaces'
 
+export type TTermsLoadStatus = 'idle' | 'loading' | 'loaded' | 'failed'
+
 export const useTermsStore = defineStore('terms', () => {
   const terms = ref<ITerms | null>(null)
+  const status = ref<TTermsLoadStatus>('idle')
   let request: Promise<void> | undefined
 
   const loadTerms = () => {
-    request ??= api.getTerms().then(
-      (data) => {
-        terms.value = data
-      },
-      () => {
-        request = undefined
-      },
-    )
+    if (!request) {
+      status.value = 'loading'
+      const started: Promise<void> = api.getTerms().then(
+        (data) => {
+          terms.value = data
+          if (request === started) status.value = 'loaded'
+        },
+        () => {
+          if (request !== started) return
+          request = undefined
+          status.value = 'failed'
+        },
+      )
+      request = started
+    }
     return request
   }
 
@@ -24,5 +34,5 @@ export const useTermsStore = defineStore('terms', () => {
     return loadTerms()
   }
 
-  return { terms, loadTerms, reloadTerms }
+  return { terms, status, loadTerms, reloadTerms }
 })

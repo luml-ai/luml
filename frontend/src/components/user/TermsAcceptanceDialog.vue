@@ -1,4 +1,5 @@
 <template>
+  <slot v-if="state === 'open' && !retrying" />
   <Dialog
     :visible="visible"
     header="Terms of Service"
@@ -8,7 +9,7 @@
     :draggable="false"
     :pt="dialogPt"
   >
-    <p v-if="termsStore.terms" class="description">
+    <p v-if="state === 'prompt' && termsStore.terms" class="description">
       To continue, please read our
       <a :href="termsStore.terms.terms_url" target="_blank" rel="noopener noreferrer" class="link"
         >Terms of Service</a
@@ -22,6 +23,9 @@
       >
       explains how we handle your data.
     </p>
+    <p v-else class="description">
+      We could not check whether you have accepted the Terms of Service. Try again, or log out.
+    </p>
     <Message v-if="error" severity="error" size="small" variant="simple" class="error">
       {{ error }}
     </Message>
@@ -30,10 +34,16 @@
         label="Log out"
         severity="secondary"
         variant="text"
-        :disabled="accepting"
+        :disabled="accepting || retrying"
         @click="authStore.logout()"
       />
-      <Button label="Accept and continue" :loading="accepting" @click="accept" />
+      <Button
+        v-if="state === 'prompt'"
+        label="Accept and continue"
+        :loading="accepting"
+        @click="accept"
+      />
+      <Button v-else label="Retry" :loading="retrying" @click="retry" />
     </template>
   </Dialog>
 </template>
@@ -42,11 +52,13 @@
 import type { DialogPassThroughOptions } from 'primevue'
 import { Button, Dialog, Message } from 'primevue'
 import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { api } from '@/lib/api'
 import { getErrorMessage } from '@/helpers/helpers'
 import { useAuthStore } from '@/stores/auth'
 import { useTermsStore } from '@/stores/terms'
 import { useUserStore } from '@/stores/user'
+import { AppLayoutsEnum } from '@/templates/templates.types'
 
 const dialogPt: DialogPassThroughOptions = {
   root: {
@@ -66,11 +78,30 @@ const dialogPt: DialogPassThroughOptions = {
 const authStore = useAuthStore()
 const termsStore = useTermsStore()
 const userStore = useUserStore()
+const route = useRoute()
 
 const accepting = ref(false)
+const retrying = ref(false)
 const error = ref('')
 
-const visible = computed(() => userStore.isTermsAcceptanceRequired && !!termsStore.terms)
+const termsNeeded = computed(() => {
+  if (!authStore.isAuth) return false
+  if (userStore.isUserLoaded) return userStore.isTermsAcceptanceRequired
+  return route.meta.layout !== AppLayoutsEnum.clear
+})
+
+const state = computed<'open' | 'pending' | 'prompt' | 'error'>(() => {
+  if (!termsNeeded.value) return 'open'
+  if (userStore.isUserLoaded && termsStore.terms) return 'prompt'
+  if (termsStore.status === 'idle' || termsStore.status === 'loading') return 'pending'
+  if (userStore.isUserLoaded) return 'error'
+  if (termsStore.status === 'loaded' && !termsStore.terms) return 'open'
+  return userStore.isUserLoadFailed ? 'error' : 'pending'
+})
+
+const visible = computed(
+  () => state.value === 'prompt' || state.value === 'error' || retrying.value,
+)
 
 async function accept() {
   if (!termsStore.terms) return
@@ -87,10 +118,17 @@ async function accept() {
   }
 }
 
+async function retry() {
+  retrying.value = true
+  error.value = ''
+  await Promise.allSettled([userStore.loadUser(), termsStore.reloadTerms()])
+  retrying.value = false
+}
+
 watch(
-  () => userStore.isTermsAcceptanceRequired,
-  (required) => {
-    if (required) termsStore.loadTerms()
+  termsNeeded,
+  (needed) => {
+    if (needed) termsStore.loadTerms()
   },
   { immediate: true },
 )

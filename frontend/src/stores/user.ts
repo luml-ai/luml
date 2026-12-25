@@ -19,6 +19,7 @@ export const useUserStore = defineStore('user', () => {
 
   const user = ref<IUser | null>(null)
   const isPasswordHasBeenChanged = ref(false)
+  const isUserLoadFailed = ref(false)
   let userRequestId = 0
 
   const getUserEmail = computed(() => user.value?.email)
@@ -29,11 +30,18 @@ export const useUserStore = defineStore('user', () => {
   const getUserId = computed(() => user.value?.id)
   const isUserApiKeyExist = computed(() => !!user.value?.has_api_key)
   const isTermsAcceptanceRequired = computed(() => !!user.value?.terms_acceptance_required)
+  const isUserLoaded = computed(() => !!user.value)
 
   const loadUser = async () => {
     const requestId = ++userRequestId
-    const data = await api.getMe()
-    if (requestId === userRequestId) user.value = data
+    isUserLoadFailed.value = false
+    try {
+      const data = await api.getMe()
+      if (requestId === userRequestId) user.value = data
+    } catch (e) {
+      if (requestId === userRequestId) isUserLoadFailed.value = true
+      throw e
+    }
   }
 
   const changePassword = async (data: IPostChangePasswordRequest) => {
@@ -49,6 +57,7 @@ export const useUserStore = defineStore('user', () => {
   const resetUser = () => {
     userRequestId++
     user.value = null
+    isUserLoadFailed.value = false
     isPasswordHasBeenChanged.value = false
     invitationsStore.reset()
     organizationStore.reset()
@@ -114,6 +123,8 @@ export const useUserStore = defineStore('user', () => {
     getUserId,
     isUserApiKeyExist,
     isTermsAcceptanceRequired,
+    isUserLoaded,
+    isUserLoadFailed,
     loadUser,
     changePassword,
     deleteAccount,

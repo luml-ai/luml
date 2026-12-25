@@ -1,10 +1,11 @@
 <template>
   <UICustomToast />
-  <d-confirm-dialog style="width: 21.75rem" />
-  <TermsAcceptanceDialog />
-  <app-template>
-    <RouterView />
-  </app-template>
+  <TermsAcceptanceDialog>
+    <d-confirm-dialog style="width: 21.75rem" />
+    <app-template>
+      <RouterView />
+    </app-template>
+  </TermsAcceptanceDialog>
 </template>
 
 <script setup lang="ts">
