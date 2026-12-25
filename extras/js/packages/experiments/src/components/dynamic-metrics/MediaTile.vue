@@ -39,10 +39,16 @@
       class="open"
       :class="{ video: kind === 'video' }"
       :aria-label="compact ? `Open step ${step}` : 'Open preview'"
+      :aria-busy="stale || undefined"
       @click="opened = true"
     >
       <Play v-if="kind === 'video'" :size="14" />
-      <ImagePreview v-else-if="url" :content-url="url" :file-name="title" />
+      <ImagePreview
+        v-else-if="url"
+        :class="{ stale }"
+        :content-url="url"
+        :file-name="stale ? `${title} (loading)` : title"
+      />
     </button>
     <MediaPreview v-else-if="url" :type="kind" :content-url="url" />
     <Dialog
@@ -61,7 +67,7 @@
             severity="secondary"
             variant="outlined"
             size="small"
-            :disabled="!url"
+            :disabled="!url || stale"
             @click="download"
           >
             <template #icon><Download :size="14" /></template>
@@ -69,6 +75,7 @@
         </header>
         <div class="body">
           <span v-if="failed" role="alert">Could not load media</span>
+          <Skeleton v-else-if="stale" width="60%" height="60%" aria-label="Loading" />
           <template v-else-if="url">
             <ImagePreview v-if="kind === 'image'" :content-url="url" :file-name="title" />
             <MediaPreview v-else :type="kind" :content-url="url" />
@@ -114,7 +121,7 @@ const needed = computed(() => {
   if (props.compact) return props.kind === 'image' && visible.value
   return props.step !== undefined || props.kind !== 'video'
 })
-const { url, failed, fileName, download } = useMediaAttachment(
+const { url, failed, stale, fileName, download } = useMediaAttachment(
   () => props.modelId,
   () => (needed.value ? props.path : undefined),
   () =>
@@ -194,6 +201,14 @@ const { frame, failed: frameFailed } = useVideoThumbnail(
 }
 .media-tile :deep(audio) {
   height: 36px;
+}
+/*
+ * The previous step's picture stays until the selected one is read. It dims only when the read
+ * is slow: a quick one must not make the picture blink.
+ */
+.open :deep(.content-image.stale) {
+  opacity: 0.4;
+  transition: opacity 0.15s linear 0.25s;
 }
 .open :deep(.content-image),
 .body :deep(.content-image) {

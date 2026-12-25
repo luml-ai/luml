@@ -241,8 +241,14 @@ describe('linked step sliders', () => {
     await left('b')
     expect(picture().exists()).toBe(true)
     expect(picture().attributes('src')).toBe(first)
+    // Until then it is marked as not the selected step's picture.
+    expect(panel('b').find('.content-image.stale').exists()).toBe(true)
+    expect(picture().attributes('alt')).toContain('(loading)')
+    expect(panel('b').get('.open').attributes('aria-busy')).toBe('true')
     await settle()
     expect(picture().attributes('src')).not.toBe(first)
+    expect(panel('b').find('.content-image.stale').exists()).toBe(false)
+    expect(panel('b').get('.open').attributes('aria-busy')).toBeUndefined()
   })
 
   it('jumps to the next and the previous logged step with the arrows', async () => {
