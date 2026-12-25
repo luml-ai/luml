@@ -936,17 +936,44 @@ it('compares distributions at exact steps, switches range, and exports the panel
   await settle()
   expect(titles(view)).toEqual(['weights'])
   expect(view.text()).toContain('NaN or infinite values at step 6')
-  expect(view.text()).toContain('Axis cut to the main mass. 0.5%')
+  expect(view.text()).toContain(
+    'Axis truncated to show the main distribution: 0.5% of the values lie outside, from -1 to 50.',
+  )
   const plot = view.get('.heatmap').element as HTMLElement
   const maps = mock.lastCall(plot).traces.filter((t) => t.type === 'heatmap')
-  expect(maps.map((m) => m.zmax)).toEqual([0.9, 0.9])
+  expect(maps).toHaveLength(2)
+  const arrows = mock.lastCall(plot).traces.filter((t) => t.mode === 'markers')
+  expect(arrows).toMatchObject([
+    {
+      marker: { symbol: 'triangle-up' },
+      text: [expect.stringMatching(/^Step 6<br>100% of the values lie above .*, up to 50$/)],
+    },
+  ])
+  // Both runs share the axis, so both show where it is cut.
+  expect(mock.lastCall(plot).layout.shapes).toMatchObject([
+    { xref: 'x domain', y0: 1, y1: 1 },
+    { xref: 'x2 domain', y0: 1, y1: 1 },
+  ])
+  mock.fire(plot, 'plotly_click', {
+    points: [{ data: arrows[0], pointNumber: 0, customdata: arrows[0]!.customdata[0] }],
+  })
+  await settle()
+  expect(view.get('header').text()).toContain('Step 6')
   mock.fire(plot, 'plotly_click', { points: [{ data: maps[0], pointNumber: [0, 0] }] })
   await settle()
   const bars = view.get('.histogram').element as HTMLElement
   expect(mock.lastCall(bars).traces.map((t) => t.type)).toEqual(['bar', 'bar'])
   await click(view, 'Show full range')
   expect(view.text()).toContain('Full range shown')
-  const data = mock.lastCall(plot).traces[0]
+  const { traces: whole, layout } = mock.lastCall(plot)
+  expect(whole.some((t) => t.mode === 'markers')).toBe(false)
+  expect(layout.shapes).toEqual([])
+  const cutRows = maps[0]!.y.length
+  expect(whole[0]!.y.length).toBeGreaterThan(cutRows)
+  expect(whole[0]!.z.slice(0, cutRows).map((row: number[]) => row[0])).toEqual(
+    maps[0]!.z.map((row: number[]) => expect.closeTo(row[0]!, 10)),
+  )
+  const data = whole[0]
   mock.fire(plot, 'plotly_click', { points: [{ data, pointNumber: [0, 1] }] })
   await settle()
   expect(view.get('header').text()).toContain('Step 6')
@@ -1021,3 +1048,4 @@ it('lists checkpoints even without panels and only offers local tracker actions 
   await rows[1]!.get('button').trigger('click')
   expect(view.emitted('rerun')).toEqual([[available]])
 })
+  vi.stubGlobal('devicePixelRatio', 2)

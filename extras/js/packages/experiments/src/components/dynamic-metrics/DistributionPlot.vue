@@ -21,16 +21,18 @@
       }}</span>
     </div>
     <p v-if="stats.outside" class="note">
-      <i class="outside"></i>
       <template v-if="full">
         Full range shown: {{ percent(stats.outside, 2) }} of the values lie far from the rest.
+        <template v-if="grid.widened > 1">
+          Bins are {{ grid.widened }} times wider than in the truncated view, to fit the chart.
+        </template>
       </template>
       <template v-else>
-        Axis cut to the main mass. {{ percent(stats.outside, 2) }} of the values lie outside, from
-        {{ format(stats.full[0]) }} to {{ format(stats.full[1]) }}.
+        Axis truncated to show the main distribution: {{ percent(stats.outside, 2) }} of the values
+        lie outside, from {{ format(stats.full[0]) }} to {{ format(stats.full[1]) }}.
       </template>
       <Button
-        :label="full ? 'Cut to the main mass' : 'Show full range'"
+        :label="full ? 'Show main distribution' : 'Show full range'"
         variant="text"
         size="small"
         @click="full = !full"
@@ -70,8 +72,10 @@ import type { Rerun } from '@/metric-buckets/types'
 import { checkpointMarks } from '@/lib/metric-charts/checkpoints'
 import {
   column,
+  distributionGrid,
   distributionStats,
-  ROWS,
+  MAX_ROWS,
+  rowPosition,
   sampleDistributions,
   type DistributionRun,
 } from '@/lib/metric-charts/distributions'
@@ -93,11 +97,20 @@ const open = ref<number>()
 const full = ref(false)
 const zoom = ref<[number, number]>()
 const stats = computed(() => distributionStats(props.runs))
-const range = computed(() => (full.value ? stats.value.full : stats.value.main))
+const margin = { l: 48, r: 12, t: 10, b: 24 }
+const plotHeight = computed(() => (height.value || 210) - margin.t - margin.b)
+// A row thinner than a screen pixel would not be drawn.
+const grid = computed(() =>
+  distributionGrid(
+    stats.value,
+    full.value,
+    Math.min(MAX_ROWS, Math.floor(plotHeight.value * (window.devicePixelRatio || 1))),
+  ),
+)
 const sample = computed(() =>
   sampleDistributions(
     props.runs,
-    range.value,
+    grid.value,
     Math.max(1, (width.value || 640) - 60 * props.runs.length),
     zoom.value,
   ),
@@ -109,6 +122,8 @@ watch(
 )
 
 function percent(share: number, digits = 0) {
+  const least = 10 ** -digits
+  if (digits && share > 0 && share * 100 < least / 2) return `<${least}%`
   return `${+(share * 100).toFixed(digits)}%`
 }
 function format(value: number) {
@@ -135,24 +150,33 @@ function figure(exportTitle?: string) {
     font: { family: 'Inter, sans-serif', size: 12, color: color('text-muted-color', '#64748b') },
     showlegend: false,
     width: width.value || undefined,
-    margin: { l: 48, r: 12, t: 6, b: 24 },
+    margin,
   }
-  const [low, high] = range.value
+  const { rows, range } = grid.value
+  const [low, high] = range
+  const { main, full: whole } = stats.value
+  const [first, last] = full.value ? whole : main
   // Use bin indices for geometry so even extreme or adjacent floats remain drawable.
-  const values = Array.from({ length: ROWS }, (_, i) => i + 0.5)
-  const labels = values.map((v) => format(low * (1 - v / ROWS) + high * (v / ROWS)))
+  const values = Array.from({ length: rows }, (_, i) => i + 0.5)
+  const labels = values.map((v) => format(low * (1 - v / rows) + high * (v / rows)))
   const axis = { showgrid: false, zeroline: false, fixedrange: true }
   const valueAxis = {
     ...axis,
-    range: [0, ROWS],
-    tickvals: [0, ROWS / 2, ROWS],
-    ticktext: [low, low / 2 + high / 2, high].map(format),
+    range: [0, rows],
+    tickvals: [first, first / 2 + last / 2, last].map((v) => rowPosition(v, grid.value)),
+    ticktext: [first, first / 2 + last / 2, last].map(format),
   }
   const data: Record<string, unknown>[] = []
-  const layout: Record<string, unknown> = { ...base, dragmode: 'zoom', hovermode: 'closest' }
+  const layout: Record<string, unknown> = {
+    ...base,
+    dragmode: 'zoom',
+    hovermode: 'closest',
+    hoverdistance: 1,
+  }
   const { shown, peak } = sample.value
   const gap = Math.min(0.5 / shown.length, 60 / (width.value || 640))
   const annotations = []
+  const shapes: Record<string, unknown>[] = []
   const bars = []
   const { rerun } = props
   if (shown.length === 1 && rerun?.time_shift_ms != null) {
@@ -165,7 +189,7 @@ function figure(exportTitle?: string) {
       // The sampled column containing the last copied point ends half a step before the next.
       const x = Math.min(points.length, (Math.floor(index / stride) + 1) * stride) - 0.5
       const marks = checkpointMarks(base.font.color, [-0.5, points.length - 0.5], [], { x, rerun })
-      layout.shapes = marks.shapes
+      shapes.push(...marks.shapes)
       layout.margin = { ...base.margin, t: 21 }
       annotations.push(...marks.annotations)
     }
@@ -238,28 +262,71 @@ function figure(exportTitle?: string) {
           yaxis,
           hoverinfo: 'skip',
           x: marks.flatMap((n) => [n, n, null]),
-          y: marks.flatMap(() => [0, ROWS, null]),
+          y: marks.flatMap(() => [0, rows, null]),
           line: {
             color: color('message-error-color', '#dc2626'),
             width: Math.max(3, (width.value / shown.length - 60) / points.length),
           },
           opacity: 0.35,
         })
-      const edges = columns.flatMap((c) => [
-        ...(c.above ? [{ x: c.index, y: ROWS }] : []),
-        ...(c.below ? [{ x: c.index, y: 0 }] : []),
-      ])
-      if (edges.length)
+      for (const side of ['above', 'below'] as const) {
+        const up = side === 'above'
+        if (up ? high >= whole[1] : low <= whole[0]) continue
+        shapes.push({
+          type: 'line',
+          xref: xaxis + ' domain',
+          yref: yaxis + ' domain',
+          x0: 0,
+          x1: 1,
+          y0: +up,
+          y1: +up,
+          line: { color: base.font.color, width: 1, dash: '4px,3px' },
+        })
+        // Arrows of neighbouring columns merge once they would overlap.
+        const pixels = ((width.value || 640) / shown.length - 60) / points.length
+        const slot = Math.max(1, Math.ceil(10 / Math.max(0.01, pixels * stride)))
+        const groups = new Map<number, number[]>()
+        columns.forEach((c, n) => {
+          if (!c[side]) return
+          const key = Math.floor(n / slot)
+          groups.set(key, [...(groups.get(key) ?? []), n])
+        })
+        if (!groups.size) continue
+        const arrows = [...groups.values()].map((group) => {
+          const worst = group.reduce((a, b) => (columns[b]![side] > columns[a]![side] ? b : a))
+          const extrema = group.map((n) => points[columns[n]!.index]![up ? 'max' : 'min']!)
+          const share = percent(columns[worst]![side], 2)
+          const edge = format(up ? high : low)
+          const limit = format(up ? Math.max(...extrema) : Math.min(...extrema))
+          const from = columns[group[0]!]!.step.toLocaleString('en-US')
+          const to = columns[group[group.length - 1]!]!.step.toLocaleString('en-US')
+          const steps = group.length > 1 ? `Steps ${from}–${to}<br>Up to ` : `Step ${from}<br>`
+          return {
+            x: group.reduce((sum, n) => sum + columns[n]!.index, 0) / group.length,
+            worst,
+            text: `${steps}${share} of the values lie ${side} ${edge}, ${up ? 'up' : 'down'} to ${limit}`,
+          }
+        })
+        const inset = (7 * rows) / (exportTitle ? 440 : plotHeight.value)
         data.push({
           type: 'scatter',
           mode: 'markers',
           xaxis,
           yaxis,
-          hoverinfo: 'skip',
-          x: edges.map((e) => Math.min(points.length - 1, e.x + (stride - 1) / 2)),
-          y: edges.map((e) => e.y),
-          marker: { color: color('badge-warn-background', '#f59e0b'), symbol: 'square', size: 9 },
+          meta: i,
+          x: arrows.map((a) => Math.min(points.length - 1, a.x + (stride - 1) / 2)),
+          y: arrows.map(() => (up ? rows - inset : inset)),
+          customdata: arrows.map((a) => a.worst),
+          text: arrows.map((a) => a.text),
+          hovertemplate: '%{text}<extra></extra>',
+          marker: {
+            color: base.font.color,
+            symbol: up ? 'triangle-up' : 'triangle-down',
+            size: 7,
+            line: { color: background, width: 1 },
+          },
         })
+      }
     }
     const selected = open.value
     if (selected === undefined) continue
@@ -273,7 +340,7 @@ function figure(exportTitle?: string) {
         yaxis,
         hoverinfo: 'skip',
         x: [index - half, index + half, index + half, index - half, index - half],
-        y: [0, 0, ROWS, ROWS, 0],
+        y: [0, 0, rows, rows, 0],
         line: { color: color('text-color', '#111827'), width: 2 },
       })
     }
@@ -283,7 +350,7 @@ function figure(exportTitle?: string) {
         type: 'bar',
         name: run.name,
         x: values,
-        y: column(point, range.value).shares,
+        y: column(point, grid.value).shares,
         marker: { color: runColor },
         customdata: labels,
         hovertemplate: '%{customdata} · %{y:.2%}<extra>%{fullData.name}</extra>',
@@ -309,6 +376,7 @@ function figure(exportTitle?: string) {
     }
   }
   layout.annotations = annotations
+  layout.shapes = shapes
   return { data, layout, bars, barLayout: { ...base, xaxis: valueAxis, yaxis: shareAxis } }
 }
 
@@ -316,7 +384,8 @@ type PlotClick = {
   event?: MouseEvent
   points: {
     data: { meta: number }
-    pointNumber: [number, number]
+    pointNumber: number | [number, number]
+    customdata?: unknown
     xaxis: { _offset: number; _length: number }
   }[]
 }
@@ -324,11 +393,12 @@ function select({ event, points }: PlotClick) {
   const hit = points[0]
   if (!hit) return
   const run = sample.value.shown[hit.data.meta]!
-  const column = run.columns[hit.pointNumber[1]]
+  const cell = Array.isArray(hit.pointNumber) ? hit.pointNumber[1] : undefined
+  const column = run.columns[cell ?? Number(hit.customdata)]
   if (!column) return
   let index = column.index
   // A stripe can be narrower than a sampled column. Hit-test its actual position.
-  if (event && run.marks.length) {
+  if (cell !== undefined && event && run.marks.length) {
     const x = event.clientX - heatmap.value!.getBoundingClientRect().left - hit.xaxis._offset
     const pixels = hit.xaxis._length / run.points.length
     let nearest = Math.max(3, pixels / 2)
@@ -473,9 +543,6 @@ header {
 .invalid {
   background: var(--p-message-error-color);
   opacity: 0.5;
-}
-.outside {
-  background: var(--p-badge-warn-background);
 }
 .scale {
   gap: 8px;
