@@ -18,6 +18,13 @@ description: "What changed in each version of luml-relay"
 - The `luml` extra requires `luml-api` 0.7.
 - The relay requires `uvicorn` 0.53 or later.
 
+### Security
+
+- The relay no longer writes client addresses and query strings to its log.
+  A line for a request or a WebSocket connection keeps the method, the path
+  and the status. The log held the view token of every launch and every
+  token that a viewer sent to a service in a query string.
+
 ## 0.1.1
 
 ### Changed

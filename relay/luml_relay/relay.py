@@ -15,6 +15,7 @@ from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, R
 from starlette.types import Message, Receive, Scope, Send
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
+from luml_relay.access_log import install_access_log_redaction
 from luml_relay.agent import ReconnectPolicy
 from luml_relay.cookies import COOKIE_NAME, ViewerCookie, ViewerCookies
 from luml_relay.frames import (
@@ -644,6 +645,7 @@ class RelayServer(uvicorn.Server):
     def __init__(self, relay: Relay, config: uvicorn.Config) -> None:
         super().__init__(config)
         self._relay = relay
+        install_access_log_redaction()
 
     async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
         await self._relay.ask_agents_to_reconnect()
