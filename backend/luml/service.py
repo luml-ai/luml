@@ -81,8 +81,7 @@ class AppService(FastAPI):
         )
         configure_platform_admin_logging()
         platform_admin_logger.info(
-            "Platform admin enabled for %s via %s",
-            platform_admin_config.admin_email,
+            "Platform admin enabled via %s",
             ", ".join(sorted(platform_admin_config.auth_methods)),
         )
 

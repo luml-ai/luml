@@ -98,10 +98,9 @@ class PlatformAdminHandler:
         admin: PlatformAdmin, action: str, target_id: UUID, changes: dict[str, object]
     ) -> None:
         audit_logger.info(
-            "platform_admin action=%s target=%s admin=%s via=%s changes=%s",
+            "platform_admin action=%s target=%s via=%s changes=%s",
             action,
             target_id,
-            admin.email,
             admin.auth_method,
             changes,
         )
