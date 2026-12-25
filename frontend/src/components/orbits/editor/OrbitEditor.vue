@@ -28,8 +28,7 @@
           id="bucket"
         ></Select>
         <p class="message">
-          Please contact <a href="mailto:hi@luml.ai" class="link">Support</a> to
-          change the bucket
+          Please contact <a href="mailto:hi@luml.ai" class="link">Support</a> to change the bucket
         </p>
       </div>
       <div class="form-item">
