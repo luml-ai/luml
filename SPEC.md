@@ -9,7 +9,9 @@ The backend limits only sign-up, sign-in, password reset, email change and the p
 The problems:
 
 - Large organizations reach the platform from one office network, so all their users share one IP. Twenty sign-ins from one office within a minute lock the rest of the office out of sign-in.
-- Sign-up, password reset and email change send an email on request, up to five a minute to one address. An organization can delete an invitation and create it again, or cancel an ownership transfer and request it again, as often as it likes. Each of these emails goes from our domain to an address the requester chose, which costs sender reputation and email quota.
+- Spread over many IPs, anyone who knows an account's email can try five passwords a minute on it, 300 an hour, every hour. Each route that checks the password counts on its own, so alternating them gives more.
+- Sign-in with Google or Microsoft has no limit, and every callback makes the platform call the provider, also with a made-up code.
+- Sign-up and password reset send an email on request, up to five a minute to one address, and one IP can sign up twenty new addresses a minute. Email change sends one to any address the user names. An organization can delete an invitation and create it again, or cancel an ownership transfer and request it again, as often as it likes. Each of these emails goes from our domain to an address the requester chose, which costs sender reputation and email quota.
 - Changing the password has no limit. With a stolen session the current password can be guessed at full speed, and every attempt costs a password hash.
 - Nothing limits a single user, agent, satellite or relay. A script in a loop can hold every database connection while all other users wait.
 - A request with an unknown API key, pairing key, work token, satellite key or relay token costs a database lookup every time, and so does a forged or expired session token.
@@ -22,7 +24,8 @@ The sign-in limiter becomes a general one that any route can use. Every limit ha
 
 The work includes:
 
-- Limits per IP only on routes without a signed-in user, sized for a whole office behind one address.
+- Limits per IP only on routes without a signed-in user, Google and Microsoft sign-in included, sized for a whole office behind one address.
+- A limit on failed password checks of one account, whichever IPs and routes they come from.
 - Enforced limits on the emails a requester can send to an address of their choice: sign-up, password reset, email change, invitations and ownership transfer requests.
 - An enforced limit on password changes.
 - Limits per user, agent, satellite and relay on all other traffic, shipped in log-only mode and switched on by configuration once real rates are known.
@@ -44,26 +47,29 @@ Later, the values of the traffic and invitation limits may come from an organiza
 
 - The existing limiter is extended. No rate limiting library is added, so the same requests are never counted twice.
 - Each limit has a value, a window and a mode, `enforced` or `log-only`, all read from settings. Changing them needs only a configuration change and a restart.
-- Where a row of the release table names several routes, each route has its own counter, as today. The traffic limits count all requests of a sender together.
+- Where a row of the release table names several routes, each route has its own counter, as today. Failed password checks and the traffic limits count all their routes together.
 
 ## Shared networks
 
 - A request with a browser session, an API key, an agent pairing key, a work token, a satellite key or a relay token is never counted or refused per IP. It is counted per user, agent, satellite or relay.
-- A limit per IP exists only on routes without a signed-in user: sign-up, sign-in, password reset, email change confirmation and the platform admin token.
+- A limit per IP exists only on routes without a signed-in user: sign-up, sign-in, Google and Microsoft sign-in, password reset, email change confirmation and the platform admin token.
 - On sign-in only attempts that fail count towards the IP limit, whatever the reason: a wrong password, an unknown email, an account that cannot sign in with a password. Once an IP is over the limit, every sign-in from it is refused until the window resets, also a correct one, otherwise the limit would not stop password guessing.
+- Google and Microsoft sign-in, the platform admin's included, work the same way: only callbacks that fail count, and once an IP is over the limit, every callback from it is refused before the provider is called. Each callback makes the platform call the provider, so a flood of made-up codes would cost outbound calls and could get the platform throttled by Google or Microsoft, which breaks their sign-in for everyone.
 - A successful sign-in does not clear the count. Someone with one valid account could otherwise reset it between guesses.
-- Sign-ins sent at the same time cannot get more passwords checked than the limit allows. A burst of parallel attempts would otherwise all be checked before any of them is counted.
+- A limit that counts only failures also holds against attempts sent at the same time. A burst of parallel attempts would otherwise all be checked before any of them is counted.
 - An IPv6 address is counted as its /64 network. One customer line usually owns a whole /64 and could otherwise send every attempt from a new address.
-- Sign-in with Google or Microsoft stays unlimited.
 
 ## Limits at release
 
 | Limit | Counted per | Value | Mode at release |
 | --- | --- | --- | --- |
-| Sign-up, password reset (both steps), email change confirmation, platform admin token | IP | 60 per minute | enforced |
+| Sign-up, password reset request | IP | 20 per hour | enforced |
+| New password from a reset link, email change confirmation, platform admin token | IP | 60 per minute | enforced |
 | Failed sign-ins | IP | 60 per minute | enforced |
+| Failed Google or Microsoft sign-ins, the platform admin's included | IP | 60 per minute | enforced |
 | Sign-in, new password from a reset link, platform admin token | email | 5 per minute | enforced, as today |
 | Sign-up, password reset request | email | 5 per hour | enforced |
+| Failed password checks | email | 20 per hour | enforced |
 | Request an email change | user | 5 per hour | enforced |
 | Change password | user | 5 per minute | enforced |
 | Create an organization invitation | organization | 20 per hour, or the organization's member limit if higher | enforced |
@@ -80,17 +86,25 @@ Later, the values of the traffic and invitation limits may come from an organiza
 ## Emails and passwords
 
 - Sign-up and password reset requests are limited per hour for the address they name, because each can send an email to it. Five a minute, as today, is 300 emails an hour to one mailbox.
+- They are also limited per hour for the IP. One IP could otherwise send an activation email to a new address every second. An office signs its people up only once, and sign-up with Google or Microsoft sends no email and is not limited this way.
 - They count whether or not an email goes out, as today. Counting only sent emails would show which addresses have an account.
 - An email change request is limited per hour for the user, because it sends an email to any address the user names. Every request counts, whether the current password was right or wrong: the request checks the current password, so it is a second place to guess it.
 - Every password change attempt counts, whether the current password was right or wrong.
 - An invitation or a transfer request counts only after it has passed the permission and validation checks, at the point where the email would be sent. Otherwise anyone could use up another organization's or another address's quota.
 - A request over the limit creates nothing and sends no email.
 
+## Guessing one account's password
+
+- Every failed check of an account's password counts towards one limit for its email, wherever the password is checked: sign-in, the platform admin token, a password change and an email change. On sign-in every failure counts, whatever the reason, as on the IP limit.
+- Once an email is over the limit, every password check for it is refused until the window resets, also a correct one. Sign-in with Google or Microsoft, existing sessions and API keys keep working.
+- A password reset through the emailed link clears the count. Anyone who knows an address can put its account over the limit, and the owner can still get back in at once.
+
 ## Traffic limits
 
 - A user's browser session and API key have separate counters, so a script that runs into its limit does not block the same user in the web app.
 - Session refresh, sign-out and account activation carry a platform-issued token instead of a session. They count towards the browser-session limit of the token's user, so they are no way around it.
 - Satellite access checks are the requests in which a satellite asks whether a caller's key may call a deployment, or whether a monitoring token is valid. They follow inference traffic, so they have their own limit, apart from the satellite's polling.
+- A satellite's access check, or a relay's check of a token or grant, counts towards its limit only when the platform knows the key, token or grant it asks about. Anyone who can reach a deployment or a relay can make it ask about made-up keys, and once the limit is enforced, such a flood would otherwise get its real callers refused.
 
 ## Unknown keys and session tokens
 
@@ -127,6 +141,7 @@ Today the limiter waits for Redis without a time limit and logs an error for eve
 
 - The limiter waits for Redis at most 200 ms by default. A later answer counts as a failure.
 - After a failure the limiter lets all requests through without calling Redis for 5 seconds, and logs the failure once per such pause.
+- The failure is logged as an error that reaches Logfire, so an alert can be set on it. While the limiter is paused no limit holds, sign-in included.
 
 ## Retries in the Python API client
 
@@ -165,11 +180,16 @@ A hand-written page in the Guides tab of the docs lists the enforced limits, exp
 
 # Scenarios
 
-- 100 users sign in from one IP within a minute, each with the right password: every sign-in succeeds.
+- 100 users sign in from one IP within a minute, each with the right password or with Google: every sign-in succeeds.
 - One IP sends 60 sign-ins with wrong passwords for 60 different emails, then one with the right password: the last one gets 429.
 - One IP sends 30 sign-ins with wrong passwords, one with the right password and 30 more with wrong passwords, each for a different email, then one more: the last one gets 429.
 - One IP sends 200 sign-ins with wrong passwords for 200 different emails at the same moment: at most 60 are answered as a wrong password, the rest get 429.
 - Sixty addresses of one IPv6 /64 network each send a sign-in with a wrong password for a different email within a minute: the next sign-in from that network gets 429.
+- One IP sends 60 Google sign-in callbacks with made-up codes within a minute: its next callback gets 429, also with a valid code, and Google is not called for it.
+- Sign-ins with wrong passwords for one email come from many IPs, five a minute: from the 21st within the hour, every sign-in for that email gets 429, also with the right password.
+- Within an hour, ten sign-ins with wrong passwords name one email, and the user with that email sends ten password changes with a wrong current password: the next sign-in for that email gets 429, also with the right password.
+- The owner of an account over the failed password limit resets the password through the emailed link: a sign-in with the new password succeeds at once.
+- One IP sends sign-ups for 21 new addresses within an hour: the 21st gets 429, and no email goes out for it.
 - Six password reset requests name the same address within an hour: the sixth gets 429, whether or not the address has an account.
 - A user requests an email change six times within an hour, each time with the right password: the sixth gets 429 and no email is sent.
 - A user sends 6 password changes within a minute: the sixth gets 429, also when its current password is right.
@@ -182,6 +202,8 @@ A hand-written page in the Guides tab of the docs lists the enforced limits, exp
 - A user whose API key is over an enforced limit opens the web app: its requests succeed.
 - A script on an office network sends 1000 requests with different unknown API keys in a minute: a colleague with a valid key and a satellite on the same IP are served.
 - A revoked API key is sent 100 times to one backend instance within a minute: each gets 401, and the key is looked up once.
+- With the access-check limit enforced at 600, an outsider sends 10 000 inference requests with made-up keys to a deployment within a minute: callers with valid keys are still authorized.
+- With the relay limit enforced at 300, an outsider sends 10 000 made-up tokens to a relay within a minute: viewers with valid tokens still get in.
 - A satellite agent with default settings and no deployments polls for a minute: no warning is logged for it.
 - A satellite's poll gets 429 with `Retry-After: 30`: it sends no poll for 30 seconds, and its access checks go on.
 - A satellite's access check gets 429 with `Retry-After: 30`: for 30 seconds a caller without a cached verdict is answered at once that authorization is unavailable, and is authorized again afterwards.
@@ -195,14 +217,16 @@ A hand-written page in the Guides tab of the docs lists the enforced limits, exp
 
 # Tasks
 
-- [ ] feat: make the rate limiter configurable with enforced and log-only modes
-  The routes limited today run on the limits of the release table, with the shared-network IP rules, the hourly limits on sign-up, password reset and email change emails, the headers, log-only warnings visible in Logfire, and the Redis timeout and pause.
+- [ ] feat: make rate limits configurable with enforced and log-only modes
+  The routes limited today run on their limits from the release table, apart from failed password checks, with the shared-network IP rules, the headers, log-only warnings visible in Logfire, and the Redis timeout and pause.
 - [ ] feat: limit invitations, ownership transfers and password changes
   The limits on these three from the release table refuse over-limit requests without creating anything or sending email.
-- [ ] feat: count requests per user, agent, satellite and relay, and remember unknown keys
-  Every authenticated request, session refresh, sign-out and account activation counts towards its sender's log-only limit, unknown keys are answered without a lookup, and session tokens are validated before any database read.
+- [ ] feat: limit password guessing and failed Google and Microsoft sign-ins
+  Failed password checks of one email count together on every route that checks the password until a password reset clears them, and failed callbacks count per IP and are refused before the provider is called.
+- [ ] feat: count requests per sender and remember unknown keys
+  Every authenticated request, session refresh, sign-out and account activation counts towards its user's, agent's, satellite's or relay's log-only limit, satellite and relay checks count only for keys and tokens the platform knows, unknown keys are answered without a lookup, and session tokens are validated before any database read.
 - [ ] feat: retry rate-limited requests in luml-api and document rate limits
   The client retries and raises RateLimitError, and the docs have the rate limits page.
 - [ ] feat: wait for Retry-After in the satellite agent and luml-relay
 - [ ] feat: show the wait time for rate-limited requests in the web app
-- [ ] feat: add a database statement timeout, pool settings and a request body limit
+- [ ] feat: add a statement timeout, pool settings and a request body limit
