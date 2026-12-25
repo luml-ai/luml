@@ -224,6 +224,25 @@ describe('Saved model graph', () => {
     expect(wrapper.find('.picked').exists()).toBe(false)
   })
 
+  it('opens a layer histogram right under its row', async () => {
+    localStorage.removeItem('luml.experiments.weights.folded')
+    const { wrapper } = await render(blocks(1), ['encoder.embed.weight', 'head.bias', 'tail'])
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Layers')!
+      .trigger('click')
+    const rows = () => wrapper.findAll('tbody tr').map((row) => row.find('h4, button').text())
+    await wrapper.findAll('tbody tr button')[1]!.trigger('click')
+    expect(rows()).toEqual(['encoder.embed.weight', 'head.bias', 'head.bias', 'tail'])
+    expect(
+      wrapper.findAll('tbody tr')[2]!.find('[aria-label="Distribution of head.bias"]').exists(),
+    ).toBe(true)
+    await wrapper.findAll('tbody tr button')[0]!.trigger('click')
+    expect(rows()).toEqual(['encoder.embed.weight', 'encoder.embed.weight', 'head.bias', 'tail'])
+    await wrapper.findAll('tbody tr button')[0]!.trigger('click')
+    expect(rows()).toEqual(['encoder.embed.weight', 'head.bias', 'tail'])
+  })
+
   it('folds to its title and remembers that', async () => {
     localStorage.removeItem('luml.experiments.weights.folded')
     const { wrapper } = await render(blocks(2), ['head.bias'])

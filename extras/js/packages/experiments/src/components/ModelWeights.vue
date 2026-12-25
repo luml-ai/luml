@@ -57,7 +57,13 @@
       <span>It could not be read from the model's code when the model was saved.</span>
     </div>
     <template v-if="!hidden && layers.length">
-      <DataTable :value="layers" size="small" data-key="name" @row-click="toggle($event.data)">
+      <DataTable
+        :value="layers"
+        :expanded-rows="open ? { [open.name]: true } : {}"
+        size="small"
+        data-key="name"
+        @row-click="toggle($event.data)"
+      >
         <Column field="name" header="Layer" sortable>
           <template #body="{ data }">
             <button type="button" :aria-expanded="open === data" @click.stop="toggle(data)">
@@ -90,26 +96,30 @@
             </svg>
           </template>
         </Column>
+        <template #expansion>
+          <template v-if="open">
+            <div class="layer">
+              <h4>{{ open.name }}</h4>
+              <div class="plot">
+                <svg
+                  :viewBox="`0 0 ${open.counts.length} 1`"
+                  preserveAspectRatio="none"
+                  role="img"
+                  :aria-label="`Distribution of ${open.name}`"
+                >
+                  <path :d="bars(open.counts)" />
+                </svg>
+                <span
+                  v-for="(tick, i) in ticks"
+                  :key="i"
+                  :style="{ left: ticks.length === 1 ? '50%' : i * 50 + '%' }"
+                  >{{ statistic(tick) }}</span
+                >
+              </div>
+            </div>
+          </template>
+        </template>
       </DataTable>
-      <div v-if="open" class="layer">
-        <h4>{{ open.name }}</h4>
-        <div class="plot">
-          <svg
-            :viewBox="`0 0 ${open.counts.length} 1`"
-            preserveAspectRatio="none"
-            role="img"
-            :aria-label="`Distribution of ${open.name}`"
-          >
-            <path :d="bars(open.counts)" />
-          </svg>
-          <span
-            v-for="(tick, i) in ticks"
-            :key="i"
-            :style="{ left: ticks.length === 1 ? '50%' : i * 50 + '%' }"
-            >{{ statistic(tick) }}</span
-          >
-        </div>
-      </div>
     </template>
   </section>
 </template>
@@ -244,6 +254,9 @@ h4 {
 }
 .weights :deep(tbody tr) {
   cursor: pointer;
+}
+.weights :deep(tbody tr.p-datatable-row-expansion) {
+  cursor: default;
 }
 button {
   background: none;
