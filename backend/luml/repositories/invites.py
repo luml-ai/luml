@@ -1,7 +1,8 @@
+from datetime import UTC, datetime
 from uuid import UUID
 
 from pydantic import EmailStr
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
 
@@ -31,6 +32,12 @@ class InviteRepository(RepositoryBase, CrudMixin):
                 OrganizationResource.MEMBERS,
                 include_pending_invites=True,
             )
+            await session.execute(
+                delete(OrganizationInviteOrm).where(
+                    OrganizationInviteOrm.organization_id == invite.organization_id,
+                    OrganizationInviteOrm.expired(datetime.now(UTC)),
+                )
+            )
             try:
                 db_invite = await self.create_model(
                     session, OrganizationInviteOrm, invite
@@ -52,6 +59,19 @@ class InviteRepository(RepositoryBase, CrudMixin):
                 OrganizationInviteOrm.organization_id == organization_id,
             )
 
+    async def delete_expired_invites(self) -> None:
+        expired = (
+            select(OrganizationInviteOrm.id)
+            .where(OrganizationInviteOrm.expired(datetime.now(UTC)))
+            .with_for_update(skip_locked=True)
+        )
+        async with self._get_session() as session, session.begin():
+            await session.execute(
+                delete(OrganizationInviteOrm).where(
+                    OrganizationInviteOrm.id.in_(expired)
+                )
+            )
+
     async def get_organization_invite_by_email(
         self, organization_id: UUID, email: EmailStr
     ) -> OrganizationInvite | None:
@@ -61,6 +81,7 @@ class InviteRepository(RepositoryBase, CrudMixin):
                 .where(
                     OrganizationInviteOrm.organization_id == organization_id,
                     func.lower(OrganizationInviteOrm.email) == email.lower(),
+                    ~OrganizationInviteOrm.expired(datetime.now(UTC)),
                 )
                 .options(
                     joinedload(OrganizationInviteOrm.invited_by_user),
@@ -78,6 +99,7 @@ class InviteRepository(RepositoryBase, CrudMixin):
                 session,
                 OrganizationInviteOrm,
                 OrganizationInviteOrm.organization_id == organization_id,
+                ~OrganizationInviteOrm.expired(datetime.now(UTC)),
                 options=[
                     joinedload(OrganizationInviteOrm.invited_by_user),
                     joinedload(OrganizationInviteOrm.organization),
@@ -91,6 +113,7 @@ class InviteRepository(RepositoryBase, CrudMixin):
                 session,
                 OrganizationInviteOrm,
                 func.lower(OrganizationInviteOrm.email) == email.lower(),
+                ~OrganizationInviteOrm.expired(datetime.now(UTC)),
                 options=[
                     joinedload(OrganizationInviteOrm.invited_by_user),
                     joinedload(OrganizationInviteOrm.organization),

@@ -1,8 +1,13 @@
 import uuid
+from datetime import UTC, datetime
 
 import pytest
-from luml.infra.exceptions import DatabaseConstraintError, OrganizationLimitReachedError
-from luml.models import OrganizationOrm
+from luml.infra.exceptions import (
+    DatabaseConstraintError,
+    OrganizationInviteNotFoundError,
+    OrganizationLimitReachedError,
+)
+from luml.models import OrganizationInviteOrm, OrganizationOrm
 from luml.repositories.bucket_secrets import BucketSecretRepository
 from luml.repositories.invites import InviteRepository
 from luml.repositories.orbits import OrbitRepository
@@ -21,7 +26,11 @@ from luml.schemas.user import CreateUser
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from tests.support.builders import create_sibling_orbit, create_sibling_organization
+from tests.support.builders import (
+    create_sibling_orbit,
+    create_sibling_organization,
+    set_invite_sent_at,
+)
 from tests.support.seeds import (
     OrbitFixtureData,
     OrganizationFixtureData,
@@ -235,6 +244,53 @@ class TestOrganizationMemberRepository:
             await repository.get_organization_members_count(data.organization.id)
             == members_before
         )
+
+    @pytest.mark.parametrize("invite_state", ["expired", "missing"])
+    async def test_accept_organization_invite_adds_no_member_without_a_pending_invite(
+        self,
+        repository: UserRepository,
+        seeded_organization: OrganizationFixtureData,
+        new_user: CreateUser,
+        invite_state: str,
+    ) -> None:
+        data = seeded_organization
+        invites = InviteRepository(data.engine)
+        invitee = await repository.create_user(
+            new_user.model_copy(
+                update={"email": f"invitee_{uuid.uuid4().hex}@example.com"}
+            )
+        )
+        invite = await invites.create_organization_invite(
+            CreateOrganizationInvite(
+                email=invitee.email,
+                role=OrgRole.MEMBER,
+                organization_id=data.organization.id,
+                invited_by=data.user.id,
+            )
+        )
+        if invite_state == "expired":
+            await set_invite_sent_at(
+                data.engine,
+                invite.id,
+                datetime.now(UTC) - OrganizationInviteOrm.lifetime,
+            )
+        else:
+            await invites.delete_organization_invite(data.organization.id, invite.id)
+
+        with pytest.raises(OrganizationInviteNotFoundError):
+            await repository.accept_organization_invite(
+                OrganizationMemberCreate(
+                    user_id=invitee.id,
+                    organization_id=data.organization.id,
+                    role=OrgRole.MEMBER,
+                ),
+                invitee.email,
+            )
+
+        members = await repository.get_organization_members_count(data.organization.id)
+        assert members == 1
+        stored = await invites.get_invite(invite.id)
+        assert (stored is not None) is (invite_state == "expired")
 
     async def test_update_organization_member_changes_role(
         self,

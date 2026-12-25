@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock
 
 import pytest
@@ -6,6 +6,7 @@ from luml.handlers.organizations import OrganizationHandler
 from luml.infra.exceptions import (
     ApplicationError,
     InsufficientPermissionsError,
+    OrganizationInviteExpiredError,
     OrganizationLimitReachedError,
 )
 from luml.models import OrganizationInviteOrm
@@ -47,12 +48,14 @@ class TestOrganizationInvites:
             email=email,
             role=invite_role,
         )
+        sent_at = datetime(2026, 1, 1, 12, tzinfo=UTC)
         created_invite = OrganizationInvite(
             id=INVITE_ID,
             email=new_invite.email,
             role=invite_role,
             organization_id=new_invite.organization_id,
-            created_at=datetime.now(),
+            created_at=sent_at,
+            expires_at=sent_at + OrganizationInviteOrm.lifetime,
         )
 
         mocks.invites_repository.get_organization_invite_by_email.return_value = None
@@ -77,7 +80,7 @@ class TestOrganizationInvites:
             created_invite.email,
             "",
             "",
-            f"{config.APP_URL}/invitations",
+            f"{config.APP_URL}/invitations?expires=1769860800",
         )
         mocks.invites_repository.create_organization_invite.assert_awaited_once_with(
             CreateOrganizationInvite(
@@ -170,7 +173,9 @@ class TestOrganizationInvites:
         email: str,
     ) -> None:
         stored_invite = OrganizationInviteOrm(
-            **new_invite.model_dump(exclude={"email"}), email=email
+            **new_invite.model_dump(exclude={"email"}),
+            email=email,
+            created_at=datetime.now(UTC),
         )
 
         mocks.invites_repository.get_invite.return_value = stored_invite
@@ -221,13 +226,96 @@ class TestOrganizationInvites:
     ) -> None:
         mocks.invites_repository.delete_organization_invite.return_value = None
         mocks.invites_repository.get_invite.return_value = Mock(
-            email=email, organization_id=ORGANIZATION_ID
+            email=email,
+            organization_id=ORGANIZATION_ID,
+            expires_at=datetime.now(UTC) + timedelta(minutes=1),
         )
 
         await mocks.handler.reject_invite(INVITE_ID, "test@example.com")
         mocks.invites_repository.delete_organization_invite.assert_awaited_once_with(
             ORGANIZATION_ID, INVITE_ID
         )
+
+    @pytest.mark.parametrize("action", ["accept", "reject"])
+    @pytest.mark.parametrize(
+        "expired_for", [timedelta(0), timedelta(days=1)], ids=["boundary", "older"]
+    )
+    async def test_expired_invite_is_refused_and_deleted(
+        self,
+        mocks: CollaboratorMocks[OrganizationHandler],
+        monkeypatch: pytest.MonkeyPatch,
+        invite: OrganizationInvite,
+        action: str,
+        expired_for: timedelta,
+    ) -> None:
+        clock = Mock()
+        clock.now.return_value = invite.expires_at + expired_for
+        monkeypatch.setattr("luml.handlers.organizations.datetime", clock)
+        mocks.invites_repository.get_invite.return_value = invite
+        attempt = (
+            mocks.handler.accept_invite(invite.id, USER_ID, invite.email)
+            if action == "accept"
+            else mocks.handler.reject_invite(invite.id, invite.email)
+        )
+
+        with pytest.raises(OrganizationInviteExpiredError) as error:
+            await attempt
+
+        assert error.value.status_code == 410
+        assert error.value.message == (
+            "This invitation has expired. "
+            "Ask an organization owner or admin to send a new one."
+        )
+        mocks.invites_repository.delete_organization_invite.assert_awaited_once_with(
+            invite.organization_id, invite.id
+        )
+        mocks.user_repository.accept_organization_invite.assert_not_awaited()
+
+    async def test_invite_is_accepted_until_the_moment_it_expires(
+        self,
+        mocks: CollaboratorMocks[OrganizationHandler],
+        monkeypatch: pytest.MonkeyPatch,
+        invite: OrganizationInvite,
+    ) -> None:
+        clock = Mock()
+        clock.now.return_value = invite.expires_at - timedelta(microseconds=1)
+        monkeypatch.setattr("luml.handlers.organizations.datetime", clock)
+        mocks.invites_repository.get_invite.return_value = invite
+        mocks.user_repository.get_user_organizations_limit.return_value = 5
+        mocks.user_repository.get_user_organizations_membership_count.return_value = 0
+        mocks.user_repository.get_organization_details.return_value = Mock(
+            members_limit=50, total_members=0
+        )
+
+        await mocks.handler.accept_invite(invite.id, USER_ID, invite.email)
+
+        mocks.user_repository.accept_organization_invite.assert_awaited_once()
+        mocks.invites_repository.delete_organization_invite.assert_not_awaited()
+
+    @pytest.mark.parametrize("action", ["accept", "reject"])
+    async def test_expired_invite_of_another_email_stays_forbidden(
+        self,
+        mocks: CollaboratorMocks[OrganizationHandler],
+        invite: OrganizationInvite,
+        action: str,
+    ) -> None:
+        mocks.invites_repository.get_invite.return_value = invite.model_copy(
+            update={"expires_at": datetime.now(UTC) - timedelta(days=1)}
+        )
+
+        attempt = (
+            mocks.handler.accept_invite(invite.id, USER_ID, "other@example.com")
+            if action == "accept"
+            else mocks.handler.reject_invite(invite.id, "other@example.com")
+        )
+
+        with pytest.raises(
+            InsufficientPermissionsError, match="This invite is not for you"
+        ):
+            await attempt
+
+        mocks.invites_repository.delete_organization_invite.assert_not_awaited()
+        mocks.user_repository.accept_organization_invite.assert_not_awaited()
 
     async def test_get_organization_invites_returns_organization_invites(
         self,

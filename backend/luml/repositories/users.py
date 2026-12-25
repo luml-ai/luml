@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -19,6 +19,7 @@ from luml.infra.exceptions import (
     InsufficientPermissionsError,
     NotFoundError,
     OrganizationDeleteError,
+    OrganizationInviteNotFoundError,
 )
 from luml.models import (
     AgentOrm,
@@ -512,12 +513,17 @@ class UserRepository(RepositoryBase, CrudMixin):
     ) -> OrganizationMember:
         async with self._get_session() as session:
             db_member = await self._add_organization_member(session, member, None)
-            await session.execute(
-                delete(OrganizationInviteOrm).where(
+            accepted = await session.scalars(
+                delete(OrganizationInviteOrm)
+                .where(
                     OrganizationInviteOrm.organization_id == member.organization_id,
                     func.lower(OrganizationInviteOrm.email) == invite_email.lower(),
+                    ~OrganizationInviteOrm.expired(datetime.now(UTC)),
                 )
+                .returning(OrganizationInviteOrm.id)
             )
+            if not accepted.all():
+                raise OrganizationInviteNotFoundError()
             await session.commit()
             await session.refresh(db_member)
             return db_member.to_organization_member()
@@ -588,6 +594,10 @@ class UserRepository(RepositoryBase, CrudMixin):
                 return None
 
             details = OrganizationDetails.model_validate(db_organization)
+            now = datetime.now(UTC)
+            details.invites = [
+                invite for invite in details.invites if invite.expires_at > now
+            ]
             details.total_orbits = len(db_organization.orbits)
             details.total_members = len(db_organization.members)
             details.total_satellites = sum(
