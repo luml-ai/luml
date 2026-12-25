@@ -604,7 +604,12 @@ class AuthHandler:
             if userinfo.photo_url != user.photo:
                 update_user.photo = userinfo.photo_url
 
-            await self.__user_repository.update_user(update_user)
+            await self.__user_repository.update_user(
+                update_user,
+                discard_terms_acceptances=(
+                    user.auth_method == AuthProvider.EMAIL and not user.email_verified
+                ),
+            )
 
         if not user:
             if config.TERMS_VERSION is not None:

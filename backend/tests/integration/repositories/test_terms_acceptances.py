@@ -1,12 +1,14 @@
+import asyncio
 from datetime import UTC, datetime, timedelta
 from uuid import uuid7
 
 import pytest
-from luml.models import TermsAcceptanceOrm
+from luml.models import TermsAcceptanceOrm, UserOrm
 from luml.repositories.users import UserRepository
 from luml.schemas.terms import TermsAcceptanceMethod
-from luml.schemas.user import CreateUser
-from sqlalchemy import select
+from luml.schemas.user import AuthProvider, CreateUser, UpdateUser
+from sqlalchemy import select, text, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 VERSION = "2026-12-06"
@@ -25,6 +27,19 @@ async def _acceptances(engine: AsyncEngine) -> list[TermsAcceptanceOrm]:
                 select(TermsAcceptanceOrm).order_by(TermsAcceptanceOrm.version)
             )
         )
+
+
+async def _wait_for_lock_waiter(session: AsyncSession) -> None:
+    async with asyncio.timeout(10):
+        while not await session.scalar(
+            text(
+                "SELECT count(*) FROM pg_stat_activity "
+                "WHERE datname = current_database() "
+                "AND pid <> pg_backend_pid() AND wait_event_type = 'Lock'"
+            )
+        ):
+            await session.execute(text("SELECT pg_stat_clear_snapshot()"))
+            await asyncio.sleep(0.02)
 
 
 class TestTermsAcceptances:
@@ -200,3 +215,145 @@ class TestTermsAcceptances:
             VERSION,
             NEXT_VERSION,
         ]
+
+    async def test_provider_takeover_of_an_unconfirmed_signup_discards_its_acceptances(
+        self, repository: UserRepository, engine: AsyncEngine, new_user: CreateUser
+    ) -> None:
+        user = await repository.create_user(new_user, accepted_terms_version=VERSION)
+        other = await repository.create_user(
+            new_user.model_copy(update={"email": "other@example.com"}),
+            accepted_terms_version=VERSION,
+        )
+
+        assert await repository.update_user(
+            UpdateUser(email=user.email, auth_method=AuthProvider.GOOGLE),
+            discard_terms_acceptances=True,
+        )
+
+        assert [acceptance.user_id for acceptance in await _acceptances(engine)] == [
+            other.id
+        ]
+        assert not await repository.has_accepted_terms(user.id, VERSION)
+        converted = await repository.get_user_by_id(user.id)
+        assert converted is not None
+        assert converted.auth_method == AuthProvider.GOOGLE
+
+    async def test_provider_signin_without_a_takeover_keeps_the_acceptances(
+        self, repository: UserRepository, new_user: CreateUser
+    ) -> None:
+        user = await repository.create_user(new_user, accepted_terms_version=VERSION)
+
+        assert await repository.update_user(
+            UpdateUser(email=user.email, auth_method=AuthProvider.GOOGLE)
+        )
+
+        assert await repository.has_accepted_terms(user.id, VERSION)
+
+    async def test_takeover_that_cannot_be_saved_keeps_the_acceptances(
+        self, repository: UserRepository, new_user: CreateUser
+    ) -> None:
+        user = await repository.create_user(new_user, accepted_terms_version=VERSION)
+
+        with pytest.raises(IntegrityError):
+            await repository.update_user(
+                UpdateUser(email=user.email, auth_method=None),
+                discard_terms_acceptances=True,
+            )
+
+        assert await repository.has_accepted_terms(user.id, VERSION)
+        unchanged = await repository.get_user_by_id(user.id)
+        assert unchanged is not None
+        assert unchanged.auth_method == AuthProvider.EMAIL
+
+    async def test_repeated_signup_of_an_unconfirmed_account_stores_the_acceptance(
+        self, repository: UserRepository, engine: AsyncEngine, new_user: CreateUser
+    ) -> None:
+        user = await repository.create_user(new_user)
+
+        await repository.accept_terms(user.id, VERSION, TermsAcceptanceMethod.SIGNUP)
+
+        (acceptance,) = await _acceptances(engine)
+        assert (acceptance.user_id, acceptance.method) == (
+            user.id,
+            TermsAcceptanceMethod.SIGNUP,
+        )
+
+    @pytest.mark.parametrize(
+        "changes", [{"auth_method": AuthProvider.GOOGLE}, {"email_verified": True}]
+    )
+    async def test_signup_acceptance_is_stored_only_for_an_unconfirmed_email_account(
+        self,
+        repository: UserRepository,
+        engine: AsyncEngine,
+        new_user: CreateUser,
+        changes: dict[str, object],
+    ) -> None:
+        user = await repository.create_user(new_user)
+        await repository.update_user_by_id(user.id, changes)
+
+        await repository.accept_terms(user.id, VERSION, TermsAcceptanceMethod.SIGNUP)
+
+        assert await _acceptances(engine) == []
+
+        await repository.accept_terms(user.id, VERSION, TermsAcceptanceMethod.PROMPT)
+
+        (acceptance,) = await _acceptances(engine)
+        assert acceptance.method == TermsAcceptanceMethod.PROMPT
+
+    async def test_takeover_discards_a_signup_acceptance_that_is_being_stored(
+        self, repository: UserRepository, engine: AsyncEngine, new_user: CreateUser
+    ) -> None:
+        user = await repository.create_user(new_user)
+        async with AsyncSession(engine) as session, session.begin():
+            await session.scalar(
+                select(UserOrm.id)
+                .where(UserOrm.id == user.id)
+                .with_for_update(key_share=True)
+            )
+            session.add(
+                TermsAcceptanceOrm(
+                    user_id=user.id,
+                    version=VERSION,
+                    method=TermsAcceptanceMethod.SIGNUP,
+                )
+            )
+            await session.flush()
+            takeover = asyncio.create_task(
+                repository.update_user(
+                    UpdateUser(email=user.email, auth_method=AuthProvider.GOOGLE),
+                    discard_terms_acceptances=True,
+                )
+            )
+            try:
+                await _wait_for_lock_waiter(session)
+            except BaseException:
+                takeover.cancel()
+                raise
+
+        assert await takeover
+        assert await _acceptances(engine) == []
+
+    async def test_signup_acceptance_that_waits_for_a_takeover_is_not_stored(
+        self, repository: UserRepository, engine: AsyncEngine, new_user: CreateUser
+    ) -> None:
+        user = await repository.create_user(new_user)
+        async with AsyncSession(engine) as session, session.begin():
+            await session.scalar(
+                select(UserOrm.id).where(UserOrm.id == user.id).with_for_update()
+            )
+            await session.execute(
+                update(UserOrm)
+                .where(UserOrm.id == user.id)
+                .values(auth_method=AuthProvider.GOOGLE)
+            )
+            acceptance = asyncio.create_task(
+                repository.accept_terms(user.id, VERSION, TermsAcceptanceMethod.SIGNUP)
+            )
+            try:
+                await _wait_for_lock_waiter(session)
+            except BaseException:
+                acceptance.cancel()
+                raise
+
+        await acceptance
+        assert await _acceptances(engine) == []

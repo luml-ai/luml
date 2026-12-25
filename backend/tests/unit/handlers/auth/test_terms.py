@@ -15,6 +15,7 @@ from luml.schemas.user import (
     CreateUser,
     CreateUserIn,
     CurrentUserOut,
+    UpdateUser,
     User,
 )
 from luml.settings import config
@@ -289,6 +290,60 @@ class TestAuthTerms:
         assert login == OAuthLogin(token=tokens, user_id=user.id)
         mocks.user_repository.create_user.assert_not_awaited()
         mocks.user_repository.accept_terms.assert_not_awaited()
+
+    @pytest.mark.usefixtures("terms")
+    async def test_oauth_takeover_of_an_unconfirmed_signup_discards_its_acceptances(
+        self,
+        mocks: CollaboratorMocks[AuthHandler],
+        monkeypatch: pytest.MonkeyPatch,
+        tokens: Token,
+        user: User,
+    ) -> None:
+        unconfirmed = user.model_copy(update={"email_verified": False})
+        monkeypatch.setattr(mocks.handler, "_create_tokens", Mock(return_value=tokens))
+        mocks.user_repository.get_user.return_value = unconfirmed
+
+        with _google_identity(user.email):
+            login = await mocks.handler.handle_oauth("code")
+
+        assert login == OAuthLogin(token=tokens, user_id=user.id)
+        mocks.user_repository.update_user.assert_awaited_once_with(
+            UpdateUser(
+                email=user.email, auth_method=AuthProvider.GOOGLE, photo=PHOTO_URL
+            ),
+            discard_terms_acceptances=True,
+        )
+        mocks.user_repository.accept_terms.assert_not_awaited()
+
+    @pytest.mark.usefixtures("terms")
+    @pytest.mark.parametrize(
+        ("auth_method", "email_verified"),
+        [
+            (AuthProvider.EMAIL, True),
+            (AuthProvider.GOOGLE, False),
+            (AuthProvider.GOOGLE, True),
+            (AuthProvider.MICROSOFT, False),
+        ],
+    )
+    async def test_oauth_signin_of_other_accounts_keeps_their_acceptances(
+        self,
+        mocks: CollaboratorMocks[AuthHandler],
+        monkeypatch: pytest.MonkeyPatch,
+        tokens: Token,
+        user: User,
+        auth_method: AuthProvider,
+        email_verified: bool,
+    ) -> None:
+        monkeypatch.setattr(mocks.handler, "_create_tokens", Mock(return_value=tokens))
+        mocks.user_repository.get_user.return_value = user.model_copy(
+            update={"auth_method": auth_method, "email_verified": email_verified}
+        )
+
+        with _google_identity(user.email):
+            await mocks.handler.handle_oauth("code")
+
+        update = mocks.user_repository.update_user.await_args
+        assert update.kwargs == {"discard_terms_acceptances": False}
 
     @pytest.mark.usefixtures("terms")
     async def test_pending_signup_creates_the_account_once_the_terms_are_accepted(

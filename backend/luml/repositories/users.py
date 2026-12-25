@@ -200,14 +200,13 @@ class UserRepository(RepositoryBase, CrudMixin):
         self, user_id: UUID, version: str, method: TermsAcceptanceMethod
     ) -> None:
         async with self._get_session() as session, session.begin():
-            if (
-                await session.scalar(
-                    select(UserOrm.id)
-                    .where(UserOrm.id == user_id)
-                    .with_for_update(key_share=True)
+            account = select(UserOrm.id).where(UserOrm.id == user_id)
+            if method == TermsAcceptanceMethod.SIGNUP:
+                account = account.where(
+                    UserOrm.auth_method == AuthProvider.EMAIL,
+                    UserOrm.email_verified.is_(False),
                 )
-                is None
-            ):
+            if await session.scalar(account.with_for_update(key_share=True)) is None:
                 return
             await self._purge_terms_acceptances(session)
             await session.execute(
@@ -348,15 +347,25 @@ class UserRepository(RepositoryBase, CrudMixin):
     async def update_user(
         self,
         update_user: UpdateUser,
+        *,
+        discard_terms_acceptances: bool = False,
     ) -> bool:
         async with self._get_session() as session:
             changed = False
-            result = await session.execute(
-                select(UserOrm).filter(UserOrm.email == update_user.email)
-            )
+            query = select(UserOrm).filter(UserOrm.email == update_user.email)
+            if discard_terms_acceptances:
+                query = query.with_for_update()
+            result = await session.execute(query)
 
             if not (db_user := result.scalars().first()):
                 return False
+
+            if discard_terms_acceptances:
+                await session.execute(
+                    delete(TermsAcceptanceOrm).where(
+                        TermsAcceptanceOrm.user_id == db_user.id
+                    )
+                )
 
             fields_to_update = update_user.model_dump(exclude_unset=True)
 

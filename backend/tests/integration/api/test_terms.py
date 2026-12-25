@@ -314,3 +314,32 @@ class TestTerms:
         assert "access_token" in client.cookies
         assert await _accounts(engine) == (1, 1)
         assert not await _acceptance_required(client)
+
+    async def test_provider_takeover_of_an_unconfirmed_signup_asks_the_owner_to_accept(
+        self, client: AsyncClient, engine: AsyncEngine, provider: str
+    ) -> None:
+        response = await client.post(
+            "/v1/auth/signup",
+            json={"email": EMAIL, "password": PASSWORD, "terms_version": VERSION},
+        )
+        assert response.status_code == 200
+        assert await _acceptances(engine) == [(VERSION, "signup")]
+
+        signed_in = await _provider_callback(client, provider)
+
+        assert "signup_token" not in signed_in
+        assert await _accounts(engine) == (1, 1)
+        assert await _acceptances(engine) == []
+        assert await _acceptance_required(client)
+
+        response = await client.post("/v1/auth/terms/accept", json={"version": VERSION})
+
+        assert response.status_code == 200
+        assert await _acceptances(engine) == [(VERSION, "prompt")]
+        assert not await _acceptance_required(client)
+
+        client.cookies.clear()
+        await _provider_callback(client, provider)
+
+        assert await _acceptances(engine) == [(VERSION, "prompt")]
+        assert not await _acceptance_required(client)
