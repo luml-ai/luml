@@ -125,6 +125,9 @@ const theme = useTheme()
 const plotRef = ref<PlotElement | null>(null)
 const inView = useInView(plotRef, props.lazy)
 const shown = shallowRef<ChartSeries[]>([])
+// The series of the whole range, kept while zoomed: a pan must find the steps of minutes that
+// the zoomed series no longer holds.
+let overview: ChartSeries[] = []
 const loading = ref(false)
 const failed = ref(false)
 const errorText = ref<string | null>(null)
@@ -233,6 +236,7 @@ function chartErrorText(modelId: string, code: ExperimentReadErrorCode): string 
 function onState(state: ChartState) {
   answered ||= !state.loading
   shown.value = state.series
+  if (!zoomRange.value) overview = state.series
   loading.value = state.loading
   failed.value = state.errors.length > 0
   const [first] = state.errors
@@ -442,7 +446,7 @@ function onRelayout(event: RelayoutEvent) {
   if (byTime.value) {
     let first = Infinity
     let last = -Infinity
-    for (const series of shown.value) {
+    for (const series of overview.length ? overview : shown.value) {
       for (const bucket of series.buckets) {
         const bounds = bucketBounds(bucket, true)
         if (!bounds || bounds.last < start || bounds.first > end) continue

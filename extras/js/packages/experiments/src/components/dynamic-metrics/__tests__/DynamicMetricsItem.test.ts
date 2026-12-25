@@ -800,6 +800,28 @@ describe('line chart axes and overlays', () => {
     expect(lineOf('m1', element).x).toEqual(lineOf('m2', element).x)
   })
 
+  it('reads the steps of the whole new range when a time zoom is panned', async () => {
+    const data = {
+      m1: { loss: points(0, 999).map((p) => ({ ...p, loggedMs: 1000 + p.step * 60000 })) },
+    }
+    const { wrapper, element, requests } = await mountChart({
+      data,
+      fullRange: { first: 0, last: 999 },
+    })
+    await wrapper.setProps({ byTime: true })
+    await settle()
+    mock.fire(element, 'plotly_relayout', { 'xaxis.range': [100, 200] })
+    await settle()
+    expect(Math.max(...lineOf('m1', element).x)).toBeLessThanOrEqual(215)
+    mock.fire(element, 'plotly_relayout', { 'xaxis.range': [150, 250] })
+    await settle()
+    const request = requests.at(-1)!
+    expect(request.startStep).toBeLessThanOrEqual(150)
+    expect(request.endStep).toBeGreaterThanOrEqual(250)
+    const x = lineOf('m1', element).x
+    expect(x.some((minute) => minute > 230)).toBe(true)
+  })
+
   it('keeps system data on time and leaves gaps in partially timed series', async () => {
     const { element } = await mountChart({
       data: {
