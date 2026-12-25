@@ -238,9 +238,16 @@ def test_churn_demo_has_an_isolated_project() -> None:
     assert (example / "churn.flow").is_dir()
     with (example / "pyproject.toml").open("rb") as f:
         config = tomllib.load(f)
+    with (REPO_ROOT / "pyproject.toml").open("rb") as f:
+        lumlflow = tomllib.load(f)
+    sdk_requirement = next(
+        requirement
+        for requirement in lumlflow["project"]["dependencies"]
+        if requirement.startswith("luml-sdk")
+    )
 
     assert set(config["project"]["dependencies"]) == {
-        "luml-sdk>=0.2.0,<0.3.0",
+        sdk_requirement,
         "matplotlib>=3.11.1",
         "pandas>=3.0.5",
         "pyarrow>=25.0.1",
