@@ -1,8 +1,9 @@
 <template>
-  <section v-if="summary.layers.length" class="weights">
+  <section v-if="summary.layers.length || initialView === 'Graph'" class="weights">
     <h3>Weights</h3>
     <div class="head">
       <SelectButton
+        v-if="summary.layers.length"
         v-model="view"
         :options="['Layers', 'Graph']"
         :allow-empty="false"
@@ -101,8 +102,15 @@ export interface WeightsSummary {
   layers: WeightLayer[]
 }
 
-const props = defineProps<{ summary: WeightsSummary; graph?: ModelGraphData }>()
-const view = ref('Layers')
+const props = withDefaults(
+  defineProps<{
+    summary: WeightsSummary
+    graph?: ModelGraphData
+    initialView?: 'Layers' | 'Graph'
+  }>(),
+  { initialView: 'Layers' },
+)
+const view = ref<string>(props.initialView)
 const open = shallowRef<WeightLayer>()
 const paths = ref<string[]>([])
 const layers = computed(() => {

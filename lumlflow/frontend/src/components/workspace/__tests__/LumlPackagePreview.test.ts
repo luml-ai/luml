@@ -31,7 +31,7 @@ it('shows weights before the manifest only for models carrying a summary', async
       file: {
         path: '/work/model.luml',
         name: 'model.luml',
-        relative_path: 'model.luml',
+        modified_at: '2026-01-01T00:00:00Z',
         is_symlink: false,
         size: 1024,
       },

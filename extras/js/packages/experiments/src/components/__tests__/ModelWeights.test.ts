@@ -66,6 +66,21 @@ describe('Saved model weights', () => {
     expect(wrapper.text()).toContain(weight.name)
   })
 
+  it('opens on the graph, and without the switch when there are no weights', () => {
+    const graph = { nodes: [{ id: 'x', type: 'input' }], edges: [] }
+    const open = (layers: (typeof weight)[]) =>
+      mount(ModelWeights, {
+        props: { summary: { layers }, graph, initialView: 'Graph' },
+        global: { plugins: [PrimeVue], stubs: { ModelGraph: true } },
+      })
+    const wrapper = open([weight])
+    expect(wrapper.find('model-graph-stub').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Layers')
+    const bare = open([])
+    expect(bare.find('model-graph-stub').exists()).toBe(true)
+    expect(bare.text()).not.toContain('Layers')
+  })
+
   it('omits an empty table', () => {
     expect(render([]).text()).toBe('')
   })

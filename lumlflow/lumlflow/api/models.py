@@ -1,15 +1,17 @@
+from typing import Any
+
 from fastapi import APIRouter, status
 from fastapi.responses import Response
 
 from lumlflow.handlers.models import ModelsHandler
-from lumlflow.schemas.models import Model, UpdateModel
+from lumlflow.schemas.models import Model, ModelDetails, UpdateModel
 
 models_router = APIRouter(prefix="/api/models", tags=["models"])
 models_handler = ModelsHandler()
 
 
-@models_router.get("/{model_id}", response_model=Model)
-def get_model(model_id: str) -> Model:
+@models_router.get("/{model_id}", response_model=ModelDetails)
+def get_model(model_id: str) -> ModelDetails:
     return models_handler.get_model(model_id)
 
 
@@ -17,6 +19,11 @@ def get_model(model_id: str) -> Model:
 def get_model_card(model_id: str) -> Response:
     zip_bytes = models_handler.get_model_card(model_id)
     return Response(content=zip_bytes, media_type="application/zip")
+
+
+@models_router.get("/{model_id}/graph")
+def get_model_graph(model_id: str) -> dict[str, Any]:
+    return models_handler.get_model_graph(model_id)
 
 
 @models_router.patch("/{model_id}", response_model=Model)
