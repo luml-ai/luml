@@ -318,10 +318,21 @@ def rejecting_collector() -> Generator[str]:
     thread.join()
 
 
+@pytest.mark.parametrize(
+    ("token", "problem"),
+    [
+        ("pylf_v1_eu_privatetoken", "HTTP 401"),
+        (" pylf_v1_eu_privatetoken", "HTTP 401"),
+        ("pylf_v1_eu_privatetoken\n", "HTTP 401"),
+        ("pylf_v1_eu_private\ntoken", "InvalidHeader"),
+    ],
+)
 def test_rejected_export_is_reported_on_stderr_without_the_token(
     captured_telemetry: InMemorySpanExporter,
     rejecting_collector: str,
     capsys: pytest.CaptureFixture[str],
+    token: str,
+    problem: str,
 ) -> None:
     engine = create_engine("sqlite://")
     with patch("luml.infra.observability.OTLPSpanExporter", OTLPSpanExporter):
@@ -329,15 +340,15 @@ def test_rejected_export_is_reported_on_stderr_without_the_token(
             FastAPI(),
             engine,
             enabled_settings(
-                LOGFIRE_TOKEN=SecretStr("pylf_v1_eu_privatetoken"),
+                LOGFIRE_TOKEN=SecretStr(token),
                 LOGFIRE_BASE_URL=rejecting_collector,
             ),
         )
     with traced("rejected export"):
         pass
     reported = capsys.readouterr().err
-    assert "401" in reported
-    assert "privatetoken" not in reported
+    assert f"telemetry export problem, {problem}" in reported
+    assert "private" not in reported
     assert captured_telemetry.get_finished_spans() == ()
     engine.dispose()
 

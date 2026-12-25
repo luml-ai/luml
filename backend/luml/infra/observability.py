@@ -370,14 +370,33 @@ class SanitizedSpanExporter(SpanExporter):
         return self.exporter.force_flush(timeout_millis)
 
 
+class ExportProblemHandler(logging.StreamHandler):
+    def format(self, record: logging.LogRecord) -> str:
+        args = record.args if isinstance(record.args, tuple) else ()
+        status = next(
+            (arg for arg in args if type(arg) is int and 100 <= arg <= 599), None
+        )
+        error = (record.exc_info[1] if record.exc_info else None) or next(
+            (arg for arg in args if isinstance(arg, BaseException)), None
+        )
+        line = f"{record.levelname} {record.name}: telemetry export problem"
+        if status is not None:
+            return f"{line}, HTTP {status}"
+        if error is not None:
+            return f"{line}, {type(error).__name__}"
+        return line
+
+
 def configure_observability(
     app: FastAPI, engine: AsyncEngine | Engine, settings: Settings
 ) -> None:
     global _tracer
-    if (
-        not settings.LOGFIRE_TOKEN
-        or not settings.LOGFIRE_TOKEN.get_secret_value().strip()
-    ):
+    token = (
+        settings.LOGFIRE_TOKEN.get_secret_value().strip()
+        if settings.LOGFIRE_TOKEN
+        else ""
+    )
+    if not token:
         return
 
     resource = Resource(
@@ -389,7 +408,7 @@ def configure_observability(
     )
     exporter = OTLPSpanExporter(
         endpoint=f"{settings.LOGFIRE_BASE_URL}/v1/traces",
-        headers={"Authorization": settings.LOGFIRE_TOKEN.get_secret_value()},
+        headers={"Authorization": token},
     )
     os.environ.update(
         OTEL_TRACES_EXPORTER="none",
@@ -435,7 +454,7 @@ def configure_observability(
     instance.instrument_sqlalchemy(engine=engine)
     instance.instrument_httpx()
     handler = logfire.LogfireLoggingHandler(
-        logfire_instance=instance, fallback=logging.StreamHandler()
+        logfire_instance=instance, fallback=ExportProblemHandler()
     )
     logging.getLogger("luml").setLevel(logging.INFO)
     logging.getLogger().addHandler(handler)

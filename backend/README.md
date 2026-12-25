@@ -195,7 +195,13 @@ no longer prints WARNING and above from loggers without a handler of their own
 to stderr: those records reach Logfire only, in the form above. Uvicorn's
 loggers and the platform admin logger keep writing to the process output. A
 failed export, for example a token that the region in `LOGFIRE_BASE_URL`
-rejects, is reported on stderr.
+rejects, is reported on stderr as one fixed line with the HTTP status or the
+error class, for example `telemetry export problem, HTTP 401`. The line never
+holds the response text or the token.
+
+`LOGFIRE_TOKEN` loses whitespace around the value. A token with a space, a
+control character or a non-ASCII character inside stops the application at
+startup.
 
 The SDK's default exporter, console output and metrics are disabled so they
 cannot bypass this filter. Legacy `OTEL_*_EXPORTER` selectors are set to `none`
