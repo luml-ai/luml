@@ -136,6 +136,27 @@ describe('Saved model graph', () => {
     expect(wrapper.get('.picked .name').text()).toBe('head')
   })
 
+  it('finds layers by type and marks every match, also inside a folded module', async () => {
+    const { wrapper } = await render(blocks(3), ['head.bias'])
+    const input = wrapper.get('input')
+    const names = (selector: string) => wrapper.findAll(selector + ' .name').map((n) => n.text())
+
+    await input.setValue('linear')
+    expect(wrapper.find('.matches').exists()).toBe(false)
+    expect(wrapper.get('.picked .type').text()).toBe('Linear')
+    expect(names('.matched')).toEqual(['head'])
+
+    await input.setValue('multiheadattention')
+    expect(wrapper.text()).toContain('1 of 3')
+    // The first match was opened. The other two are still inside the folded stack.
+    expect(names('.matched')).toContain('layers.0.attn')
+    expect(wrapper.findAll('.holds').length).toBeGreaterThan(0)
+    expect(wrapper.get('.holds').attributes('title')).toBe('Matching layers are inside')
+
+    await input.setValue('')
+    expect(wrapper.findAll('.matched, .holds')).toHaveLength(0)
+  })
+
   it('selects folded modules, nested stacks and frames by full path, keeping histograms usable', async () => {
     const { wrapper } = await render(blocks(12, 'encoder.layers'), [
       'encoder.weight',

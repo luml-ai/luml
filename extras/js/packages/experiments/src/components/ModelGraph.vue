@@ -4,7 +4,9 @@
       <InputIcon><Search :size="12" /></InputIcon>
       <InputText
         v-model="query"
-        placeholder="Search layers"
+        v-tooltip.top="'Finds layers by name, by type such as Linear, and by parameter name.'"
+        placeholder="Search by name or type"
+        aria-label="Search layers by name or type"
         size="small"
         @keydown.enter="move(1)"
       />
@@ -63,7 +65,16 @@
         <div v-if="data.kind === 'op' || data.kind === 'io'" class="pill" :class="data.kind">
           {{ data.type }}
         </div>
-        <div v-else class="card" :class="[data.kind, { picked: selected?.id === id }]">
+        <div
+          v-else
+          class="card"
+          :class="[
+            data.kind,
+            { picked: selected?.id === id, matched: marks.get(id) === 'match' },
+            { holds: marks.get(id) === 'holds' },
+          ]"
+          :title="marks.get(id) === 'holds' ? 'Matching layers are inside' : undefined"
+        >
           <button
             v-if="data.foldable"
             type="button"
@@ -220,9 +231,27 @@ const matches = computed(() => {
   return tree.value.layers.filter((item) => {
     const name = item.module!
     const parent = name.slice(0, Math.max(0, name.lastIndexOf('.')))
+    if (item.type.toLowerCase().includes(term)) return true
     if (parent.toLowerCase().includes(term)) return false
     return name.toLowerCase().includes(term) || matching.has(name)
   })
+})
+// Every match is marked. A match inside a folded module marks that module instead.
+const marks = computed(() => {
+  const marks = new Map<string, 'match' | 'holds'>()
+  const { boxes } = layout.value
+  for (const item of matches.value) {
+    if (boxes.has(item.id)) {
+      marks.set(item.id, 'match')
+      continue
+    }
+    for (let parent = item.parent; parent; parent = parent.parent) {
+      if (!boxes.has(parent.id)) continue
+      if (!marks.has(parent.id)) marks.set(parent.id, 'holds')
+      break
+    }
+  }
+  return marks
 })
 watch(matches, () => {
   current.value = 0
@@ -283,9 +312,19 @@ function move(delta: number) {
   border-radius: 8px;
   box-shadow: var(--card-shadow);
 }
+.matched {
+  background: var(--p-highlight-background);
+}
+.holds {
+  border-style: dashed;
+  border-color: var(--p-primary-color);
+}
 .card:hover,
 .picked {
   border-color: var(--p-primary-color);
+}
+.picked.matched {
+  box-shadow: 0 0 0 2px var(--p-primary-color);
 }
 button {
   pointer-events: auto;
