@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from luml.api import auth
 from luml.handlers.auth import AuthHandler
-from luml.schemas.auth import OAuthLogin, Token
+from luml.schemas.auth import OAuthLogin, OAuthSignupPending, Token
 from luml.settings import config
 
 from tests.support.ids import USER_ID
@@ -179,28 +179,83 @@ def test_callback_accepts_matching_state_and_clears_cookie(
     assert response.cookies["refresh_token"] == "refresh"
     assert f"__Host-oauth_{provider}_state" not in oauth_client.cookies
     assert replay.status_code == 400
-    handle_oauth.assert_awaited_once_with("code", None)
+    handle_oauth.assert_awaited_once_with("code")
 
 
-def test_callback_forwards_the_terms_version_the_client_showed(
+def test_callback_of_an_identity_without_an_account_opens_no_session(
     oauth_client: TestClient, provider: str
 ) -> None:
     state = _start_login(oauth_client, provider)
     handler: AuthHandler = getattr(auth, f"{provider}_auth_handler")
     with patch.object(handler, "handle_oauth", new_callable=AsyncMock) as handle_oauth:
-        handle_oauth.return_value = OAuthLogin(
+        handle_oauth.return_value = OAuthSignupPending(
+            signup_token="pending", email="newcomer@example.com"
+        )
+        response = oauth_client.get(
+            f"/v1/auth/{provider}/callback", params={"code": "code", "state": state}
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "detail": "Accept the Terms of Service to create your account",
+        "signup_token": "pending",
+        "email": "newcomer@example.com",
+    }
+    assert "access_token" not in response.cookies
+    assert "refresh_token" not in response.cookies
+    assert f"__Host-oauth_{provider}_state" not in oauth_client.cookies
+
+
+def test_signup_with_accepted_terms_opens_a_session(
+    oauth_client: TestClient, provider: str
+) -> None:
+    handler: AuthHandler = getattr(auth, f"{provider}_auth_handler")
+    with patch.object(
+        handler, "handle_oauth_signup", new_callable=AsyncMock
+    ) as handle_oauth_signup:
+        handle_oauth_signup.return_value = OAuthLogin(
             user_id=USER_ID,
             token=Token(
                 access_token="access", refresh_token="refresh", token_type="bearer"
             ),
         )
-        response = oauth_client.get(
-            f"/v1/auth/{provider}/callback",
-            params={"code": "code", "state": state, "terms_version": "2026-12-06"},
+        response = oauth_client.post(
+            f"/v1/auth/{provider}/callback/signup",
+            json={"signup_token": "pending", "terms_version": "2026-12-06"},
         )
 
     assert response.status_code == 200
-    handle_oauth.assert_awaited_once_with("code", "2026-12-06")
+    assert response.json()["user_id"] == str(USER_ID)
+    assert response.cookies["access_token"] == "access"
+    assert response.cookies["refresh_token"] == "refresh"
+    handle_oauth_signup.assert_awaited_once_with("pending", "2026-12-06")
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"signup_token": "pending"},
+        {"terms_version": "2026-12-06"},
+        {"signup_token": "", "terms_version": "2026-12-06"},
+        {"signup_token": "pending", "terms_version": ""},
+        {"signup_token": "pending", "terms_version": "2026-12-06", "email": "x"},
+    ],
+)
+def test_signup_rejects_a_malformed_request(
+    oauth_client: TestClient, provider: str, payload: dict[str, str]
+) -> None:
+    handler: AuthHandler = getattr(auth, f"{provider}_auth_handler")
+    with patch.object(
+        handler, "handle_oauth_signup", new_callable=AsyncMock
+    ) as handle_oauth_signup:
+        response = oauth_client.post(
+            f"/v1/auth/{provider}/callback/signup", json=payload
+        )
+
+    assert response.status_code == 422
+    assert "access_token" not in response.cookies
+    handle_oauth_signup.assert_not_awaited()
 
 
 def test_callback_with_valid_state_still_requires_code(

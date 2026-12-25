@@ -33,7 +33,7 @@ from luml.infra.observability import traced
 from luml.repositories.base import violates
 from luml.repositories.token_blacklist import TokenBlackListRepository
 from luml.repositories.users import UserRepository
-from luml.schemas.auth import OAuthLogin, Token
+from luml.schemas.auth import OAuthLogin, OAuthSignupPending, Token
 from luml.schemas.terms import TermsAcceptanceMethod, TermsOut
 from luml.schemas.user import (
     AuthProvider,
@@ -62,6 +62,7 @@ class AuthHandler:
     email_confirmation_token_expire = 86400
     password_reset_token_expire = 3600
     email_change_token_expire = 86400
+    oauth_signup_token_expire = 900
     legacy_token_clock_skew = 60
 
     def __init__(
@@ -248,25 +249,33 @@ class AuthHandler:
         )
 
     @staticmethod
-    def _accepted_terms_version(shown_version: str | None) -> str | None:
-        if config.TERMS_VERSION is None or shown_version != config.TERMS_VERSION:
-            return None
-        return config.TERMS_VERSION
-
-    async def handle_accept_terms(self, user_id: UUID, version: str) -> None:
+    def _accepted_terms_version(version: str | None) -> str | None:
         if config.TERMS_VERSION is None:
-            raise NotFoundError("Terms of Service are not set up")
+            return None
+        if version is None:
+            raise ApplicationError(
+                "Accept the Terms of Service to create an account.", 400
+            )
         if version != config.TERMS_VERSION:
             raise ApplicationError(
                 "The Terms of Service have changed. Read the current version "
                 "and accept again.",
                 409,
             )
+        return version
+
+    async def handle_accept_terms(self, user_id: UUID, version: str) -> None:
+        accepted_version = self._accepted_terms_version(version)
+        if accepted_version is None:
+            raise NotFoundError("Terms of Service are not set up")
         await self.__user_repository.accept_terms(
-            user_id, version, TermsAcceptanceMethod.PROMPT
+            user_id, accepted_version, TermsAcceptanceMethod.PROMPT
         )
 
     async def handle_signup(self, create_user_in: CreateUserIn) -> dict[str, str]:
+        accepted_terms_version = self._accepted_terms_version(
+            create_user_in.terms_version
+        )
         existing_user = await self.__user_repository.get_user(create_user_in.email)
         if existing_user:
             if (
@@ -279,6 +288,10 @@ class AuthHandler:
             ):
                 return {"detail": "Please confirm your email address"}
             user = existing_user
+            if accepted_terms_version is not None:
+                await self.__user_repository.accept_terms(
+                    user.id, accepted_terms_version, TermsAcceptanceMethod.SIGNUP
+                )
         else:
             hashed_password = self._get_password_hash(create_user_in.password)
 
@@ -293,9 +306,7 @@ class AuthHandler:
             try:
                 user = await self.__user_repository.create_user(
                     create_user=create_user,
-                    accepted_terms_version=self._accepted_terms_version(
-                        create_user_in.terms_version
-                    ),
+                    accepted_terms_version=accepted_terms_version,
                 )
             except IntegrityError as error:
                 if not violates(error, "users_email_key"):
@@ -563,9 +574,7 @@ class AuthHandler:
             raise AuthError("OAuth provider is not configured for this handler", 500)
         return self.oauth_provider.login_url(state)
 
-    async def handle_oauth(
-        self, code: str | None, terms_version: str | None = None
-    ) -> OAuthLogin:
+    async def handle_oauth(self, code: str | None) -> OAuthLogin | OAuthSignupPending:
         if not code:
             raise AuthError("OAuth callback code is missing", 400)
 
@@ -598,6 +607,21 @@ class AuthHandler:
             await self.__user_repository.update_user(update_user)
 
         if not user:
+            if config.TERMS_VERSION is not None:
+                return OAuthSignupPending(
+                    signup_token=self._create_token(
+                        data={
+                            "type": "oauth_signup",
+                            "aud": "luml-user-oauth-signup",
+                            "provider": self.oauth_provider.PROVIDER_TYPE.lower(),
+                            "email": userinfo.email,
+                            "full_name": userinfo.full_name,
+                            "photo": userinfo.photo_url,
+                        },
+                        expires_delta=self.oauth_signup_token_expire,
+                    ),
+                    email=userinfo.email,
+                )
             user = await self.__user_repository.create_user(
                 CreateUser(
                     email=userinfo.email,
@@ -606,10 +630,58 @@ class AuthHandler:
                     email_verified=True,
                     auth_method=self.oauth_provider.PROVIDER_TYPE,
                     hashed_password=None,
-                ),
-                accepted_terms_version=self._accepted_terms_version(terms_version),
+                )
             )
 
+        return OAuthLogin(
+            token=self._create_tokens(user),
+            user_id=user.id,
+        )
+
+    async def handle_oauth_signup(
+        self, signup_token: str, terms_version: str
+    ) -> OAuthLogin:
+        if not self.oauth_provider:
+            raise AuthError("OAuth provider is not configured for this handler", 500)
+        try:
+            payload = jwt.decode(
+                signup_token,
+                self.secret_key,
+                algorithms=[self.algorithm],
+                audience="luml-user-oauth-signup",
+                options={"require": ["exp", "aud", "email"]},
+            )
+            if (
+                payload.get("type") != "oauth_signup"
+                or payload.get("provider") != self.oauth_provider.PROVIDER_TYPE.lower()
+            ):
+                raise ValueError
+            create_user = CreateUser(
+                email=payload["email"],
+                full_name=payload.get("full_name"),
+                photo=payload.get("photo"),
+                email_verified=True,
+                auth_method=self.oauth_provider.PROVIDER_TYPE,
+                hashed_password=None,
+            )
+        except (InvalidTokenError, ValueError) as error:
+            raise AuthError(
+                "The sign-up session is invalid or has expired. "
+                "Sign in again to start over.",
+                400,
+            ) from error
+        accepted_terms_version = self._accepted_terms_version(terms_version)
+        try:
+            user = await self.__user_repository.create_user(
+                create_user, accepted_terms_version=accepted_terms_version
+            )
+        except IntegrityError as error:
+            if not violates(error, "users_email_key"):
+                raise
+            raise ApplicationError(
+                "An account with this email already exists. Sign in to continue.",
+                409,
+            ) from error
         return OAuthLogin(
             token=self._create_tokens(user),
             user_id=user.id,
