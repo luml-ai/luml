@@ -5,6 +5,21 @@
         <i :style="{ backgroundColor: run.color }" />{{ run.name }}
       </span>
     </div>
+    <div v-if="runs.length > 1" class="axes">
+      <span>Value axis</span>
+      <SelectButton
+        v-model="own"
+        :options="AXES"
+        option-label="label"
+        option-value="value"
+        :allow-empty="false"
+        size="small"
+        aria-label="Value axis"
+      />
+      <span v-if="own">
+        Each experiment has its own range and color scale: compare shapes, not positions.
+      </span>
+    </div>
     <div ref="heatmap" class="heatmap" :class="{ scaled }"></div>
     <div class="scale">
       <span>Share of values</span>
@@ -13,30 +28,42 @@
         class="scale-bar"
         :style="{ '--scale-color': runs.length === 1 ? runs[0]?.color : 'var(--p-text-color)' }"
       ></span>
-      <span>{{ percent(sample.peak) }}</span>
+      <template v-if="separate">
+        <span v-for="(view, index) in views" :key="index" class="peak">
+          <i :style="{ backgroundColor: view.run.color }" />{{ percent(view.peak) }}
+        </span>
+      </template>
+      <span v-else>{{ percent(views[0]?.peak ?? 0) }}</span>
       <span v-if="open === undefined" class="hint">{{
-        sample.every > 1
+        every > 1
           ? 'Click a step to see its histogram, zoom in to see every logged step'
           : 'Click a step to see its histogram'
       }}</span>
+      <span v-if="open === undefined && !zoomed">Drag to zoom in</span>
     </div>
-    <p v-if="stats.outside" class="note">
+    <p v-for="(note, index) in notes" :key="index" class="note">
+      <template v-if="note.name">{{ note.name }}.</template>
       <template v-if="full">
-        Full range shown: {{ percent(stats.outside, 2) }} of the values lie far from the rest.
-        <template v-if="grid.widened > 1">
-          Bins are {{ grid.widened }} times wider than in the truncated view, to fit the chart.
+        Full range shown: {{ percent(note.outside, 2) }} of the values lie far from the rest.
+        <template v-if="note.widened > 1">
+          Bins are {{ note.widened }} times wider than in the truncated view, to fit the chart.
         </template>
       </template>
       <template v-else>
-        Axis truncated to show the main distribution: {{ percent(stats.outside, 2) }} of the values
-        lie outside, from {{ format(stats.full[0]) }} to {{ format(stats.full[1]) }}.
+        Axis truncated to show the main distribution: {{ percent(note.outside, 2) }} of the values
+        lie outside, from {{ format(note.full[0]) }} to {{ format(note.full[1]) }}.
       </template>
       <Button
+        v-if="!index"
         :label="full ? 'Show main distribution' : 'Show full range'"
         variant="text"
         size="small"
         @click="full = !full"
       />
+    </p>
+    <p v-if="zoomed" class="note">
+      {{ zoomText }}
+      <Button label="Reset zoom" variant="text" size="small" @click="resetZoom" />
     </p>
     <p v-if="stats.invalid.length" class="note">
       <i class="invalid"></i>
@@ -62,9 +89,9 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { useElementSize } from '@vueuse/core'
+import { useElementSize, useLocalStorage } from '@vueuse/core'
 import { X } from '@lucide/vue'
-import { Button } from 'primevue'
+import { Button, SelectButton } from 'primevue'
 import { plotlyService } from '@/services/PlotlyService'
 import { useVariableValue } from '@/hooks/useVariableValue'
 import { useTheme } from '@/lib/theme/ThemeProvider'
@@ -75,9 +102,11 @@ import {
   distributionGrid,
   distributionStats,
   MAX_ROWS,
+  ROWS,
   rowPosition,
   sampleDistributions,
   type DistributionRun,
+  type Grid,
 } from '@/lib/metric-charts/distributions'
 
 const props = defineProps<{ runs: DistributionRun[]; scaled?: boolean; rerun?: Rerun }>()
@@ -96,30 +125,73 @@ const { width, height } = useElementSize(heatmap)
 const open = ref<number>()
 const full = ref(false)
 const zoom = ref<[number, number]>()
+// A value range picked on a chart: one for all on a shared axis, one per experiment otherwise.
+const valueZoom = ref<([number, number] | undefined)[]>([])
+// In a comparison one axis for all shows where the experiments differ, but squeezes a narrow
+// distribution into a line next to a wide one. The choice is kept for every panel.
+const AXES = [
+  { label: 'Shared', value: false },
+  { label: 'Own', value: true },
+]
+const own = useLocalStorage('luml.experiments.distributions.ownAxis', false)
+const separate = computed(() => own.value && props.runs.length > 1)
+// Of all the experiments: the NaN note and the histogram of a step always use these.
 const stats = computed(() => distributionStats(props.runs))
 const margin = { l: 48, r: 12, t: 10, b: 24 }
 const plotHeight = computed(() => (height.value || 210) - margin.t - margin.b)
 // A row thinner than a screen pixel would not be drawn.
-const grid = computed(() =>
-  distributionGrid(
-    stats.value,
-    full.value,
-    Math.min(MAX_ROWS, Math.floor(plotHeight.value * (window.devicePixelRatio || 1))),
-  ),
+const rowLimit = computed(() =>
+  Math.min(MAX_ROWS, Math.floor(plotHeight.value * (window.devicePixelRatio || 1))),
 )
-const sample = computed(() =>
-  sampleDistributions(
-    props.runs,
-    grid.value,
-    Math.max(1, (width.value || 640) - 60 * props.runs.length),
-    zoom.value,
-  ),
+const grid = computed(() => distributionGrid(stats.value, full.value, rowLimit.value))
+/** One heatmap each, with the range, rows and color scale it is drawn on. */
+const views = computed(() => {
+  const count = props.runs.length
+  const room = Math.max(1, (width.value || 640) - 60 * count)
+  const zoomedGrid = (range: [number, number] | undefined, whole: Grid): Grid =>
+    range ? { range, rows: ROWS, widened: 1 } : whole
+  if (!separate.value) {
+    const picked = valueZoom.value[0]
+    const shownGrid = zoomedGrid(picked, grid.value)
+    const { shown, peak, every } = sampleDistributions(props.runs, shownGrid, room, zoom.value)
+    return shown.map((run) => ({ run, stats: stats.value, grid: shownGrid, picked, peak, every }))
+  }
+  return props.runs.map((source, index) => {
+    const ownStats = distributionStats([source])
+    const picked = valueZoom.value[index]
+    const ownGrid = zoomedGrid(picked, distributionGrid(ownStats, full.value, rowLimit.value))
+    const { shown, peak, every } = sampleDistributions([source], ownGrid, room / count, zoom.value)
+    return { run: shown[0]!, stats: ownStats, grid: ownGrid, picked, peak, every }
+  })
+})
+const zoomed = computed(() => !!zoom.value || valueZoom.value.some(Boolean))
+const zoomText = computed(() => {
+  const picked = valueZoom.value.filter((range) => !!range)
+  const [range] = picked
+  if (!range) return 'Zoomed in on the steps.'
+  if (picked.length > 1) return 'Zoomed in on the values.'
+  return `Zoomed in on values from ${format(range[0])} to ${format(range[1])}.`
+})
+function resetZoom() {
+  zoom.value = undefined
+  valueZoom.value = []
+}
+// A picked range belongs to the axis it was picked on.
+watch([separate, full], () => {
+  valueZoom.value = []
+})
+const every = computed(() => Math.max(1, ...views.value.map((view) => view.every)))
+const notes = computed(() =>
+  (separate.value ? views.value : views.value.slice(0, 1))
+    .filter((view) => view.stats.outside)
+    .map((view) => ({
+      name: separate.value ? view.run.name : '',
+      outside: view.stats.outside,
+      full: view.stats.full,
+      widened: view.grid.widened,
+    })),
 )
-watch(
-  () => sample.value.every,
-  (n) => emit('stride', n),
-  { immediate: true },
-)
+watch(every, (n) => emit('stride', n), { immediate: true })
 
 function percent(share: number, digits = 0) {
   const least = 10 ** -digits
@@ -152,20 +224,25 @@ function figure(exportTitle?: string) {
     width: width.value || undefined,
     margin,
   }
-  const { rows, range } = grid.value
-  const [low, high] = range
-  const { main, full: whole } = stats.value
-  const [first, last] = full.value ? whole : main
-  // Use bin indices for geometry so even extreme or adjacent floats remain drawable.
-  const values = Array.from({ length: rows }, (_, i) => i + 0.5)
-  const labels = values.map((v) => format(low * (1 - v / rows) + high * (v / rows)))
   const axis = { showgrid: false, zeroline: false, fixedrange: true }
-  const valueAxis = {
-    ...axis,
-    range: [0, rows],
-    tickvals: [first, first / 2 + last / 2, last].map((v) => rowPosition(v, grid.value)),
-    ticktext: [first, first / 2 + last / 2, last].map(format),
+  type Scale = Pick<(typeof views.value)[number], 'stats' | 'grid'> & { picked?: [number, number] }
+  const scaleOf = ({ stats: { main, full: whole }, grid: ownGrid, picked }: Scale) => {
+    const { rows, range } = ownGrid
+    const [low, high] = range
+    const [first, last] = picked ?? (full.value ? whole : main)
+    // Use bin indices for geometry so even extreme or adjacent floats remain drawable.
+    const values = Array.from({ length: rows }, (_, i) => i + 0.5)
+    const labels = values.map((v) => format(low * (1 - v / rows) + high * (v / rows)))
+    const valueAxis = {
+      ...axis,
+      range: [0, rows],
+      tickvals: [first, first / 2 + last / 2, last].map((v) => rowPosition(v, ownGrid)),
+      ticktext: [first, first / 2 + last / 2, last].map(format),
+    }
+    return { rows, low, high, whole, values, labels, valueAxis }
   }
+  // A step's histogram draws every experiment on one axis, whatever the heatmaps use.
+  const common = scaleOf({ stats: stats.value, grid: grid.value })
   const data: Record<string, unknown>[] = []
   const layout: Record<string, unknown> = {
     ...base,
@@ -173,7 +250,7 @@ function figure(exportTitle?: string) {
     hovermode: 'closest',
     hoverdistance: 1,
   }
-  const { shown, peak } = sample.value
+  const shown = views.value.map((view) => view.run)
   const gap = Math.min(0.5 / shown.length, 60 / (width.value || 640))
   const annotations = []
   const shapes: Record<string, unknown>[] = []
@@ -194,8 +271,10 @@ function figure(exportTitle?: string) {
       annotations.push(...marks.annotations)
     }
   }
-  for (const [i, run] of shown.entries()) {
+  for (const [i, view] of views.value.entries()) {
+    const { run, peak } = view
     const { points, columns, stride, marks } = run
+    const { rows, low, high, whole, values, labels, valueAxis } = scaleOf(view)
     const runColor = getVariablesValues([run.color])[0]?.trim() || '#2673fd'
     const suffix = i ? String(i + 1) : ''
     const xaxis = 'x' + suffix
@@ -213,6 +292,7 @@ function figure(exportTitle?: string) {
     }
     layout['yaxis' + suffix] = {
       ...valueAxis,
+      fixedrange: false,
       anchor: xaxis,
       domain: exportTitle && open.value !== undefined ? [0.45, 1] : [0, 1],
     }
@@ -349,10 +429,10 @@ function figure(exportTitle?: string) {
       bars.push({
         type: 'bar',
         name: run.name,
-        x: values,
+        x: common.values,
         y: column(point, grid.value).shares,
         marker: { color: runColor },
-        customdata: labels,
+        customdata: common.labels,
         hovertemplate: '%{customdata} · %{y:.2%}<extra>%{fullData.name}</extra>',
       })
   }
@@ -362,7 +442,7 @@ function figure(exportTitle?: string) {
     layout.margin = { ...base.margin, t: 85, b: 50 }
     if (bars.length) {
       const n = shown.length + 1
-      layout['xaxis' + n] = { ...valueAxis, anchor: 'y' + n }
+      layout['xaxis' + n] = { ...common.valueAxis, anchor: 'y' + n }
       layout['yaxis' + n] = { ...shareAxis, anchor: 'x' + n, domain: [0, 0.28] }
       data.push(...bars.map((bar) => ({ ...bar, xaxis: 'x' + n, yaxis: 'y' + n })))
       annotations.push({
@@ -377,7 +457,7 @@ function figure(exportTitle?: string) {
   }
   layout.annotations = annotations
   layout.shapes = shapes
-  return { data, layout, bars, barLayout: { ...base, xaxis: valueAxis, yaxis: shareAxis } }
+  return { data, layout, bars, barLayout: { ...base, xaxis: common.valueAxis, yaxis: shareAxis } }
 }
 
 type PlotClick = {
@@ -392,7 +472,7 @@ type PlotClick = {
 function select({ event, points }: PlotClick) {
   const hit = points[0]
   if (!hit) return
-  const run = sample.value.shown[hit.data.meta]!
+  const run = views.value[hit.data.meta]!.run
   const cell = Array.isArray(hit.pointNumber) ? hit.pointNumber[1] : undefined
   const column = run.columns[cell ?? Number(hit.customdata)]
   if (!column) return
@@ -414,18 +494,38 @@ function select({ event, points }: PlotClick) {
 }
 
 function relayout(event: Record<string, unknown>) {
-  for (const [i, run] of sample.value.shown.entries()) {
-    const axis = 'xaxis' + (i ? i + 1 : '')
-    if (event[axis + '.autorange']) zoom.value = undefined
+  const pairOf = (axis: string) => {
     const pair = event[axis + '.range']
-    const left = Array.isArray(pair) ? pair[0] : event[axis + '.range[0]']
-    const right = Array.isArray(pair) ? pair[1] : event[axis + '.range[1]']
-    if (typeof left !== 'number' || typeof right !== 'number') continue
-    const start = run.points[Math.max(0, Math.round(left))]
-    const end = run.points[Math.min(run.points.length - 1, Math.round(right))]
-    if (start && end) zoom.value = [start.step, end.step]
-    break
+    const [from, to] = Array.isArray(pair)
+      ? pair
+      : [event[axis + '.range[0]'], event[axis + '.range[1]']]
+    return typeof from === 'number' && typeof to === 'number' ? ([from, to] as const) : null
   }
+  let stepsRead = false
+  const picked = [...valueZoom.value]
+  for (const [i, { run, grid: shownGrid }] of views.value.entries()) {
+    const suffix = i ? i + 1 : ''
+    if (event['xaxis' + suffix + '.autorange']) zoom.value = undefined
+    if (event['yaxis' + suffix + '.autorange']) picked[separate.value ? i : 0] = undefined
+    const steps = stepsRead ? null : pairOf('xaxis' + suffix)
+    if (steps) {
+      stepsRead = true
+      const start = run.points[Math.max(0, Math.round(steps[0]))]
+      const end = run.points[Math.min(run.points.length - 1, Math.round(steps[1]))]
+      if (start && end) zoom.value = [start.step, end.step]
+    }
+    const rows = pairOf('yaxis' + suffix)
+    if (!rows) continue
+    // The value axis is drawn in rows of the grid on screen.
+    const [low, high] = shownGrid.range
+    const value = (row: number) => {
+      const share = Math.min(1, Math.max(0, row / shownGrid.rows))
+      return low * (1 - share) + high * share
+    }
+    const range: [number, number] = [value(Math.min(...rows)), value(Math.max(...rows))]
+    if (range[0] < range[1]) picked[separate.value ? i : 0] = range
+  }
+  if (picked.some((range, i) => range !== valueZoom.value[i])) valueZoom.value = picked
 }
 
 async function exportImage(format: 'png' | 'svg', filename: string, title: string) {
@@ -441,7 +541,7 @@ defineExpose({ exportImage })
 let attached = false
 let generation = 0
 watch(
-  [heatmap, width, height, sample, open, theme, () => props.rerun],
+  [heatmap, width, height, views, open, theme, () => props.rerun],
   async () => {
     const element = heatmap.value
     if (!element) return
@@ -456,9 +556,7 @@ watch(
       if (!attached) {
         element.on('plotly_click', select)
         element.on('plotly_relayout', relayout)
-        element.on('plotly_doubleclick', () => {
-          zoom.value = undefined
-        })
+        element.on('plotly_doubleclick', resetZoom)
         attached = true
       }
       if (bars.length) await Plotly.react(histogram.value, bars, barLayout, config)
@@ -498,6 +596,8 @@ onBeforeUnmount(() => {
   gap: 20px;
 }
 .names span,
+.axes,
+.peak,
 header,
 .note,
 .scale {
@@ -515,10 +615,14 @@ i {
   border-radius: 2px;
   flex-shrink: 0;
 }
-.names i {
+.names i,
+.peak i {
   width: 8px;
   height: 8px;
   border-radius: 50%;
+}
+.axes {
+  gap: 8px;
 }
 .heatmap {
   height: 210px;

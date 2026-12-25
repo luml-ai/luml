@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, ref } from 'vue'
 import { CircleAlert } from '@lucide/vue'
+import PrimeVue from 'primevue/config'
 import DynamicMetricsItem from '../DynamicMetricsItem.vue'
 import DistributionPlot from '../DistributionPlot.vue'
 import MetricBucketPlot from '../MetricBucketPlot.vue'
@@ -930,4 +931,130 @@ it('marks the last copied heatmap column, including on export, only while in vie
   mock.fire(element, 'plotly_relayout', { 'xaxis.range': [2, 3] })
   await settle()
   expect(mock.lastCall(element).layout.annotations).toEqual([])
+})
+
+it('gives each experiment of a comparison its own value axis and color scale on request', async () => {
+  localStorage.removeItem('luml.experiments.distributions.ownAxis')
+  const base = { nan_count: 0, inf_count: 0, logged_ms: null }
+  const wide = [0, 1].map((step) => ({ ...base, step, min: -2, max: 2, counts: [1, 1, 1, 1] }))
+  const narrow = [0, 1].map((step) => ({ ...base, step, min: 0.3, max: 0.4, counts: [3, 1] }))
+  const wrapper = mount(DistributionPlot, {
+    props: {
+      runs: [
+        { name: 'wide', color: '#111111', points: wide },
+        { name: 'narrow', color: '#222222', points: narrow },
+      ],
+    },
+    global: {
+      plugins: [[PrimeVue, { unstyled: true }]],
+      provide: { [ThemeKey]: ref('light') },
+      stubs: { Button: true },
+    },
+  })
+  mounted.push(wrapper)
+  await settle()
+  const element = wrapper.get('.heatmap').element as HTMLElement
+  const drawn = () => {
+    const { layout, traces: data } = mock.lastCall(element)
+    const maps = (data as { type: string; zmax: number; z: number[][] }[]).filter(
+      (trace) => trace.type === 'heatmap',
+    )
+    const rows = maps.map((map) => map.z.filter((row) => row[0]! > 0).length)
+    return { axes: [layout.yaxis.ticktext, layout.yaxis2.ticktext], maps, rows }
+  }
+
+  // One axis for both: the narrow experiment takes a couple of the 64 rows.
+  const shared = drawn()
+  expect(shared.axes[0]).toEqual(['-2', '0', '2'])
+  expect(shared.axes[1]).toEqual(shared.axes[0])
+  expect(shared.maps[0]!.zmax).toBe(shared.maps[1]!.zmax)
+  expect(shared.rows[1]).toBeLessThanOrEqual(3)
+  expect(wrapper.find('.peak').exists()).toBe(false)
+
+  const buttons = wrapper.findAll('.axes [role="radio"], .axes button')
+  await buttons.find((button) => button.text() === 'Own')!.trigger('click')
+  await settle()
+
+  const own = drawn()
+  expect(own.axes[0]).toEqual(['-2', '0', '2'])
+  expect(own.axes[1]).toEqual(['0.3', '0.35', '0.4'])
+  expect(own.rows[1]).toBe(64)
+  expect(own.maps[0]!.zmax).toBeLessThan(own.maps[1]!.zmax)
+  expect(wrapper.findAll('.peak')).toHaveLength(2)
+  expect(wrapper.get('.axes').text()).toContain('its own range and color scale')
+  expect(localStorage.getItem('luml.experiments.distributions.ownAxis')).toBe('true')
+
+  // A step's histogram still draws both experiments on the one common axis.
+  mock.fire(element, 'plotly_click', { points: [{ data: { meta: 1 }, pointNumber: [0, 0] }] })
+  await settle()
+  const bars = mock.lastCall(wrapper.get('.histogram').element as HTMLElement)
+  expect(bars.layout.xaxis.ticktext).toEqual(['-2', '0', '2'])
+  expect(bars.traces).toHaveLength(2)
+  localStorage.removeItem('luml.experiments.distributions.ownAxis')
+})
+
+it('zooms the value axis of a heatmap to the dragged range and back', async () => {
+  localStorage.removeItem('luml.experiments.distributions.ownAxis')
+  const base = { nan_count: 0, inf_count: 0, logged_ms: null }
+  const run = (name: string) => ({
+    name,
+    color: '#111111',
+    points: [0, 1].map((step) => ({ ...base, step, min: -2, max: 2, counts: [1, 1, 1, 1] })),
+  })
+  const wrapper = mount(DistributionPlot, {
+    props: { runs: [run('a'), run('b')] },
+    global: {
+      plugins: [[PrimeVue, { unstyled: true }]],
+      provide: { [ThemeKey]: ref('light') },
+      stubs: { Button: { props: ['label'], template: '<button>{{ label }}</button>' } },
+    },
+  })
+  mounted.push(wrapper)
+  await settle()
+  const element = wrapper.get('.heatmap').element as HTMLElement
+  const ticks = () => {
+    const layout = mock.lastCall(element).layout as Record<string, { ticktext: string[] }>
+    return [layout.yaxis!.ticktext, layout.yaxis2!.ticktext]
+  }
+  expect(wrapper.text()).toContain('Drag to zoom in')
+
+  // Rows 32 to 48 of 64 are the values from 0 to 1. On a shared axis both charts follow.
+  mock.fire(element, 'plotly_relayout', { 'yaxis2.range[0]': 48, 'yaxis2.range[1]': 32 })
+  await settle()
+  expect(ticks()).toEqual([
+    ['0', '0.5', '1'],
+    ['0', '0.5', '1'],
+  ])
+  expect(wrapper.text()).toContain('Zoomed in on values from 0 to 1.')
+  expect(wrapper.text()).not.toContain('Drag to zoom in')
+  // A quarter of the values of each step lies in each quarter of the range.
+  const map = mock.lastCall(element).traces.find((trace) => trace.type === 'heatmap') as {
+    z: number[][]
+  }
+  expect(map.z.reduce((sum, row) => sum + row[0]!, 0)).toBeCloseTo(0.25, 8)
+
+  await wrapper
+    .findAll('button')
+    .find((button) => button.text() === 'Reset zoom')!
+    .trigger('click')
+  await settle()
+  expect(ticks()[0]).toEqual(['-2', '0', '2'])
+
+  // With an axis each, only the dragged chart zooms.
+  await wrapper
+    .findAll('.axes button')
+    .find((button) => button.text() === 'Own')!
+    .trigger('click')
+  await settle()
+  mock.fire(element, 'plotly_relayout', { 'yaxis2.range': [0, 32] })
+  await settle()
+  expect(ticks()).toEqual([
+    ['-2', '0', '2'],
+    ['-2', '-1', '0'],
+  ])
+  mock.fire(element, 'plotly_doubleclick')
+  await settle()
+  expect(ticks()[1]).toEqual(['-2', '0', '2'])
+  expect(wrapper.text()).not.toContain('Reset zoom')
+  localStorage.removeItem('luml.experiments.distributions.ownAxis')
 })
