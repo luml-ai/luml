@@ -6,7 +6,15 @@ import type { Rerun } from '@luml/experiments'
 import ExperimentDetailsPage from '../ExperimentDetailsPage.vue'
 
 const harness = vi.hoisted(() => ({
-  experiment: null as { id: string; name: string; status: string; rerun?: Rerun } | null,
+  catalogs: {} as object | null,
+  details: vi.fn(),
+  experiment: null as {
+    id: string
+    name: string
+    status: string
+    duration?: number | null
+    rerun?: Rerun
+  } | null,
   status: vi.fn(),
   refresh: vi.fn().mockResolvedValue(new Map()),
   fetchExperiment: vi.fn(),
@@ -15,7 +23,9 @@ const harness = vi.hoisted(() => ({
   toastAdd: vi.fn(),
 }))
 
-vi.mock('@/api/api.service', () => ({ apiService: { getRunStatus: harness.status } }))
+vi.mock('@/api/api.service', () => ({
+  apiService: { getRunStatus: harness.status, getExperiment: harness.details },
+}))
 vi.mock('@/store/experiment', () => ({
   useExperimentStore: () => ({
     experiment: harness.experiment,
@@ -45,7 +55,12 @@ vi.mock('primevue', () => ({
 }))
 vi.mock('@luml/experiments', () => ({
   useEvalsStore: () => ({ resetProvider: vi.fn() }),
-  useDynamicMetricsStore: () => ({ catalogs: {}, refresh: harness.refresh }),
+  useDynamicMetricsStore: () => ({
+    get catalogs() {
+      return harness.catalogs
+    },
+    refresh: harness.refresh,
+  }),
   useAnnotationsStore: () => ({ allowEdit: vi.fn() }),
   provideTheme: vi.fn(),
   TracesDialog: { render: () => null },
@@ -91,6 +106,8 @@ describe('ExperimentDetailsPage', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    harness.catalogs = {}
+    harness.details.mockReset().mockResolvedValue(undefined)
     harness.fetchExperiment
       .mockReset()
       .mockImplementation((id: string | undefined) =>
@@ -179,6 +196,28 @@ describe('ExperimentDetailsPage', () => {
     expect(wrapper!.text()).not.toContain('Running')
     expect(harness.refresh).toHaveBeenCalledTimes(2)
     expect(harness.status).toHaveBeenCalledTimes(5)
+  })
+
+  it('reads the final catalog and details of a run that completes on another tab', async () => {
+    vi.useFakeTimers()
+    // The Metrics tab is closed, so the panels hold no catalogs.
+    harness.catalogs = null
+    const run = { id: 'first', name: 'Run', status: 'active', duration: null as number | null }
+    harness.experiment = run
+    harness.details.mockResolvedValue({ ...run, status: 'completed', duration: 42 })
+    harness.status
+      .mockResolvedValueOnce({ status: 'active', running: true })
+      .mockResolvedValueOnce({ status: 'active', running: true })
+      .mockResolvedValueOnce({ status: 'completed', running: false })
+    await mountPage()
+    await vi.advanceTimersByTimeAsync(5000)
+    // While the run is live and no panels are open, nothing is read.
+    expect(harness.refresh).not.toHaveBeenCalled()
+    expect(harness.details).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(harness.refresh).toHaveBeenCalledWith(['first'])
+    expect(harness.details).toHaveBeenCalledWith('first')
+    expect(run).toMatchObject({ status: 'completed', duration: 42 })
   })
 
   it('loads the initial experiment and reloads when its route id changes', async () => {
