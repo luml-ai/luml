@@ -95,13 +95,24 @@ export interface IPostForgotPasswordResponse {
 export interface IGetGoogleLoginRequest {
   code: string
   state: string
-  terms_version?: string
 }
 
 export interface IGetMicrosoftLoginRequest {
   code: string
   state: string
-  terms_version?: string
+}
+
+export type TOAuthProvider = 'google' | 'microsoft'
+
+export interface IOAuthSignUpPending {
+  detail: string
+  signup_token: string
+  email: string
+}
+
+export interface IPostOAuthSignUpRequest {
+  signup_token: string
+  terms_version: string
 }
 
 export interface IResetPasswordRequest {

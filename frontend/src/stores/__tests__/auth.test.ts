@@ -6,6 +6,7 @@ const apiMocks = vi.hoisted(() => ({
   signIn: vi.fn(),
   googleLogin: vi.fn(),
   microsoftLogin: vi.fn(),
+  oauthSignUp: vi.fn(),
   logout: vi.fn(),
 }))
 const userStore = vi.hoisted(() => ({
@@ -119,19 +120,53 @@ describe('authentication session check', () => {
   it.each([
     { provider: 'Google', request: apiMocks.googleLogin },
     { provider: 'Microsoft', request: apiMocks.microsoftLogin },
-  ])('reports the Terms version shown before a $provider login', async ({ provider, request }) => {
-    userStore.loadUser.mockResolvedValue(undefined)
-    request.mockResolvedValue({ user_id: 1 })
+  ])(
+    'hands back a pending $provider sign-up without opening a session',
+    async ({ provider, request }) => {
+      const pending = { detail: 'Accept', signup_token: 'pending', email: 'new@example.com' }
+      request.mockResolvedValue(pending)
+      const store = useAuthStore()
+
+      const result =
+        provider === 'Google'
+          ? await store.loginWithGoogle('code', 'state')
+          : await store.loginWithMicrosoft('code', 'state')
+
+      expect(request).toHaveBeenCalledExactlyOnceWith({ code: 'code', state: 'state' })
+      expect(result).toEqual(pending)
+      expect(store.isAuth).toBe(false)
+      expect(userStore.loadUser).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each(['google', 'microsoft'] as const)(
+    'opens a session once a pending %s sign-up is completed',
+    async (provider) => {
+      userStore.loadUser.mockResolvedValue(undefined)
+      apiMocks.oauthSignUp.mockResolvedValue({ user_id: 1 })
+      const store = useAuthStore()
+
+      await store.completeOAuthSignUp(provider, 'pending', '2026-12-06')
+
+      expect(apiMocks.oauthSignUp).toHaveBeenCalledExactlyOnceWith(provider, {
+        signup_token: 'pending',
+        terms_version: '2026-12-06',
+      })
+      expect(store.isAuth).toBe(true)
+      expect(userStore.loadUser).toHaveBeenCalledOnce()
+    },
+  )
+
+  it('opens no session when completing a pending sign-up fails', async () => {
+    apiMocks.oauthSignUp.mockRejectedValue(new Error('expired'))
     const store = useAuthStore()
 
-    if (provider === 'Google') await store.loginWithGoogle('code', 'state', '2026-12-06')
-    else await store.loginWithMicrosoft('code', 'state', '2026-12-06')
+    await expect(store.completeOAuthSignUp('google', 'pending', '2026-12-06')).rejects.toThrow(
+      'expired',
+    )
 
-    expect(request).toHaveBeenCalledExactlyOnceWith({
-      code: 'code',
-      state: 'state',
-      terms_version: '2026-12-06',
-    })
+    expect(store.isAuth).toBe(false)
+    expect(userStore.loadUser).not.toHaveBeenCalled()
   })
 
   it.each(['email', 'Google', 'Microsoft'])(

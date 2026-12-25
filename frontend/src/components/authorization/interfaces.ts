@@ -10,5 +10,4 @@ export type TAuthorizationWrapperProps = {
   subTitle?: string
   image: string
   hideSso?: boolean
-  signUpLabel?: string
 }

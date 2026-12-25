@@ -29,21 +29,6 @@
           </div>
         </template>
 
-        <p v-if="termsNotice" class="terms">
-          By {{ termsAction }}, you agree to our
-          <a :href="termsNotice.terms_url" target="_blank" rel="noopener noreferrer" class="link"
-            >Terms of Service</a
-          >. Our
-          <a
-            :href="termsNotice.privacy_policy_url"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="link"
-            >Privacy Policy</a
-          >
-          explains how we handle your data.
-        </p>
-
         <div class="footer">
           <slot name="footer"></slot>
         </div>
@@ -56,6 +41,7 @@
 </template>
 
 <script setup lang="ts">
+import type { TOAuthProvider } from '@/lib/api/api.interfaces'
 import type { IAuthorizationService, TAuthorizationWrapperProps } from './interfaces'
 import GoogleIcon from '@/assets/img/authorization-services/google.svg'
 import MicrosoftIcon from '@/assets/img/authorization-services/microsoft.svg'
@@ -63,7 +49,7 @@ import MicrosoftIcon from '@/assets/img/authorization-services/microsoft.svg'
 import { useAuthStore } from '@/stores/auth'
 import { useUserStore } from '@/stores/user'
 import { useTermsStore } from '@/stores/terms'
-import { computed, onBeforeMount, ref } from 'vue'
+import { onBeforeMount, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getErrorMessage } from '@/helpers/helpers'
 import {
@@ -71,7 +57,7 @@ import {
   getStoredAuthRedirect,
   storeAuthRedirect,
 } from '@/utils/authRedirect'
-import { storeShownTermsVersion, takeShownTermsVersion } from '@/utils/shownTerms'
+import { storePendingOAuthSignUp } from '@/utils/pendingOAuthSignUp'
 
 const authStore = useAuthStore()
 const userStore = useUserStore()
@@ -79,19 +65,12 @@ const termsStore = useTermsStore()
 const router = useRouter()
 const route = useRoute()
 
-const props = defineProps<TAuthorizationWrapperProps>()
+defineProps<TAuthorizationWrapperProps>()
 
 const servicesError = ref('')
-const termsNotice = computed(() => (props.hideSso ? null : termsStore.terms))
-const termsAction = computed(() =>
-  props.signUpLabel
-    ? `clicking “${props.signUpLabel}” or continuing with Google or Microsoft`
-    : 'continuing with Google or Microsoft',
-)
 
-function startSsoLogin(provider: 'google' | 'microsoft') {
+function startSsoLogin(provider: TOAuthProvider) {
   storeAuthRedirect(route.query.redirect)
-  storeShownTermsVersion(termsNotice.value?.version)
   window.location.href = `${import.meta.env.VITE_API_URL}/v1/auth/${provider}/login`
 }
 
@@ -124,11 +103,17 @@ onBeforeMount(async () => {
   const provider = state?.split('.')[0]
   if (!code || !state) return
   try {
+    let pendingSignUp
     if (provider === 'google') {
-      await authStore.loginWithGoogle(code, state, takeShownTermsVersion())
+      pendingSignUp = await authStore.loginWithGoogle(code, state)
     } else if (provider === 'microsoft') {
-      await authStore.loginWithMicrosoft(code, state, takeShownTermsVersion())
+      pendingSignUp = await authStore.loginWithMicrosoft(code, state)
     } else {
+      return
+    }
+    if (pendingSignUp) {
+      storePendingOAuthSignUp(provider, pendingSignUp)
+      router.replace({ name: 'sign-up-terms' })
       return
     }
     await userStore.loadUser()
@@ -236,13 +221,6 @@ onBeforeMount(async () => {
   width: 24px;
   height: 24px;
   object-fit: contain;
-}
-
-.terms {
-  margin-bottom: 24px;
-  text-align: center;
-  line-height: 1.5;
-  color: var(--p-text-muted-color);
 }
 
 .footer {

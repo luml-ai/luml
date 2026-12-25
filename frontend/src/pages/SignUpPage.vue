@@ -1,10 +1,5 @@
 <template>
-  <authorization-wrapper
-    title="Sign up"
-    sub-title="Welcome to LUML"
-    :image="MainImage"
-    sign-up-label="Sign up"
-  >
+  <authorization-wrapper title="Sign up" sub-title="Welcome to LUML" :image="MainImage">
     <template #form>
       <d-form
         class="form"
@@ -93,6 +88,12 @@
             </d-message>
           </div>
         </div>
+        <terms-checkbox
+          v-if="termsStore.terms"
+          v-model="termsAccepted"
+          :terms="termsStore.terms"
+          :invalid="termsAcceptanceMissing"
+        />
         <d-button type="submit" label="Sign up" rounded />
         <d-message v-if="formResponseError" severity="error" size="small" variant="simple">
           {{ formResponseError }}
@@ -108,6 +109,7 @@
 
 <script setup lang="ts">
 import AuthorizationWrapper from '@/components/authorization/AuthorizationWrapper.vue'
+import TermsCheckbox from '@/components/authorization/TermsCheckbox.vue'
 import MainImage from '@/assets/img/form-bg.webp'
 
 import { computed, ref, watch } from 'vue'
@@ -137,6 +139,8 @@ const usernameRef = ref<HTMLInputElement | null>(null)
 const emailRef = ref<HTMLInputElement | null>(null)
 
 const formResponseError = ref('')
+const termsAccepted = ref(false)
+const termsAcceptanceMissing = ref(false)
 const redirect = computed(() => getSafeAuthRedirect(route.query.redirect))
 const signInRoute = computed(() => ({
   name: 'sign-in',
@@ -151,7 +155,8 @@ const { getCurrentInputIcon, onIconClick } = useInputIcon(
 )
 
 const onFormSubmit = async ({ valid, values }: FormSubmitEvent) => {
-  if (!valid) return
+  termsAcceptanceMissing.value = !!termsStore.terms && !termsAccepted.value
+  if (!valid || termsAcceptanceMissing.value) return
 
   const data: IPostSignupRequest = {
     email: initialValues.value.email,
@@ -176,6 +181,10 @@ const onFormSubmit = async ({ valid, values }: FormSubmitEvent) => {
       const firstError = errorDetails[0] as { msg: string } | undefined
       formResponseError.value = firstError?.msg || ''
     } else formResponseError.value = 'Form is invalid'
+
+    const acceptedVersion = termsStore.terms?.version
+    await termsStore.reloadTerms()
+    if (termsStore.terms?.version !== acceptedVersion) termsAccepted.value = false
   }
 }
 
@@ -186,6 +195,10 @@ watch(
   },
   { deep: true },
 )
+
+watch(termsAccepted, () => {
+  termsAcceptanceMissing.value = false
+})
 </script>
 
 <style scoped>

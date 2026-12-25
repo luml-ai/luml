@@ -1,8 +1,10 @@
 import { api } from '@/lib/api'
 import type {
+  IOAuthSignUpPending,
   IPostSignInRequest,
   IPostSignInResponse,
   IPostSignupRequest,
+  TOAuthProvider,
 } from '@/lib/api/api.interfaces'
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
@@ -30,8 +32,7 @@ export const useAuthStore = defineStore('auth', () => {
     AnalyticsService.identify(response.user_id, data.email)
   }
 
-  const loginWithGoogle = async (code: string, state: string, termsVersion?: string) => {
-    const response = await api.googleLogin({ code, state, terms_version: termsVersion })
+  const openProviderSession = async (response: IPostSignInResponse) => {
     authCheck = Promise.resolve()
     isAuth.value = true
     await usersStore.loadUser()
@@ -39,6 +40,28 @@ export const useAuthStore = defineStore('auth', () => {
     if (usersStore.getUserEmail) {
       AnalyticsService.identify(response.user_id, usersStore.getUserEmail)
     }
+  }
+
+  const finishProviderLogin = async (
+    response: IPostSignInResponse | IOAuthSignUpPending,
+  ): Promise<IOAuthSignUpPending | undefined> => {
+    if ('signup_token' in response) return response
+    await openProviderSession(response)
+  }
+
+  const loginWithGoogle = async (code: string, state: string) =>
+    finishProviderLogin(await api.googleLogin({ code, state }))
+
+  const completeOAuthSignUp = async (
+    provider: TOAuthProvider,
+    signupToken: string,
+    termsVersion: string,
+  ) => {
+    const response = await api.oauthSignUp(provider, {
+      signup_token: signupToken,
+      terms_version: termsVersion,
+    })
+    await openProviderSession(response)
   }
 
   const clearSession = () => {
@@ -93,15 +116,8 @@ export const useAuthStore = defineStore('auth', () => {
     window.addEventListener('auth:logout', handleAuthLogout)
   }
 
-  const loginWithMicrosoft = async (code: string, state: string, termsVersion?: string) => {
-    const response = await api.microsoftLogin({ code, state, terms_version: termsVersion })
-    authCheck = Promise.resolve()
-    isAuth.value = true
-    await usersStore.loadUser()
-    if (usersStore.getUserEmail) {
-      AnalyticsService.identify(response.user_id, usersStore.getUserEmail)
-    }
-  }
+  const loginWithMicrosoft = async (code: string, state: string) =>
+    finishProviderLogin(await api.microsoftLogin({ code, state }))
 
   return {
     isAuth,
@@ -113,5 +129,6 @@ export const useAuthStore = defineStore('auth', () => {
     forgotPassword,
     loginWithGoogle,
     loginWithMicrosoft,
+    completeOAuthSignUp,
   }
 })
