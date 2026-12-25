@@ -1,6 +1,6 @@
 import json
 import tempfile
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal
 from zipfile import ZipFile
@@ -8,7 +8,6 @@ from zipfile import ZipFile
 import cloudpickle
 import keras
 import numpy as np
-from fnnx.extras.builder import PyfuncBuilder
 from fnnx.extras.pydantic_models.manifest import NDJSON
 
 from luml._constants import FNNX_PRODUCER_NAME
@@ -20,8 +19,16 @@ from luml.integrations.keras.packaging._templates.pyfunc import (
     run_model,
 )
 from luml.utils.imports import get_version
-from luml.utils.packaging import add_dependencies
+from luml.utils.packaging import (
+    Dependency,
+    PyfuncBuilder,
+    add_dependencies,
+    strip_local_version,
+)
 from luml.utils.time import get_epoch
+
+# the default PyPI builds of these backends run on CPU only
+_CUDA_EXTRAS = {"tensorflow": "and-cuda", "jax": "cuda12"}
 
 
 def _custom_names(config: object) -> Iterator[str]:
@@ -145,8 +152,8 @@ def save_keras(
     custom_objects: dict[str, Any] | None = None,
     path: str | None = None,
     *,
-    dependencies: Literal["default", "all"] | list[str] = "default",
-    extra_dependencies: list[str] | None = None,
+    dependencies: Literal["default", "all"] | Sequence[str | Dependency] = "default",
+    extra_dependencies: Sequence[str | Dependency] | None = None,
     extra_code_modules: list[str] | Literal["auto"] | None = "auto",
     manifest_model_name: str | None = None,
     manifest_model_version: str | None = None,
@@ -159,8 +166,10 @@ def save_keras(
     Supply custom classes or functions in ``custom_objects`` if they cannot be
     inferred from the registry or model. The reloaded copy must reproduce the
     outputs of ``model`` on the sample, unless ``custom_objects`` replaces an
-    object the model uses. Only load artifacts you trust, as
-    custom objects and Lambda layers can execute Python code.
+    object the model uses. The default dependencies add the CUDA 12 build of
+    TensorFlow or JAX in CUDA environments. With other ``dependencies``, declare
+    ``tensorflow[and-cuda]`` or ``jax[cuda12]`` yourself. Only load
+    artifacts you trust, as custom objects and Lambda layers can execute Python code.
     """
     if not isinstance(model, keras.Model):
         raise TypeError("model must be a Keras 3 model")
@@ -217,6 +226,15 @@ def save_keras(
         # keras imports jax.experimental.sparse, which requires scipy
         if backend == "jax":
             packages.append("scipy")
+        extra_dependencies = list(extra_dependencies or [])
+        if dependencies == "default" and backend in _CUDA_EXTRAS:
+            version = strip_local_version(get_version(backend))
+            extra_dependencies.append(
+                Dependency(
+                    f"{backend}[{_CUDA_EXTRAS[backend]}]=={version}",
+                    accelerators=["cuda"],
+                )
+            )
         add_dependencies(
             builder,
             dependencies,

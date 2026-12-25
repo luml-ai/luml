@@ -42,25 +42,30 @@ def _fresh(ref: ModelReference, expected: np.ndarray, device: str = "cpu") -> No
     packages = {"keras", "fnnx", "cloudpickle", "numpy", BACKEND}
     if BACKEND == "jax":
         packages.add("scipy")
+    cuda_deps = [d for d in deps if d.get("condition")]
+    deps = [d for d in deps if not d.get("condition")]
+    cuda_extra = {"tensorflow": "and-cuda", "jax": "cuda12"}.get(BACKEND)
+    if cuda_extra:
+        version = importlib.import_module(BACKEND).__version__.split("+")[0]
+        (cuda_dep,) = cuda_deps
+        assert cuda_dep["package"] == f"{BACKEND}[{cuda_extra}]=={version}"
+        assert cuda_dep["condition"]["accelerator"] == ["cuda"]
+    else:
+        assert not cuda_deps
     assert len(deps) == len(packages)
     assert {d["package"] for d in deps} == {
         f"{name}=={importlib.import_module(name).__version__.split('+')[0]}"
         for name in packages
     }
     for dep in deps:
-        assert not dep.get("condition")
         assert not dep.get("extra_pip_args")
-        if device == "cuda" and dep["package"].startswith(f"{BACKEND}=="):
-            if BACKEND == "torch":
-                import torch
+        if device == "cuda" and dep["package"].startswith("torch=="):
+            import torch
 
-                build = torch.version.cuda.replace(".", "")
-                dep["extra_pip_args"] = (
-                    f"--extra-index-url https://download.pytorch.org/whl/cu{build}"
-                )
-            else:
-                extra = "and-cuda" if BACKEND == "tensorflow" else "cuda12"
-                dep["package"] = dep["package"].replace("==", f"[{extra}]==")
+            build = torch.version.cuda.replace(".", "")
+            dep["extra_pip_args"] = (
+                f"--extra-index-url https://download.pytorch.org/whl/cu{build}"
+            )
     script = """
 import json, sys
 from importlib.util import find_spec
