@@ -15,6 +15,13 @@ const SIGNIN_SUCCESS = {
   user_id: USER_FIXTURE.id,
 }
 
+const EXPIRED_NOTICE =
+  'This invitation has expired. Ask an organization owner or admin to send a new one.'
+
+function linkExpiringIn(seconds: number) {
+  return `/invitations?expires=${Math.floor(Date.now() / 1000) + seconds}`
+}
+
 async function mockAuthenticatedInvitationPage(apiMocks: ApiMocks) {
   const organization = makeOrganization()
   const invitation = makeInvitation({ organization })
@@ -267,4 +274,79 @@ test.describe('Invitation links', () => {
     await expect(page.getByText('Failed to reject the invitation')).toBeVisible()
     await expect(page.getByRole('dialog').getByText('Acme Corp')).toBeVisible()
   })
+
+  test('tells that the invitation has expired when its link is opened too late', async ({
+    page,
+    apiMocks,
+  }) => {
+    await mockAuthenticatedInvitationPage(apiMocks)
+    await apiMocks.get('**/v1/users/me/invitations', [])
+
+    await page.goto(linkExpiringIn(-60))
+
+    await expect(page.getByRole('dialog').getByText(EXPIRED_NOTICE)).toBeVisible()
+    await expect(
+      page.getByText('There are currently no invitations awaiting response.'),
+    ).toBeVisible()
+  })
+
+  test('shows no expiry notice while the invitation link is still valid', async ({
+    page,
+    apiMocks,
+  }) => {
+    await mockAuthenticatedInvitationPage(apiMocks)
+
+    await page.goto(linkExpiringIn(3600))
+
+    await expect(page.getByRole('dialog').getByText('Acme Corp')).toBeVisible()
+    await expect(page.getByText(EXPIRED_NOTICE)).toHaveCount(0)
+  })
+
+  test('still tells that the invitation has expired after signing in', async ({
+    page,
+    apiMocks,
+  }) => {
+    let userRequests = 0
+    await apiMocks.get('**/v1/auth/users/me', () => {
+      userRequests += 1
+      return userRequests === 1
+        ? { status: 401, body: { detail: 'Not authenticated' } }
+        : USER_FIXTURE
+    })
+    await apiMocks.post('**/v1/auth/signin', SIGNIN_SUCCESS)
+    await apiMocks.get('**/v1/users/me/organizations', [makeOrganization()])
+    await apiMocks.get('**/v1/users/me/invitations', [])
+
+    await page.goto(linkExpiringIn(-60))
+    await page.getByLabel('Email').fill('invitee@example.com')
+    await page.locator('#password input').fill('password123')
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+
+    await expect(page).toHaveURL(/\/invitations\?expires=\d+$/)
+    await expect(page.getByRole('dialog').getByText(EXPIRED_NOTICE)).toBeVisible()
+  })
+
+  for (const [action, button] of [
+    ['accept', 'Accept invitation'],
+    ['reject', 'Decline invitation'],
+  ]) {
+    test(`removes an invitation that expired before the ${action} request`, async ({
+      page,
+      apiMocks,
+    }) => {
+      await mockAuthenticatedInvitationPage(apiMocks)
+      await apiMocks.post(`**/v1/users/me/invitations/${INVITE_ID}/${action}`, {
+        status: 410,
+        body: { detail: EXPIRED_NOTICE },
+      })
+
+      await page.goto('/invitations')
+      await page.getByRole('button', { name: button }).click()
+
+      await expect(page.getByText(EXPIRED_NOTICE)).toBeVisible()
+      await expect(
+        page.getByText('There are currently no invitations awaiting response.'),
+      ).toBeVisible()
+    })
+  }
 })

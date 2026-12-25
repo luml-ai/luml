@@ -63,8 +63,9 @@ import { ref } from 'vue'
 import OwnershipTransferInvitations from './OwnershipTransferInvitations.vue'
 import { Trash2, Check } from '@lucide/vue'
 import { ProgressSpinner, useToast } from 'primevue'
-import { useInvitationsStore } from '@/stores/invitations'
+import { isInvitationExpired, useInvitationsStore } from '@/stores/invitations'
 import { simpleErrorToast, simpleSuccessToast, simpleWardToast } from '@/lib/primevue/data/toasts'
+import { getErrorMessage } from '@/helpers/helpers'
 
 const invitationsStore = useInvitationsStore()
 const toast = useToast()
@@ -78,14 +79,18 @@ async function retry() {
   }
 }
 
+function failureMessage(error: unknown, fallback: string) {
+  return isInvitationExpired(error) ? getErrorMessage(error, fallback) : fallback
+}
+
 async function accept(inviteId: string, organizationId: string) {
   loading.value = true
 
   try {
     await invitationsStore.acceptInvitation(inviteId, organizationId)
     toast.add(simpleSuccessToast('You’ve joined the organization successfully.'))
-  } catch {
-    toast.add(simpleErrorToast('Failed to accept the invitation'))
+  } catch (error) {
+    toast.add(simpleErrorToast(failureMessage(error, 'Failed to accept the invitation')))
   } finally {
     loading.value = false
   }
@@ -97,8 +102,8 @@ async function reject(inviteId: string) {
   try {
     await invitationsStore.rejectInvitation(inviteId)
     toast.add(simpleWardToast('The invitation has been declined.'))
-  } catch {
-    toast.add(simpleErrorToast('Failed to reject the invitation'))
+  } catch (error) {
+    toast.add(simpleErrorToast(failureMessage(error, 'Failed to reject the invitation')))
   } finally {
     loading.value = false
   }
