@@ -4,8 +4,6 @@ import time
 from contextlib import suppress
 from importlib import import_module
 
-import psutil
-
 from luml.experiments.backends import Backend
 
 SAMPLE_INTERVAL = 10.0
@@ -46,7 +44,7 @@ class SystemMetrics(threading.Thread):
         if self.system_metrics:
             # psutil tracks the previous CPU reading separately for each thread.
             with suppress(Exception):
-                psutil.cpu_percent()
+                import_module("psutil").cpu_percent()
         now = time.monotonic()
         heartbeat = now + HEARTBEAT_INTERVAL
         sample = now + SAMPLE_INTERVAL if self.system_metrics else float("inf")
@@ -62,11 +60,14 @@ class SystemMetrics(threading.Thread):
     def sample(self, *, initial: bool = False) -> None:
         # Missing sensors and failed writes must not interrupt training or
         # prevent the other readings from being recorded.
+        # psutil is not installed in Pyodide, so it is looked up at each reading.
         with suppress(Exception):
-            cpu = psutil.cpu_percent(interval=0.01 if initial else None)
+            cpu = import_module("psutil").cpu_percent(
+                interval=0.01 if initial else None
+            )
             self.backend.log_dynamic(self.experiment_id, "system/cpu_utilization", cpu)
         with suppress(Exception):
-            memory = psutil.virtual_memory().used / 1e9
+            memory = import_module("psutil").virtual_memory().used / 1e9
             self.backend.log_dynamic(self.experiment_id, "system/memory_gb", memory)
 
         with suppress(Exception):
