@@ -8,51 +8,59 @@
     <span>Failed to load invitations.</span>
     <d-button label="Retry" size="small" :loading="invitationsStore.isLoading" @click="retry" />
   </div>
-  <div v-else-if="invitationsStore.invitations.length" class="table">
-    <div class="table-header">
-      <div class="table-row">
-        <div>Organization</div>
-        <div>Role</div>
-        <div>Invited by</div>
-        <div>Invitation sent on</div>
-        <div></div>
+  <template v-else-if="invitationsStore.invitations.length">
+    <div class="table">
+      <div class="table-header">
+        <div class="table-row">
+          <div>Organization</div>
+          <div>Role</div>
+          <div>Invited by</div>
+          <div>Invitation sent on</div>
+          <div></div>
+        </div>
       </div>
-    </div>
-    <div class="table-body">
-      <div
-        v-for="invitation in invitationsStore.invitations"
-        :key="invitation.id"
-        class="table-row"
-      >
-        <div class="cell">{{ invitation.organization.name }}</div>
-        <div class="cell">{{ invitation.role }}</div>
-        <div class="cell">{{ invitation.invited_by_user.full_name }}</div>
-        <div class="cell">{{ new Date(invitation.created_at).toLocaleDateString() }}</div>
-        <div class="buttons">
-          <d-button
-            severity="secondary"
-            variant="outlined"
-            :disabled="loading"
-            aria-label="Decline invitation"
-            @click="reject(invitation.id)"
-          >
-            <template #icon>
-              <Trash2 :size="12" />
-            </template>
-          </d-button>
-          <d-button
-            :disabled="loading"
-            aria-label="Accept invitation"
-            @click="accept(invitation.id, invitation.organization_id)"
-          >
-            <template #icon>
-              <Check :size="12" />
-            </template>
-          </d-button>
+      <div class="table-body">
+        <div
+          v-for="invitation in invitationsStore.invitations"
+          :key="invitation.id"
+          class="table-row"
+        >
+          <div class="cell">{{ invitation.organization.name }}</div>
+          <div class="cell">{{ invitation.role }}</div>
+          <div class="cell">{{ invitation.invited_by_user.full_name }}</div>
+          <div class="cell">{{ new Date(invitation.created_at).toLocaleDateString() }}</div>
+          <div class="buttons">
+            <d-button
+              severity="secondary"
+              variant="outlined"
+              :disabled="loading"
+              aria-label="Decline invitation"
+              @click="reject(invitation.id)"
+            >
+              <template #icon>
+                <Trash2 :size="12" />
+              </template>
+            </d-button>
+            <d-button
+              :disabled="loading"
+              aria-label="Accept invitation"
+              @click="accept(invitation.id, invitation.organization_id)"
+            >
+              <template #icon>
+                <Check :size="12" />
+              </template>
+            </d-button>
+          </div>
         </div>
       </div>
     </div>
-  </div>
+    <p v-if="termsStore.terms" class="agreement">
+      Work in an organization you join is covered by its
+      <a :href="termsStore.terms.terms_url" target="_blank" rel="noopener noreferrer" class="link"
+        >agreement with LUML</a
+      >.
+    </p>
+  </template>
   <div v-else-if="!invitationsStore.ownershipTransfers.length" class="placeholder">
     There are currently no invitations awaiting response.
   </div>
@@ -64,11 +72,15 @@ import OwnershipTransferInvitations from './OwnershipTransferInvitations.vue'
 import { Trash2, Check } from '@lucide/vue'
 import { ProgressSpinner, useToast } from 'primevue'
 import { useInvitationsStore } from '@/stores/invitations'
+import { useTermsStore } from '@/stores/terms'
 import { simpleErrorToast, simpleSuccessToast, simpleWardToast } from '@/lib/primevue/data/toasts'
 
 const invitationsStore = useInvitationsStore()
+const termsStore = useTermsStore()
 const toast = useToast()
 const loading = ref(false)
+
+termsStore.loadTerms()
 
 async function retry() {
   try {
@@ -137,6 +149,10 @@ async function reject(inviteId: string) {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+.agreement {
+  margin-top: 16px;
+  color: var(--p-text-muted-color);
 }
 .placeholder {
   font-size: 20px;
