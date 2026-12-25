@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -119,6 +119,16 @@ async def _organization_has_belts(session: AsyncSession, organization_id: UUID) 
 
 
 class UserRepository(RepositoryBase, CrudMixin):
+    terms_acceptance_retention = timedelta(days=90)
+
+    async def _purge_terms_acceptances(self, session: AsyncSession) -> None:
+        await session.execute(
+            delete(TermsAcceptanceOrm).where(
+                TermsAcceptanceOrm.account_deleted_at
+                < datetime.now(UTC) - self.terms_acceptance_retention
+            )
+        )
+
     async def create_user(
         self,
         create_user: CreateUser,
@@ -133,6 +143,7 @@ class UserRepository(RepositoryBase, CrudMixin):
             user_response = db_user.to_user()
 
             if accepted_terms_version is not None:
+                await self._purge_terms_acceptances(session)
                 session.add(
                     TermsAcceptanceOrm(
                         user_id=db_user.id,
@@ -189,6 +200,16 @@ class UserRepository(RepositoryBase, CrudMixin):
         self, user_id: UUID, version: str, method: TermsAcceptanceMethod
     ) -> None:
         async with self._get_session() as session, session.begin():
+            if (
+                await session.scalar(
+                    select(UserOrm.id)
+                    .where(UserOrm.id == user_id)
+                    .with_for_update(key_share=True)
+                )
+                is None
+            ):
+                return
+            await self._purge_terms_acceptances(session)
             await session.execute(
                 insert(TermsAcceptanceOrm)
                 .values(user_id=user_id, version=version, method=method)
@@ -287,6 +308,12 @@ class UserRepository(RepositoryBase, CrudMixin):
                     await _delete_organization_with_skills(session, organization)
 
             retired = await retire_agents(session, AgentOrm.user_id == user_id)
+            await self._purge_terms_acceptances(session)
+            await session.execute(
+                update(TermsAcceptanceOrm)
+                .where(TermsAcceptanceOrm.user_id == user_id)
+                .values(account_deleted_at=datetime.now(UTC))
+            )
             await session.execute(delete(UserOrm).where(UserOrm.id == user_id))
         for organization_id in deleted_organizations:
             await disconnect_organization(organization_id)
@@ -312,6 +339,9 @@ class UserRepository(RepositoryBase, CrudMixin):
                 delete(OrganizationOrm).where(
                     OrganizationOrm.id.in_(owned_organizations)
                 )
+            )
+            await session.execute(
+                delete(TermsAcceptanceOrm).where(TermsAcceptanceOrm.user_id == user_id)
             )
             await session.execute(delete(UserOrm).where(UserOrm.id == user_id))
 

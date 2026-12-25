@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from uuid import uuid7
 
 import pytest
 from luml.models import TermsAcceptanceOrm
@@ -87,16 +88,115 @@ class TestTermsAcceptances:
 
         assert not await repository.has_accepted_terms(other.id, VERSION)
 
-    @pytest.mark.parametrize("deletion", ["delete_user", "delete_signup"])
-    async def test_deleting_the_account_deletes_its_acceptances(
+    async def test_deleting_the_account_keeps_its_acceptances_and_dates_the_deletion(
+        self, repository: UserRepository, engine: AsyncEngine, new_user: CreateUser
+    ) -> None:
+        user = await repository.create_user(new_user, accepted_terms_version=VERSION)
+        await repository.accept_terms(
+            user.id, NEXT_VERSION, TermsAcceptanceMethod.PROMPT
+        )
+        other = await repository.create_user(
+            new_user.model_copy(update={"email": "other@example.com"}),
+            accepted_terms_version=VERSION,
+        )
+
+        await repository.delete_user(user.id)
+
+        assert await repository.get_user_by_id(user.id) is None
+        kept = {
+            (acceptance.user_id, acceptance.version): acceptance
+            for acceptance in await _acceptances(engine)
+        }
+        assert kept.keys() == {
+            (user.id, VERSION),
+            (user.id, NEXT_VERSION),
+            (other.id, VERSION),
+        }
+        for version in (VERSION, NEXT_VERSION):
+            deleted_at = kept[user.id, version].account_deleted_at
+            assert deleted_at is not None
+            assert datetime.now(UTC) - deleted_at < timedelta(minutes=1)
+        assert kept[other.id, VERSION].account_deleted_at is None
+
+    async def test_signup_that_is_rolled_back_leaves_no_acceptance(
+        self, repository: UserRepository, engine: AsyncEngine, new_user: CreateUser
+    ) -> None:
+        user = await repository.create_user(new_user, accepted_terms_version=VERSION)
+
+        await repository.delete_signup(user.id)
+
+        assert await _acceptances(engine) == []
+
+    async def test_accepting_for_an_account_that_is_gone_stores_nothing(
+        self, repository: UserRepository, engine: AsyncEngine
+    ) -> None:
+        await repository.accept_terms(uuid7(), VERSION, TermsAcceptanceMethod.PROMPT)
+
+        assert await _acceptances(engine) == []
+
+    @pytest.mark.parametrize("write", ["signup", "prompt", "deletion"])
+    async def test_acceptances_are_purged_90_days_after_the_account_was_deleted(
         self,
         repository: UserRepository,
         engine: AsyncEngine,
         new_user: CreateUser,
-        deletion: str,
+        write: str,
     ) -> None:
-        user = await repository.create_user(new_user, accepted_terms_version=VERSION)
+        now = datetime.now(UTC)
+        expired, retained = uuid7(), uuid7()
+        async with AsyncSession(engine) as session, session.begin():
+            session.add_all(
+                [
+                    TermsAcceptanceOrm(
+                        user_id=expired,
+                        version=VERSION,
+                        method=TermsAcceptanceMethod.SIGNUP,
+                        account_deleted_at=now - timedelta(days=90, minutes=1),
+                    ),
+                    TermsAcceptanceOrm(
+                        user_id=retained,
+                        version=VERSION,
+                        method=TermsAcceptanceMethod.SIGNUP,
+                        account_deleted_at=now - timedelta(days=89, hours=23),
+                    ),
+                ]
+            )
 
-        await getattr(repository, deletion)(user.id)
+        if write == "signup":
+            await repository.create_user(new_user, accepted_terms_version=VERSION)
+        else:
+            user = await repository.create_user(new_user)
+            assert len(await _acceptances(engine)) == 2
+            if write == "prompt":
+                await repository.accept_terms(
+                    user.id, VERSION, TermsAcceptanceMethod.PROMPT
+                )
+            else:
+                await repository.delete_user(user.id)
 
-        assert await _acceptances(engine) == []
+        remaining = {acceptance.user_id for acceptance in await _acceptances(engine)}
+        assert expired not in remaining
+        assert retained in remaining
+
+    async def test_live_accounts_keep_their_acceptances_past_90_days(
+        self, repository: UserRepository, engine: AsyncEngine, new_user: CreateUser
+    ) -> None:
+        user = await repository.create_user(new_user)
+        async with AsyncSession(engine) as session, session.begin():
+            session.add(
+                TermsAcceptanceOrm(
+                    user_id=user.id,
+                    version=VERSION,
+                    method=TermsAcceptanceMethod.SIGNUP,
+                    accepted_at=datetime.now(UTC) - timedelta(days=400),
+                )
+            )
+
+        await repository.accept_terms(
+            user.id, NEXT_VERSION, TermsAcceptanceMethod.PROMPT
+        )
+
+        assert [acceptance.version for acceptance in await _acceptances(engine)] == [
+            VERSION,
+            NEXT_VERSION,
+        ]
