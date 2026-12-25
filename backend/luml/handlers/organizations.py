@@ -278,6 +278,7 @@ class OrganizationHandler:
                     organization_id=invite.organization_id,
                     role=invite.role,
                 ),
+                invite.id,
                 invite.email,
             )
         except DatabaseConstraintError as error:

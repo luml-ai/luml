@@ -206,6 +206,7 @@ class TestInviteRepository:
                 organization_id=data.organization.id,
                 role=OrgRole.MEMBER,
             ),
+            invite_ids[0],
             "john_x@example.com",
         )
         assert member.user.id == invitee.id

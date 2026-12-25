@@ -174,6 +174,7 @@ class TestOrganizationInvites:
     ) -> None:
         stored_invite = OrganizationInviteOrm(
             **new_invite.model_dump(exclude={"email"}),
+            id=INVITE_ID,
             email=email,
             created_at=datetime.now(UTC),
         )
@@ -196,6 +197,7 @@ class TestOrganizationInvites:
                 organization_id=stored_invite.organization_id,
                 role=OrgRole(stored_invite.role),
             ),
+            INVITE_ID,
             stored_invite.email,
         )
 

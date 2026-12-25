@@ -237,7 +237,9 @@ class TestOrganizationMemberRepository:
         )
 
         with pytest.raises(error):
-            await repository.accept_organization_invite(member, invitee.email)
+            await repository.accept_organization_invite(
+                member, invite.id, invitee.email
+            )
 
         assert await invites.get_invite(invite.id) is not None
         assert (
@@ -284,6 +286,7 @@ class TestOrganizationMemberRepository:
                     organization_id=data.organization.id,
                     role=OrgRole.MEMBER,
                 ),
+                invite.id,
                 invitee.email,
             )
 
@@ -291,6 +294,59 @@ class TestOrganizationMemberRepository:
         assert members == 1
         stored = await invites.get_invite(invite.id)
         assert (stored is not None) is (invite_state == "expired")
+
+    async def test_accept_organization_invite_refuses_a_replaced_invite(
+        self,
+        repository: UserRepository,
+        seeded_organization: OrganizationFixtureData,
+        new_user: CreateUser,
+    ) -> None:
+        data = seeded_organization
+        invites = InviteRepository(data.engine)
+        invitee = await repository.create_user(
+            new_user.model_copy(
+                update={"email": f"invitee_{uuid.uuid4().hex}@example.com"}
+            )
+        )
+        original = await invites.create_organization_invite(
+            CreateOrganizationInvite(
+                email=invitee.email,
+                role=OrgRole.ADMIN,
+                organization_id=data.organization.id,
+                invited_by=data.user.id,
+            )
+        )
+        await set_invite_sent_at(
+            data.engine,
+            original.id,
+            datetime.now(UTC) - OrganizationInviteOrm.lifetime,
+        )
+        replacement = await invites.create_organization_invite(
+            CreateOrganizationInvite(
+                email=invitee.email,
+                role=OrgRole.MEMBER,
+                organization_id=data.organization.id,
+                invited_by=data.user.id,
+            )
+        )
+
+        with pytest.raises(OrganizationInviteNotFoundError):
+            await repository.accept_organization_invite(
+                OrganizationMemberCreate(
+                    user_id=invitee.id,
+                    organization_id=data.organization.id,
+                    role=OrgRole.ADMIN,
+                ),
+                original.id,
+                invitee.email,
+            )
+
+        members = await repository.get_organization_members_count(data.organization.id)
+        assert members == 1
+        assert await invites.get_invite(original.id) is None
+        stored = await invites.get_invite(replacement.id)
+        assert stored is not None
+        assert stored.role == OrgRole.MEMBER
 
     async def test_update_organization_member_changes_role(
         self,

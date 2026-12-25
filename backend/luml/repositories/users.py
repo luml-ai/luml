@@ -567,7 +567,7 @@ class UserRepository(RepositoryBase, CrudMixin):
             return db_member.to_organization_member()
 
     async def accept_organization_invite(
-        self, member: OrganizationMemberCreate, invite_email: str
+        self, member: OrganizationMemberCreate, invite_id: UUID, invite_email: str
     ) -> OrganizationMember:
         async with self._get_session() as session:
             db_member = await self._add_organization_member(session, member, None)
@@ -580,7 +580,7 @@ class UserRepository(RepositoryBase, CrudMixin):
                 )
                 .returning(OrganizationInviteOrm.id)
             )
-            if not accepted.all():
+            if str(invite_id) not in map(str, accepted):
                 raise OrganizationInviteNotFoundError()
             await session.commit()
             await session.refresh(db_member)
