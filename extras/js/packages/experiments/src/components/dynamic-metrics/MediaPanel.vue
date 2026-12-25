@@ -26,7 +26,7 @@
         v-if="view === 'grid'"
         class="grid"
         :style="{
-          gridTemplateColumns: `max-content repeat(${gridSteps.length},minmax(64px,1fr))`,
+          gridTemplateColumns: `max-content repeat(${gridSteps.length},minmax(${cellWidth}px,1fr))`,
         }"
       >
         <span class="corner">Step</span>
@@ -59,6 +59,7 @@
         <div
           class="tiles"
           :class="{ compare: view === 'compare', audio: rows.some((r) => r.kind === 'audio') }"
+          @play.capture="holdStep"
         >
           <figure v-for="({ row, n }, index) in tiles" :key="view === 'step' ? row.id : index">
             <MediaTile
@@ -123,7 +124,7 @@
         </div>
         <div v-if="view === 'step' && steps.length" class="slider">
           Step
-          <Slider
+          <StepSlider
             :model-value="steps.indexOf(current)"
             :min="0"
             :max="Math.max(1, steps.length - 1)"
@@ -140,7 +141,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
-import { Button, Select, SelectButton, Slider } from 'primevue'
+import { Button, Select, SelectButton } from 'primevue'
 import { Plus, X } from '@lucide/vue'
 import type { ModelsInfo } from '@/interfaces/interfaces'
 import type { MediaKind } from '@/metric-buckets/types'
@@ -148,6 +149,7 @@ import type { MediaSettings } from '@/panels/storage'
 import { usePanelProvider } from '@/hooks/usePanelProvider'
 import DynamicMetricsItemContent from './DynamicMetricsItemContent.vue'
 import MediaTile from './MediaTile.vue'
+import StepSlider from './stepSlider'
 
 type Row = {
   id: string
@@ -187,6 +189,7 @@ const current = computed(() =>
     ? step.value
     : (props.steps[props.steps.length - 1] ?? localSteps.value[localSteps.value.length - 1]!),
 )
+const cellWidth = computed(() => (rows.value.some((row) => row.kind === 'video') ? 120 : 64))
 const rowId = (id: string, item: string) => JSON.stringify([id, item])
 
 watch(
@@ -210,6 +213,11 @@ watch(
       for (const result of results) {
         if (!result.ok) {
           error.value = result.error.message
+          for (const row of rows.value) {
+            if (row.modelId !== result.modelId) continue
+            items.set(row.id, row)
+            for (const step of row.files.keys()) steps.add(step)
+          }
           continue
         }
         const { modelId } = result
@@ -266,6 +274,10 @@ const tiles = computed(() =>
     : picked.value.map((p) => ({ row: byId.value.get(rowId(p.modelId, p.item))!, n: p.step })),
 )
 
+// The latest step is shown by default. A newly logged step must not replace a playing recording.
+function holdStep() {
+  if (view.value === 'step') step.value = current.value
+}
 function save(view: MediaSettings['view'], picked: MediaSettings['picked']) {
   emit('settings', { view, picked })
 }
@@ -298,11 +310,12 @@ function add() {
   gap: 12px;
   align-items: start;
 }
-.audio {
-  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
-}
 .compare {
   grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+}
+/* Narrower native players leave almost no room for the seek bar. */
+.audio {
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
 }
 figure {
   display: flex;
@@ -357,8 +370,15 @@ p,
   align-items: center;
   text-align: center;
 }
-.corner {
+.corner,
+.grid > .caption {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  align-self: stretch;
+  max-width: 180px;
   text-align: left;
+  background: var(--p-card-background);
 }
 .pick > :first-child {
   flex: 1 1 0;
@@ -374,6 +394,7 @@ p {
 }
 .slider {
   gap: 12px;
+  user-select: none;
 }
 .slider :deep(.p-slider) {
   flex: 1 1 auto;

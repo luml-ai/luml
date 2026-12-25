@@ -2,11 +2,29 @@
   <div
     ref="tile"
     class="media-tile"
-    :class="{ compact, cell: step === undefined, sound: kind === 'audio' }"
+    :class="{
+      compact,
+      cell: step === undefined,
+      sound: kind === 'audio',
+      clip: compact && kind === 'video',
+    }"
   >
     <span v-if="failed" role="alert">Could not load media</span>
+    <button
+      v-else-if="compact && kind === 'video'"
+      type="button"
+      class="open thumbnail"
+      :aria-label="`Play step ${step}`"
+      :aria-busy="!frame && !frameFailed"
+      @click="opened = true"
+    >
+      <img v-if="frame" :src="frame" alt="" />
+      <span v-else-if="frameFailed">Could not load preview</span>
+      <Skeleton v-else width="100%" height="100%" />
+      <span class="badge"><Play :size="12" /></span>
+    </button>
     <Button
-      v-else-if="compact && kind !== 'image'"
+      v-else-if="compact && kind === 'audio'"
       severity="secondary"
       variant="outlined"
       size="small"
@@ -64,12 +82,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useElementVisibility } from '@vueuse/core'
-import { Button, Dialog } from 'primevue'
+import { Button, Dialog, Skeleton } from 'primevue'
 import { Download, Play } from '@lucide/vue'
 import ImagePreview from '../../../../attachments/src/components/preview/ImagePreview.vue'
 import MediaPreview from '../../../../attachments/src/components/preview/MediaPreview.vue'
 import type { MediaKind } from '@/metric-buckets/types'
 import { useMediaAttachment } from '@/hooks/useMediaAttachment'
+import { useVideoThumbnail } from '@/hooks/useVideoThumbnail'
 
 const props = defineProps<{
   modelId: string
@@ -89,7 +108,7 @@ const title = computed(() =>
     : `${props.name} · ${props.label} · step ${props.step}`,
 )
 
-// Grid recordings and eval videos load on demand. Grid images load as they scroll into view.
+// Grid recordings and eval videos load on demand. Grid images and video frames load as they scroll into view.
 const needed = computed(() => {
   if (opened.value) return true
   if (props.compact) return props.kind === 'image' && visible.value
@@ -102,6 +121,11 @@ const { url, failed, fileName, download } = useMediaAttachment(
     props.step === undefined
       ? `${props.name}_${props.label.slice(props.label.indexOf('.') + 1)}`
       : `${props.label}_step_${props.step}`,
+)
+const { frame, failed: frameFailed } = useVideoThumbnail(
+  () => props.modelId,
+  () => (props.compact && props.kind === 'video' ? props.path : undefined),
+  () => visible.value,
 )
 </script>
 
@@ -120,6 +144,9 @@ const { url, failed, fileName, download } = useMediaAttachment(
 .compact {
   height: 56px;
 }
+.clip {
+  height: 96px;
+}
 .open {
   width: 100%;
   height: 100%;
@@ -129,6 +156,32 @@ const { url, failed, fileName, download } = useMediaAttachment(
   border-radius: 4px;
   overflow: hidden;
   cursor: zoom-in;
+}
+.thumbnail {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--p-content-hover-background);
+  color: var(--p-text-muted-color);
+  font-size: 12px;
+  cursor: pointer;
+}
+.thumbnail img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.badge {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  display: flex;
+  padding: 4px;
+  border-radius: 50%;
+  background: var(--p-surface-950);
+  color: var(--p-surface-0);
+  opacity: 0.8;
 }
 .media-tile :deep(.content-media) {
   width: 100%;
