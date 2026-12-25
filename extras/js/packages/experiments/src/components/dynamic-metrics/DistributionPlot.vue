@@ -89,7 +89,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { useElementSize, useLocalStorage } from '@vueuse/core'
+import { useElementSize } from '@vueuse/core'
 import { X } from '@lucide/vue'
 import { Button, SelectButton } from 'primevue'
 import { plotlyService } from '@/services/PlotlyService'
@@ -128,12 +128,12 @@ const zoom = ref<[number, number]>()
 // A value range picked on a chart: one for all on a shared axis, one per experiment otherwise.
 const valueZoom = ref<([number, number] | undefined)[]>([])
 // In a comparison one axis for all shows where the experiments differ, but squeezes a narrow
-// distribution into a line next to a wide one. The choice is kept for every panel.
+// distribution into a line next to a wide one. The panel keeps the choice.
 const AXES = [
   { label: 'Shared', value: false },
   { label: 'Own', value: true },
 ]
-const own = useLocalStorage('luml.experiments.distributions.ownAxis', false)
+const own = defineModel<boolean>('own', { default: false })
 const separate = computed(() => own.value && props.runs.length > 1)
 // Of all the experiments: the NaN note and the histogram of a step always use these.
 const stats = computed(() => distributionStats(props.runs))

@@ -13,6 +13,7 @@
     <DistributionPlot
       v-if="runs.length"
       ref="plot"
+      v-model:own="own"
       :runs="runs"
       :rerun="rerun"
       @stride="every = $event"
@@ -21,6 +22,7 @@
     <template #scaled>
       <DistributionPlot
         v-if="runs.length"
+        v-model:own="own"
         :runs="runs"
         :rerun="rerun"
         scaled
@@ -31,7 +33,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
+import { useLocalStorage } from '@vueuse/core'
 import { from } from 'arquero'
 import type { ModelsInfo } from '@/interfaces/interfaces'
 import type { Rerun } from '@/metric-buckets/types'
@@ -56,6 +59,17 @@ const plot = ref<InstanceType<typeof DistributionPlot>>()
 const loading = ref(false)
 const error = ref<string | null>(null)
 const every = ref(1)
+// Which panels show each experiment of a comparison on its own value axis, by panel name.
+const ownAxes = useLocalStorage<Record<string, boolean>>(
+  'luml.experiments.distributions.ownAxes',
+  {},
+)
+const own = computed({
+  get: () => !!ownAxes.value[props.name],
+  set: (value) => {
+    ownAxes.value = { ...ownAxes.value, [props.name]: value }
+  },
+})
 
 watch(
   () => props.modelIds,

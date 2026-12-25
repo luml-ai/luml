@@ -934,7 +934,6 @@ it('marks the last copied heatmap column, including on export, only while in vie
 })
 
 it('gives each experiment of a comparison its own value axis and color scale on request', async () => {
-  localStorage.removeItem('luml.experiments.distributions.ownAxis')
   const base = { nan_count: 0, inf_count: 0, logged_ms: null }
   const wide = [0, 1].map((step) => ({ ...base, step, min: -2, max: 2, counts: [1, 1, 1, 1] }))
   const narrow = [0, 1].map((step) => ({ ...base, step, min: 0.3, max: 0.4, counts: [3, 1] }))
@@ -982,7 +981,8 @@ it('gives each experiment of a comparison its own value axis and color scale on 
   expect(own.maps[0]!.zmax).toBeLessThan(own.maps[1]!.zmax)
   expect(wrapper.findAll('.peak')).toHaveLength(2)
   expect(wrapper.get('.axes').text()).toContain('its own range and color scale')
-  expect(localStorage.getItem('luml.experiments.distributions.ownAxis')).toBe('true')
+  // The panel that holds the chart keeps the choice.
+  expect(wrapper.emitted('update:own')).toEqual([[true]])
 
   // A step's histogram still draws both experiments on the one common axis.
   mock.fire(element, 'plotly_click', { points: [{ data: { meta: 1 }, pointNumber: [0, 0] }] })
@@ -990,11 +990,9 @@ it('gives each experiment of a comparison its own value axis and color scale on 
   const bars = mock.lastCall(wrapper.get('.histogram').element as HTMLElement)
   expect(bars.layout.xaxis.ticktext).toEqual(['-2', '0', '2'])
   expect(bars.traces).toHaveLength(2)
-  localStorage.removeItem('luml.experiments.distributions.ownAxis')
 })
 
 it('zooms the value axis of a heatmap to the dragged range and back', async () => {
-  localStorage.removeItem('luml.experiments.distributions.ownAxis')
   const base = { nan_count: 0, inf_count: 0, logged_ms: null }
   const run = (name: string) => ({
     name,
@@ -1056,5 +1054,4 @@ it('zooms the value axis of a heatmap to the dragged range and back', async () =
   await settle()
   expect(ticks()[1]).toEqual(['-2', '0', '2'])
   expect(wrapper.text()).not.toContain('Reset zoom')
-  localStorage.removeItem('luml.experiments.distributions.ownAxis')
 })
