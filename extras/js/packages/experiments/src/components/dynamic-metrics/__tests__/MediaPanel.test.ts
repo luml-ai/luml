@@ -233,6 +233,18 @@ describe('linked step sliders', () => {
     expect([shown('a'), shown('b')]).toEqual([0, 0])
   })
 
+  it('keeps a picture on screen until the next step is read', async () => {
+    const { panel, left } = await mountPair()
+    const picture = () => panel('b').find('img')
+    const first = picture().attributes('src')
+    expect(first).toBeTruthy()
+    await left('b')
+    expect(picture().exists()).toBe(true)
+    expect(picture().attributes('src')).toBe(first)
+    await settle()
+    expect(picture().attributes('src')).not.toBe(first)
+  })
+
   it('jumps to the next and the previous logged step with the arrows', async () => {
     const { panel, shown } = await mountPair()
     const [previous, next] = panel('b').findAll('.jump')

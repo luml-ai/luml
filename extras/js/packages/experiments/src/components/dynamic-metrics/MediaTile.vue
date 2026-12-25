@@ -121,6 +121,7 @@ const { url, failed, fileName, download } = useMediaAttachment(
     props.step === undefined
       ? `${props.name}_${props.label.slice(props.label.indexOf('.') + 1)}`
       : `${props.label}_step_${props.step}`,
+  () => props.kind === 'image' && !props.compact,
 )
 const { frame, failed: frameFailed } = useVideoThumbnail(
   () => props.modelId,
