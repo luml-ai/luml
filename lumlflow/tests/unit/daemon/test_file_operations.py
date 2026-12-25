@@ -126,6 +126,41 @@ async def test_root_home_and_ui_directory_are_protected(
                     await api.methods[method]({"path": str(protected), **params})
 
 
+async def test_the_tracker_store_cannot_be_changed_but_can_be_read(
+    tmp_path: Path,
+) -> None:
+    root = make_workspace(tmp_path / "project")
+    async with daemon_api(root) as api:
+        store = api.hub.tracker.store_path
+        assert store.is_relative_to(tmp_path.resolve())
+        model = store / "experiment" / "models" / "model" / "net.luml"
+        model.parent.mkdir(parents=True)
+        model.write_bytes(b"model")
+        notes = store / "notes.txt"
+        notes.write_text("kept")
+        outside = tmp_path / "outside.txt"
+        outside.write_text("moved")
+        for method, params in [
+            ("file.delete", {"path": str(model)}),
+            ("file.rename", {"path": str(model), "name": "other.luml"}),
+            ("file.move", {"path": str(model), "destination": str(tmp_path)}),
+            ("file.delete", {"path": str(model.parent)}),
+            ("file.delete", {"path": str(store)}),
+            ("file.move", {"path": str(outside), "destination": str(store)}),
+            ("file.create", {"directory": str(store), "name": "new.txt"}),
+            ("file.mkdir", {"directory": str(store), "name": "folder"}),
+            ("file.write_text", {"path": str(notes), "text": "changed"}),
+        ]:
+            with pytest.raises(Protected, match="experiment store"):
+                await api.methods[method](params)
+        assert model.read_bytes() == b"model"
+        assert outside.read_text() == "moved"
+        assert not (store / "new.txt").exists()
+        assert not (store / "folder").exists()
+        read = await api.methods["file.read_text"]({"path": str(notes)})
+        assert read["text"] == "kept"
+
+
 async def test_an_attached_ui_folder_and_a_spawned_daemon_folder_can_be_deleted(
     tmp_path: Path,
 ) -> None:

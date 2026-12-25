@@ -615,6 +615,7 @@ class Hub:
         """Mutate a directory entry after checking all sessions affected by it."""
         files.check_protected(source, self.ui_directories)
         paths = (source,) if target is None else (source, target)
+        files.check_tracker_store(self.tracker.store_path, *paths)
         self.check_available(*paths)
         with files.os_errors():
             if target is not None:

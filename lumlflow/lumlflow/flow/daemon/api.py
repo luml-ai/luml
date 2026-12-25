@@ -600,6 +600,7 @@ class Api:
             params.get("path", ""), self.file_watcher.check_write
         )
         self.hub.check_available(target)
+        files.check_tracker_store(self.hub.tracker.store_path, target)
         # Keep the check and replacement in one event-loop turn so another RPC
         # cannot split the save.
         info, revision = files.write_text(
@@ -633,6 +634,7 @@ class Api:
             directory=folder,
         )
         self.hub.check_available(target)
+        files.check_tracker_store(self.hub.tracker.store_path, target)
         files.create(target, folder=folder)
         return {"path": str(target)}
 

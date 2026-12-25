@@ -506,6 +506,14 @@ def check_protected(path: Path, ui_directories: set[Path]) -> None:
                     continue
 
 
+def check_tracker_store(store: Path, *paths: Path) -> None:
+    """Refuse to change the tracker's store: experiments read their files by path."""
+    for path in paths:
+        real = entry_path(path, strict=False)
+        if real.is_relative_to(store) or store.is_relative_to(real):
+            raise Protected(f"`{path}` belongs to the experiment store")
+
+
 def target_path(parent: Path, name: str, *, directory: bool) -> Path:
     target = parent / valid_name(name)
     _ordinary(target, directory=directory)
