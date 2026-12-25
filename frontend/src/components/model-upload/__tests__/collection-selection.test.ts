@@ -10,6 +10,7 @@ const hooks = vi.hoisted(() => ({
   onLazyLoad: vi.fn(),
   setSearchQuery: vi.fn(),
 }))
+vi.mock('@/stores/organization', () => ({ useOrganizationStore: () => ({ readOnlyReason: null }) }))
 vi.mock('@/hooks/useCollectionsList', () => ({
   useCollectionsList: () => ({
     ...hooks,

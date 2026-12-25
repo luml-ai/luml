@@ -14,7 +14,7 @@ export class DataTableArquero extends Observable<Events> implements IDataTable {
   private selectedColumns: string[] = []
   private filters: FilterItem[] = []
 
-  private getCurrentData() {
+  private getCurrentData(groups: string[] = []) {
     if (!this.dataTable) throw new Error('You need createTable before')
 
     let data = this.dataTable
@@ -22,7 +22,9 @@ export class DataTableArquero extends Observable<Events> implements IDataTable {
       data = data.filter(
         escape((row: Record<string, unknown>) => this.filteredRow(row, this.filters)),
       )
-    if (this.selectedColumns.length) data = data.select(this.selectedColumns)
+    if (this.selectedColumns.length) {
+      data = data.select([...new Set([...this.selectedColumns, ...groups])])
+    }
     return data
   }
 
@@ -117,20 +119,17 @@ export class DataTableArquero extends Observable<Events> implements IDataTable {
     return this.filters
   }
 
-  getDataForTraining() {
-    const data = this.getObjects().reduce((acc: Record<string, (string | number)[]>, object) => {
-      for (const key in object) {
-        const value = object[key as keyof typeof object]
-        if (acc[key]) {
-          acc[key].push(value)
-        } else {
-          acc[key] = [value]
-        }
-      }
+  getDataForTraining(groups: string[] = []) {
+    return this.getTrainingTable(groups).data
+  }
 
-      return acc
-    }, {})
-    return data
+  getTrainingTable(groups: string[] = []) {
+    const table = this.getCurrentData(groups)
+    const columns = table.columnNames()
+    const data = Object.fromEntries(
+      columns.map((name) => [name, table.array(name) as (string | number)[]]),
+    )
+    return { columns, data }
   }
 
   resetData() {

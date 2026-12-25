@@ -6,7 +6,12 @@
           organizationStore.organizationDetails?.orbits.length || 0
         }})
       </h3>
-      <Button v-if="createAvailable" @click="showCreator = true">
+      <Button
+        v-if="createAvailable"
+        :disabled="!!organizationStore.readOnlyReason"
+        v-tooltip.top="organizationStore.readOnlyReason"
+        @click="showCreator = true"
+      >
         <Plus :size="14" />
         <span>New Orbit</span>
       </Button>
@@ -47,7 +52,13 @@
                   <Bolt :size="14" />
                 </template>
               </Button>
-              <OrganizationOrbitSettings :orbit-id="orbit.id"></OrganizationOrbitSettings>
+              <Button
+                severity="secondary"
+                :aria-label="`Manage members of ${orbit.name}`"
+                @click="managedOrbitId = orbit.id"
+              >
+                <template #icon><UserCog :size="14" /></template>
+              </Button>
             </div>
           </div>
         </div>
@@ -56,6 +67,12 @@
         </div>
       </div>
     </div>
+    <OrganizationOrbitSettings
+      v-if="managedOrbitId"
+      :orbit-id="managedOrbitId"
+      visible
+      @update:visible="managedOrbitId = null"
+    />
     <OrbitCreator
       v-if="organizationStore.currentOrganization"
       v-model:visible="showCreator"
@@ -68,7 +85,7 @@
 <script setup lang="ts">
 import { useOrganizationStore } from '@/stores/organization'
 import { Button, useToast } from 'primevue'
-import { Bolt, Plus } from '@lucide/vue'
+import { Bolt, Plus, UserCog } from '@lucide/vue'
 import { PermissionEnum, type OrbitDetails } from '@/lib/api/api.interfaces'
 import { computed, ref } from 'vue'
 import { useOrbitsStore } from '@/stores/orbits'
@@ -84,6 +101,7 @@ const orbitsStore = useOrbitsStore()
 const toast = useToast()
 
 const showCreator = ref(false)
+const managedOrbitId = ref<string | null>(null)
 const editorVisible = ref(false)
 const editedOrbit = ref<OrbitDetails | null>(null)
 const loadingOrbitId = ref<string | null>(null)

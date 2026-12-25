@@ -58,6 +58,32 @@ async def get_orbit_details(
     return await orbit_handler.get_orbit(request.user.id, organization_id, orbit_id)
 
 
+@organization_orbits_router.put(
+    "/{orbit_id}/agents/{agent_id}",
+    responses=endpoint_responses,
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def add_orbit_agent(
+    request: Request, organization_id: UUID, orbit_id: UUID, agent_id: UUID
+) -> None:
+    await orbit_handler.set_agent_membership(
+        request.user.id, organization_id, orbit_id, agent_id, assigned=True
+    )
+
+
+@organization_orbits_router.delete(
+    "/{orbit_id}/agents/{agent_id}",
+    responses=endpoint_responses,
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def remove_orbit_agent(
+    request: Request, organization_id: UUID, orbit_id: UUID, agent_id: UUID
+) -> None:
+    await orbit_handler.set_agent_membership(
+        request.user.id, organization_id, orbit_id, agent_id, assigned=False
+    )
+
+
 @organization_orbits_router.patch(
     "/{orbit_id}", responses=endpoint_responses, response_model=Orbit
 )

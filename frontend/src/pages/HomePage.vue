@@ -39,14 +39,7 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
 import { useToast } from 'primevue/usetoast'
-import {
-  Braces,
-  FlaskConical,
-  GitBranch,
-  Notebook,
-  SquareCheckBig,
-  SquareKanban,
-} from '@lucide/vue'
+import { Bot, Braces, FlaskConical, Notebook, SquareCheckBig, SquareKanban } from '@lucide/vue'
 
 import HomeWelcome from '@/components/home/HomeWelcome.vue'
 import HomeAgentOnboarding from '@/components/home/HomeAgentOnboarding.vue'
@@ -93,7 +86,7 @@ const products: HomeProduct[] = [
     features: [
       { label: 'Task board', icon: SquareKanban },
       { label: 'Parallel runs', icon: SquareCheckBig },
-      { label: 'Isolated worktrees', icon: GitBranch },
+      { label: 'Agent identities', icon: Bot },
     ],
   },
 ]

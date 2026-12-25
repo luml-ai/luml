@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy import Select, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from luml.infra.exceptions import ApplicationError
 from luml.models import (
     ArtifactOrm,
     OrbitOrm,
@@ -14,7 +15,12 @@ from luml.models import (
     UserOrm,
 )
 from luml.repositories.base import RepositoryBase
-from luml.repositories.limits import OrganizationResource, organization_usage_query
+from luml.repositories.limits import (
+    OrganizationResource,
+    organization_usage_query,
+    registered_limit_usage,
+    registered_limits,
+)
 from luml.schemas.organization import OrgRole
 from luml.schemas.platform_admin import (
     OrganizationLimits,
@@ -225,18 +231,33 @@ class PlatformAdminRepository(RepositoryBase):
                 )
                 for member, user in members_result.all()
             ]
+            package_usage = await registered_limit_usage(session, row[0])
         return PlatformAdminOrganizationDetails(
-            **_to_admin_organization(row).model_dump(), members=members
+            **_to_admin_organization(row).model_dump(),
+            members=members,
+            registered_limits=package_usage,
         )
 
     async def update_organization_limits(
         self, organization_id: UUID, limits: OrganizationLimitsUpdate
     ) -> PlatformAdminOrganizationDetails | None:
+        changes = limits.model_dump(exclude_none=True, exclude={"registered_limits"})
+        if limits.registered_limits:
+            unknown = limits.registered_limits.keys() - registered_limits().keys()
+            if unknown:
+                raise ApplicationError(
+                    f"Unknown organization limit: {min(unknown)}", 422
+                )
+            changes["registered_limit_overrides"] = (
+                OrganizationOrm.registered_limit_overrides.op("||")(
+                    limits.registered_limits
+                )
+            )
         async with self._get_session() as session:
             result = await session.execute(
                 update(OrganizationOrm)
                 .where(OrganizationOrm.id == organization_id)
-                .values(**limits.model_dump(exclude_none=True))
+                .values(**changes)
                 .returning(OrganizationOrm.id)
             )
             updated = result.scalar_one_or_none()

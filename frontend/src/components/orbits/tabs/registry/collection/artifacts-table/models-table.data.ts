@@ -4,7 +4,7 @@ import type {
   DialogPassThroughOptions,
 } from 'primevue'
 import { ArtifactStatusEnum, ArtifactTypeEnum } from '@/lib/api/artifacts/interfaces'
-import { CircuitBoard, FileChartColumn, FlaskConical } from '@lucide/vue'
+import { CircuitBoard, FileChartColumn, FlaskConical, Puzzle } from '@lucide/vue'
 
 export const TABLE_PT: DataTablePassThroughOptions = {
   root: {
@@ -71,6 +71,11 @@ export const ARTIFACT_TYPE_TAGS_CONFIG = {
     text: 'Dataset',
     icon: FileChartColumn,
   },
+  [ArtifactTypeEnum.skill]: {
+    severity: 'secondary',
+    text: 'Skill',
+    icon: Puzzle,
+  },
 }
 
 export const ARTIFACT_TYPE_OPTIONS = [
@@ -91,5 +96,11 @@ export const ARTIFACT_TYPE_OPTIONS = [
     value: ArtifactTypeEnum.dataset,
     icon: FileChartColumn,
     color: 'var(--p-tag-info-color)',
+  },
+  {
+    label: 'Skill',
+    value: ArtifactTypeEnum.skill,
+    icon: Puzzle,
+    color: 'var(--p-tag-primary-color)',
   },
 ]

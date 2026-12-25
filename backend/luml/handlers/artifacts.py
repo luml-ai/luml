@@ -4,7 +4,8 @@ from uuid import UUID, uuid4
 from luml.clients.base_storage_client import BaseStorageClient
 from luml.clients.storage_factory import create_storage_client
 from luml.handlers.lineage import LineageHandler
-from luml.handlers.permissions import PermissionsHandler
+from luml.handlers.permissions import PermissionsHandler, orbit_author_name
+from luml.infra.agent_work import current_agent_work
 from luml.infra.db import engine
 from luml.infra.exceptions import (
     ArtifactDeployedError,
@@ -15,6 +16,7 @@ from luml.infra.exceptions import (
     BucketSecretNotFoundError,
     CollectionNotFoundError,
     DatabaseConstraintError,
+    InsufficientPermissionsError,
     InvalidSortingError,
     InvalidStatusTransitionError,
     NotFoundError,
@@ -56,6 +58,7 @@ from luml.schemas.collections import Collection, is_artifact_type_allowed
 from luml.schemas.general import Cursor, PaginationParams, SortOrder
 from luml.schemas.orbit import Orbit
 from luml.schemas.permissions import Action, Resource
+from luml.schemas.skill_artifacts import check_skill_artifact
 from luml.utils.pagination import build_scope_id, decode_cursor, encode_cursor
 
 
@@ -88,10 +91,13 @@ class ArtifactHandler:
 
     async def _get_storage_client(self, secret_id: UUID) -> BaseStorageClient:
         secret = await self._get_secret_or_raise(secret_id)
-        return create_storage_client(secret.type)(secret)  # ty: ignore[invalid-argument-type]
+        storage = create_storage_client(secret.type)(secret)  # ty: ignore[invalid-argument-type]
+        if current_agent_work.get() is not None:
+            storage.use_agent_artifact_access()
+        return storage
 
     async def _check_orbit_and_collection_access(
-        self, organization_id: UUID, orbit_id: UUID, collection_id: UUID
+        self, organization_id: UUID, orbit_id: UUID, collection_id: UUID | None
     ) -> tuple[Orbit, Collection]:
         orbit = await self.__orbit_repository.get_orbit_simple(
             orbit_id, organization_id
@@ -208,6 +214,25 @@ class ArtifactHandler:
 
         raise ArtifactTypeMismatchError("Could not define artifact type.")
 
+    def _validate_upload(
+        self, artifact: ArtifactCreateIn, collection: Collection
+    ) -> tuple[ArtifactType, bool]:
+        artifact_type = self._define_artifact_type(artifact)
+
+        if artifact.type and artifact_type != artifact.type:
+            raise ArtifactTypeMismatchError(
+                "Artifact's real type does not match the type you specified."
+            )
+
+        needs_fallback = not is_artifact_type_allowed(collection.type, artifact_type)
+        if needs_fallback and current_agent_work.get() is None:
+            raise ArtifactTypeMismatchError()
+
+        if artifact_type == ArtifactType.SKILL:
+            check_skill_artifact(artifact.manifest, list(artifact.file_index))
+
+        return artifact_type, needs_fallback
+
     async def create_artifact(
         self,
         user_id: UUID,
@@ -229,22 +254,11 @@ class ArtifactHandler:
             organization_id, orbit_id, collection_id
         )
 
-        artifact_type = self._define_artifact_type(artifact)
-
-        if artifact.type and artifact_type != artifact.type:
-            raise ArtifactTypeMismatchError(
-                "Artifact's real type does not match the type you specified."
-            )
-
-        if not is_artifact_type_allowed(collection.type, artifact_type):
-            raise ArtifactTypeMismatchError()
+        artifact_type, needs_fallback = self._validate_upload(artifact, collection)
 
         await self._check_organization_artifacts_limit(organization_id)
 
-        user = await self.__user_repository.get_public_user_by_id(user_id)
-
-        if not user:
-            raise NotFoundError("User not found")
+        author = await orbit_author_name(user_id, self.__user_repository)
 
         lineage_inputs = list(dict.fromkeys(artifact.lineage_inputs or []))
         if lineage_inputs:
@@ -256,6 +270,12 @@ class ArtifactHandler:
             ):
                 raise ArtifactNotFoundError()
 
+        if needs_fallback:
+            collection = await self.__collection_repository.other_types_collection(
+                orbit_id, collection_id
+            )
+            collection_id = collection.id
+
         unique_id = uuid4().hex
         object_name = f"{unique_id}-{artifact.file_name}"
         bucket_location = f"orbit-{orbit_id}/collection-{collection_id}/{object_name}"
@@ -264,6 +284,8 @@ class ArtifactHandler:
         upload_data = await storage_service.create_upload(
             bucket_location, artifact.size
         )
+        work = current_agent_work.get()
+        owner_id = work.id if work else user_id
 
         origin = artifact.experiment_origin
         if artifact_type == ArtifactType.EXPERIMENT and isinstance(
@@ -287,11 +309,12 @@ class ArtifactHandler:
                 file_hash=artifact.file_hash,
                 file_index=artifact.file_index,
                 bucket_location=bucket_location,
+                multipart_owner_id=owner_id if upload_data.multipart else None,
                 size=artifact.size,
                 unique_identifier=unique_id,
                 tags=artifact.tags,
                 status=ArtifactStatus.PENDING_UPLOAD,
-                created_by_user=user.full_name or user.email,
+                created_by_user=author,
                 type=artifact_type,
             )
         )
@@ -311,6 +334,8 @@ class ArtifactHandler:
                 await self.__repository.delete_artifact(created_artifact.id)
                 raise
 
+        if work is not None:
+            created_artifact.collection_name = collection.name
         return CreateArtifactResponse(
             artifact=created_artifact, upload_details=upload_data
         )
@@ -331,7 +356,7 @@ class ArtifactHandler:
             Action.UPDATE,
             orbit_id,
         )
-        await self._check_orbit_and_collection_access(
+        _, collection = await self._check_orbit_and_collection_access(
             organization_id, orbit_id, collection_id
         )
 
@@ -359,6 +384,8 @@ class ArtifactHandler:
         if not updated:
             raise ArtifactNotFoundError()
 
+        if current_agent_work.get() is not None:
+            updated.collection_name = collection.name
         return updated
 
     async def request_download_url(
@@ -384,8 +411,15 @@ class ArtifactHandler:
         if not artifact or artifact.collection_id != collection_id:
             raise ArtifactNotFoundError()
 
-        storage_service = await self._get_storage_client(orbit.bucket_secret_id)
-        return await storage_service.get_download_url(artifact.bucket_location)
+        return await self._download_url(orbit, artifact)
+
+    async def _download_url(self, orbit: Orbit, artifact: Artifact) -> str:
+        if (work := current_agent_work.get()) and not work.permits(
+            Resource.ARTIFACT, Action.READ
+        ):
+            raise InsufficientPermissionsError()
+        storage = await self._get_storage_client(orbit.bucket_secret_id)
+        return await storage.get_download_url(artifact.bucket_location)
 
     async def request_delete_url(
         self,
@@ -567,8 +601,7 @@ class ArtifactHandler:
         if not orbit:
             raise OrbitNotFoundError()
 
-        storage_service = await self._get_storage_client(orbit.bucket_secret_id)
-        return await storage_service.get_download_url(artifact.bucket_location)
+        return await self._download_url(orbit, artifact)
 
     async def confirm_deletion(
         self,
@@ -812,6 +845,5 @@ class ArtifactHandler:
         if not orbit:
             raise OrbitNotFoundError()
 
-        storage_service = await self._get_storage_client(orbit.bucket_secret_id)
-        url = await storage_service.get_download_url(artifact.bucket_location)
+        url = await self._download_url(orbit, artifact)
         return SatelliteArtifactResponse(artifact=artifact, url=url)

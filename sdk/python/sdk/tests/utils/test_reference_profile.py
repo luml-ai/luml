@@ -359,6 +359,16 @@ def test_two_numerical_features_keep_both_components() -> None:
     assert len(profile["reference_projection"]) == 300
 
 
+def test_pca_reaches_the_variance_cutoff_at_exactly_ninety_percent() -> None:
+    # Correlation 4/5 gives the first standardized component 90% of the variance.
+    features = np.tile([[1, 4], [-1, -4], [0, 3], [0, -3]], (30, 1))
+    profile = compute_pca_profile(features)
+    assert profile["pca"]["explained_variance_ratio"] == [0.9]
+    assert profile["reference_distribution"]["n_components"] == 1
+    higher = compute_pca_profile(features, explained_variance=0.900001)
+    assert higher["pca"]["n_components"] == 2
+
+
 def test_pca_keeps_fewer_components_when_features_are_correlated() -> None:
     rng = np.random.default_rng(0)
     base = rng.normal(size=200)

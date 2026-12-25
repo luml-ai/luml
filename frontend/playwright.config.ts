@@ -14,7 +14,7 @@ export default defineConfig({
   fullyParallel: true,
 
   reporter: process.env.CI
-    ? [['github'], ['html', { open: 'never' }]]
+    ? [['list'], ['github'], ['html', { open: 'never' }]]
     : [['list'], ['html', { open: 'never' }]],
 
   use: {

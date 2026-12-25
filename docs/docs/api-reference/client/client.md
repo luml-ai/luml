@@ -110,6 +110,28 @@ def tracks() -> "AsyncTrackResource"
 
 Tracks interface.
 
+<a id="luml_api._client.AsyncLumlClient.skills"></a>
+
+#### skills
+
+```python
+@cached_property
+def skills() -> "AsyncSkillResource"
+```
+
+Skills of the organization and of its agents.
+
+<a id="luml_api._client.AsyncLumlClient.agent_secrets"></a>
+
+#### agent_secrets
+
+```python
+@cached_property
+def agent_secrets() -> "AsyncAgentSecretResource"
+```
+
+Secrets of the organization for agents, and agents' own secrets.
+
 <a id="luml_api._client.AsyncLumlClient.deployments"></a>
 
 #### deployments
@@ -238,6 +260,28 @@ def tracks() -> "TrackResource"
 ```
 
 Tracks interface.
+
+<a id="luml_api._client.LumlClient.skills"></a>
+
+#### skills
+
+```python
+@cached_property
+def skills() -> "SkillResource"
+```
+
+Skills of the organization and of its agents.
+
+<a id="luml_api._client.LumlClient.agent_secrets"></a>
+
+#### agent_secrets
+
+```python
+@cached_property
+def agent_secrets() -> "AgentSecretResource"
+```
+
+Secrets of the organization for agents, and agents' own secrets.
 
 <a id="luml_api._client.LumlClient.deployments"></a>
 

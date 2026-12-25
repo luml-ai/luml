@@ -282,11 +282,8 @@ def _local_root(
         rel_path = mod_path.relative_to(cwd)
     except ValueError:
         return None
-    if (
-        rel_path.suffix != ".py"
-        or any(part.startswith(".") for part in rel_path.parts)
-        or "site-packages" in rel_path.parts
-    ):
+    # a package may register a module whose file does not exist, as torch.ops does
+    if rel_path.suffix != ".py" or _is_installed(rel_path) or not mod_path.is_file():
         return None
     root = _import_root(mod_name, Path(mod_file))
     if root is None:
@@ -295,7 +292,15 @@ def _local_root(
     root = root.parent.resolve() / root.name
     if not root.is_relative_to(cwd) or root == cwd:
         return None
-    return root.relative_to(cwd)
+    # the root can lie elsewhere than the file that named it
+    return None if _is_installed(root.relative_to(cwd)) else root.relative_to(cwd)
+
+
+def _is_installed(rel_path: Path) -> bool:
+    return (
+        any(part.startswith(".") for part in rel_path.parts)
+        or "site-packages" in rel_path.parts
+    )
 
 
 def find_local_modules(include_main: bool = False) -> list[str]:

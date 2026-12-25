@@ -2,6 +2,7 @@ from uuid import UUID
 
 from pydantic import ValidationError
 
+from luml.clients.base_storage_client import BaseStorageClient
 from luml.clients.storage_factory import create_storage_client
 from luml.handlers.permissions import PermissionsHandler
 from luml.infra.db import engine
@@ -9,8 +10,10 @@ from luml.infra.exceptions import (
     ApplicationError,
     BucketSecretInUseError,
     DatabaseConstraintError,
+    InsufficientPermissionsError,
     NotFoundError,
 )
+from luml.repositories.agent_work import AgentWorkRepository
 from luml.repositories.artifacts import ArtifactRepository
 from luml.repositories.bucket_secrets import BucketSecretRepository
 from luml.schemas.bucket_secrets import (
@@ -228,29 +231,69 @@ class BucketSecretHandler:
         return await self.generate_bucket_urls(updated_secret)
 
     async def get_bucket_multipart_urls(
-        self, user_id: UUID, data: BucketMultipartUpload
+        self,
+        user_id: UUID,
+        data: BucketMultipartUpload,
+        *,
+        agent_work: tuple[UUID, str] | None = None,
     ) -> S3MultiPartUploadDetails | AzureMultiPartUploadDetails:
         secret = await self.__secret_repository.get_bucket_secret(data.bucket_id)
 
         if not secret:
             raise NotFoundError("Secret not found")
 
-        await self.__permissions_handler.check_permissions(
-            secret.organization_id, user_id, Resource.BUCKET_SECRET, Action.READ
-        )
-
-        orbit_id = await self.__artifact_repository.get_pending_upload_orbit(
+        if agent_work is None:
+            await self.__permissions_handler.check_permissions(
+                secret.organization_id, user_id, Resource.BUCKET_SECRET, Action.READ
+            )
+        pending = await self.__artifact_repository.get_pending_upload(
             data.bucket_id, secret.organization_id, data.bucket_location
         )
-        if orbit_id is None:
+        if pending is None:
             raise NotFoundError("Pending upload artifact not found")
+        owner_id = agent_work[0] if agent_work is not None else user_id
+        if (
+            pending.owner_id != owner_id
+            or pending.size != data.size
+            or not BaseStorageClient.should_use_multipart(pending.size)
+        ):
+            raise InsufficientPermissionsError()
+        if agent_work is not None:
+            work_id, key_hash = agent_work
+            work = await AgentWorkRepository(engine).access(
+                work_id, user_id, pending.orbit_id, key_hash=key_hash
+            )
+            if not self.__permissions_handler.has_organization_permission(
+                work.responsible_org_role, Resource.BUCKET_SECRET, Action.READ
+            ) or not work.permits(Resource.ARTIFACT, Action.CREATE):
+                raise InsufficientPermissionsError()
+        else:
+            await self.__permissions_handler.check_permissions(
+                secret.organization_id,
+                user_id,
+                Resource.ARTIFACT,
+                Action.CREATE,
+                pending.orbit_id,
+            )
 
-        await self.__permissions_handler.check_permissions(
-            secret.organization_id, user_id, Resource.ARTIFACT, Action.CREATE, orbit_id
-        )
-
-        storage_service = create_storage_client(secret.type)(secret)  # ty: ignore[invalid-argument-type]
-
-        return await storage_service.create_multipart_upload(
+        await self._bind_upload_id(secret.type, pending.artifact_id, data.upload_id)
+        storage = create_storage_client(secret.type)(secret)  # ty: ignore[invalid-argument-type]
+        if agent_work is not None:
+            storage.use_agent_artifact_access()
+        return await storage.create_multipart_upload(
             data.bucket_location, data.size, data.upload_id
         )
+
+    async def _bind_upload_id(
+        self, provider: BucketType, artifact_id: UUID, upload_id: str | None
+    ) -> None:
+        if provider == BucketType.AZURE:
+            if upload_id is not None:
+                raise ApplicationError("Unexpected multipart upload ID", 422)
+            return
+        if not upload_id:
+            raise ApplicationError("S3 multipart upload ID is required", 422)
+        if not await self.__artifact_repository.bind_multipart_upload(
+            artifact_id, upload_id
+        ):
+            raise InsufficientPermissionsError()

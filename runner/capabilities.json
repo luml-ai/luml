@@ -1,0 +1,16 @@
+{
+  "sessions": {
+    "version": 1,
+    "max_concurrent": 4,
+    "probe": true,
+    "steer": true,
+    "terminal": true
+  },
+  "skills": {"version": 1},
+  "secrets": {"version": 1},
+  "memory": {"version": 1},
+  "commands": {"version": 1},
+  "prisma": {"version": 1},
+  "harness_change": {"version": 1},
+  "harness_settings": {"version": 1}
+}

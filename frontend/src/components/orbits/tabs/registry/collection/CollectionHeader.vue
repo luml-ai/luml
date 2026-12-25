@@ -6,7 +6,11 @@
         <UiId :id="id" variant="button"></UiId>
       </h3>
       <div class="buttons">
-        <Button @click="$emit('add')">
+        <Button
+          :disabled="!!organizationStore.readOnlyReason"
+          v-tooltip.top="organizationStore.readOnlyReason"
+          @click="$emit('add')"
+        >
           <Plus :size="14" />
           <span>Add artifact</span>
         </Button>
@@ -29,6 +33,7 @@ import { Button, Dialog } from 'primevue'
 import { Info, Plus } from '@lucide/vue'
 import { ref } from 'vue'
 import UiId from '@/components/ui/UiId.vue'
+import { useOrganizationStore } from '@/stores/organization'
 
 type Props = {
   title: string
@@ -44,6 +49,7 @@ type Emits = {
 defineProps<Props>()
 defineEmits<Emits>()
 
+const organizationStore = useOrganizationStore()
 const dialogVisible = ref(false)
 
 function showDescription() {

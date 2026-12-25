@@ -10,6 +10,7 @@ from fnnx.jsonpatcher import apply_patches
 from luml_api._types import ArtifactFileDetails
 
 _MANIFEST_PATCH_PATTERN = re.compile(r"^manifest-[^/]+\.patch\.json$")
+_META_SIDECAR_PATTERN = re.compile(r"^meta-[^/]+\.json$")
 
 
 class ModelFileHandler:
@@ -26,7 +27,7 @@ class ModelFileHandler:
     def __init__(self, file_path: str) -> None:
         self._file_path = file_path
         self._manifest: dict = {}
-        self._metadata: list[dict] = []
+        self._metadata: list[dict[str, Any]] = []
         self._file_index: dict[str, tuple[int, int]] = {}
 
     def artifact_details(self) -> ArtifactFileDetails:
@@ -50,14 +51,24 @@ class ModelFileHandler:
             }
 
             self._manifest = self._effective_manifest(tar)
+            self._metadata = self._read_metadata(tar)
 
+    def _read_metadata(self, tar: tarfile.TarFile) -> list[dict[str, Any]]:
+        names = ["meta.json"] if "meta.json" in self._file_index else []
+        names.extend(
+            sorted(
+                name for name in self._file_index if _META_SIDECAR_PATTERN.match(name)
+            )
+        )
+        metadata: list[dict[str, Any]] = []
+        for name in names:
             try:
-                meta_file = tar.extractfile(tar.getmember("meta.json"))
-                self._metadata = (
-                    json.loads(meta_file.read().decode("utf-8")) if meta_file else []
-                )
-            except Exception:
-                self._metadata = []
+                entries = self._json_member(tar, name)
+            except (ValueError, tarfile.TarError, OSError):
+                continue
+            if isinstance(entries, list):
+                metadata.extend(entry for entry in entries if isinstance(entry, dict))
+        return metadata
 
     def _effective_manifest(self, tar: tarfile.TarFile) -> dict:
         manifest = self._json_member(tar, "manifest.json")
@@ -83,10 +94,14 @@ class ModelFileHandler:
 
     def _payload_for_tags(self, tags: list[str]) -> dict | None:
         for meta_item in self._metadata:
-            if isinstance(meta_item, dict) and any(
-                tag in tags for tag in meta_item.get("producer_tags", [])
+            producer_tags = meta_item.get("producer_tags")
+            payload = meta_item.get("payload")
+            if (
+                isinstance(producer_tags, list)
+                and isinstance(payload, dict)
+                and any(tag in tags for tag in producer_tags)
             ):
-                return meta_item.get("payload", {})
+                return payload
         return None
 
     def _extra_values(self) -> dict:

@@ -8,11 +8,13 @@ on:
     branches: [main]
     paths:
       - 'prisma/**'
+      - 'gateway/**'
       - '.github/workflows/*prisma*tests-and-linters.yml'
   pull_request:
     branches: [main, staging, production]
     paths:
       - 'prisma/**'
+      - 'gateway/**'
       - '.github/workflows/*prisma*tests-and-linters.yml'
   workflow_dispatch:
   workflow_call:
@@ -20,9 +22,12 @@ on:
 jobs:
   checks:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        package: [prisma, gateway]
     defaults:
       run:
-        working-directory: prisma
+        working-directory: ${{ matrix.package }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -37,7 +42,7 @@ jobs:
           uv sync --frozen --group dev
 
       - name: Linting
-        run: uv run --frozen ruff check src tests
+        run: uv run --frozen ruff check .
 
       - name: Type checking
         run: uv run --frozen ty check

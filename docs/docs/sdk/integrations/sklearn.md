@@ -46,7 +46,7 @@ schema for production deployment or model registry.
 - `manifest_model_version` - Model version for metadata.
 - `manifest_model_description` - Model description for metadata.
 - `manifest_extra_producer_tags` - Additional tags for model metadata.
-- `reference_data` - Training features used to compute the monitoring reference profile. When provided, a `reference_profile.json` is embedded and the `luml.ai::tabular_monitoring:v1` producer tag is stamped on the manifest. When omitted, packaging succeeds with no profile and no monitoring tag.
+- `reference_data` - Training features used to compute the monitoring reference profile. When provided, the profile is stored as fnnx metadata and the `luml.ai::tabular_monitoring:v1` producer tag is stamped on the manifest. When omitted, packaging succeeds with no profile and no monitoring tag.
   
 
 **Returns**:

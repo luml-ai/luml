@@ -15,6 +15,7 @@ export enum ArtifactTypeEnum {
   model = 'model',
   dataset = 'dataset',
   experiment = 'experiment',
+  skill = 'skill',
 }
 
 export interface CreateArtifactPayload {
@@ -49,6 +50,7 @@ export interface Artifact {
   tags?: string[]
   status: ArtifactStatusEnum
   created_at: string
+  created_by_user?: string | null
   updated_at: string
   deployments: Pick<Deployment, 'id' | 'name' | 'orbit_id' | 'status'>[]
   tracks?: ArtifactTrack[]

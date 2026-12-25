@@ -62,6 +62,7 @@ const secrets = {
   showCreator: vi.fn(),
 }
 
+vi.mock('@/stores/organization', () => ({ useOrganizationStore: () => ({ readOnlyReason: null }) }))
 vi.mock('@/stores/orbits', () => ({ useOrbitsStore: () => orbit }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 vi.mock('@/stores/tracks', () => ({ useTracksStore: () => tracks }))

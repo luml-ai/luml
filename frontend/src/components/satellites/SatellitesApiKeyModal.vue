@@ -33,7 +33,14 @@
       </div>
     </div>
     <template #footer>
-      <Button v-if="canRegenerate" label="Regenerate key" :loading="loading" @click="generate" />
+      <Button
+        v-if="canRegenerate"
+        label="Regenerate key"
+        :loading="loading"
+        :disabled="loading || !!organizationStore.readOnlyReason"
+        v-tooltip.top="organizationStore.readOnlyReason"
+        @click="generate"
+      />
     </template>
   </Dialog>
 </template>
@@ -45,6 +52,7 @@ import { Copy, CopyCheck } from '@lucide/vue'
 import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useOrbitsStore } from '@/stores/orbits'
+import { useOrganizationStore } from '@/stores/organization'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import { useSatellitesStore } from '@/stores/satellites'
 import { useRoute } from 'vue-router'
@@ -73,6 +81,7 @@ const toast = useToast()
 const route = useRoute()
 const satellitesStore = useSatellitesStore()
 const orbitsStore = useOrbitsStore()
+const organizationStore = useOrganizationStore()
 const canRegenerate = computed(
   () => !!orbitsStore.getCurrentOrbitPermissions?.satellite?.includes(PermissionEnum.update),
 )

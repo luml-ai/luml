@@ -1,8 +1,10 @@
 import os
 from functools import lru_cache
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import Field, SecretStr, field_validator
+import httpx2
+from packaging.version import Version
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -31,6 +33,10 @@ class Settings(BaseSettings):
 
     APP_URL: str
     API_URL: str
+
+    AGENT_GATEWAY_URL: str | None = None
+    AGENT_GATEWAY_SECRET: SecretStr | None = None
+    PRISMA_CLIENT_VERSION: str = "0.2.0"
 
     SENDGRID_API_KEY: str
     SENDER_EMAIL: str
@@ -63,9 +69,53 @@ class Settings(BaseSettings):
     def strip_trailing_slash(cls, url: str) -> str:
         return url.rstrip("/")
 
+    @field_validator("PRISMA_CLIENT_VERSION")
+    @classmethod
+    def normalize_client_version(cls, version: str) -> str:
+        normalized = str(Version(version))
+        if len(normalized) > 64:
+            raise ValueError("The Prisma client version must fit in 64 characters")
+        return normalized
+
+    @model_validator(mode="after")
+    def validate_agent_gateway(self) -> Self:
+        if self.AGENT_GATEWAY_URL is None and self.AGENT_GATEWAY_SECRET is None:
+            return self
+        secret = (
+            self.AGENT_GATEWAY_SECRET.get_secret_value()
+            if self.AGENT_GATEWAY_SECRET
+            else ""
+        )
+        if (
+            not self.AGENT_GATEWAY_URL
+            or len(secret) < 32
+            or not secret.isascii()
+            or not secret.isprintable()
+            or " " in secret
+        ):
+            raise ValueError(
+                "The agent gateway needs a URL and at least 32 visible ASCII "
+                "characters in its bearer secret"
+            )
+        try:
+            url = httpx2.URL(self.AGENT_GATEWAY_URL)
+        except httpx2.InvalidURL:
+            raise ValueError("Invalid agent gateway URL") from None
+        local = url.host in {"localhost", "127.0.0.1", "::1"}
+        if (
+            not url.host
+            or url.userinfo
+            or url.query
+            or url.fragment
+            or not (url.scheme == "https" or (local and url.scheme == "http"))
+        ):
+            raise ValueError("Use an HTTPS gateway URL or a local HTTP server")
+        return self
+
     model_config = SettingsConfigDict(
         env_file=".env.test" if "PYTEST_VERSION" in os.environ else ".env",
         extra="ignore",
+        hide_input_in_errors=True,
     )
 
 

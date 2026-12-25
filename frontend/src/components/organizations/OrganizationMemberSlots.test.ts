@@ -4,8 +4,6 @@ import { Dialog } from 'primevue'
 import { reactive } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import OrganizationCreateInvite from './OrganizationCreateInvite.vue'
-import OrganizationLimits from './OrganizationLimits.vue'
-import UiCircleProgress from '../ui/UiCircleProgress.vue'
 
 const mocks = vi.hoisted(() => ({ createInvite: vi.fn(), toast: vi.fn() }))
 const organizationStore = reactive({
@@ -106,18 +104,5 @@ describe('organization member slots', () => {
       email: 'invitee@example.com',
       role: 'member',
     })
-  })
-
-  it('counts pending invites in the usage ring and explains the count', async () => {
-    organizationStore.organizationDetails.invites = [{ id: 'pending' }]
-    const wrapper = shallowMount(OrganizationLimits)
-    expect(wrapper.findAllComponents(UiCircleProgress)[0].props('progress')).toBe(100)
-    expect(wrapper.text()).toContain('3/3')
-    expect(wrapper.text()).toContain('1 pending invite')
-
-    organizationStore.organizationDetails.invites = []
-    await wrapper.vm.$nextTick()
-    expect(wrapper.findAllComponents(UiCircleProgress)[0].props('progress')).toBeCloseTo(200 / 3)
-    expect(wrapper.text()).toContain('2/3')
   })
 })

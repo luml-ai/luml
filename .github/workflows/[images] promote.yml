@@ -23,9 +23,15 @@ on:
       - relay/**
       - sdk/python/api/**
       - model_servers/default/**
+      - runner/**
+      - prisma/**
+      - sdk/python/sdk/**
+      - gateway/**
       - '.github/workflows/*satellite*publish-images.yml'
       - '.github/workflows/*relay*publish-image.yml'
       - '.github/workflows/*model-server*publish-image.yml'
+      - '.github/workflows/*runner*publish-images.yml'
+      - '.github/workflows/*gateway*publish-image.yml'
       - '.github/workflows/*images*promote.yml'
   workflow_dispatch:
 
@@ -151,6 +157,27 @@ jobs:
               satellite/.env.example
               satellite/docker-compose.yml
               .github/workflows/*model-server*publish-image.yml
+          - name: luml-session
+            built-by: "[runner] publish-images.yml"
+            paths: |
+              runner/**
+              prisma/**
+              sdk/python/sdk/**
+              sdk/python/api/**
+              .github/workflows/*runner*publish-images.yml
+          - name: luml-client
+            built-by: "[runner] publish-images.yml"
+            paths: |
+              runner/**
+              prisma/**
+              sdk/python/sdk/**
+              sdk/python/api/**
+              .github/workflows/*runner*publish-images.yml
+          - name: luml-agent-gateway
+            built-by: "[gateway] publish-image.yml"
+            paths: |
+              gateway/**
+              .github/workflows/*gateway*publish-image.yml
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

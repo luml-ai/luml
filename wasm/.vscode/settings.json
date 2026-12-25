@@ -1,6 +1,5 @@
 {
     "python.analysis.extraPaths": [
-        "./packages/promptopt",
-        "./packages/dfs_webworker"
+        "./packages/luml-express"
     ]
 }

@@ -474,3 +474,13 @@ async def test_internal_sidecar_rejects_non_ascii_credentials() -> None:
     ) as client:
         response = await client.get("/healthz", headers={b"authorization": b"Bearer t\xe9"})
     assert response.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_companion_rechecks_agent_work_during_platform_outage() -> None:
+    companion = FakeCompanion(allowed={"work_agent": True})
+    authorizer = CompanionAuthorizer(companion)
+    assert await authorizer.authorize("pair_agent") is AuthorizationVerdict.DENIED
+    assert await authorizer.authorize("work_agent") is AuthorizationVerdict.ALLOWED
+    companion.failure = CompanionUnavailableError("satellite down")
+    assert await authorizer.authorize("work_agent") is AuthorizationVerdict.UNAVAILABLE

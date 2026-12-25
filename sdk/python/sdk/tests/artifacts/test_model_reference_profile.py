@@ -113,6 +113,22 @@ def test_add_reference_profile_appends_without_rewriting(tmp_path: Path) -> None
     assert reference.validate()
 
 
+def test_reader_finds_both_card_and_reference_profile(tmp_path: Path) -> None:
+    reference, features = _save_model(tmp_path)
+    reference.add_model_card("<h1>Regression</h1>")
+    profile = reference.add_reference_profile(features)
+
+    entries = Reader(reference.path).metadata
+    (card,) = [
+        entry
+        for entry in entries
+        if "dataforce.studio::model_card:v1" in entry.producer_tags
+    ]
+    assert card.producer == "luml.ai"
+    assert f"meta_artifacts/{card.id}/model_card.zip" in reference.list_files()
+    assert read_reference_profile(reference.path) == profile
+
+
 def test_add_reference_profile_skips_the_patch_when_tags_are_present(
     tmp_path: Path,
 ) -> None:

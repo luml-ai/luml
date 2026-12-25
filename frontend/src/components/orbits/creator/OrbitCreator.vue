@@ -29,14 +29,19 @@
           <MultiSelect
             v-model="membersModel"
             :options="membersList"
-            option-label="full_name"
+            :option-label="memberLabel"
             display="chip"
             filter
-            id="members"
-            placeholder="Select members to add to this Orbit"
+            input-id="members"
+            placeholder="Select users and agents to add to this Orbit"
             fluid
             :pt="multiSelectPt"
-          />
+          >
+            <template #option="{ option }">
+              <AgentName v-if="'character' in option" :agent="option" harness />
+              <span v-else>{{ option.full_name || option.email }}</span>
+            </template>
+          </MultiSelect>
         </div>
 
         <div v-if="membersModel.length" class="field">
@@ -44,7 +49,16 @@
           <div class="members">
             <div v-for="member in initialValues.members" :key="member.user_id" class="member">
               <div class="member-name">{{ getMemberFullName(member.user_id) }}</div>
-              <Select v-model="member.role" :options="memberRoleOptions" size="small"></Select>
+              <Select
+                v-model="member.role"
+                :aria-label="`Orbit role for ${getMemberFullName(member.user_id)}`"
+                :options="memberRoleOptions"
+                size="small"
+              ></Select>
+            </div>
+            <div v-for="agent in selectedAgents" :key="agent.id" class="member">
+              <AgentName :agent="agent" />
+              <span class="agent-role">Agent</span>
             </div>
           </div>
         </div>
@@ -59,6 +73,7 @@
             option-value="id"
             filter
             id="bucket"
+            aria-label="Bucket"
             placeholder="Select a storage bucket for this Orbit"
             fluid
             :pt="multiSelectPt"
@@ -127,8 +142,11 @@
 </template>
 
 <script setup lang="ts">
+import AgentName from '@/components/agents/AgentName.vue'
+import { useOrbitAgentOptions } from '../useOrbitAgentOptions'
+import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
 import { getErrorMessage } from '@/helpers/helpers'
-import type { CreateOrbitPayload, IGetUserResponse } from '@/lib/api/api.interfaces'
+import type { CreateOrbitPayload, Member } from '@/lib/api/api.interfaces'
 import type { DialogPassThroughOptions, MultiSelectPassThroughOptions } from 'primevue'
 import { Dialog, Button, InputText, Checkbox, MultiSelect, Select, useToast } from 'primevue'
 import { Form, type FormSubmitEvent } from '@primevue/forms'
@@ -193,14 +211,24 @@ const orbitsStore = useOrbitsStore()
 const toast = useToast()
 const userStore = useUserStore()
 
-const membersList = computed(() => {
-  if (!organizationStore.organizationDetails) return []
-  return organizationStore.organizationDetails.members
+const people = computed(() => {
+  const organization = organizationStore.organizationDetails
+  if (organization?.id !== props.organizationId) return []
+  return organization.members
     .map((member) => member.user)
     .filter((user) => user.id !== userStore.getUserId)
 })
 
 const visible = defineModel<boolean>('visible')
+const agents = useOrbitAgentOptions(
+  () => props.organizationId,
+  () => visible.value,
+)
+type MemberOption = Member['user'] | OrganizationAgent
+const membersList = computed<MemberOption[]>(() => [...people.value, ...agents.value])
+function memberLabel(option: MemberOption): string {
+  return 'character' in option ? option.name : option.full_name || option.email
+}
 
 const relayOptions = computed(() => getRelayOptions(relaysStore.relays))
 
@@ -214,41 +242,52 @@ const initialValues = ref<Partial<CreateOrbitPayload>>({
   notify: true,
 })
 const loading = ref(false)
-const membersModel = ref<Omit<IGetUserResponse, 'auth_method'>[]>([])
+const membersModel = ref<MemberOption[]>([])
+const selectedAgents = computed(() => membersModel.value.filter((option) => 'character' in option))
 
-const getMemberFullName = computed(() => (userId: string) => {
-  return membersList.value.find((member) => member.id === userId)?.full_name || ''
-})
+function getMemberFullName(userId: string): string {
+  const person = people.value.find((member) => member.id === userId)
+  return person ? memberLabel(person) : ''
+}
 
 watch(
   membersModel,
   (members) => {
-    initialValues.value.members = members.map((member) => {
-      const includedMember = initialValues.value.members?.find((m) => m.user_id === member.id)
-      return includedMember || { user_id: member.id, role: OrbitRoleEnum.member }
-    })
+    initialValues.value.members = members
+      .filter((option) => !('character' in option))
+      .map((member) => {
+        const includedMember = initialValues.value.members?.find((m) => m.user_id === member.id)
+        return includedMember || { user_id: member.id, role: OrbitRoleEnum.member }
+      })
   },
   { deep: true },
 )
 
 async function onSubmit({ valid }: FormSubmitEvent) {
-  if (!valid) return
+  if (!valid || loading.value) return
+  const organizationId = props.organizationId
   try {
     loading.value = true
-    const payload = initialValues.value as CreateOrbitPayload
-    const orbit = await orbitsStore.createOrbit(props.organizationId, payload)
+    const payload = {
+      ...initialValues.value,
+      agent_ids: selectedAgents.value.map((agent) => agent.id),
+    } as CreateOrbitPayload
+    const orbit = await orbitsStore.createOrbit(organizationId, payload)
+    if (props.organizationId !== organizationId) return
     toast.add(simpleSuccessToast('Orbit created'))
     if (orbit) emit('created', orbit)
     visible.value = false
   } catch (e: unknown) {
-    toast.add(simpleErrorToast(getErrorMessage(e, 'Failed to create orbit')))
+    if (props.organizationId === organizationId)
+      toast.add(simpleErrorToast(getErrorMessage(e, 'Failed to create orbit')))
   } finally {
     loading.value = false
   }
 }
 
-watch(visible, (val) => {
-  if (val) {
+watch([visible, () => props.organizationId], ([open]) => {
+  if (open) {
+    membersModel.value = []
     bucketsStore.getBuckets(props.organizationId)
     relaysStore.getRelays(props.organizationId)
     initialValues.value = {
@@ -300,6 +339,10 @@ watch(visible, (val) => {
   font-size: 14px;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.agent-role {
+  color: var(--p-text-muted-color);
+  font-size: 14px;
 }
 .select-footer {
   padding: 4px 12px;

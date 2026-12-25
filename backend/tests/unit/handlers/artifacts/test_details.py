@@ -3,8 +3,10 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 from luml.handlers.artifacts import ArtifactHandler
+from luml.infra.agent_work import AgentWorkAccess, current_agent_work
 from luml.infra.exceptions import (
     ArtifactNotFoundError,
+    InsufficientPermissionsError,
     InvalidStatusTransitionError,
     NotFoundError,
     OrbitNotFoundError,
@@ -395,6 +397,23 @@ class TestArtifactDetails:
             bucket_secret.id
         )
         storage_instance.get_download_url.assert_awaited_once_with(bucket_location)
+
+    async def test_agent_satellite_requires_artifact_read_access_before_signing(
+        self, mocks: CollaboratorMocks[ArtifactHandler]
+    ) -> None:
+        mocks.repository.get_artifact.return_value = Mock(collection_id=COLLECTION_ID)
+        mocks.collection_repository.get_collection.return_value = Mock(
+            orbit_id=ORBIT_ID
+        )
+        mocks.orbit_repository.get_orbit_by_id.return_value = Mock(id=ORBIT_ID)
+        work = Mock(spec=AgentWorkAccess)
+        work.permits.return_value = False
+
+        with current_agent_work.set(work), pytest.raises(InsufficientPermissionsError):
+            await mocks.handler.request_satellite_download_url(ORBIT_ID, ARTIFACT_ID)
+
+        work.permits.assert_called_once_with(Resource.ARTIFACT, Action.READ)
+        mocks.secret_repository.get_bucket_secret.assert_not_awaited()
 
     async def test_request_satellite_download_url_raises_when_artifact_is_missing(
         self, mocks: CollaboratorMocks[ArtifactHandler]

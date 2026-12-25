@@ -16,7 +16,7 @@
             label="Transfer ownership"
             size="small"
             severity="secondary"
-            @click="row.picking = true"
+            @click="pick(row)"
           />
         </div>
         <div class="organization-note">{{ getNote(row) }}</div>
@@ -33,7 +33,7 @@
           <Button
             label="Transfer"
             size="small"
-            :disabled="!row.selectedMemberId"
+            :disabled="!row.selectedMemberId || row.blocked"
             :loading="row.transferring"
             @click="transfer(row)"
           />
@@ -46,8 +46,16 @@
             @click="row.picking = false"
           />
         </div>
+        <ExtensionOutlet
+          v-if="row.kind === 'transfer' && row.picking"
+          name="ownership-transfer-details"
+          :organization-id="row.organization.id"
+          @blocked="row.blocked = $event"
+          @details="row.details = $event"
+        />
       </li>
     </ul>
+    <ExtensionOutlet name="account-delete-notice" @blocked="blocked = $event"></ExtensionOutlet>
     <template #footer>
       <Button label="Cancel" severity="secondary" :disabled="deleting" @click="show = false" />
       <Button
@@ -55,7 +63,7 @@
         severity="warn"
         outlined
         :loading="deleting"
-        :disabled="loading || isTransferring"
+        :disabled="loading || isTransferring || blocked"
         @click="deleteAccount"
       />
     </template>
@@ -68,7 +76,8 @@ import { Button, Dialog, ProgressSpinner, Select, useToast } from 'primevue'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '@/lib/api'
-import type { Member, Organization } from '@/lib/api/api.interfaces'
+import ExtensionOutlet from '@/extensions/ExtensionOutlet.vue'
+import type { Member, Organization, OwnershipTransferDetails } from '@/lib/api/api.interfaces'
 import { OrganizationRoleEnum } from '@/components/organizations/organization.interfaces'
 import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
@@ -84,6 +93,8 @@ interface OrganizationRow {
   picking: boolean
   selectedMemberId: string | null
   transferring: boolean
+  blocked: boolean
+  details: OwnershipTransferDetails
 }
 
 const dialogPt: DialogPassThroughOptions = {
@@ -110,6 +121,7 @@ const organizationStore = useOrganizationStore()
 
 const loading = ref(false)
 const deleting = ref(false)
+const blocked = ref(false)
 const rows = ref<OrganizationRow[]>([])
 
 const isTransferring = computed(() => rows.value.some((row) => row.transferring))
@@ -141,6 +153,8 @@ async function buildRow(organization: Organization): Promise<OrganizationRow> {
     picking: false,
     selectedMemberId: null,
     transferring: false,
+    blocked: false,
+    details: {},
   }
   if (organization.role !== OrganizationRoleEnum.owner) return row
 
@@ -168,13 +182,20 @@ async function load() {
   }
 }
 
+function pick(row: OrganizationRow) {
+  row.blocked = false
+  row.details = {}
+  row.picking = true
+}
+
 async function transfer(row: OrganizationRow) {
-  if (!row.selectedMemberId) return
+  if (!row.selectedMemberId || row.blocked) return
   row.transferring = true
   try {
     const request = await api.requestOrganizationOwnership(
       row.organization.id,
       row.selectedMemberId,
+      row.details,
     )
     if (request.email_delivery_failed) {
       toast.add(
@@ -202,6 +223,7 @@ watch(
   show,
   (value) => {
     if (value) load()
+    else blocked.value = false
   },
   { immediate: true },
 )

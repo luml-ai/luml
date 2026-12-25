@@ -49,10 +49,11 @@ def test_a_dict_declared_as_a_model_fails_the_run_and_says_what_to_return(
         "`model` is declared as a `model`, but the cell returned a `dict` "
         "(module `builtins`), which LUML cannot package. a `model` output must "
         "be the fitted model object itself from one of catboost, langgraph, "
-        "lightgbm, sklearn, torch, xgboost, returned as is (or the "
-        "`ModelReference` that `ctx.tracker.log_model` returns), not a dict of "
-        "weights, arrays or a wrapper around it. return the fitted model, or "
-        "declare the output as `asset` if it is not meant to be uploaded to LUML"
+        "lightgbm, onnx, sklearn, torch, transformers, xgboost, returned as is "
+        "(or the `ModelReference` that `ctx.tracker.log_model` returns), not a "
+        "dict of weights, arrays or a wrapper around it. return the fitted "
+        "model, or declare the output as `asset` if it is not meant to be "
+        "uploaded to LUML"
     )
 
 
@@ -212,6 +213,24 @@ def test_the_kernels_flavor_table_matches_the_sdks() -> None:
         if flavor not in models.PREPACKAGED_FLAVORS
     }
     assert models.PREPACKAGED_FLAVORS <= set(tracker._MODULE_PREFIX_TO_FLAVOR.values())
+
+
+@pytest.mark.parametrize(
+    ("module", "flavor"),
+    [
+        ("onnx.onnx_ml_pb2", "onnx"),
+        ("onnx", "onnx"),
+        ("transformers.pipelines.text_classification", "transformers"),
+        ("onnxruntime.capi.onnxruntime_inference_collection", None),
+        ("sklearnex.linear_model", None),
+    ],
+)
+def test_a_flavor_is_told_by_the_package_and_not_by_a_longer_name(
+    module: str, flavor: str | None
+) -> None:
+    value = type("Model", (), {"__module__": module})()
+
+    assert models.flavor_of(value) == flavor
 
 
 @pytest.mark.parametrize(

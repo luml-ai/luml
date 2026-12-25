@@ -17,15 +17,18 @@ class FlowSession(BaseModel, BaseOrmConfig):
 class Flow(BaseModel):
     id: UUID
     orbit_id: UUID
-    user_id: UUID
+    user_id: UUID | None
+    agent_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     name: str
+    agent_name: str | None = Field(default=None, exclude_if=lambda value: value is None)
     session: FlowSession
     created_at: datetime
 
 
 class FlowCreate(BaseModel):
     orbit_id: UUID
-    user_id: UUID
+    user_id: UUID | None
+    agent_id: UUID | None = None
     name: str
     session_id: str
 

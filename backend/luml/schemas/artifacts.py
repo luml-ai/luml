@@ -64,6 +64,7 @@ class ArtifactType(StrEnum):
     MODEL = "model"
     EXPERIMENT = "experiment"
     DATASET = "dataset"
+    SKILL = "skill"
 
 
 class ArtifactDeleteReason(StrEnum):
@@ -234,8 +235,9 @@ class ArtifactCreateIn(ArtifactIn):
 
 class ArtifactCreate(ArtifactIn):
     type: ArtifactType  # ty: ignore[incompatible-mutable-override]
-    collection_id: UUID
+    collection_id: UUID | None
     bucket_location: str
+    multipart_owner_id: UUID | None = None
     unique_identifier: str
     status: ArtifactStatus = ArtifactStatus.PENDING_UPLOAD
     created_by_user: str | None = None
@@ -251,7 +253,7 @@ class ArtifactBase(BaseModel, BaseOrmConfig):
     tags: list[str] | None = None
     id: UUID
     type: ArtifactType
-    collection_id: UUID
+    collection_id: UUID | None
     bucket_location: str
     unique_identifier: str
     status: ArtifactStatus
@@ -265,6 +267,9 @@ class ArtifactBase(BaseModel, BaseOrmConfig):
 
 
 class Artifact(ArtifactBase):
+    collection_name: str | None = Field(
+        default=None, exclude_if=lambda name: name is None
+    )
     manifest: LumlArtifactManifest | Manifest
     file_index: dict[str, tuple[int, int]]
 
@@ -279,7 +284,9 @@ class Artifact(ArtifactBase):
 class ArtifactListed(Artifact):
     experiment_origin: ExperimentOrigin | None = None
     deployments: list[DeploymentBase] = []
-    collection_name: str = Field(validation_alias=AliasPath("collection", "name"))
+    collection_name: str = Field(  # ty: ignore[incompatible-mutable-override]
+        validation_alias=AliasPath("collection", "name")
+    )
 
 
 class ArtifactListedBase(ArtifactBase):

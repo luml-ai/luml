@@ -9,6 +9,7 @@ import OrganizationOrbitSettings from './OrganizationOrbitSettings.vue'
 
 const mocks = vi.hoisted(() => ({
   getOrbitDetails: vi.fn(),
+  refreshMemberCount: vi.fn(),
   addMemberToOrbit: vi.fn(),
   updateMember: vi.fn(),
   deleteMember: vi.fn(),
@@ -48,6 +49,7 @@ const organizationStore = {
 
 vi.mock('@/stores/orbits', () => ({ useOrbitsStore: () => mocks }))
 vi.mock('@/stores/organization', () => ({ useOrganizationStore: () => organizationStore }))
+vi.mock('@/lib/api', () => ({ api: { agents: { list: async () => [] } } }))
 vi.mock('@/stores/user', () => ({ useUserStore: () => ({ getUserId: 'self' }) }))
 vi.mock('primevue', async (importOriginal) => ({
   ...(await importOriginal<typeof import('primevue')>()),
@@ -108,7 +110,7 @@ describe('OrganizationOrbitSettings', () => {
   }
   const autocomplete = () => wrapper.findComponent({ name: 'AutoComplete' })
   const open = async () => {
-    await wrapper.find('button').trigger('click')
+    await wrapper.setProps({ visible: true })
     await flushPromises()
   }
   const selectUsers = async (...ids: string[]) => {
@@ -118,7 +120,9 @@ describe('OrganizationOrbitSettings', () => {
 
   it('explains the add action and when role changes are saved', async () => {
     await open()
-    expect(wrapper.text()).toContain('Click Add members to add selected users immediately.')
+    expect(wrapper.text()).toContain(
+      'Click Add members to add selected users and agents immediately.',
+    )
     expect(wrapper.text()).toContain('Role changes require Save changes.')
   })
 

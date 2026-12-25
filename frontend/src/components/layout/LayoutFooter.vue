@@ -1,6 +1,6 @@
 <template>
   <footer id="footer" class="footer">
-    <p>© LUML 2025</p>
+    <p>© LUML 2027</p>
   </footer>
 </template>
 

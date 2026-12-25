@@ -45,6 +45,12 @@ ORBIT_ARTIFACTS_PATH = (
 
 
 class TestOrbitArtifacts:
+    @pytest.mark.parametrize("method", ["GET", "PUT", "POST"])
+    def test_artifact_transfer_route_is_absent(
+        self, client: TestClient, method: str
+    ) -> None:
+        assert client.request(method, "/v1/artifact-transfers/token").status_code == 404
+
     @patch(
         "luml.handlers.artifacts.ArtifactHandler.request_delete_url",
         new_callable=AsyncMock,

@@ -1,6 +1,6 @@
 [project]
 name = "luml_sdk"
-version = "0.1.0"
+version = "0.7.0"
 description = "LUML Python SDK"
 readme = "README.md"
 
@@ -10,6 +10,7 @@ dependencies = [
     "fnnx>=0.2.0,<0.3.0",
     "pydantic>=2.11.7,<3.0.0",
     "sqlparse>=0.4.4,<1.0.0",
+    "pyyaml>=6.0.2,<7.0.0",
     "numpy>=2.0.0,<3.0.0",
     "psutil>=5.9.0,<8.0.0",
 ]
@@ -40,12 +41,17 @@ llm = [
     "openai>=1.0.0,<3.0.0",
 ]
 flow = [
-    "luml-relay[luml]>=0.1.1,<0.2.0",
-    "luml-api>=0.6.0,<0.7.0",
+    "luml-relay[luml]>=0.1.2rc0,<0.2.0",
+    "luml-api>=0.7.0rc0,<0.8.0",
+]
+inspect = [
+    "apsw>=3.46,<4",
+    "luml-api>=0.7.0rc0,<0.8.0",
 ]
 
 [project.scripts]
 generate-docs = "generate_docs:main"
+luml-inspect = "luml.inspect.__main__:main"
 luml-migrations = "luml.experiments.backends.migrations.__main__:main"
 s3-proxy = "luml.s3_proxy:main"
 
@@ -58,6 +64,17 @@ packages = ["luml"]
 
 
 [dependency-groups]
+transformers = [
+    "transformers==4.57.6",
+    "torch>=2.5.1",
+    "safetensors>=0.4.3",
+    "sentencepiece>=0.2.0",
+    "sacremoses>=0.1.1",
+]
+onnx = [
+    "onnx>=1.18.0,<2.0.0",
+    "onnxruntime>=1.30.0,<1.31.0",
+]
 torch = [
     "torch>=2.5.1",
 ]
@@ -94,8 +111,9 @@ dev = [
     "xgboost>=3.2.0",
     "pandas-stubs>=3.0.0.260204",
     "scipy-stubs>=1.17.1.4",
-    "luml-relay[luml]>=0.1.1,<0.2.0",
-    "luml-api>=0.6.0,<0.7.0",
+    "luml-relay[luml]>=0.1.2rc0,<0.2.0",
+    "luml-api>=0.7.0rc0,<0.8.0",
+    "apsw>=3.46,<4",
 ]
 pydantic-ai = [
     "pydantic-ai-slim[openai]>=1.107.12,<2.0.0",
@@ -145,6 +163,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
+"luml/inspect/__*.py" = ["A005"]
 "examples/**/*.py" = ["T201"]
 
 [tool.ruff.format]
@@ -170,6 +189,8 @@ error-on-warning = true
 [[tool.ty.overrides]]
 include = [
     "luml/integrations/torch/**",
+    "luml/integrations/transformers/**",
+    "luml/integrations/onnx/**",
     "luml/integrations/pydantic_ai/**",
     "luml/integrations/dspy/**",
 ]

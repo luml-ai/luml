@@ -6,7 +6,7 @@ import type {
   LineageCanvasNode,
   LineageNodeData,
 } from '@/components/lineage/lineage.interface'
-import { buildLineageBatch, isEmptyLineageBatch } from '../diff'
+import { addsLineageLinks, buildLineageBatch, isEmptyLineageBatch } from '../diff'
 
 function node(
   id: string,
@@ -130,5 +130,37 @@ describe('buildLineageBatch', () => {
       { ref: { node_id: 'node-a' }, x: 5, y: 7 },
       { ref: { node_id: 'node-b' }, x: 320, y: 0 },
     ])
+  })
+})
+
+describe('addsLineageLinks', () => {
+  const a = node('node-a', 'node-a', 'a', 0, 0, 'main')
+  const b = node('node-b', 'node-b', 'b', 320, 0)
+  const c = node('node-c', 'node-c', 'c', -320, 0)
+  const edgeAB: Edge = { id: 'edge-a-b', source: 'node-a', target: 'node-b' }
+  const edgeCA: Edge = { id: 'edge-c-a', source: 'node-c', target: 'node-a' }
+  const loaded = state([a, b, c], [edgeAB, edgeCA])
+
+  it('is false for removed connections, moved nodes and no changes', () => {
+    const removed = state([a, c], [edgeCA])
+    const moved = state([{ ...a, position: { x: 5, y: 7 } }, b, c], [edgeAB, edgeCA])
+
+    expect(addsLineageLinks(loaded, removed)).toBe(false)
+    expect(addsLineageLinks(loaded, moved)).toBe(false)
+    expect(addsLineageLinks(loaded, loaded)).toBe(false)
+  })
+
+  it('is true for an added connection and a replaced artifact', () => {
+    const added = state(
+      [a, b, c],
+      [edgeAB, edgeCA, { id: 'draft-edge', source: 'node-c', target: 'node-b' }],
+    )
+    const replaced = state(
+      [a, node('artifact:d', null, 'd', 320, 0), c],
+      [{ id: 'edge-a-b', source: 'node-a', target: 'artifact:d' }, edgeCA],
+    )
+
+    expect(addsLineageLinks(loaded, added)).toBe(true)
+    expect(addsLineageLinks(loaded, replaced)).toBe(true)
   })
 })

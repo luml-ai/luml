@@ -174,7 +174,9 @@ class PlatformClient:
 
     async def introspect_monitoring_token(self, token: str) -> MonitoringIntrospection:
         response = await self._request(
-            "POST", "/satellites/v1/monitoring/introspect", json_body={"token": token}
+            "POST",
+            "/satellites/v1/monitoring/introspect",
+            json_body={"token": token, "supports_work_sessions": True},
         )
         return MonitoringIntrospection.model_validate(response.json())
 

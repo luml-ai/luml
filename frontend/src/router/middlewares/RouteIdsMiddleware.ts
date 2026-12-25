@@ -1,7 +1,15 @@
 import type { NavigationGuardNext, RouteLocationNormalized } from 'vue-router'
 import { z } from 'zod'
 
-const ID_PARAMS = ['organizationId', 'id', 'collectionId', 'artifactId', 'trackId', 'deploymentId']
+const ID_PARAMS = [
+  'organizationId',
+  'id',
+  'agentId',
+  'collectionId',
+  'artifactId',
+  'trackId',
+  'deploymentId',
+]
 
 const isId = (value: unknown) => typeof value === 'string' && z.guid().safeParse(value).success
 

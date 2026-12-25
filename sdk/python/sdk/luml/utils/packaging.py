@@ -7,7 +7,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
-from fnnx.extras.builder import PyfuncBuilder as FnnxPyfuncBuilder
+from fnnx.extras.builder import (
+    OnnxBuilder,
+    PyfuncBuilder as FnnxPyfuncBuilder,
+)
 from fnnx.extras.pydantic_models.manifest import (
     JSON,
     NDJSON,
@@ -284,7 +287,7 @@ def add_native_io(
 
 
 def add_dependencies(
-    builder: FnnxPyfuncBuilder,
+    builder: FnnxPyfuncBuilder | OnnxBuilder,
     dependencies: Literal["default"] | Literal["all"] | Sequence[str | Dependency],
     extra_dependencies: Sequence[str | Dependency] | None,
     extra_code_modules: list[str] | Literal["auto"] | None,
@@ -316,7 +319,11 @@ def add_dependencies(
                 re.sub(r"(==\s*[^;\s,+]+)\+[^;\s,]+", r"\1", dep)
             )
 
-    add_local_modules(builder, extra_code_modules, exclude=exclude_modules)
+    if isinstance(builder, OnnxBuilder):
+        if extra_code_modules:
+            raise ValueError("ONNX pipelines do not support Python modules")
+    else:
+        add_local_modules(builder, extra_code_modules, exclude=exclude_modules)
 
 
 def is_sklearn_estimator(obj: object, estimator_cls: type | None) -> bool:
