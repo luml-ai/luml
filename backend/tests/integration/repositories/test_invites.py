@@ -274,9 +274,9 @@ class TestInviteRepository:
         pending = []
         for organization in (data.organization, other_organization):
             for age, group in [
-                (OrganizationInviteOrm.lifetime + timedelta(minutes=1), expired),
                 (OrganizationInviteOrm.lifetime - timedelta(minutes=1), pending),
                 (timedelta(0), pending),
+                (OrganizationInviteOrm.lifetime + timedelta(minutes=1), expired),
             ]:
                 invite = await repository.create_organization_invite(
                     get_invite_obj(organization, data.user)
