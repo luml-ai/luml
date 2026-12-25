@@ -30,6 +30,7 @@ from luml.infra.observability import (
 from luml.settings import Settings, config
 from opentelemetry import propagate, trace
 from opentelemetry.context import Context
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.instrumentation.httpx import (
     HTTPX2ClientInstrumentor,
     HTTPXClientInstrumentor,
@@ -294,6 +295,50 @@ def test_export_failure_does_not_fail_a_request(
         captured_telemetry, "export", side_effect=RuntimeError("offline")
     ):
         assert TestClient(app).get("/openapi.json").status_code == 200
+    engine.dispose()
+
+
+@pytest.fixture
+def rejecting_collector() -> Generator[str]:
+    class RequestHandler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:  # noqa: N802
+            self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            self.send_response(401)
+            self.end_headers()
+
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), RequestHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{server.server_port}"
+    server.shutdown()
+    server.server_close()
+    thread.join()
+
+
+def test_rejected_export_is_reported_on_stderr_without_the_token(
+    captured_telemetry: InMemorySpanExporter,
+    rejecting_collector: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    engine = create_engine("sqlite://")
+    with patch("luml.infra.observability.OTLPSpanExporter", OTLPSpanExporter):
+        configure_observability(
+            FastAPI(),
+            engine,
+            enabled_settings(
+                LOGFIRE_TOKEN=SecretStr("pylf_v1_eu_privatetoken"),
+                LOGFIRE_BASE_URL=rejecting_collector,
+            ),
+        )
+    with traced("rejected export"):
+        pass
+    reported = capsys.readouterr().err
+    assert "401" in reported
+    assert "privatetoken" not in reported
+    assert captured_telemetry.get_finished_spans() == ()
     engine.dispose()
 
 

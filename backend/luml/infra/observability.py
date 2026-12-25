@@ -435,7 +435,7 @@ def configure_observability(
     instance.instrument_sqlalchemy(engine=engine)
     instance.instrument_httpx()
     handler = logfire.LogfireLoggingHandler(
-        logfire_instance=instance, fallback=logging.NullHandler()
+        logfire_instance=instance, fallback=logging.StreamHandler()
     )
     logging.getLogger("luml").setLevel(logging.INFO)
     logging.getLogger().addHandler(handler)

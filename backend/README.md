@@ -193,7 +193,9 @@ twenty is exported, so set `LOGFIRE_SAMPLE_RATE=1.0` to check an environment.
 While Logfire is enabled, the root logger has the Logfire handler. Python then
 no longer prints WARNING and above from loggers without a handler of their own
 to stderr: those records reach Logfire only, in the form above. Uvicorn's
-loggers and the platform admin logger keep writing to the process output.
+loggers and the platform admin logger keep writing to the process output. A
+failed export, for example a token that the region in `LOGFIRE_BASE_URL`
+rejects, is reported on stderr.
 
 The SDK's default exporter, console output and metrics are disabled so they
 cannot bypass this filter. Legacy `OTEL_*_EXPORTER` selectors are set to `none`
