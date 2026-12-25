@@ -194,6 +194,36 @@ describe('Saved model graph', () => {
     expect(flow.setCenter).toHaveBeenCalledOnce()
   })
 
+  it('collapses everything back after expanding', async () => {
+    localStorage.removeItem('luml.experiments.weights.folded')
+    const { wrapper, flow } = await render(blocks(3), ['head.bias'])
+    const button = (label: string) => wrapper.findAll('button').find((b) => b.text() === label)
+    const names = () => wrapper.findAll('.name').map((item) => item.text())
+    const folded = names()
+    expect(button('Collapse all')).toBeUndefined()
+
+    await button('Expand all')!.trigger('click')
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(names().length).toBeGreaterThan(folded.length)
+    expect(button('Expand all')).toBeUndefined()
+
+    flow.fitView.mockClear()
+    await button('Collapse all')!.trigger('click')
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(names()).toEqual(folded)
+    expect(button('Collapse all')).toBeUndefined()
+    expect(button('Expand all')).toBeDefined()
+    expect(flow.fitView).toHaveBeenCalledOnce()
+
+    // Opening one module by hand is enough to offer it.
+    await wrapper.get('.toggle').trigger('click')
+    expect(button('Collapse all')).toBeDefined()
+    await wrapper.get('input').setValue('head')
+    expect(wrapper.find('.picked').exists()).toBe(true)
+    await button('Collapse all')!.trigger('click')
+    expect(wrapper.find('.picked').exists()).toBe(false)
+  })
+
   it('folds to its title and remembers that', async () => {
     localStorage.removeItem('luml.experiments.weights.folded')
     const { wrapper } = await render(blocks(2), ['head.bias'])

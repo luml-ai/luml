@@ -33,7 +33,10 @@
       </Button>
     </template>
     <span v-else-if="query.trim() && !matches.length" class="matches">No layers match</span>
-    <span v-tooltip.top="tooLarge ? 'Too many layers to show at once' : undefined">
+    <span
+      v-if="!allExpanded"
+      v-tooltip.top="tooLarge ? 'Too many layers to show at once' : undefined"
+    >
       <Button
         label="Expand all"
         severity="secondary"
@@ -43,6 +46,14 @@
         @click="expandAll"
       />
     </span>
+    <Button
+      v-if="expanded.size"
+      label="Collapse all"
+      severity="secondary"
+      variant="text"
+      size="small"
+      @click="collapseAll"
+    />
   </div>
   <div class="graph">
     <VueFlow
@@ -206,6 +217,17 @@ function toggle(id: string) {
     y: y + (before.y - after.y) * zoom,
     zoom,
   })
+}
+const allExpanded = computed(
+  () => tree.value.groups.length > 0 && tree.value.groups.every(({ id }) => expanded.value.has(id)),
+)
+async function collapseAll() {
+  expanded.value = new Set()
+  // The picked layer may be folded away now, so nothing stays picked.
+  selected.value = undefined
+  emit('select', [])
+  await nextTick()
+  flow.fitView({ maxZoom: 1 })
 }
 async function expandAll() {
   expanded.value = new Set(tree.value.groups.map((group) => group.id))
