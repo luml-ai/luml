@@ -291,6 +291,35 @@ def test_random_inference(
         np.testing.assert_array_equal(old, keras.ops.convert_to_numpy(new))
 
 
+@pytest.mark.parametrize("source", ["unseeded_dropout", "advanced_seed"])
+def test_random_inference_from_different_seed_state(
+    source: str, keras_path: str, local_project: LocalProject
+) -> None:
+    class Noise(keras.layers.Layer):
+        def __init__(self, **kwargs) -> None:
+            super().__init__(**kwargs)
+            self.generator = keras.random.SeedGenerator(1)
+
+        def call(self, x: object) -> object:
+            return x + keras.random.normal((32,), seed=self.generator)
+
+    # wide enough for two random dropout masks to always differ
+    sample = np.ones((2, 32), dtype=np.float32)
+    inputs = keras.Input((32,))
+    if source == "unseeded_dropout":
+        outputs = keras.layers.Dropout(0.5)(inputs, training=True)
+    else:
+        outputs = Noise()(inputs)
+    model = keras.Model(inputs, outputs)
+    if source == "advanced_seed":
+        model(sample)
+    before = [keras.ops.convert_to_numpy(v) for v in model.variables]
+    ref = save_keras(model, sample, path=keras_path)
+    assert ref.get_manifest()["outputs"][0]["shape"] == ["batch", 32]
+    for old, new in zip(before, model.variables, strict=True):
+        np.testing.assert_array_equal(old, keras.ops.convert_to_numpy(new))
+
+
 def test_mixed_bfloat16(keras_path: str, local_project: LocalProject) -> None:
     layer = keras.layers.Dense(1, kernel_initializer="ones", dtype="mixed_bfloat16")
     model = keras.Sequential([keras.Input((2,)), layer])

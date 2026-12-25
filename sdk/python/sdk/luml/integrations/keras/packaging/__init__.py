@@ -99,16 +99,6 @@ def _tensor_spec(name: str, array: np.ndarray) -> NDJSON:
     )
 
 
-def _run_original(model: keras.Model, sample: dict, style: str) -> dict:
-    # an inference call may still advance random seeds or custom state
-    state = [(v, keras.ops.copy(v.value)) for v in model.non_trainable_variables]
-    try:
-        return run_model(model, {k: v.copy() for k, v in sample.items()}, style)
-    finally:
-        for variable, value in state:
-            variable.assign(value)
-
-
 def _same_outputs(actual: dict, expected: dict) -> bool:
     if actual.keys() != expected.keys():
         return False
@@ -131,12 +121,22 @@ def _same_outputs(actual: dict, expected: dict) -> bool:
 
 
 def _check_copy(model: keras.Model, sample: dict, style: str, outputs: dict) -> None:
-    expected = _run_original(model, sample, style)
-    if _same_outputs(outputs, expected):
-        return
-    # a model that is random at inference cannot be compared by its outputs
-    if not _same_outputs(_run_original(model, sample, style), expected):
-        return
+    def run() -> dict:
+        return run_model(model, {k: v.copy() for k, v in sample.items()}, style)
+
+    # an inference call may still advance random seeds or custom state
+    state = [(v, keras.ops.copy(v.value)) for v in model.non_trainable_variables]
+    try:
+        expected = run()
+        if _same_outputs(outputs, expected):
+            return
+        # a model that is random at inference cannot be compared by its outputs;
+        # the seeds must stay advanced here, or the second run repeats the first
+        if not _same_outputs(run(), expected):
+            return
+    finally:
+        for variable, value in state:
+            variable.assign(value)
     raise ValueError(
         "The reloaded model does not reproduce the outputs of the original on the "
         "sample inputs. A custom object may share a name with a Keras built-in: "
