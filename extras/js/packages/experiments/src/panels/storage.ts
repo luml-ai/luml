@@ -3,6 +3,8 @@ import { parseLayout, type PanelLayout } from './layout'
 export type MediaSettings = {
   view: 'step' | 'grid' | 'compare'
   picked: { modelId: string; item: string; step: number }[]
+  /** The panel's step slider moves apart from the other media panels. */
+  ownStep?: boolean
 }
 
 export type PanelView = {
@@ -87,6 +89,7 @@ export function openView(key: string): PanelView {
       ([, value]) =>
         value &&
         ['step', 'grid', 'compare'].includes(value.view) &&
+        (value.ownStep === undefined || value.ownStep === true) &&
         Array.isArray(value.picked) &&
         value.picked.length <= 4 &&
         value.picked.every(

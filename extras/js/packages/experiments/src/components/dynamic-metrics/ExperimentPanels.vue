@@ -152,8 +152,9 @@
                 :models-info="modelsInfo"
                 :settings="view.media?.[metric.key]"
                 :steps="linkedSteps"
+                :linkable="linkable"
                 v-model:step="step"
-                @steps="updateSteps(metric.key, $event)"
+                @steps="(steps, linked) => updateSteps(metric.key, steps, linked)"
                 @settings="saveSettings({ media: { ...view.media, [metric.key]: $event } })"
               >
                 <Button
@@ -407,7 +408,7 @@ const saved = computed(() => {
   return linked.value ?? view.value.layout ?? base.value
 })
 const layout = computed(() => (temporary.value ? automatic : saved.value))
-const { step, linkedSteps, updateSteps } = useMediaSteps()
+const { step, linkedSteps, linkable, updateSteps } = useMediaSteps()
 const query = ref('')
 const limits = reactive(new Map<string, number>())
 const hiddenList = ref<InstanceType<typeof Popover>>()

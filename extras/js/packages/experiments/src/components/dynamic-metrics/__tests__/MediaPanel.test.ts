@@ -140,6 +140,102 @@ describe('step slider', () => {
   })
 })
 
+describe('linked step sliders', () => {
+  async function mountPair() {
+    const logged: Record<string, number[]> = { a: [0, 10, 20], b: [0, 10, 20, 30] }
+    const provider = {
+      getMediaItems: async (name: string) => [
+        {
+          modelId: 'm',
+          ok: true,
+          value: logged[name]!.map((step) => ({
+            item: 'x',
+            step,
+            file_path: `_media/panels/${name}-${step}.png`,
+          })),
+        },
+      ],
+      readAttachment: async () => new Blob(['media']),
+    }
+    const Host = defineComponent({
+      components: { MediaPanel },
+      setup() {
+        const settings = ref<Record<string, MediaSettings>>({})
+        const runs = new Map<string, MediaKind>([['m', 'image']])
+        return { ...useMediaSteps(), runs, settings, models: { m: { name: 'M', color: 'red' } } }
+      },
+      template: `<MediaPanel v-for="name in ['a', 'b']" :key="name" :class="name" :name="name"
+        v-model:step="step" :runs="runs" :models-info="models" :settings="settings[name]"
+        :steps="linkedSteps" :linkable="linkable"
+        @steps="(steps, linked) => updateSteps(name, steps, linked)"
+        @settings="settings[name] = $event" />`,
+    })
+    wrapper = mount(Host, {
+      attachTo: document.body,
+      global: {
+        plugins: [createPinia(), [PrimeVue, { unstyled: true }], ToastService],
+        provide: { [PanelProviderKey]: provider as unknown as ExperimentSnapshotProvider },
+        stubs: {
+          DynamicMetricsItemContent: {
+            template: '<div><slot name="actions" /><slot /></div>',
+          },
+        },
+      },
+    })
+    await settle()
+    const view = wrapper
+    const panel = (name: string) => view.get(`.${name}`)
+    return {
+      view,
+      panel,
+      shown: (name: string) => Number(panel(name).get('.slider > span').text()),
+      max: (name: string) => Number(panel(name).get('[role="slider"]').attributes('aria-valuemax')),
+      left: (name: string) =>
+        panel(name).get('[role="slider"]').trigger('keydown', { code: 'ArrowLeft' }),
+    }
+  }
+
+  it('moves both sliders together and says so', async () => {
+    const { panel, shown, left } = await mountPair()
+    expect([shown('a'), shown('b')]).toEqual([30, 30])
+    await left('a')
+    expect([shown('a'), shown('b')]).toEqual([20, 20])
+    const toggle = panel('a').get('.link')
+    expect(toggle.attributes('aria-pressed')).toBe('true')
+    expect(toggle.attributes('title')).toBe(
+      'Step sliders of media panels move together. Click to move this one on its own.',
+    )
+  })
+
+  it('moves an unlinked slider alone, over its own steps, and links it back', async () => {
+    const { panel, shown, max, left } = await mountPair()
+    await left('a')
+    await panel('a').get('.link').trigger('click')
+    await settle(1)
+    expect(panel('a').get('.link').attributes('aria-pressed')).toBe('false')
+    expect(panel('a').get('.link').attributes('title')).toBe(
+      'This step slider moves on its own. Click to move it with the other media panels.',
+    )
+    expect([shown('a'), max('a')]).toEqual([20, 2])
+
+    await left('a')
+    expect([shown('a'), shown('b')]).toEqual([10, 20])
+    await left('b')
+    expect([shown('a'), shown('b')]).toEqual([10, 10])
+    await left('b')
+    expect([shown('a'), shown('b')]).toEqual([10, 0])
+
+    await panel('a').get('.link').trigger('click')
+    await settle(1)
+    expect([shown('a'), shown('b')]).toEqual([0, 0])
+  })
+
+  it('offers no link toggle to the only media panel', async () => {
+    const { view } = await mountPanel('audio', [1, 2])
+    expect(view.find('.link').exists()).toBe(false)
+  })
+})
+
 describe('audio playback', () => {
   const players = (view: VueWrapper) => view.findAll('audio').map((audio) => audio.element)
 

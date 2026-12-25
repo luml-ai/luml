@@ -122,17 +122,29 @@
             <Plus :size="16" /> Add item
           </button>
         </div>
-        <div v-if="view === 'step' && steps.length" class="slider">
+        <div v-if="view === 'step' && shown.length" class="slider">
           Step
           <StepSlider
-            :model-value="steps.indexOf(current)"
+            :model-value="shown.indexOf(current)"
             :min="0"
-            :max="Math.max(1, steps.length - 1)"
-            :disabled="steps.length === 1"
+            :max="Math.max(1, shown.length - 1)"
+            :disabled="shown.length === 1"
             :aria-label="`${name} step`"
-            @update:model-value="step = steps[Number($event)]"
+            @update:model-value="choose(shown[Number($event)]!)"
           />
           <span>{{ current }}</span>
+          <button
+            v-if="linkable || own"
+            type="button"
+            class="link"
+            :class="{ own }"
+            :aria-pressed="!own"
+            :aria-label="`${name}: ${linkHint}`"
+            :title="linkHint"
+            @click="toggleLink"
+          >
+            <component :is="own ? Unlink2 : Link2" :size="14" />
+          </button>
         </div>
       </template>
     </div>
@@ -142,7 +154,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { Button, Select, SelectButton } from 'primevue'
-import { Plus, X } from '@lucide/vue'
+import { Link2, Plus, Unlink2, X } from '@lucide/vue'
 import type { ModelsInfo } from '@/interfaces/interfaces'
 import type { MediaKind } from '@/metric-buckets/types'
 import type { MediaSettings } from '@/panels/storage'
@@ -167,9 +179,11 @@ const props = defineProps<{
   runs: Map<string, MediaKind>
   settings?: MediaSettings
   steps: number[]
+  /** Other media panels are shown, so the step can be shared with them. */
+  linkable?: boolean
 }>()
 const step = defineModel<number>('step')
-const emit = defineEmits<{ steps: [number[]]; settings: [MediaSettings] }>()
+const emit = defineEmits<{ steps: [steps: number[], linked: boolean]; settings: [MediaSettings] }>()
 const provider = usePanelProvider()
 const views = [
   { label: 'Step', value: 'step' },
@@ -183,11 +197,21 @@ const error = ref<string | null>(null)
 const byId = shallowRef(new Map<string, Row>())
 const rows = computed(() => [...byId.value.values()])
 const localSteps = shallowRef<number[]>([])
-const gridSteps = computed(() => (props.steps.length ? props.steps : localSteps.value))
-const current = computed(() =>
-  step.value !== undefined && props.steps.includes(step.value)
-    ? step.value
-    : (props.steps[props.steps.length - 1] ?? localSteps.value[localSteps.value.length - 1]!),
+// A panel that moves on its own keeps its step here and shows only the steps it logged.
+const own = computed(() => !!props.settings?.ownStep)
+const ownStep = ref<number>()
+const shown = computed(() => (own.value || !props.steps.length ? localSteps.value : props.steps))
+const gridSteps = shown
+const current = computed(() => {
+  const selected = own.value ? ownStep.value : step.value
+  return selected !== undefined && shown.value.includes(selected)
+    ? selected
+    : shown.value[shown.value.length - 1]!
+})
+const linkHint = computed(() =>
+  own.value
+    ? 'This step slider moves on its own. Click to move it with the other media panels.'
+    : 'Step sliders of media panels move together. Click to move this one on its own.',
 )
 const cellWidth = computed(() => (rows.value.some((row) => row.kind === 'video') ? 120 : 64))
 const rowId = (id: string, item: string) => JSON.stringify([id, item])
@@ -254,7 +278,7 @@ watch(
       }
       byId.value = items
       localSteps.value = [...steps].sort((a, b) => a - b)
-      emit('steps', localSteps.value)
+      emit('steps', localSteps.value, !own.value)
     } catch {
       if (!controller.signal.aborted) error.value = 'Could not load media'
     } finally {
@@ -263,7 +287,8 @@ watch(
   },
   { immediate: true },
 )
-onBeforeUnmount(() => emit('steps', []))
+watch(own, (own) => emit('steps', localSteps.value, !own))
+onBeforeUnmount(() => emit('steps', [], true))
 
 const picked = computed(
   () => props.settings?.picked?.filter((p) => byId.value.has(rowId(p.modelId, p.item))) ?? [],
@@ -276,10 +301,19 @@ const tiles = computed(() =>
 
 // The latest step is shown by default. A newly logged step must not replace a playing recording.
 function holdStep() {
-  if (view.value === 'step') step.value = current.value
+  if (view.value === 'step') choose(current.value)
 }
-function save(view: MediaSettings['view'], picked: MediaSettings['picked']) {
-  emit('settings', { view, picked })
+function choose(n: number) {
+  if (own.value) ownStep.value = n
+  else step.value = n
+}
+function toggleLink() {
+  // Unlinked, the panel stays on the step it shows. Linked back, it joins the shared step.
+  if (!own.value) ownStep.value = current.value
+  save(view.value, picked.value, !own.value)
+}
+function save(view: MediaSettings['view'], picked: MediaSettings['picked'], ownStep = own.value) {
+  emit('settings', ownStep ? { view, picked, ownStep } : { view, picked })
 }
 function pick(index: number, row: Row, step: number) {
   const next = picked.value.slice()
@@ -399,7 +433,22 @@ p {
 .slider :deep(.p-slider) {
   flex: 1 1 auto;
 }
-.slider span {
+.link {
+  display: flex;
+  padding: 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--p-primary-color);
+  cursor: pointer;
+}
+.link.own {
+  color: var(--p-text-muted-color);
+}
+.link:hover {
+  background: var(--p-content-hover-background);
+}
+.slider > span {
   min-width: 32px;
   text-align: right;
   color: var(--p-text-color);
