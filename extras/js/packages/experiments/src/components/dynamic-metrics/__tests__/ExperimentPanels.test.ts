@@ -3,6 +3,7 @@ import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent, markRaw, ref } from 'vue'
 import PrimeVue from 'primevue/config'
+import Tooltip from 'primevue/tooltip'
 import { automatic, type PanelSource, type LayoutCopy } from '@/panels/layout'
 import { openView, saveView } from '@/panels/storage'
 import { makeLayoutLink, readLayoutLink } from '@/panels/link'
@@ -98,6 +99,7 @@ async function mountMetrics(
     },
     global: {
       plugins: [[PrimeVue, { unstyled: true }]],
+      directives: { tooltip: Tooltip },
       provide: { [ThemeKey]: theme },
       stubs: {
         DynamicMetricsItemContent: ContentStub,
@@ -564,6 +566,150 @@ describe('panel layouts', () => {
   })
 })
 
+describe('own and group layouts', () => {
+  // Keeps the layouts of one group the way the Flow server does.
+  function tracker() {
+    const server = {
+      group: initial as LayoutCopy['layout'],
+      own: {} as Record<string, LayoutCopy['layout']>,
+    }
+    const saves: (string | undefined)[] = []
+    const source = (experimentId?: string) => ({
+      kind: 'tracker' as const,
+      experimentId,
+      load: vi.fn(async () => ({
+        ...copy,
+        group_layout: server.group,
+        layout: (experimentId && server.own[experimentId]) || null,
+      })),
+      save: vi.fn(async (_: string, own: boolean, layout: LayoutCopy['layout']) => {
+        saves.push(own ? experimentId : 'group')
+        if (own) server.own[experimentId!] = layout
+        else server.group = layout
+      }),
+    })
+    const open = (id: 'm1' | 'm2') =>
+      mountMetrics({ [id]: sample.m1 } as Record<string, ExperimentPoints>, undefined, source(id))
+    return { server, saves, source, open }
+  }
+
+  it('keeps every layout change of an own layout out of the group', async () => {
+    const { server, saves, open } = tracker()
+    const { wrapper: view, store } = await open('m1')
+    await click(view, 'Layout · tts')
+    await click(view, 'Use own layout')
+    await action(view, 'Unpin')
+    await action(view, 'Hide')
+    await store.refresh()
+    await settle()
+    await click(view, 'Hidden · 1')
+    await click(view, 'Show')
+    await action(view, 'Full width')
+    await action(view, 'Log scale')
+    await action(view, 'Add metric…')
+    await view.get('.picker-row input').setValue(true)
+    await settle()
+    await view.get('[aria-label^="Remove "]').trigger('click')
+    await settle()
+    await click(view, 'Layout · this experiment')
+    await click(view, 'Reset layout')
+    expect(view.text()).toContain('go back to the automatic layout for this experiment.')
+    await click(view, 'Reset layout')
+    expect(saves).toEqual(Array(9).fill('m1'))
+    expect(server.group).toEqual(initial)
+    expect(server.own.m1).toEqual(automatic)
+
+    server.group = { ...automatic, hidden: ['lr'] }
+    await store.refresh()
+    await settle()
+    expect(chartNames(view)).toContain('lr')
+    expect(view.text()).toContain('Layout · this experiment')
+  })
+
+  it('keeps an own layout when a refresh that started before it answers late', async () => {
+    const { server, saves, source } = tracker()
+    const panels = source('m1')
+    const { wrapper: view, store } = await mountMetrics(sample, undefined, panels)
+    let answer = () => {}
+    const stale = { ...copy, layout: null }
+    panels.load.mockImplementationOnce(
+      () => new Promise((resolve) => (answer = () => resolve(stale))),
+    )
+    await store.refresh()
+    await click(view, 'Layout · tts')
+    await click(view, 'Use own layout')
+    answer()
+    await settle()
+    expect(view.text()).toContain('Layout · this experiment')
+    await action(view, 'Hide')
+    expect(saves).toEqual(['m1', 'm1'])
+    expect(server.group).toEqual(initial)
+  })
+
+  it('resets what the confirmation named when the layout changes meanwhile', async () => {
+    const { server, saves, open } = tracker()
+    server.own.m1 = initial
+    const { wrapper: view, store } = await open('m1')
+    await click(view, 'Layout · this experiment')
+    await click(view, 'Reset layout')
+    server.own.m1 = null
+    await store.refresh()
+    await settle()
+    await click(view, 'Reset layout')
+    expect(server.group).toEqual(initial)
+    expect(saves).not.toContain('group')
+  })
+
+  it('keeps the view settings of an own layout apart from the group', async () => {
+    const { open } = tracker()
+    const smooth = (view: VueWrapper, value: number) =>
+      view.getComponent({ name: 'Slider' }).vm.$emit('update:modelValue', value)
+    const shown = (view: VueWrapper) => view.get('.setting-value').text()
+
+    const { wrapper: first } = await open('m1')
+    smooth(first, 30)
+    await click(first, 'Layout · tts')
+    await click(first, 'Use own layout')
+    expect(shown(first)).toBe('0.3')
+    smooth(first, 80)
+    await first.findAll('.section-header')[0]!.trigger('click')
+    await click(first, 'Layout · this experiment')
+    await click(first, 'Show automatic order')
+    first.unmount()
+
+    const { wrapper: second } = await open('m2')
+    expect(shown(second)).toBe('0.3')
+    expect(second.findAll('.section-header[aria-expanded="false"]')).toHaveLength(0)
+    expect(second.text()).toContain('Layout · tts')
+    smooth(second, 50)
+    second.unmount()
+
+    const { wrapper: again } = await open('m1')
+    expect(shown(again)).toBe('0.8')
+    await click(again, 'Layout · automatic')
+    await click(again, 'Show saved layout')
+    await click(again, 'Layout · this experiment')
+    await click(again, 'Back to group layout')
+    await click(again, 'Back to group layout')
+    expect(shown(again)).toBe('0.5')
+    expect(again.findAll('.section-header[aria-expanded="false"]')).toHaveLength(0)
+  })
+
+  it('says whom a layout change affects', async () => {
+    const { open } = tracker()
+    const { wrapper: view } = await open('m1')
+    const group = 'Changes apply to every experiment in tts.'
+    const own = 'Changes apply only to this experiment.'
+    expect(view.find(`[aria-label="Layout · tts. ${group}"]`).exists()).toBe(true)
+    await click(view, 'Layout · tts')
+    expect(view.get('.layout-hint').text()).toBe(group)
+    await click(view, 'Use own layout')
+    expect(view.find(`[aria-label="Layout · this experiment. ${own}"]`).exists()).toBe(true)
+    await click(view, 'Layout · this experiment')
+    expect(view.get('.layout-hint').text()).toBe(own)
+  })
+})
+
 describe('LUML comparison layouts', () => {
   const collection = { kind: 'collection', id: 'c1', name: 'Speech' } as const
   const older = { ...copy, group_layout_ms: 9, layout: { ...automatic, pinned: ['lr'] } }
@@ -888,6 +1034,7 @@ describe('media panels', () => {
 it('compares distributions at exact steps, switches range, and exports the panel without line settings', async () => {
   const { ExperimentSnapshotApiProvider } =
     await import('@/providers/ExperimentSnapshotApiProvider')
+  vi.stubGlobal('devicePixelRatio', 2)
   const distributions = [{ key: 'weights/linear', position: 1 }]
   const service = {
     getExperimentMetricCatalog: async () => ({
@@ -1048,4 +1195,3 @@ it('lists checkpoints even without panels and only offers local tracker actions 
   await rows[1]!.get('button').trigger('click')
   expect(view.emitted('rerun')).toEqual([[available]])
 })
-  vi.stubGlobal('devicePixelRatio', 2)

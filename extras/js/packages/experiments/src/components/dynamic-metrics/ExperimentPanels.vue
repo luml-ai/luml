@@ -106,14 +106,20 @@
           </template>
           <template v-if="layoutItems.length">
             <Button
+              v-tooltip.top="layoutHint"
               :label="layoutLabel"
+              :aria-label="layoutHint ? `${layoutLabel}. ${layoutHint}` : undefined"
               severity="secondary"
               variant="text"
               size="small"
               :disabled="saving"
               @click="layoutMenu?.toggle($event)"
             />
-            <Menu ref="layoutMenu" :model="layoutItems" popup />
+            <Menu ref="layoutMenu" :model="layoutItems" popup>
+              <template v-if="layoutHint" #start>
+                <p class="layout-hint">{{ layoutHint }}</p>
+              </template>
+            </Menu>
           </template>
         </div>
       </div>
@@ -419,17 +425,34 @@ plotlyService.preload()
 watch(bucketStore, (store) => metrics.load(store), { immediate: true })
 onBeforeUnmount(() => metrics.reset())
 
-async function loadTracker(source: Extract<PanelSource, { kind: 'tracker' }>) {
+type TrackerSource = Extract<PanelSource, { kind: 'tracker' }>
+
+function showTracker(source: TrackerSource, copy: LayoutCopy) {
+  const id = copy.layout && source.experimentId
+  const previous = key.value
+  tracker.value = copy
+  groupName.value = copy.group_name
+  name.value = (id && props.modelsInfo[id]?.name) || copy.group_name
+  scope.value = id ? `experiment.${id}` : copy.group_id
+  base.value = copy.layout ?? copy.group_layout ?? automatic
+  if (previous && previous !== key.value) {
+    view.value = { ...openView(key.value), layout: null }
+    temporary.value = automaticViews.has(key.value)
+  }
+}
+
+let saves = 0
+async function loadTracker(source: TrackerSource): Promise<void> {
+  const started = saves
   const copy = await source.load()
   if (source !== props.panelSource) return
-  tracker.value = {
+  // A layout read before a save would bring back the old one, and with it the old owner.
+  if (started !== saves) return loadTracker(source)
+  showTracker(source, {
     ...copy,
     layout: source.experimentId ? parseLayout(copy.layout) : null,
     group_layout: parseLayout(copy.group_layout),
-  }
-  groupName.value = name.value = copy.group_name
-  scope.value = copy.group_id
-  base.value = tracker.value.layout ?? tracker.value.group_layout ?? automatic
+  })
 }
 
 metrics.$onAction(({ name, after }) => {
@@ -552,9 +575,16 @@ async function change(next: PanelLayout | null, personal = own.value) {
   saving.value = true
   try {
     await source.save(copy.group_id, personal, next)
+    saves++
     if (source !== props.panelSource) return
-    tracker.value = personal ? { ...copy, layout: next } : { ...copy, group_layout: next }
-    base.value = tracker.value.layout ?? tracker.value.group_layout ?? automatic
+    const settings = view.value
+    showTracker(source, personal ? { ...copy, layout: next } : { ...copy, group_layout: next })
+    if (personal && next && !copy.layout) {
+      view.value = settings
+      temporary.value = false
+      automaticViews.delete(key.value)
+      persist()
+    }
     if (personal && !next)
       await loadTracker(source).catch(() => toast.add(simpleErrorToast('Failed to load layout')))
   } catch {
@@ -668,6 +698,11 @@ const layoutLabel = computed(() => {
   if (own.value) return 'Layout · this experiment'
   return groupName.value ? `Layout · ${groupName.value}` : 'Layout'
 })
+const layoutHint = computed(() => {
+  if (temporary.value || !tracker.value) return undefined
+  if (own.value) return 'Changes apply only to this experiment.'
+  return groupName.value ? `Changes apply to every experiment in ${groupName.value}.` : undefined
+})
 const layoutItems = computed(() => {
   if (temporary.value) return [{ label: 'Show saved layout', command: () => showAutomatic(false) }]
   const items = []
@@ -682,7 +717,7 @@ const layoutItems = computed(() => {
             label: 'Back to group layout',
             accept: () => change(null, true),
             header: 'Go back to the group layout?',
-            message: `This experiment's own layout is removed. It shows the layout of ${groupName.value} again.`,
+            message: `This experiment's own layout is removed. It shows the layout of ${groupName.value} again, and changes apply to every experiment in the group.`,
           }
         },
       })
@@ -696,14 +731,15 @@ const layoutItems = computed(() => {
     items.push({
       label: 'Reset layout',
       command: () => {
-        const scope = own.value
+        const personal = own.value
+        const scope = personal
           ? ' for this experiment'
           : tracker.value
             ? ` for every experiment in ${groupName.value}`
             : ''
         confirmation.value = {
           label: 'Reset layout',
-          accept: () => change(own.value ? automatic : null),
+          accept: () => change(personal ? automatic : null, personal),
           header: 'Reset the layout?',
           message: canShare.value
             ? 'Your layout changes are removed. The uploaded layout is shown again.'
@@ -936,6 +972,14 @@ button.section-header {
 .empty-message {
   text-align: center;
   padding: 20px;
+}
+.layout-hint {
+  max-width: 260px;
+  margin: 0;
+  padding: 8px 12px;
+  color: var(--p-text-muted-color);
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 .checkpoint-list {
   display: flex;
