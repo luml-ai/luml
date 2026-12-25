@@ -18,6 +18,7 @@ from fnnx.runtime import Runtime  # noqa: E402
 from torch import nn  # noqa: E402
 
 from luml.artifacts.model import ModelReference  # noqa: E402
+from luml.experiments import _distributions  # noqa: E402
 from luml.experiments.tracker import ExperimentTracker  # noqa: E402
 from luml.integrations.torch import save_torch  # noqa: E402
 from luml.integrations.torch.packaging._templates.pyfunc import (  # noqa: E402
@@ -568,6 +569,29 @@ def test_nonfinite_weights(artifact_path: str, torch_project: LocalProject) -> N
     assert weight["counts"] == [1]
     assert sum(bias["counts"]) == 0
     assert all(bias[key] is None for key in ("mean", "std", "min", "max"))
+
+
+def test_weights_are_summarized_in_pieces(
+    artifact_path: str, torch_project: LocalProject, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_distributions, "_CHUNK", 3)
+    model = nn.Linear(4, 2)
+    values = torch.tensor([[-8.0, 1.0, 2.0, 3.0], [4.0, 5.0, 6.0, 16.0]])
+    with torch.no_grad():
+        model.weight.copy_(values)
+    ref = save_torch(model, torch.ones(2, 4), path=artifact_path)
+    entry = next(
+        m
+        for m in ref.read().metadata
+        if "luml.ai::weights_summary:v1" in m.producer_tags
+    )
+    weight = _json(ref.path, f"meta_artifacts/{entry.id}/weights_summary.json")[
+        "layers"
+    ][0]
+    assert (weight["min"], weight["max"], sum(weight["counts"])) == (-8, 16, 8)
+    assert weight["mean"] == pytest.approx(values.mean().item())
+    assert weight["std"] == pytest.approx(values.std(correction=0).item())
+    assert torch.equal(model.weight, values)
 
 
 def _model_graph(ref: ModelReference) -> dict:

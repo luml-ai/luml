@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from luml.experiments import _distributions
 from luml.experiments.backends.sqlite import SQLiteBackend
 from luml.experiments.tracker import ExperimentTracker
 from tests.artifacts.snapshot_helpers import extract_snapshot_db, live_database_state
@@ -68,6 +69,46 @@ def test_extreme_finite_ranges(tracker: ExperimentTracker) -> None:
         np.testing.assert_array_equal(values, [low, high])
     for point in tracker.get_distribution_points(exp, "extremes"):
         assert point.counts == [1] + [0] * 62 + [1]
+    tracker.end_experiment()
+
+
+def test_values_are_read_in_pieces(monkeypatch: pytest.MonkeyPatch) -> None:
+    values = np.linspace(-3, 5, 1001).reshape(7, 143)[:, ::-1]
+    values[2, 5] = np.nan
+    values[3, 7] = np.inf
+    whole = _distributions.histogram(values, [9.0, -4.0])
+    monkeypatch.setattr(_distributions, "_CHUNK", 10)
+    pieces = _distributions.histogram(values, [9.0, -4.0])
+    assert pieces == whole
+    assert (pieces.min, pieces.max, pieces.nan_count, pieces.inf_count) == (-4, 9, 1, 1)
+    assert sum(pieces.counts) == 1001
+    finite = np.append(values[np.isfinite(values)], [9.0, -4.0])
+    mean, std = _distributions.moments(pieces, values, [9.0, -4.0])
+    assert mean == pytest.approx(finite.mean())
+    assert std == pytest.approx(finite.std())
+    assert _distributions.moments(_distributions.histogram([np.nan])) == (None, None)
+
+
+def test_sparse_gradient_is_not_expanded(tracker: ExperimentTracker) -> None:
+    torch = pytest.importorskip("torch")
+    # The dense form of this gradient would take 80 GB.
+    gradient = torch.sparse_coo_tensor(
+        torch.tensor([[1, 1, 5]]),
+        torch.tensor([[1.0, 2.0], [3.0, 4.0], [-1.0, 0.0]]),
+        size=(10**10, 2),
+    )
+    exp = tracker.start_experiment()
+    tracker.log_distribution("gradients/embedding", gradient)
+    (point,) = tracker.get_distribution_points(exp, "gradients/embedding")
+    # The two entries of row 1 add up, and every row left out counts as zeros.
+    assert (point.min, point.max) == (-1, 6)
+    assert sum(point.counts) == 2 * 10**10
+    assert max(point.counts) == 2 * 10**10 - 3
+    assert sorted(count for count in point.counts if count)[:3] == [1, 1, 1]
+    dense = torch.sparse_coo_tensor(
+        torch.tensor([[0, 0, 2]]), torch.tensor([1.0, 2.0, -1.0]), size=(4,)
+    )
+    assert _distributions.histogram(dense) == _distributions.histogram(dense.to_dense())
     tracker.end_experiment()
 
 

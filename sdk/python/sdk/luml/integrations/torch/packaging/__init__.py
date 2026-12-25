@@ -14,7 +14,7 @@ from torch._subclasses.fake_tensor import FakeTensorMode
 
 from luml._constants import FNNX_PRODUCER_NAME
 from luml.artifacts.model import ModelReference
-from luml.experiments._distributions import histogram
+from luml.experiments._distributions import histogram, moments
 from luml.integrations.torch.packaging._templates.pyfunc import (
     TorchFunc,
     run_model,
@@ -265,25 +265,19 @@ def save_torch(
             if not nn.parameter.is_lazy(p)
         )
         for name, parameter in initialized:
-            tensor = parameter.detach().cpu().to_dense()
-            tensor = tensor.abs() if tensor.is_complex() else tensor
-            values = tensor.to(dtype=torch.float64, copy=True).numpy()
-            bins = histogram(values)
-            values = (
-                values[np.isfinite(values)]
-                if bins.nan_count or bins.inf_count
-                else values
-            )
-            # Scale before squaring so finite extremes still give JSON numbers.
-            scale = max(abs(bins.min or 0), abs(bins.max or 0)) or 1
-            values /= scale
+            tensor = parameter.detach().cpu()
+            tensor = tensor.to_dense().abs() if tensor.is_complex() else tensor
+            # Both read the tensor in pieces: a float64 copy of a large parameter
+            # could take more memory than saving the model does.
+            bins = histogram(tensor)
+            mean, std = moments(bins, tensor)
             layers.append(
                 {
                     "name": name,
                     "shape": list(parameter.shape),
                     "parameters": parameter.numel(),
-                    "mean": float(values.mean() * scale) if values.size else None,
-                    "std": float(values.std() * scale) if values.size else None,
+                    "mean": mean,
+                    "std": std,
                     "min": bins.min,
                     "max": bins.max,
                     "counts": bins.counts,

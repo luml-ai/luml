@@ -1,11 +1,14 @@
 """Summarize arrays and model parameters without importing a training framework."""
 
+import math
 import sys
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
 _BINS = 64
+# Arrays are read in pieces of this many values.
+_CHUNK = 1 << 20
 
 
 @dataclass
@@ -17,47 +20,130 @@ class Histogram:
     inf_count: int
 
 
-def _tensor_values(values: Any) -> object:  # noqa: ANN401
-    # Embedding gradients can be sparse, with repeated indices in one batch.
+def _stored(values: Any) -> tuple[Any, int]:  # noqa: ANN401
+    """The values to read, and how many zeros a sparse tensor holds without storing."""
     tf = sys.modules.get("tensorflow")
     if tf is not None and isinstance(values, tf.IndexedSlices):
-        values = tf.convert_to_tensor(values)
+        if values.dense_shape is None:
+            return tf.convert_to_tensor(values).numpy(), 0
+        # Embedding gradients can repeat an index in one batch: such rows add up.
+        rows, positions = tf.unique(values.indices)
+        stored = tf.math.unsorted_segment_sum(
+            values.values, positions, tf.size(rows)
+        ).numpy()
+        return stored, math.prod(int(n) for n in values.dense_shape) - stored.size
     if hasattr(values, "detach"):
         values = values.detach().cpu()
         if getattr(values, "is_sparse", False):
+            values = values.coalesce()
+            stored = values.values()
+            return stored, values.numel() - stored.numel()
+        if str(getattr(values, "layout", "torch.strided")) != "torch.strided":
             values = values.to_dense()
-        if str(getattr(values, "dtype", None)) == "torch.bfloat16":
-            values = values.float()
-    return values.numpy() if hasattr(values, "numpy") else values
+        return values, 0
+    return (values.numpy() if hasattr(values, "numpy") else values), 0
+
+
+def _pieces(values: Any) -> Iterator[Any]:  # noqa: ANN401
+    """Float64 copies of at most `_CHUNK` values, so that no tensor is copied whole."""
+    import numpy as np
+
+    if hasattr(values, "detach"):
+        if values.is_complex():
+            raise TypeError("Expected an array of real numbers")
+        flat = values.reshape(-1)
+        for start in range(0, flat.shape[0], _CHUNK):
+            piece = flat[start : start + _CHUNK]
+            if str(piece.dtype) == "torch.bfloat16":
+                piece = piece.float()
+            yield np.array(piece.numpy(), dtype=np.float64)
+        return
+    array = np.asarray(values)
+    if array.dtype.kind in "cUSmM":
+        raise TypeError("Expected an array of real numbers")
+    flat = array.reshape(-1)
+    for start in range(0, flat.size, _CHUNK):
+        yield np.array(flat[start : start + _CHUNK], dtype=np.float64)
+
+
+def _extent(parts: list[tuple[Any, int]]) -> tuple[int, float, float, int, int]:
+    """The count and range of the finite values, then the NaN and infinity counts."""
+    import numpy as np
+
+    finite = sum(count for _, count in parts)
+    low, high = (0.0, 0.0) if finite else (math.inf, -math.inf)
+    nan_count = inf_count = 0
+    for values, _ in parts:
+        for piece in _pieces(values):
+            nans = int(np.count_nonzero(np.isnan(piece)))
+            infs = int(np.count_nonzero(np.isinf(piece)))
+            nan_count += nans
+            inf_count += infs
+            if nans or infs:
+                piece = piece[np.isfinite(piece)]
+            if piece.size:
+                finite += piece.size
+                low = min(low, float(piece.min()))
+                high = max(high, float(piece.max()))
+    return finite, low, high, nan_count, inf_count
 
 
 def histogram(*tensors: object) -> Histogram:
     import numpy as np
 
-    values = np.concatenate([_tensor_values(t) for t in tensors], axis=None)
-    if values.dtype.kind in "cUSmM":
-        raise TypeError("Expected an array of real numbers")
-    values = values.astype(np.float64, copy=False)
-    nan_count = int(np.count_nonzero(np.isnan(values)))
-    inf_count = int(np.count_nonzero(np.isinf(values)))
-    if nan_count or inf_count:
-        values = values[np.isfinite(values)]
-    if not values.size:
+    parts = [_stored(tensor) for tensor in tensors]
+    finite, low, high, nan_count, inf_count = _extent(parts)
+    if not finite:
         return Histogram(None, None, [0] * _BINS, nan_count, inf_count)
-    low, high = float(values.min()), float(values.max())
     if low == high:
-        counts = [values.size]
-    else:
-        # Normalize the copy so even adjacent floats have distinct bin edges.
-        # Halving first keeps opposite extremes from overflowing the span.
-        lower, upper = low, high
-        if not np.isfinite(upper - lower):
-            values *= 0.5
-            lower, upper = low * 0.5, high * 0.5
-        values -= lower
-        values /= upper - lower
-        counts = np.histogram(values, bins=_BINS, range=(0, 1))[0].tolist()
-    return Histogram(low, high, counts, nan_count, inf_count)
+        return Histogram(low, high, [finite], nan_count, inf_count)
+
+    # Normalize the copies so even adjacent floats have distinct bin edges.
+    # Halving first keeps opposite extremes from overflowing the span.
+    halve = not math.isfinite(high - low)
+    lower, upper = (low * 0.5, high * 0.5) if halve else (low, high)
+
+    def binned(piece: Any) -> Any:  # noqa: ANN401
+        if nan_count or inf_count:
+            piece = piece[np.isfinite(piece)]
+        if halve:
+            piece *= 0.5
+        piece -= lower
+        piece /= upper - lower
+        return np.histogram(piece, bins=_BINS, range=(0, 1))[0]
+
+    counts = np.zeros(_BINS, dtype=np.int64)
+    for values, _ in parts:
+        for piece in _pieces(values):
+            counts += binned(piece)
+    counts += binned(np.zeros(1)) * sum(count for _, count in parts)
+    return Histogram(low, high, counts.tolist(), nan_count, inf_count)
+
+
+def moments(bins: Histogram, *tensors: object) -> tuple[float | None, float | None]:
+    """Mean and standard deviation of the finite values that `bins` counts."""
+    import numpy as np
+
+    finite = sum(bins.counts)
+    if not finite:
+        return None, None
+    parts = [_stored(tensor) for tensor in tensors]
+    # Scale before squaring so finite extremes still give JSON numbers.
+    scale = max(abs(bins.min or 0), abs(bins.max or 0)) or 1
+
+    def scaled() -> Iterator[Any]:
+        for values, _ in parts:
+            for piece in _pieces(values):
+                if bins.nan_count or bins.inf_count:
+                    piece = piece[np.isfinite(piece)]
+                piece /= scale
+                yield piece
+
+    mean = sum(float(piece.sum()) for piece in scaled()) / finite
+    zeros = sum(count for _, count in parts)
+    spread = sum(float(((piece - mean) ** 2).sum()) for piece in scaled())
+    spread += zeros * mean**2
+    return mean * scale, math.sqrt(spread / finite) * scale
 
 
 def _keras_layers(model: Any, prefix: str = "") -> Iterator[tuple[str, list]]:  # noqa: ANN401
