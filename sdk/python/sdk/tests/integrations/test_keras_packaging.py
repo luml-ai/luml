@@ -121,8 +121,7 @@ def test_script_custom_objects(keras_project: LocalProject, keras_path: str) -> 
     model = script.model
     expected = keras.ops.convert_to_numpy(model(SAMPLE))
     weights = model.get_weights()
-    with patch.object(model, "call", side_effect=AssertionError):
-        ref = save_keras(model, SAMPLE, path=keras_path)
+    ref = save_keras(model, SAMPLE, path=keras_path)
     assert model.loss is script.custom_loss
     for before, after in zip(weights, model.get_weights(), strict=True):
         np.testing.assert_array_equal(before, after)
@@ -197,6 +196,65 @@ def test_explicit_registered_override(
         np.testing.assert_array_equal(result["output"], SAMPLE[:, :1])
         assert keras.saving.get_registered_object(key) is KeepColumns
     _fresh(ref, SAMPLE[:, :1])
+
+
+def test_custom_function_named_like_builtin(
+    keras_path: str, local_project: LocalProject
+) -> None:
+    def relu(v: object) -> object:
+        return keras.ops.relu6(v)
+
+    layer = keras.layers.Dense(2, activation=relu, kernel_initializer="ones")
+    model = keras.Sequential([keras.Input((2,)), layer])
+    # Keras before 3.16 writes the bare name, which reloads as the built-in
+    config = {**layer.get_config(), "activation": "relu"}
+    with (
+        patch.object(layer, "get_config", return_value=config),
+        pytest.raises(ValueError, match="does not reproduce.*built-in"),
+    ):
+        save_keras(model, SAMPLE * 10, path=keras_path)
+    assert not Path(keras_path).exists()
+
+
+def test_incomplete_config(keras_path: str, local_project: LocalProject) -> None:
+    class Scale(keras.layers.Layer):
+        def __init__(self, factor: int = 1, **kwargs) -> None:
+            super().__init__(**kwargs)
+            self.factor = factor
+
+        def call(self, x: object) -> object:
+            return x * self.factor
+
+        def get_config(self) -> dict:
+            return super().get_config()
+
+    model = keras.Sequential([keras.Input((2,)), Scale(3)])
+    with pytest.raises(ValueError, match="does not reproduce.*get_config"):
+        save_keras(model, SAMPLE, path=keras_path)
+    assert not Path(keras_path).exists()
+
+
+@pytest.mark.parametrize("seeded", [True, False])
+def test_random_inference(
+    seeded: bool, keras_path: str, local_project: LocalProject
+) -> None:
+    class Noise(keras.layers.Layer):
+        def __init__(self, **kwargs) -> None:
+            super().__init__(**kwargs)
+            self.generator = keras.random.SeedGenerator(1) if seeded else None
+
+        def call(self, x: object) -> object:
+            return x + keras.random.normal((2,), seed=self.generator)
+
+        def compute_output_spec(self, x: keras.KerasTensor) -> keras.KerasTensor:
+            return keras.KerasTensor(x.shape, x.dtype)
+
+    model = keras.Sequential([keras.Input((2,)), Noise()])
+    before = [keras.ops.convert_to_numpy(v) for v in model.variables]
+    ref = save_keras(model, SAMPLE, path=keras_path)
+    assert ref.get_manifest()["outputs"][0]["shape"] == ["batch", 2]
+    for old, new in zip(before, model.variables, strict=True):
+        np.testing.assert_array_equal(old, keras.ops.convert_to_numpy(new))
 
 
 def test_mixed_bfloat16(keras_path: str, local_project: LocalProject) -> None:

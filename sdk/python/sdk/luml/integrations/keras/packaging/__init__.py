@@ -51,6 +51,30 @@ def _unique_objects(candidates: Iterable[Callable]) -> dict[str, Callable | None
     return objects
 
 
+def _resolve_objects(
+    model: keras.Model, names: set[str], custom_objects: dict[str, Any]
+) -> tuple[dict[str, Any], bool]:
+    """Return the objects to load with, and whether one replaces the model's own."""
+    layers = model._flatten_layers()
+    candidates = _unique_objects(
+        value
+        for layer in layers
+        for value in vars(layer).values()
+        if callable(value) and hasattr(value, "__name__")
+    )
+    candidates.update(_unique_objects(type(layer) for layer in layers))
+    objects = {}
+    replaced = False
+    for name in sorted(names):
+        found = keras.saving.get_registered_object(name, module_objects=candidates)
+        obj = custom_objects.get(name) or found
+        if obj is None:
+            raise ValueError(f"Cannot resolve {name!r}. Pass it in custom_objects.")
+        objects[name] = obj
+        replaced = replaced or (found is not None and obj is not found)
+    return objects, replaced
+
+
 def _tensor_spec(name: str, array: np.ndarray) -> NDJSON:
     if array.ndim == 0 or array.shape[0] == 0:
         raise ValueError("inputs and outputs must have a nonempty batch dimension")
@@ -64,6 +88,53 @@ def _tensor_spec(name: str, array: np.ndarray) -> NDJSON:
         content_type="NDJSON",
         dtype=f"Array[{dtype}]",
         shape=["batch", *array.shape[1:]],
+    )
+
+
+def _run_original(model: keras.Model, sample: dict, style: str) -> dict:
+    # an inference call may still advance random seeds or custom state
+    state = [(v, keras.ops.copy(v.value)) for v in model.non_trainable_variables]
+    try:
+        return run_model(model, {k: v.copy() for k, v in sample.items()}, style)
+    finally:
+        for variable, value in state:
+            variable.assign(value)
+
+
+def _same_outputs(actual: dict, expected: dict) -> bool:
+    if actual.keys() != expected.keys():
+        return False
+    for name, value in expected.items():
+        other = actual[name]
+        if other.shape != value.shape or other.dtype != value.dtype:
+            return False
+        if value.dtype.kind == "f" or value.dtype.name == "bfloat16":
+            if not np.allclose(
+                other.astype(np.float64),
+                value.astype(np.float64),
+                rtol=1e-3,
+                atol=1e-5,
+                equal_nan=True,
+            ):
+                return False
+        elif not np.array_equal(other, value):
+            return False
+    return True
+
+
+def _check_copy(model: keras.Model, sample: dict, style: str, outputs: dict) -> None:
+    expected = _run_original(model, sample, style)
+    if _same_outputs(outputs, expected):
+        return
+    # a model that is random at inference cannot be compared by its outputs
+    if not _same_outputs(_run_original(model, sample, style), expected):
+        return
+    raise ValueError(
+        "The reloaded model does not reproduce the outputs of the original on the "
+        "sample inputs. A custom object may share a name with a Keras built-in: "
+        "rename it or register it with keras.saving.register_keras_serializable(). "
+        "Also check that the model is built and that get_config() of each custom "
+        "layer returns all of its arguments."
     )
 
 
@@ -85,7 +156,9 @@ def save_keras(
 
     Pass a batched example tensor or array, a list, tuple or mapping of them.
     Supply custom classes or functions in ``custom_objects`` if they cannot be
-    inferred from the registry or model. Only load artifacts you trust, as
+    inferred from the registry or model. The reloaded copy must reproduce the
+    outputs of ``model`` on the sample, unless ``custom_objects`` replaces an
+    object the model uses. Only load artifacts you trust, as
     custom objects and Lambda layers can execute Python code.
     """
     if not isinstance(model, keras.Model):
@@ -129,27 +202,14 @@ def save_keras(
         model.save(model_path)
         with ZipFile(model_path) as archive:
             names = set(_custom_names(json.loads(archive.read("config.json"))))
-        layers = model._flatten_layers()
-        candidates = _unique_objects(
-            value
-            for layer in layers
-            for value in vars(layer).values()
-            if callable(value) and hasattr(value, "__name__")
-        )
-        candidates.update(_unique_objects(type(layer) for layer in layers))
-        objects = {}
-        custom_objects = custom_objects or {}
-        for name in sorted(names):
-            obj = custom_objects.get(name) or keras.saving.get_registered_object(
-                name, module_objects=candidates
-            )
-            if obj is None:
-                raise ValueError(f"Cannot resolve {name!r}. Pass it in custom_objects.")
-            objects[name] = obj
+        objects, replaced = _resolve_objects(model, names, custom_objects or {})
         with open(objects_path, "wb") as file:
             cloudpickle.dump(objects, file)
         copy = load_model(model_path, objects_path)
         outputs = run_model(copy, sample, style)
+        # an explicit replacement may change the outputs on purpose
+        if not replaced:
+            _check_copy(model, sample, style, outputs)
         for name, value in outputs.items():
             builder.add_output(_tensor_spec(name, value))
         packages = ["keras", backend, "cloudpickle", "numpy"]
