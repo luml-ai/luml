@@ -391,6 +391,36 @@ class TestTermsAcceptances:
         assert converted is not None
         assert converted.auth_method == AuthProvider.MICROSOFT
 
+    async def test_deletion_dates_an_acceptance_that_is_being_stored(
+        self, repository: UserRepository, engine: AsyncEngine, new_user: CreateUser
+    ) -> None:
+        user = await repository.create_user(new_user)
+        async with AsyncSession(engine) as session, session.begin():
+            await session.scalar(
+                select(UserOrm.id)
+                .where(UserOrm.id == user.id)
+                .with_for_update(key_share=True)
+            )
+            session.add(
+                TermsAcceptanceOrm(
+                    user_id=user.id,
+                    version=VERSION,
+                    method=TermsAcceptanceMethod.PROMPT,
+                )
+            )
+            await session.flush()
+            deletion = asyncio.create_task(repository.delete_user(user.id))
+            try:
+                await _wait_for_lock_waiter(session)
+            except BaseException:
+                deletion.cancel()
+                raise
+
+        await deletion
+        assert await repository.get_user_by_id(user.id) is None
+        (acceptance,) = await _acceptances(engine)
+        assert acceptance.account_deleted_at is not None
+
     async def test_purge_of_expired_acceptances_can_use_the_deletion_date_index(
         self, engine: AsyncEngine
     ) -> None:
