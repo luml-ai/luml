@@ -2,23 +2,38 @@ import asyncio
 import logging
 import time
 from collections.abc import Iterator
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
+from urllib.parse import parse_qs, urlencode, urlparse
 from uuid import uuid7
 
 import httpx2
 import pytest
 from fastapi import FastAPI, HTTPException
-from luml.api.auth import auth_router
+from luml.api.auth import auth_router, google_auth_handler, microsoft_auth_handler
 from luml.api.platform_admin import platform_admin_routers
+from luml.clients.oauth_providers import (
+    OAuthGoogleProvider,
+    OAuthMicrosoftProvider,
+    OAuthProvider,
+)
 from luml.handlers.auth import AuthHandler
 from luml.handlers.emails import EmailHandler
+from luml.handlers.platform_admin_auth import (
+    PlatformAdminAuthHandler,
+    PlatformAdminConfig,
+    code_challenge_for,
+)
+from luml.infra.exceptions import AuthError
 from luml.infra.rate_limits import RateLimitHeadersMiddleware
 from luml.repositories.users import UserRepository
-from luml.schemas.auth import Token
+from luml.schemas.auth import OAuthLogin, Token, UserInfo
 from luml.schemas.platform_admin import PlatformAdminToken
 from luml.schemas.user import AuthProvider, CreateUser, SignInResponse, SignInUser, User
+from luml.service import AppService
 from luml.settings import RateLimit, config
 from sqlalchemy.ext.asyncio import AsyncEngine
+
+from tests.support.rate_limits import UNLIMITED, set_limits
 
 RIGHT_PASSWORD = "right-password"
 
@@ -83,6 +98,20 @@ def reset_token(email: str = "user@example.com") -> str:
         secret_key=config.AUTH_SECRET_KEY
     )._generate_password_reset_token(
         User(id=uuid7(), email=email, auth_method=AuthProvider.EMAIL)
+    )
+
+
+async def oauth_callback(
+    app: FastAPI, provider: str, code: str, ip: str = "192.0.2.1"
+) -> httpx2.Response:
+    handler = google_auth_handler if provider == "google" else microsoft_auth_handler
+    state = handler.create_oauth_state()
+    return await request(
+        app,
+        "GET",
+        f"/auth/{provider}/callback?{urlencode({'state': state, 'code': code})}",
+        ip=ip,
+        headers={"Cookie": f"__Host-oauth_{provider}_state={state}"},
     )
 
 
@@ -434,3 +463,223 @@ class TestAuthRateLimits:
 
         assert codes[:60] == [401] * 60
         assert codes[60] == (429 if limited else 401)
+
+    async def test_failed_password_checks_lock_one_email_from_every_ip(
+        self,
+        app: FastAPI,
+        password_check: AsyncMock,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        set_limits(monkeypatch, signin_per_email=UNLIMITED)
+        for index in range(20):
+            response = await sign_in(
+                app, "user@example.com", "wrong", ip=f"192.0.2.{index}"
+            )
+            assert response.status_code == 401
+
+        refused = [
+            await sign_in(
+                app, "User@Example.com", RIGHT_PASSWORD, ip=f"198.51.100.{index}"
+            )
+            for index in range(3)
+        ]
+        other = await sign_in(
+            app, "other@example.com", RIGHT_PASSWORD, ip="198.51.100.0"
+        )
+
+        assert [response.status_code for response in refused] == [429] * 3
+        assert {response.json()["detail"] for response in refused} == {
+            "Too many authentication attempts"
+        }
+        assert all(
+            60 < int(response.headers["Retry-After"]) <= 3600 for response in refused
+        )
+        assert not [
+            name
+            for response in refused
+            for name in self.rate_limit_headers
+            if name in response.headers
+        ]
+        assert other.status_code == 200
+        assert password_check.await_count == 21
+
+    async def test_parallel_wrong_passwords_for_one_email_stay_within_its_limit(
+        self,
+        app: FastAPI,
+        password_check: AsyncMock,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        set_limits(monkeypatch, signin_per_email=UNLIMITED)
+
+        responses = await asyncio.gather(
+            *(
+                sign_in(app, "user@example.com", "wrong", ip=f"192.0.2.{index}")
+                for index in range(100)
+            )
+        )
+
+        codes = [response.status_code for response in responses]
+        assert codes.count(401) <= 20
+        assert codes.count(401) + codes.count(429) == 100
+
+    async def test_failed_admin_token_grants_and_sign_ins_count_together(
+        self,
+        app: FastAPI,
+        password_check: AsyncMock,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        set_limits(
+            monkeypatch,
+            signin_per_email=UNLIMITED,
+            platform_admin_token_per_email=UNLIMITED,
+        )
+        with patch(
+            "luml.api.platform_admin.platform_admin_auth_handler.issue_token",
+            new_callable=AsyncMock,
+            side_effect=HTTPException(401, "Invalid email or password"),
+        ):
+            for index in range(10):
+                response = await request(
+                    app,
+                    "POST",
+                    "/platform-admin/auth/token",
+                    ip=f"192.0.2.{index}",
+                    json={
+                        "grant_type": "password",
+                        "email": "User@Example.com",
+                        "password": "wrong",
+                    },
+                )
+                assert response.status_code == 401
+        for index in range(10):
+            response = await sign_in(
+                app, "user@example.com", "wrong", ip=f"198.51.100.{index}"
+            )
+            assert response.status_code == 401
+
+        response = await sign_in(
+            app, "user@example.com", RIGHT_PASSWORD, ip="203.0.113.1"
+        )
+
+        assert response.status_code == 429
+        assert password_check.await_count == 10
+
+    @pytest.mark.parametrize(
+        ("provider", "oauth_provider"),
+        [("google", OAuthGoogleProvider), ("microsoft", OAuthMicrosoftProvider)],
+    )
+    async def test_failed_callbacks_lock_the_ip_before_the_provider_is_called(
+        self, provider: str, oauth_provider: type[OAuthProvider]
+    ) -> None:
+        async def exchange(client: httpx2.AsyncClient, code: str) -> str:
+            if code != "valid-code":
+                raise AuthError("Failed to get access token: 400 Bad Request", 503)
+            return "provider-token"
+
+        service = AppService()
+        with patch.object(
+            oauth_provider,
+            "exchange_code_for_token",
+            new_callable=AsyncMock,
+            side_effect=exchange,
+        ) as exchanged:
+            codes = [
+                (
+                    await oauth_callback(service, provider, f"made-up-{index}")
+                ).status_code
+                for index in range(60)
+            ]
+            refused = await oauth_callback(service, provider, "valid-code")
+            other_ip = await oauth_callback(
+                service, provider, "made-up", ip="198.51.100.1"
+            )
+
+        assert codes == [503] * 60
+        assert refused.status_code == 429
+        assert refused.json() == {"detail": "Too many requests"}
+        assert 0 < int(refused.headers["Retry-After"]) <= 60
+        assert other_ip.status_code == 503
+        assert exchanged.await_count == 61
+
+    @pytest.mark.parametrize(
+        ("provider", "handler"),
+        [("google", google_auth_handler), ("microsoft", microsoft_auth_handler)],
+    )
+    async def test_an_office_signs_in_with_google_or_microsoft_from_one_ip(
+        self, provider: str, handler: AuthHandler
+    ) -> None:
+        service = AppService()
+        with patch.object(
+            handler,
+            "handle_oauth",
+            new_callable=AsyncMock,
+            return_value=OAuthLogin(
+                token=Token(access_token="access", token_type="bearer"),
+                user_id=uuid7(),
+            ),
+        ):
+            for _ in range(100):
+                response = await oauth_callback(service, provider, "code")
+                assert response.status_code == 200
+
+    async def test_failed_admin_google_logins_lock_the_ip_before_google_is_called(
+        self, app: FastAPI, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def exchange(
+            client: httpx2.AsyncClient, code: str, redirect_uri: str
+        ) -> str:
+            if code != "valid-code":
+                raise AuthError("Failed to get access token: 400 Bad Request", 503)
+            return "google-token"
+
+        google = Mock(spec=OAuthGoogleProvider)
+        google.exchange_code_for_token.side_effect = exchange
+        google.get_user_info.return_value = UserInfo(
+            email="admin@example.com", full_name="Admin", email_verified=True
+        )
+        handler = PlatformAdminAuthHandler(
+            PlatformAdminConfig.from_settings(
+                config.model_copy(
+                    update={
+                        "PLATFORM_ADMIN_EMAIL": "admin@example.com",
+                        "PLATFORM_ADMIN_AUTH_METHODS": "GOOGLE",
+                        "PLATFORM_ADMIN_GOOGLE_REDIRECT_URI": (
+                            "https://api.example.com/v1/platform-admin/auth/google/callback"
+                        ),
+                        "PLATFORM_ADMIN_GOOGLE_HOSTED_DOMAIN": None,
+                    }
+                )
+            ),
+            AuthHandler(secret_key=config.AUTH_SECRET_KEY),
+            google,
+        )
+        monkeypatch.setattr(
+            "luml.api.platform_admin.platform_admin_auth_handler", handler
+        )
+        state = parse_qs(
+            urlparse(
+                handler.google_login_url(53682, code_challenge_for("v" * 43))
+            ).query
+        )["state"][0]
+
+        async def callback(code: str) -> httpx2.Response:
+            return await request(
+                app,
+                "GET",
+                "/platform-admin/auth/google/callback?"
+                + urlencode({"state": state, "code": code}),
+            )
+
+        signed_in = await callback("valid-code")
+        failed = [await callback(f"made-up-{index}") for index in range(60)]
+        refused = await callback("valid-code")
+
+        assert signed_in.status_code == 307
+        assert "code" in parse_qs(urlparse(signed_in.headers["location"]).query)
+        assert {
+            (response.status_code, response.headers["location"]) for response in failed
+        } == {(307, "http://127.0.0.1:53682/callback?error=access_denied")}
+        assert refused.status_code == 429
+        assert refused.json() == {"detail": "Too many requests"}
+        assert 0 < int(refused.headers["Retry-After"]) <= 60
+        assert google.exchange_code_for_token.await_count == 61

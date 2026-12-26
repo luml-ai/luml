@@ -184,7 +184,9 @@ References: [Logfire API](https://pydantic.dev/docs/logfire/api/logfire/),
 ## Rate limits
 
 Each limit has a value, a window in seconds and a mode, `enforced` or `log-only`,
-read from the `RATE_LIMITS` setting. Every route has its own counters:
+read from the `RATE_LIMITS` setting. Every route has its own counters, except
+failed password checks, which count together on every route that checks a
+password:
 
 | Limit | Counted per | Default |
 | --- | --- | --- |
@@ -192,6 +194,9 @@ read from the `RATE_LIMITS` setting. Every route has its own counters:
 | `signup_per_email` | email | 5 per hour |
 | `signin_failures_per_ip` | IP, failed sign-ins only | 60 per minute |
 | `signin_per_email` | email | 5 per minute |
+| `password_failures_per_email` | email, failed password checks only | 20 per hour |
+| `google_signin_failures_per_ip` | IP, failed Google sign-ins only | 60 per minute |
+| `microsoft_signin_failures_per_ip` | IP, failed Microsoft sign-ins only | 60 per minute |
 | `password_reset_request_per_ip` | IP | 20 per hour |
 | `password_reset_request_per_email` | email | 5 per hour |
 | `password_reset_per_ip` | IP | 60 per minute |
@@ -200,6 +205,7 @@ read from the `RATE_LIMITS` setting. Every route has its own counters:
 | `email_change_confirmation_per_ip` | IP | 60 per minute |
 | `platform_admin_token_per_ip` | IP, password grant | 60 per minute |
 | `platform_admin_token_per_email` | email, password grant | 5 per minute |
+| `platform_admin_google_signin_failures_per_ip` | IP, failed platform admin Google sign-ins only | 60 per minute |
 | `password_change_per_user` | user | 5 per minute |
 | `invitation_per_organization` | organization | 20 per hour, or the organization's member limit if higher |
 | `invitation_per_invitee` | invitee address, across all organizations | 3 per hour |
@@ -218,13 +224,26 @@ reset, email change and the platform admin token, `Too many requests` on the
 other routes. Refused requests count too. A window starts at the first request.
 On sign-in only failed attempts count towards the IP limit, also when they arrive
 at the same time, but once an IP is over it, every sign-in from it is refused
-until the window resets. An IPv6 client is counted as its /64 network.
+until the window resets. An IPv6 client is counted as its /64 network. The
+Google and Microsoft sign-in callbacks, the platform admin's included, work the
+same way: only failed callbacks count, and a callback from an IP over the limit
+is refused before the provider is called.
 
-Every password change counts, whether the current password is right or not. An
-invitation or an ownership transfer request counts only once it has passed the
-permission and validation checks, right before it is stored, so a request
-refused for any other reason uses up no one's quota, and a request over a limit
-creates nothing and sends no email.
+Every failed check of an account's password counts towards
+`password_failures_per_email`, wherever the password is checked: sign-in, the
+platform admin token, a password change and an email change. On sign-in and the
+platform admin token every failed attempt counts, whatever the reason; on a
+password change and an email change only a wrong current password counts. Once
+an email is over the limit, every password check for it is refused until the
+window resets, also a correct one. Sign-in with Google or Microsoft, existing
+sessions and API keys keep working, and a password reset through the emailed
+link clears the count.
+
+Every password change counts towards `password_change_per_user`, whether the
+current password is right or not. An invitation or an ownership transfer request
+counts only once it has passed the permission and validation checks, right
+before it is stored, so a request refused for any other reason uses up no one's
+quota, and a request over a limit creates nothing and sends no email.
 
 A request over a log-only limit passes. The warning `Log-only rate limit
 exceeded` is logged when the count first goes over the value and each time it

@@ -57,8 +57,10 @@ class Count:
         return cls(limit, f"ip:{client_network(request)}", failures_only=failures_only)
 
     @classmethod
-    def per_email(cls, limit: str, email: str) -> Self:
-        return cls(limit, f"email:{email.strip().casefold()}")
+    def per_email(cls, limit: str, email: str, *, failures_only: bool = False) -> Self:
+        return cls(
+            limit, f"email:{email.strip().casefold()}", failures_only=failures_only
+        )
 
     @classmethod
     def per_user(cls, limit: str, user_id: UUID) -> Self:
@@ -115,10 +117,14 @@ for _, key in ipairs(KEYS) do
 end
 return 0
 """
+    clear_script = """
+return redis.call('DEL', unpack(KEYS))
+"""
 
     def __init__(self, client: Redis) -> None:
         self._count = client.register_script(self.count_script)
         self._release = client.register_script(self.release_script)
+        self._clear = client.register_script(self.clear_script)
         self._paused_until = 0.0
 
     @asynccontextmanager
@@ -166,6 +172,9 @@ return 0
                 headers={"Retry-After": str(retry_after)},
             )
         return True
+
+    async def clear(self, counts: Sequence[Count]) -> None:
+        await self._run(self._clear, [self._key(count) for count in counts], [])
 
     async def _run(
         self, script: AsyncScript, keys: list[str], args: list[int]
@@ -253,5 +262,13 @@ def limit_auth_attempts(*counts: Count) -> AbstractAsyncContextManager[None]:
     return rate_limiter.attempt(counts, detail="Too many authentication attempts")
 
 
+def limit_attempts(*counts: Count) -> AbstractAsyncContextManager[None]:
+    return rate_limiter.attempt(counts)
+
+
 async def limit_requests(*counts: Count) -> None:
     await rate_limiter.hit(counts)
+
+
+async def clear_counts(*counts: Count) -> None:
+    await rate_limiter.clear(counts)

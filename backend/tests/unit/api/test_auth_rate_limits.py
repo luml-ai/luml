@@ -11,7 +11,7 @@ from luml.api.platform_admin import platform_admin_routers
 from luml.handlers.auth import AuthHandler
 from luml.infra.rate_limits import Count, RateLimiter
 from luml.infra.security import JWTAuthenticationBackend
-from luml.schemas.auth import Token
+from luml.schemas.auth import OAuthLogin, Token
 from luml.schemas.platform_admin import PlatformAdminToken
 from luml.schemas.user import AuthProvider, SignInResponse, User
 from luml.settings import config
@@ -48,9 +48,19 @@ def counted(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Count, ...]]:
         calls.append(counts)
         return contextlib.nullcontext()
 
-    monkeypatch.setattr("luml.api.auth.limit_auth_attempts", record)
-    monkeypatch.setattr("luml.api.platform_admin.limit_auth_attempts", record)
+    for module in ("luml.api.auth", "luml.api.platform_admin"):
+        monkeypatch.setattr(f"{module}.limit_auth_attempts", record)
+        monkeypatch.setattr(f"{module}.limit_attempts", record)
     return calls
+
+
+@pytest.fixture
+def oauth_state() -> Iterator[None]:
+    with (
+        patch("luml.api.auth.google_auth_handler.validate_oauth_state"),
+        patch("luml.api.auth.microsoft_auth_handler.validate_oauth_state"),
+    ):
+        yield
 
 
 def reset_token(secret_key: str = config.AUTH_SECRET_KEY) -> str:
@@ -72,6 +82,11 @@ class TestAuthRateLimits:
             (
                 Count("signin_failures_per_ip", "ip:testclient", failures_only=True),
                 Count("signin_per_email", "email:u@example.com"),
+                Count(
+                    "password_failures_per_email",
+                    "email:u@example.com",
+                    failures_only=True,
+                ),
             ),
             id="signin",
         ),
@@ -138,8 +153,40 @@ class TestAuthRateLimits:
             (
                 Count("platform_admin_token_per_ip", "ip:testclient"),
                 Count("platform_admin_token_per_email", "email:u@example.com"),
+                Count(
+                    "password_failures_per_email",
+                    "email:u@example.com",
+                    failures_only=True,
+                ),
             ),
             id="platform-admin-token",
+        ),
+    ]
+    oauth_login = OAuthLogin(
+        token=Token(access_token="access", token_type="bearer"), user_id=ACCOUNT.id
+    )
+    callbacks = [
+        pytest.param(
+            "/v1/auth/google/callback",
+            "google_signin_failures_per_ip",
+            ("luml.api.auth.google_auth_handler.handle_oauth", oauth_login),
+            id="google",
+        ),
+        pytest.param(
+            "/v1/auth/microsoft/callback",
+            "microsoft_signin_failures_per_ip",
+            ("luml.api.auth.microsoft_auth_handler.handle_oauth", oauth_login),
+            id="microsoft",
+        ),
+        pytest.param(
+            "/v1/platform-admin/auth/google/callback",
+            "platform_admin_google_signin_failures_per_ip",
+            (
+                "luml.api.platform_admin.platform_admin_auth_handler"
+                ".google_callback_redirect",
+                "http://127.0.0.1:53682/callback?code=login-code",
+            ),
+            id="platform-admin-google",
         ),
     ]
 
@@ -280,3 +327,43 @@ class TestAuthRateLimits:
 
         assert response.status_code == 200
         assert counted == []
+
+    @pytest.mark.parametrize(("path", "limit", "handler"), callbacks)
+    def test_refused_callbacks_never_reach_the_provider(
+        self,
+        client: TestClient,
+        rate_limit_script: AsyncMock,
+        path: str,
+        limit: str,
+        handler: tuple[str, object],
+    ) -> None:
+        rate_limit_script.side_effect = lambda keys, args: [61, 41_500] * len(keys)
+
+        with patch(handler[0], new_callable=AsyncMock) as handle:
+            response = client.get(
+                path, params={"state": "state", "code": "code"}, follow_redirects=False
+            )
+
+        assert response.status_code == 429
+        assert response.headers["Retry-After"] == "42"
+        assert response.json() == {"detail": "Too many requests"}
+        handle.assert_not_awaited()
+        rate_limit_script.assert_awaited_once()
+
+    @pytest.mark.parametrize(("path", "limit", "handler"), callbacks)
+    def test_callbacks_count_their_failures_per_ip(
+        self,
+        client: TestClient,
+        counted: list[tuple[Count, ...]],
+        oauth_state: None,
+        path: str,
+        limit: str,
+        handler: tuple[str, object],
+    ) -> None:
+        with patch(handler[0], new_callable=AsyncMock, return_value=handler[1]):
+            response = client.get(
+                path, params={"state": "state", "code": "code"}, follow_redirects=False
+            )
+
+        assert response.status_code < 400
+        assert counted == [(Count(limit, "ip:testclient", failures_only=True),)]

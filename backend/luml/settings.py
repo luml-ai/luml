@@ -30,6 +30,15 @@ class RateLimits(BaseModel):
         value=60, window_seconds=60, mode="enforced"
     )
     signin_per_email: RateLimit = RateLimit(value=5, window_seconds=60, mode="enforced")
+    password_failures_per_email: RateLimit = RateLimit(
+        value=20, window_seconds=3600, mode="enforced"
+    )
+    google_signin_failures_per_ip: RateLimit = RateLimit(
+        value=60, window_seconds=60, mode="enforced"
+    )
+    microsoft_signin_failures_per_ip: RateLimit = RateLimit(
+        value=60, window_seconds=60, mode="enforced"
+    )
     password_reset_request_per_ip: RateLimit = RateLimit(
         value=20, window_seconds=3600, mode="enforced"
     )
@@ -53,6 +62,9 @@ class RateLimits(BaseModel):
     )
     platform_admin_token_per_email: RateLimit = RateLimit(
         value=5, window_seconds=60, mode="enforced"
+    )
+    platform_admin_google_signin_failures_per_ip: RateLimit = RateLimit(
+        value=60, window_seconds=60, mode="enforced"
     )
     password_change_per_user: RateLimit = RateLimit(
         value=5, window_seconds=60, mode="enforced"

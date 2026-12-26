@@ -20,6 +20,7 @@ from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from tests.support.builders import lift_organization_limits
+from tests.support.rate_limits import UNLIMITED, set_limits
 
 PASSWORD = "original-password"
 NEW_EMAIL = "new@example.com"
@@ -310,6 +311,65 @@ async def test_sixth_email_change_request_within_an_hour_is_refused_without_emai
     )
     assert responses[-1].json()["detail"] == "Too many authentication attempts"
     assert 60 < int(responses[-1].headers["Retry-After"]) <= 3600
+
+
+async def test_only_wrong_current_passwords_count_towards_the_failed_password_limit(
+    client: AsyncClient,
+    new_user: CreateUser,
+    mail: tuple[AsyncMock, AsyncMock],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    set_limits(monkeypatch, signin_per_email=UNLIMITED)
+    for current_password, new_email in [
+        ("incorrect-password", NEW_EMAIL),
+        ("incorrect-password", NEW_EMAIL),
+        ("incorrect-password", NEW_EMAIL),
+        (PASSWORD, new_user.email),
+        (PASSWORD, new_user.email),
+    ]:
+        response = await client.post(
+            "/v1/auth/change-email",
+            json={"new_email": new_email, "current_password": current_password},
+        )
+        assert response.status_code == 400
+    for _ in range(17):
+        response = await client.post(
+            "/v1/auth/signin",
+            json={"email": new_user.email, "password": "incorrect-password"},
+        )
+        assert response.status_code == 401
+
+    response = await client.post(
+        "/v1/auth/signin", json={"email": new_user.email, "password": PASSWORD}
+    )
+
+    assert response.status_code == 429
+    mail[0].assert_not_awaited()
+
+
+async def test_an_address_locked_by_failed_sign_ins_cannot_be_changed(
+    client: AsyncClient,
+    new_user: CreateUser,
+    mail: tuple[AsyncMock, AsyncMock],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    set_limits(monkeypatch, signin_per_email=UNLIMITED)
+    for _ in range(20):
+        response = await client.post(
+            "/v1/auth/signin",
+            json={"email": new_user.email, "password": "incorrect-password"},
+        )
+        assert response.status_code == 401
+
+    response = await client.post(
+        "/v1/auth/change-email",
+        json={"new_email": NEW_EMAIL, "current_password": PASSWORD},
+    )
+
+    assert response.status_code == 429
+    assert response.json() == {"detail": "Too many authentication attempts"}
+    assert 60 < int(response.headers["Retry-After"]) <= 3600
+    mail[0].assert_not_awaited()
 
 
 async def test_log_only_email_change_limit_passes_and_warns_with_the_user_id(

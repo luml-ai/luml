@@ -33,6 +33,12 @@ from luml.infra.exceptions import (
     RefreshTokenReusedError,
 )
 from luml.infra.observability import traced
+from luml.infra.rate_limits import (
+    Count,
+    clear_counts,
+    limit_attempts,
+    limit_auth_attempts,
+)
 from luml.repositories.base import violates
 from luml.repositories.token_blacklist import TokenBlackListRepository
 from luml.repositories.users import UserRepository
@@ -334,10 +340,15 @@ class AuthHandler:
             raise AuthError("User not found", 404)
         if user.auth_method != AuthProvider.EMAIL or user.hashed_password is None:
             raise AuthError("Invalid auth method", 400)
-        if not await self._off_loop(
-            self._verify_password, passwords.current_password, user.hashed_password
+        async with limit_attempts(
+            Count.per_email(
+                "password_failures_per_email", user.email, failures_only=True
+            )
         ):
-            raise AuthError("Invalid current password", 400)
+            if not await self._off_loop(
+                self._verify_password, passwords.current_password, user.hashed_password
+            ):
+                raise AuthError("Invalid current password", 400)
 
         hashed_password = await self._off_loop(
             self._get_password_hash, passwords.new_password
@@ -356,10 +367,15 @@ class AuthHandler:
             raise AuthError("User not found", 404)
         if user.auth_method != AuthProvider.EMAIL or user.hashed_password is None:
             raise AuthError("Email is managed by your sign-in provider", 400)
-        if not await self._off_loop(
-            self._verify_password, request.current_password, user.hashed_password
+        async with limit_auth_attempts(
+            Count.per_email(
+                "password_failures_per_email", user.email, failures_only=True
+            )
         ):
-            raise AuthError("Invalid current password", 400)
+            if not await self._off_loop(
+                self._verify_password, request.current_password, user.hashed_password
+            ):
+                raise AuthError("Invalid current password", 400)
         if user.email.lower() == request.new_email:
             raise AuthError("New email must differ from the current address", 400)
         if not await self.__user_repository.email_exists(request.new_email):
@@ -635,6 +651,9 @@ class AuthHandler:
             reset_token=(token, int(payload["exp"])),
         ):
             raise AuthError("Token has been revoked", 400)
+        await clear_counts(
+            Count.per_email("password_failures_per_email", service_user.email)
+        )
 
     async def is_token_blacklisted(self, token: str) -> bool:
         return await self.__token_black_list_repository.is_token_blacklisted(token)

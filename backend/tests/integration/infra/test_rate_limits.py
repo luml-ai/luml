@@ -11,14 +11,10 @@ from luml.infra.rate_limits import (
     RateLimitStatus,
     caller_rate_limits,
 )
-from luml.settings import RateLimit, config
+from luml.settings import RateLimit
 from redis.asyncio import Redis
 
-
-def set_limits(monkeypatch: pytest.MonkeyPatch, **limits: RateLimit) -> None:
-    monkeypatch.setattr(
-        config, "RATE_LIMITS", config.RATE_LIMITS.model_copy(update=limits)
-    )
+from tests.support.rate_limits import set_limits
 
 
 async def admitted(limiter: RateLimiter, *counts: Count, fail: bool = False) -> bool:
@@ -193,6 +189,33 @@ class TestRateLimiter:
         assert await stored_keys(redis_client) == []
         assert await admitted(rate_limiter, count, fail=True)
         assert not await admitted(rate_limiter, count)
+
+    async def test_clearing_a_counter_starts_its_window_again(
+        self, rate_limiter: RateLimiter, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        set_limits(
+            monkeypatch,
+            password_failures_per_email=RateLimit(
+                value=2, window_seconds=3600, mode="enforced"
+            ),
+            signin_per_email=RateLimit(value=1, window_seconds=60, mode="enforced"),
+        )
+        failures = Count.per_email(
+            "password_failures_per_email", "User@Example.com", failures_only=True
+        )
+        other = Count.per_email("signin_per_email", "user@example.com")
+        assert await admitted(rate_limiter, failures, other, fail=True)
+        assert await admitted(rate_limiter, failures, fail=True)
+        assert not await admitted(rate_limiter, failures)
+
+        await rate_limiter.clear(
+            [Count.per_email("password_failures_per_email", " user@example.com ")]
+        )
+
+        assert await admitted(rate_limiter, failures, fail=True)
+        assert await admitted(rate_limiter, failures, fail=True)
+        assert not await admitted(rate_limiter, failures)
+        assert not await admitted(rate_limiter, other)
 
     async def test_log_only_limits_let_requests_pass_and_warn_as_the_count_doubles(
         self,

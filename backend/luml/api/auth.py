@@ -22,7 +22,12 @@ from luml.clients.oauth_providers import (
 from luml.handlers.auth import AuthHandler
 from luml.infra.dependencies import UserAuthentication
 from luml.infra.exceptions import AuthError, RefreshTokenReusedError
-from luml.infra.rate_limits import Count, limit_auth_attempts, limit_requests
+from luml.infra.rate_limits import (
+    Count,
+    limit_attempts,
+    limit_auth_attempts,
+    limit_requests,
+)
 from luml.schemas.auth import ForgotPasswordIn, Token
 from luml.schemas.user import (
     ChangeEmailIn,
@@ -122,6 +127,7 @@ async def signin(
     async with limit_auth_attempts(
         Count.per_ip("signin_failures_per_ip", request, failures_only=True),
         Count.per_email("signin_per_email", user.email),
+        Count.per_email("password_failures_per_email", user.email, failures_only=True),
     ):
         signin_response = await auth_handler.handle_signin(user)
     set_auth_cookies(response, signin_response.token)
@@ -153,10 +159,13 @@ async def google_callback(
     state: Annotated[str | None, Query(max_length=4096)] = None,
     code: Annotated[str | None, Query(max_length=4096)] = None,
 ) -> SignInAPIResponse:
-    google_auth_handler.validate_oauth_state(
-        state, request.cookies.get("__Host-oauth_google_state")
-    )
-    signin_response = await google_auth_handler.handle_oauth(code)
+    async with limit_attempts(
+        Count.per_ip("google_signin_failures_per_ip", request, failures_only=True)
+    ):
+        google_auth_handler.validate_oauth_state(
+            state, request.cookies.get("__Host-oauth_google_state")
+        )
+        signin_response = await google_auth_handler.handle_oauth(code)
     response.delete_cookie(
         "__Host-oauth_google_state",
         httponly=True,
@@ -342,10 +351,13 @@ async def microsoft_callback(
     state: Annotated[str | None, Query(max_length=4096)] = None,
     code: Annotated[str | None, Query(max_length=4096)] = None,
 ) -> SignInAPIResponse:
-    microsoft_auth_handler.validate_oauth_state(
-        state, request.cookies.get("__Host-oauth_microsoft_state")
-    )
-    signin_response = await microsoft_auth_handler.handle_oauth(code)
+    async with limit_attempts(
+        Count.per_ip("microsoft_signin_failures_per_ip", request, failures_only=True)
+    ):
+        microsoft_auth_handler.validate_oauth_state(
+            state, request.cookies.get("__Host-oauth_microsoft_state")
+        )
+        signin_response = await microsoft_auth_handler.handle_oauth(code)
     response.delete_cookie(
         "__Host-oauth_microsoft_state",
         httponly=True,
