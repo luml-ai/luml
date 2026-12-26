@@ -190,9 +190,15 @@ class LumlTrackingStore(AbstractStore):
         order_by: list[str] | None = None,
         page_token: str | None = None,
     ) -> PagedList[Experiment]:
-        experiments = [
-            self._group_to_experiment(g) for g in self._tracker.list_groups()
-        ]
+        if view_type == ViewType.DELETED_ONLY:
+            logger.warning(
+                "The LUML tracking store does not support soft-deleting experiments. "
+                "DELETED_ONLY returns an empty result."
+            )
+            groups = []
+        else:
+            groups = self._tracker.list_groups()
+        experiments = [self._group_to_experiment(g) for g in groups]
         filtered = SearchExperimentsUtils.filter(experiments, filter_string)
         ordered = SearchExperimentsUtils.sort(
             filtered, order_by or ["creation_time DESC", "experiment_id ASC"]

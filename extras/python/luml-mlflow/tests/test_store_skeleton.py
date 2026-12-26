@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 from luml_mlflow.store import DEFAULT_EXPERIMENT_NAME, LumlTrackingStore
+from mlflow.entities import ViewType
 
 
 @pytest.fixture
@@ -110,6 +111,22 @@ def test_search_experiments_returns_groups(store: LumlTrackingStore) -> None:
     page = store.search_experiments()
     names = {e.name for e in page}
     assert {DEFAULT_EXPERIMENT_NAME, "a", "b"}.issubset(names)
+
+
+def test_search_experiments_deleted_only_excludes_active_groups(
+    store: LumlTrackingStore,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    store.create_experiment("active")
+
+    page = store.search_experiments(view_type=ViewType.DELETED_ONLY, max_results=1)
+
+    assert page == []
+    assert page.token is None
+    assert (
+        "The LUML tracking store does not support soft-deleting experiments. "
+        "DELETED_ONLY returns an empty result."
+    ) in caplog.messages
 
 
 def test_search_experiments_applies_filter_string(store: LumlTrackingStore) -> None:
