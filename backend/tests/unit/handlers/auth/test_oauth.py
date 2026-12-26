@@ -93,7 +93,8 @@ class TestAuthOAuth:
             await mocks.handler.handle_oauth("code")
 
         mocks.user_repository.update_user.assert_awaited_once_with(
-            UpdateUser(email=email, auth_method=AuthProvider.GOOGLE)
+            UpdateUser(email=email, auth_method=AuthProvider.GOOGLE),
+            discard_unconfirmed_signup_acceptances=True,
         )
 
     @pytest.mark.parametrize("provider", [OAuthGoogleProvider, OAuthMicrosoftProvider])

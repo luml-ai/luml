@@ -74,6 +74,19 @@
         <router-link :to="signUpRoute" class="link">Sign up</router-link>
       </div>
       <router-link :to="{ name: 'forgot-password' }" class="link">Forgot password?</router-link>
+      <div v-if="termsStore.terms" class="legal">
+        <a :href="termsStore.terms.terms_url" target="_blank" rel="noopener noreferrer" class="link"
+          >Terms of Service</a
+        >
+        <span aria-hidden="true">·</span>
+        <a
+          :href="termsStore.terms.privacy_policy_url"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="link"
+          >Privacy Policy</a
+        >
+      </div>
     </template>
   </authorization-wrapper>
 </template>
@@ -91,12 +104,14 @@ import { signInInitialValues } from '@/utils/forms/initialValues'
 import { signInResolver } from '@/utils/forms/resolvers'
 
 import { useAuthStore } from '@/stores/auth'
+import { useTermsStore } from '@/stores/terms'
 import { useRoute, useRouter } from 'vue-router'
 import { useInputIcon } from '@/hooks/useInputIcon'
 import { getErrorMessage } from '@/helpers/helpers'
 import { clearStoredAuthRedirect, getSafeAuthRedirect } from '@/utils/authRedirect'
 
 const authStore = useAuthStore()
+const termsStore = useTermsStore()
 const router = useRouter()
 const route = useRoute()
 
@@ -167,5 +182,12 @@ watch(
 
 .footer-message {
   margin-bottom: 16px;
+}
+
+.legal {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 16px;
 }
 </style>

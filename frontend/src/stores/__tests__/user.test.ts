@@ -122,4 +122,56 @@ describe('user store', () => {
 
     expect(store.isUserLoggedWithSSO).toBe(expected)
   })
+
+  it('tells a profile that could not be loaded from one that is loaded', async () => {
+    invitationsStore.getInvitations.mockResolvedValue(undefined)
+    apiMocks.getMe.mockRejectedValueOnce(new Error('Network unavailable'))
+    const store = useUserStore()
+    expect([store.isUserLoaded, store.isUserLoadFailed]).toEqual([false, false])
+
+    await expect(store.loadUser()).rejects.toThrow('Network unavailable')
+    expect([store.isUserLoaded, store.isUserLoadFailed]).toEqual([false, true])
+
+    await store.loadUser()
+    expect([store.isUserLoaded, store.isUserLoadFailed]).toEqual([true, false])
+  })
+
+  it('clears the failure while the profile is requested again', async () => {
+    apiMocks.getMe.mockRejectedValueOnce(new Error('Network unavailable'))
+    const store = useUserStore()
+    await expect(store.loadUser()).rejects.toThrow('Network unavailable')
+    apiMocks.getMe.mockReturnValue(new Promise(() => {}))
+
+    store.loadUser()
+
+    expect([store.isUserLoaded, store.isUserLoadFailed]).toEqual([false, false])
+  })
+
+  it('keeps the loaded profile when a later refresh fails', async () => {
+    invitationsStore.getInvitations.mockResolvedValue(undefined)
+    const store = useUserStore()
+    await store.loadUser()
+    apiMocks.getMe.mockRejectedValueOnce(new Error('Network unavailable'))
+
+    await expect(store.loadUser()).rejects.toThrow('Network unavailable')
+
+    expect([store.isUserLoaded, store.getUserId]).toEqual([true, user.id])
+  })
+
+  it('ignores the failure of a request that the reset has abandoned', async () => {
+    let failRequest = (_error: Error) => {}
+    apiMocks.getMe.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        failRequest = reject
+      }),
+    )
+    const store = useUserStore()
+    const request = store.loadUser()
+
+    store.resetUser()
+    failRequest(new Error('Network unavailable'))
+    await expect(request).rejects.toThrow('Network unavailable')
+
+    expect([store.isUserLoaded, store.isUserLoadFailed]).toEqual([false, false])
+  })
 })

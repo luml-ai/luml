@@ -1,14 +1,17 @@
 import { api } from '@/lib/api'
 import type {
+  IOAuthSignUpPending,
   IPostSignInRequest,
   IPostSignInResponse,
   IPostSignupRequest,
+  TOAuthProvider,
 } from '@/lib/api/api.interfaces'
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { useUserStore } from './user'
 import { AnalyticsService } from '@/lib/analytics/AnalyticsService'
 import { useRoute, useRouter } from 'vue-router'
+import { clearPendingOAuthSignUp } from '@/utils/pendingOAuthSignUp'
 
 export const useAuthStore = defineStore('auth', () => {
   const usersStore = useUserStore()
@@ -24,14 +27,15 @@ export const useAuthStore = defineStore('auth', () => {
 
   const signIn = async (data: IPostSignInRequest) => {
     const response: IPostSignInResponse = await api.signIn(data)
+    clearPendingOAuthSignUp()
     authCheck = Promise.resolve()
     isAuth.value = true
     await usersStore.loadUser()
     AnalyticsService.identify(response.user_id, data.email)
   }
 
-  const loginWithGoogle = async (code: string, state: string) => {
-    const response = await api.googleLogin({ code, state })
+  const openProviderSession = async (response: IPostSignInResponse) => {
+    clearPendingOAuthSignUp()
     authCheck = Promise.resolve()
     isAuth.value = true
     await usersStore.loadUser()
@@ -41,7 +45,30 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  const finishProviderLogin = async (
+    response: IPostSignInResponse | IOAuthSignUpPending,
+  ): Promise<IOAuthSignUpPending | undefined> => {
+    if ('signup_token' in response) return response
+    await openProviderSession(response)
+  }
+
+  const loginWithGoogle = async (code: string, state: string) =>
+    finishProviderLogin(await api.googleLogin({ code, state }))
+
+  const completeOAuthSignUp = async (
+    provider: TOAuthProvider,
+    signupToken: string,
+    termsVersion: string,
+  ) => {
+    const response = await api.oauthSignUp(provider, {
+      signup_token: signupToken,
+      terms_version: termsVersion,
+    })
+    await openProviderSession(response).catch(() => {})
+  }
+
   const clearSession = () => {
+    clearPendingOAuthSignUp()
     authCheck = Promise.resolve()
     usersStore.resetUser()
     isAuth.value = false
@@ -93,15 +120,8 @@ export const useAuthStore = defineStore('auth', () => {
     window.addEventListener('auth:logout', handleAuthLogout)
   }
 
-  const loginWithMicrosoft = async (code: string, state: string) => {
-    const response = await api.microsoftLogin({ code, state })
-    authCheck = Promise.resolve()
-    isAuth.value = true
-    await usersStore.loadUser()
-    if (usersStore.getUserEmail) {
-      AnalyticsService.identify(response.user_id, usersStore.getUserEmail)
-    }
-  }
+  const loginWithMicrosoft = async (code: string, state: string) =>
+    finishProviderLogin(await api.microsoftLogin({ code, state }))
 
   return {
     isAuth,
@@ -113,5 +133,6 @@ export const useAuthStore = defineStore('auth', () => {
     forgotPassword,
     loginWithGoogle,
     loginWithMicrosoft,
+    completeOAuthSignUp,
   }
 })

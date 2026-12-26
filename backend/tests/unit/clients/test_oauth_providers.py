@@ -12,6 +12,7 @@ from jwt.algorithms import RSAAlgorithm
 from luml.clients.oauth_providers import OAuthGoogleProvider, OAuthMicrosoftProvider
 from luml.handlers.auth import AuthHandler
 from luml.infra.exceptions import AuthError
+from luml.schemas.auth import OAuthLogin
 from luml.schemas.user import AuthProvider, User
 from luml.settings import config
 
@@ -299,6 +300,7 @@ async def test_microsoft_signed_claim_controls_existing_account_signin(
 
     if verified is True:
         result = await mocks.handler.handle_oauth("code")
+        assert isinstance(result, OAuthLogin)
         assert result.user_id == user.id
         create_tokens.assert_called_once_with(user)
         update = mocks.user_repository.update_user.call_args.args[0]

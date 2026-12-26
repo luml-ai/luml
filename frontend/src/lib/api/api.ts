@@ -7,6 +7,7 @@ import type {
   IPostSignInResponse,
   IPostSignupRequest,
   IPostSignupResponse,
+  ITerms,
   TDeleteAccountResponse,
   IPostChangePasswordResponse,
   IPostChangePasswordRequest,
@@ -16,6 +17,9 @@ import type {
   IPostForgotPasswordRequest,
   IPostForgotPasswordResponse,
   IGetGoogleLoginRequest,
+  IOAuthSignUpPending,
+  IPostOAuthSignUpRequest,
+  TOAuthProvider,
   IResetPasswordRequest,
   Organization,
   Invitation,
@@ -109,6 +113,16 @@ export class ApiClass {
     return responseData
   }
 
+  public async getTerms(): Promise<ITerms | null> {
+    const { data } = await this.api.get('/v1/auth/terms', { skipInterceptors: true })
+
+    return data
+  }
+
+  public async acceptTerms(version: string): Promise<void> {
+    await this.api.post('/v1/auth/terms/accept', { version })
+  }
+
   public async signIn(data: IPostSignInRequest): Promise<IPostSignInResponse> {
     const { data: responseData } = await this.api.post('/v1/auth/signin', data, {
       skipInterceptors: true,
@@ -117,7 +131,9 @@ export class ApiClass {
     return responseData
   }
 
-  public async googleLogin(params: IGetGoogleLoginRequest): Promise<IPostSignInResponse> {
+  public async googleLogin(
+    params: IGetGoogleLoginRequest,
+  ): Promise<IPostSignInResponse | IOAuthSignUpPending> {
     const { data } = await this.api.get('/v1/auth/google/callback', {
       skipInterceptors: true,
       params,
@@ -126,13 +142,28 @@ export class ApiClass {
     return data
   }
 
-  public async microsoftLogin(params: IGetMicrosoftLoginRequest): Promise<IPostSignInResponse> {
+  public async microsoftLogin(
+    params: IGetMicrosoftLoginRequest,
+  ): Promise<IPostSignInResponse | IOAuthSignUpPending> {
     const { data } = await this.api.get('/v1/auth/microsoft/callback', {
       skipInterceptors: true,
       params,
     })
 
     return data
+  }
+
+  public async oauthSignUp(
+    provider: TOAuthProvider,
+    data: IPostOAuthSignUpRequest,
+  ): Promise<IPostSignInResponse> {
+    const { data: responseData } = await this.api.post(
+      `/v1/auth/${provider}/callback/signup`,
+      data,
+      { skipInterceptors: true },
+    )
+
+    return responseData
   }
 
   public async refreshToken(): Promise<IPostRefreshTokenResponse> {

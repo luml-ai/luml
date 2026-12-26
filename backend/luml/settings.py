@@ -64,6 +64,10 @@ class Settings(BaseSettings):
     PLATFORM_ADMIN_GOOGLE_HOSTED_DOMAIN: str | None = None
     PLATFORM_ADMIN_TOKEN_EXPIRE: int = 3600
 
+    TERMS_VERSION: str | None = None
+    TERMS_URL: str | None = None
+    PRIVACY_POLICY_URL: str | None = None
+
     @field_validator("APP_URL", "API_URL")
     @classmethod
     def strip_trailing_slash(cls, url: str) -> str:
@@ -110,6 +114,27 @@ class Settings(BaseSettings):
             or not (url.scheme == "https" or (local and url.scheme == "http"))
         ):
             raise ValueError("Use an HTTPS gateway URL or a local HTTP server")
+        return self
+
+    @field_validator("TERMS_VERSION", "TERMS_URL", "PRIVACY_POLICY_URL")
+    @classmethod
+    def blank_is_unset(cls, value: str | None) -> str | None:
+        return (value or "").strip() or None
+
+    @field_validator("TERMS_VERSION")
+    @classmethod
+    def terms_version_fits_a_request(cls, version: str | None) -> str | None:
+        if version and len(version) > 64:
+            raise ValueError("The Terms version must fit in 64 characters")
+        return version
+
+    @model_validator(mode="after")
+    def terms_settings_come_together(self) -> Settings:
+        terms = (self.TERMS_VERSION, self.TERMS_URL, self.PRIVACY_POLICY_URL)
+        if any(terms) and not all(terms):
+            raise ValueError(
+                "TERMS_VERSION, TERMS_URL and PRIVACY_POLICY_URL must be set together"
+            )
         return self
 
     model_config = SettingsConfigDict(

@@ -1,3 +1,4 @@
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -28,6 +29,7 @@ from luml.models import (
     OrganizationInviteOrm,
     OrganizationMemberOrm,
     OrganizationOrm,
+    TermsAcceptanceOrm,
     TokenBlackListOrm,
     TrackArtifactOrm,
     TrackOrm,
@@ -60,6 +62,7 @@ from luml.schemas.organization import (
     OrgRole,
     UpdateOrganizationMember,
 )
+from luml.schemas.terms import TermsAcceptanceMethod
 from luml.schemas.user import (
     AuthProvider,
     CreateUser,
@@ -116,9 +119,20 @@ async def _organization_has_belts(session: AsyncSession, organization_id: UUID) 
 
 
 class UserRepository(RepositoryBase, CrudMixin):
+    terms_acceptance_retention = timedelta(days=90)
+
+    async def _purge_terms_acceptances(self, session: AsyncSession) -> None:
+        await session.execute(
+            delete(TermsAcceptanceOrm).where(
+                TermsAcceptanceOrm.account_deleted_at
+                < datetime.now(UTC) - self.terms_acceptance_retention
+            )
+        )
+
     async def create_user(
         self,
         create_user: CreateUser,
+        accepted_terms_version: str | None = None,
     ) -> User:
         async with self._get_session() as session:
             db_user = UserOrm.from_user(create_user)
@@ -127,6 +141,16 @@ class UserRepository(RepositoryBase, CrudMixin):
             await session.flush()
             await session.refresh(db_user)
             user_response = db_user.to_user()
+
+            if accepted_terms_version is not None:
+                await self._purge_terms_acceptances(session)
+                session.add(
+                    TermsAcceptanceOrm(
+                        user_id=db_user.id,
+                        version=accepted_terms_version,
+                        method=TermsAcceptanceMethod.SIGNUP,
+                    )
+                )
 
             db_organization = OrganizationOrm(
                 name=generate_organization_name(
@@ -171,6 +195,37 @@ class UserRepository(RepositoryBase, CrudMixin):
         async with self._get_session() as session:
             db_user = await self.get_model(session, UserOrm, user_id)
             return db_user.to_current_user() if db_user else None
+
+    async def accept_terms(
+        self, user_id: UUID, version: str, method: TermsAcceptanceMethod
+    ) -> None:
+        async with self._get_session() as session, session.begin():
+            account = select(UserOrm.id).where(UserOrm.id == user_id)
+            if method == TermsAcceptanceMethod.SIGNUP:
+                account = account.where(
+                    UserOrm.auth_method == AuthProvider.EMAIL,
+                    UserOrm.email_verified.is_(False),
+                )
+            if await session.scalar(account.with_for_update(key_share=True)) is None:
+                return
+            await self._purge_terms_acceptances(session)
+            await session.execute(
+                insert(TermsAcceptanceOrm)
+                .values(user_id=user_id, version=version, method=method)
+                .on_conflict_do_nothing(constraint="uq_terms_acceptances_user_version")
+            )
+
+    async def has_accepted_terms(self, user_id: UUID, version: str) -> bool:
+        async with self._get_session() as session:
+            return (
+                await session.scalar(
+                    select(TermsAcceptanceOrm.id).where(
+                        TermsAcceptanceOrm.user_id == user_id,
+                        TermsAcceptanceOrm.version == version,
+                    )
+                )
+                is not None
+            )
 
     async def get_public_user_by_id(self, user_id: UUID) -> UserOut | None:
         async with self._get_session() as session:
@@ -240,6 +295,12 @@ class UserRepository(RepositoryBase, CrudMixin):
                     await _delete_organization_with_skills(session, organization)
 
             retired = await retire_agents(session, AgentOrm.user_id == user_id)
+            await self._purge_terms_acceptances(session)
+            await session.execute(
+                update(TermsAcceptanceOrm)
+                .where(TermsAcceptanceOrm.user_id == user_id)
+                .values(account_deleted_at=datetime.now(UTC))
+            )
             await session.execute(delete(UserOrm).where(UserOrm.id == user_id))
         for organization_id in deleted_organizations:
             await disconnect_organization(organization_id)
@@ -266,20 +327,37 @@ class UserRepository(RepositoryBase, CrudMixin):
                     OrganizationOrm.id.in_(owned_organizations)
                 )
             )
+            await session.execute(
+                delete(TermsAcceptanceOrm).where(TermsAcceptanceOrm.user_id == user_id)
+            )
             await session.execute(delete(UserOrm).where(UserOrm.id == user_id))
 
     async def update_user(
         self,
         update_user: UpdateUser,
+        *,
+        discard_unconfirmed_signup_acceptances: bool = False,
     ) -> bool:
         async with self._get_session() as session:
             changed = False
-            result = await session.execute(
-                select(UserOrm).filter(UserOrm.email == update_user.email)
-            )
+            query = select(UserOrm).filter(UserOrm.email == update_user.email)
+            if discard_unconfirmed_signup_acceptances:
+                query = query.with_for_update()
+            result = await session.execute(query)
 
             if not (db_user := result.scalars().first()):
                 return False
+
+            if (
+                discard_unconfirmed_signup_acceptances
+                and db_user.auth_method == AuthProvider.EMAIL
+                and not db_user.email_verified
+            ):
+                await session.execute(
+                    delete(TermsAcceptanceOrm).where(
+                        TermsAcceptanceOrm.user_id == db_user.id
+                    )
+                )
 
             fields_to_update = update_user.model_dump(exclude_unset=True)
 
