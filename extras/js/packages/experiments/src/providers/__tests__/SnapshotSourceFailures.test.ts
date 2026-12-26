@@ -13,6 +13,7 @@ import {
   HttpRangeFile,
   probeSnapshotHeader,
   readSourceRange,
+  STALL_PROBE_TIMEOUT_MS,
   SYNC_RANGE_TIMEOUT_MS,
   syncRangeTimeoutMs,
   xhrReadRange,
@@ -118,6 +119,91 @@ describe('sync range reads', () => {
     expect(file.failure).toBeNull()
     hang = false
     expect(file.read(0, 100)).toEqual(DB.slice(0, 100))
+  })
+
+  describe('after a request the storage left without an answer', () => {
+    afterEach(() => vi.useRealTimers())
+
+    const FULL = syncRangeTimeoutMs(CHUNK)
+    const SHORT = syncRangeTimeoutMs(CHUNK, STALL_PROBE_TIMEOUT_MS)
+
+    function stallingFile(deadline: () => number = () => Infinity) {
+      const state = { hang: true, sentAt: Infinity, timeouts: [] as (number | undefined)[] }
+      const read: SyncReadRange = (_location, offset, length, timeoutMs) => {
+        state.timeouts.push(timeoutMs)
+        if (state.hang) throw timeoutError()
+        return ARTIFACT.slice(offset, offset + length)
+      }
+      const file = new HttpRangeFile(
+        'm',
+        URL_A,
+        MEMBER_OFFSET,
+        MEMBER_SIZE,
+        read,
+        { chunkSize: CHUNK },
+        deadline,
+        () => state.sentAt,
+      )
+      return { file, state }
+    }
+
+    const errorOf = (read: () => unknown): unknown => {
+      try {
+        read()
+      } catch (thrown) {
+        return thrown
+      }
+      return null
+    }
+
+    it('ask once more, briefly, for the calls sent before the stall, then only for later ones', () => {
+      vi.useFakeTimers({ now: 1_000_000 })
+      const { file, state } = stallingFile()
+      state.sentAt = 1_000_000
+      expect(() => file.read(0, 100)).toThrow(SnapshotSourceTimeoutError)
+      vi.setSystemTime(1_029_000)
+
+      const asked = errorOf(() => file.read(0, 100))
+      const notAsked = errorOf(() => file.read(0, 100))
+      state.sentAt = 1_029_001
+      expect(() => file.read(0, 100)).toThrow(SnapshotSourceTimeoutError)
+
+      expect(state.timeouts).toEqual([FULL, SHORT, FULL])
+      expect(SHORT).toBeLessThan(FULL / 3)
+      for (const error of [asked, notAsked]) {
+        expect(error).toMatchObject({ code: 'timed-out', callDeadline: false })
+      }
+      expect((notAsked as SnapshotSourceTimeoutError).limit).toBe(FULL)
+    })
+
+    it('ask in full again for a call sent before the stall once the storage has answered', () => {
+      vi.useFakeTimers({ now: 1_000_000 })
+      const { file, state } = stallingFile()
+      state.sentAt = 1_000_000
+      expect(() => file.read(0, 100)).toThrow(SnapshotSourceTimeoutError)
+      state.hang = false
+
+      const first = file.read(0, 100)
+      // Not the next chunk, which read-ahead would join with the one after it.
+      const next = file.read(5 * CHUNK, 100)
+
+      expect(first).toEqual(DB.slice(0, 100))
+      expect(next).toEqual(DB.slice(5 * CHUNK, 5 * CHUNK + 100))
+      expect(state.timeouts).toEqual([FULL, SHORT, FULL])
+    })
+
+    it('ask in full again when it was the deadline of the call that cut the request', () => {
+      vi.useFakeTimers({ now: 1_000_000 })
+      let deadline = 1_000_000 + 5_000
+      const { file, state } = stallingFile(() => deadline)
+      state.sentAt = 1_000_000
+      expect(errorOf(() => file.read(0, 100))).toMatchObject({ callDeadline: true })
+      deadline = Infinity
+      state.hang = false
+
+      expect(file.read(0, 100)).toEqual(DB.slice(0, 100))
+      expect(state.timeouts).toEqual([5_000, FULL])
+    })
   })
 
   it('free the worker from a stalled one-chunk read before a metric read gives up', () => {
@@ -481,9 +567,11 @@ describe('a comparison member whose storage fails after open', () => {
   async function openMembers(modelIds: string[], broken: string) {
     const store = memoryTransport(Object.fromEntries(modelIds.map((id) => [urlOf(id), ARTIFACT])))
     const state: { fault: Fault | null } = { fault: null }
+    const asked = { count: 0 }
     const transport: SnapshotTransport = {
       ...store.transport,
       readRangeSync: (location, offset, length) => {
+        if (location.url === urlOf(broken)) asked.count++
         if (location.url === urlOf(broken) && state.fault === 'range-ignored') {
           return ARTIFACT.slice()
         }
@@ -507,7 +595,7 @@ describe('a comparison member whose storage fails after open', () => {
       state.fault = null
       store.controls.failingUrls.delete(urlOf(broken))
     }
-    return { provider, breakStorage, repair }
+    return { provider, breakStorage, repair, asked }
   }
 
   const codeOf = (read: Promise<unknown>) =>
@@ -700,6 +788,56 @@ describe('a comparison member whose storage fails after open', () => {
     expect(shown).toBe(members.length > 1 ? 'timed-out' : null)
     expect(read).toMatchObject({ ok: true })
     expect(await errorOf()).toBeNull()
+  })
+
+  it('asks the failed storage of a member once in a call that reads it twice', async () => {
+    const { provider, breakStorage, asked } = await openMembers(['healthy', 'broken'], 'broken')
+    breakStorage('denied')
+    const before = asked.count
+
+    // The rows of a comparison are read in two passes: their ids, then the rows.
+    const evals = await provider.runCall({}, () => provider.getNextEvalsByDatasetId(evalPage))
+
+    expect([...new Set(evals.map((row) => row.modelId))]).toEqual(['healthy'])
+    expect(asked.count - before).toBe(1)
+  })
+
+  it('asks a stalled member once more for the calls sent before the stall', async () => {
+    const { provider, breakStorage, repair, asked } = await openMembers(
+      ['healthy', 'stalled'],
+      'stalled',
+    )
+    const alone = await openMembers(['healthy'], 'none')
+    const evalsOfOne = (await alone.provider.getNextEvalsByDatasetId(evalPage)).length
+    breakStorage('timeout')
+    const sentAt = Date.now() - 1
+    await provider.runCall({ sentAt }, () => provider.getTraces(traceParams))
+    const afterStall = asked.count
+
+    const queued = await provider.runCall({ sentAt }, () =>
+      provider.getNextEvalsByDatasetId(evalPage),
+    )
+    const askedByFirst = asked.count - afterStall
+    await provider.resetEvalsDatasetsRequestParams()
+    const queuedNext = await provider.runCall({ sentAt }, () =>
+      provider.getNextEvalsByDatasetId(evalPage),
+    )
+    const askedByNext = asked.count - afterStall - askedByFirst
+    const statuses = await provider.getExperimentStatuses()
+    repair()
+    await provider.resetEvalsDatasetsRequestParams()
+    const later = await provider.runCall({ sentAt: Date.now() + 1 }, () =>
+      provider.getNextEvalsByDatasetId(evalPage),
+    )
+
+    expect([queued.length, queuedNext.length]).toEqual([evalsOfOne, evalsOfOne])
+    // One short request in case the stalled one was lost, in a call that reads the member twice.
+    expect([askedByFirst, askedByNext]).toEqual([1, 0])
+    expect(statuses.map((status) => [status.modelId, status.error?.code ?? null])).toEqual([
+      ['healthy', null],
+      ['stalled', 'timed-out'],
+    ])
+    expect(later.length).toBe(2 * evalsOfOne)
   })
 
   it('still rejects the read of a single experiment', async () => {

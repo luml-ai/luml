@@ -1,6 +1,7 @@
 <template>
   <DynamicMetricsItemContent
-    :title="metricName"
+    :title="[metricName, ...added].join(', ')"
+    :log-scale="logScale"
     :loading="status.loading"
     :aggregation-steps="aggregationSteps(status)"
     :error="status.error"
@@ -10,12 +11,11 @@
     :data-level="status.level ?? 0"
     :data-state="status.state"
   >
+    <template #actions><slot name="actions" :export-chart="exportChart" /></template>
     <MetricBucketPlot
-      :store="store"
-      :metric-name="metricName"
-      :model-ids="modelIds"
-      :full-range="fullRange"
-      :models-info="modelsInfo"
+      ref="plot"
+      v-bind="props"
+      @remove="emit('remove', $event)"
       height="200px"
       lazy
       @status="status = $event"
@@ -30,11 +30,8 @@
         <ProgressSpinner v-if="scaledStatus.loading" class="scaled-spinner" stroke-width="6" />
       </div>
       <MetricBucketPlot
-        :store="store"
-        :metric-name="metricName"
-        :model-ids="modelIds"
-        :full-range="fullRange"
-        :models-info="modelsInfo"
+        v-bind="props"
+        @remove="emit('remove', $event)"
         height="calc(100vh - 124px)"
         @status="scaledStatus = $event"
       />
@@ -45,23 +42,36 @@
 <script setup lang="ts">
 import type { ModelInfo } from '@/interfaces/interfaces'
 import type { MetricBucketStore } from '@/metric-buckets/MetricBucketStore'
+import type { ExperimentMetricCatalog } from '@/metric-buckets/types'
 import type { StepRange } from '@/lib/metric-charts/bucketTraces'
 import { ref } from 'vue'
 import { ProgressSpinner } from 'primevue'
 import DynamicMetricsItemContent from './DynamicMetricsItemContent.vue'
-import type { PlotStatus } from './dynamic-metrics.interface'
+import type { ExportFormat, PlotStatus } from './dynamic-metrics.interface'
 import MetricBucketPlot from './MetricBucketPlot.vue'
 import PlotStatusIcons from './PlotStatusIcons.vue'
 
 type Props = {
   store: MetricBucketStore
+  catalog?: ExperimentMetricCatalog
   metricName: string
+  added?: string[]
+  smoothing?: number
+  byTime?: boolean
+  logScale?: boolean
   modelIds: string[]
   fullRange: StepRange
   modelsInfo: Record<string, ModelInfo>
 }
 
-defineProps<Props>()
+const props = withDefaults(defineProps<Props>(), { added: () => [] })
+const emit = defineEmits<{ remove: [string] }>()
+const plot = ref<InstanceType<typeof MetricBucketPlot>>()
+
+async function exportChart(format: ExportFormat) {
+  if (!plot.value) throw new Error('Chart unavailable')
+  await plot.value.exportChart(format)
+}
 
 const status = ref<PlotStatus>({ level: null, loading: false, error: null, state: 'loading' })
 const scaledStatus = ref<PlotStatus>({ ...status.value })
@@ -73,7 +83,7 @@ function aggregationSteps({ level }: PlotStatus): number | null {
 
 <style scoped>
 .chart-wrapper {
-  height: 300px;
+  min-height: 300px;
   overflow: hidden;
 }
 

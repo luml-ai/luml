@@ -21,6 +21,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
+from rich.markup import escape
 from rich.text import Text
 from textual import work
 from textual.binding import Binding
@@ -31,6 +32,7 @@ from lumlflow.schemas.base import SortOrder
 from lumlflow.schemas.experiments import (
     ExperimentDetails,
     ExperimentStatus,
+    RerunLink,
     UpdateExperiment,
 )
 from lumlflow.tui._facade import resolve_facade
@@ -993,11 +995,40 @@ class ExperimentsScreen(BaseScreen):
 
     def action_delete_focused(self) -> None:
         row = self._focused_row()
-        if row is None:
+        if row is not None:
+            self._load_reruns(row)
+
+    @work(thread=True, group="experiments-reruns", exclusive=True)
+    def _load_reruns(self, row: _ExperimentRow) -> None:
+        facade = self.facade
+        if facade is not None:
+            post_worker_result(
+                self, self._confirm_delete, row, facade.get_reruns(row.key)
+            )
+
+    def _confirm_delete(
+        self, row: _ExperimentRow, result: Result[list[RerunLink]]
+    ) -> None:
+        if self.app.screen is not self:
             return
+        if not result.ok:
+            self._lumlflow_app.show_toast(
+                "Could not check for re-runs.", severity="error"
+            )
+            return
+        message = f"Delete experiment {row.name!r}? This action cannot be undone."
+        runs = result.unwrap()
+        if runs:
+            names = ", ".join(run.name for run in runs)
+            noun = "re-run" if len(runs) == 1 else "re-runs"
+            message += (
+                f" Its {len(runs)} {noun} ({names}) will keep copied metrics and "
+                "distributions but lose access to this experiment's media and "
+                "the ability to compare with it."
+            )
         dialog = ConfirmDialog(
             title="Delete experiment",
-            message=(f"Delete experiment {row.name!r}? This action cannot be undone."),
+            message=escape(message),
             confirm_label="Delete",
             destructive=True,
         )

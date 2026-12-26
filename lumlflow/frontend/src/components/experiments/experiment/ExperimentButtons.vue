@@ -1,6 +1,11 @@
 <template>
   <div class="flex items-center gap-1">
-    <Button severity="secondary" variant="text" :disabled="deleteDisabled" @click="onDelete">
+    <Button
+      severity="secondary"
+      variant="text"
+      :disabled="deleteDisabled"
+      @click="onDelete(experimentsStore.selectedExperiments)"
+    >
       <template #icon>
         <Trash2 :size="14" />
       </template>
@@ -19,17 +24,15 @@
 </template>
 
 <script setup lang="ts">
-import { Button, useConfirm, useToast } from 'primevue'
+import { Button } from 'primevue'
 import { Trash2, Bolt, Repeat } from '@lucide/vue'
 import { computed } from 'vue'
-import { deleteExperimentConfirmOptions } from '@/confirm/confirm'
+import { useDeleteExperiments } from '@/hooks/useDeleteExperiments'
 import { useExperimentsStore } from '@/store/experiments'
-import { errorToast } from '@/toasts'
 import { useRouter } from 'vue-router'
 import { ROUTE_NAMES } from '@/router/router.const'
 
-const confirm = useConfirm()
-const toast = useToast()
+const onDelete = useDeleteExperiments()
 const experimentsStore = useExperimentsStore()
 const router = useRouter()
 
@@ -44,24 +47,6 @@ const settingsDisabled = computed(() => {
 const compareDisabled = computed(() => {
   return experimentsStore.selectedExperiments.length < 2
 })
-
-function onDelete() {
-  const selectedExperiments = experimentsStore.selectedExperiments
-  const ids = selectedExperiments.map((experiment) => experiment.id)
-  confirm.require(
-    deleteExperimentConfirmOptions(() => {
-      onDeleteConfirm(ids)
-    }, selectedExperiments),
-  )
-}
-
-async function onDeleteConfirm(ids: string[]) {
-  try {
-    await experimentsStore.deleteExperiments(ids)
-  } catch (error) {
-    toast.add(errorToast(error))
-  }
-}
 
 function onSettings() {
   const experiment = experimentsStore.selectedExperiments[0]

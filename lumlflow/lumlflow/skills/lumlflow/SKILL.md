@@ -12,9 +12,9 @@ or steer the work.
 
 It does three things:
 
-- **Experiments.** A browser view of the experiments the SDK recorded: metrics,
-  evals, traces, models and attachments, with comparisons. See
-  [references/experiments.md](references/experiments.md).
+- **Experiments.** Compare experiments in the browser or read logged panels
+  and training checkpoints over MCP. Start with `experiment-catalog` and the
+  experiment ID. See [references/experiments.md](references/experiments.md).
 - **Flow notebooks.** A *flow* is a notebook: a `<name>.flow` folder of cells
   that the user and agents edit and run together. Alternatives run side by
   side as lanes, and every change is versioned with who made it. See

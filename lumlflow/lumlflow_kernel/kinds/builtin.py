@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import pickle
 import sys
+from itertools import groupby
 from pathlib import Path, PurePath
 from typing import Any
 
@@ -39,7 +40,6 @@ PICKLE = "pickle"
 _PICKLE_PROTOCOL = 4
 _PLOT_DPI = 72
 _VEGA_MARKS = ("mark", "marks", "layer")
-_EXPERIMENT_SECTIONS = ("params", "metrics")
 _FRAME_FLAVOR_METADATA = b"lumlflow.frame_flavor"
 
 
@@ -194,6 +194,7 @@ class ExperimentKind:
                 "group": ref.group,
                 "store": str(ref.store),
                 "snapshot": ref.snapshot,
+                **({"panels": ref.panels} if ref.panels else {}),
             },
             sort_keys=False,
         )
@@ -207,6 +208,7 @@ class ExperimentKind:
                 experiment_id=str(payload["experiment_id"]),
                 group=str(payload["group"]),
                 store=Path(str(payload["store"])),
+                panels=tuple((kind, key) for kind, key in payload.get("panels", ())),
                 snapshot={
                     "params": dict(snapshot["params"]),
                     "metrics": dict(snapshot["metrics"]),
@@ -217,27 +219,36 @@ class ExperimentKind:
             raise TypeError("stored experiment reference is invalid") from failure
 
     def preview(self, value: Any) -> list[Block]:
-        snapshot = _experiment_ref(value).snapshot
+        ref = _experiment_ref(value)
+        snapshot = ref.snapshot
         history = snapshot.get("history") or {}
+        metrics = snapshot.get("metrics") or {}
         blocks: list[Block] = []
-        for section in _EXPERIMENT_SECTIONS:
-            entries = snapshot.get(section) or {}
-            if not entries:
+        if params := snapshot.get("params"):
+            blocks.extend([preview.markdown("**params**"), preview.kv(params)])
+        panels = ref.panels or tuple(("metric", key) for key in metrics)
+        for kind, group in groupby(panels, key=lambda panel: panel[0]):
+            if kind in ("media", "distribution"):
+                blocks.extend(
+                    {
+                        "block": kind,
+                        "experiment_id": ref.experiment_id,
+                        "store": str(ref.store),
+                        "key": key,
+                    }
+                    for _, key in group
+                )
                 continue
-            blocks.append(preview.markdown(f"**{section}**"))
-            if section != "metrics":
-                blocks.append(preview.kv(entries))
-                continue
-            blocks.extend(
-                preview.series(str(name), values)
-                for name, values in history.items()
-                if name in entries
-            )
-            once = {
-                name: entry for name, entry in entries.items() if name not in history
-            }
-            if once:
-                blocks.append(preview.metric(once))
+            # System metrics have positions but aren't part of the cell's copy.
+            names = [key for _, key in group if key in metrics]
+            if names:
+                blocks.append(preview.markdown("**metrics**"))
+                blocks.extend(
+                    preview.series(key, history[key]) for key in names if key in history
+                )
+                once = {key: metrics[key] for key in names if key not in history}
+                if once:
+                    blocks.append(preview.metric(once))
         return blocks or [preview.markdown("*this run recorded nothing*")]
 
     def content_hash(self, value: Any) -> str:

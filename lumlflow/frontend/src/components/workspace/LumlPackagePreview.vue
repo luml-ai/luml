@@ -55,6 +55,13 @@
       <p v-else class="text-muted-color">No data to display</p>
     </section>
 
+    <ModelWeights
+      v-if="inspection.kind === 'model' && inspection.weights_summary"
+      :key="revision"
+      :summary="inspection.weights_summary"
+      :graph="inspection.model_graph"
+    />
+
     <section class="section">
       <h3>Manifest</h3>
       <UiCodeEditor
@@ -105,6 +112,7 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { Button, Dialog, Tab, TabList, Tabs } from 'primevue'
 import { File, FlaskConical, Folder } from '@lucide/vue'
 import { stringify } from 'yaml'
+import { ModelWeights } from '@luml/experiments'
 import { FilePreview } from '@luml/attachments'
 import { workspaceApi } from '@/api/slices/workspace/workspace.api'
 import type {

@@ -21,6 +21,7 @@ import { CircleAlert, TriangleAlert } from '@lucide/vue'
 type Props = {
   /** Steps per bucket of the aggregated data on screen; null when nothing is aggregated. */
   aggregationSteps: number | null
+  shownEvery?: number
   /** A failed read; the chart keeps showing what it has next to it. */
   error: string | null
 }
@@ -28,6 +29,8 @@ type Props = {
 const props = defineProps<Props>()
 
 const aggregationTooltip = computed(() => {
+  if (props.shownEvery && props.shownEvery > 1)
+    return `Showing every ${props.shownEvery}th logged step. Zoom in to see all of them.`
   if (props.aggregationSteps === null || props.aggregationSteps <= 1) return null
   const steps = props.aggregationSteps.toLocaleString('en-US')
   return `Each point is an average over up to ${steps} steps. Zoom in to see more detail.`

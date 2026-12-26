@@ -1,26 +1,27 @@
+import json
 import tempfile
 from collections.abc import Mapping
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from pathlib import Path
 from typing import Any, Literal
 
 import cloudpickle
 import numpy as np
 import torch
-from fnnx.extras.builder import PyfuncBuilder
 from fnnx.extras.pydantic_models.manifest import NDJSON
 from torch import nn
 from torch._subclasses.fake_tensor import FakeTensorMode
 
 from luml._constants import FNNX_PRODUCER_NAME
 from luml.artifacts.model import ModelReference
+from luml.experiments._distributions import histogram, moments
 from luml.integrations.torch.packaging._templates.pyfunc import (
     TorchFunc,
     run_model,
     tensor_outputs,
 )
 from luml.utils.imports import get_version
-from luml.utils.packaging import add_dependencies
+from luml.utils.packaging import PyfuncBuilder, add_dependencies
 from luml.utils.time import get_epoch
 
 
@@ -134,7 +135,8 @@ def _export(path: str, sample: dict, style: str, outputs: dict, target: str) -> 
     batch = next(iter(sample.values())).shape[0]
     second = {name: torch.cat((value, value[:1])) for name, value in sample.items()}
     # export cannot generalize a dimension whose example size is one
-    example = second if batch == 1 else sample
+    # The original sample is also used for the fixed-shape preview graph.
+    example = second if batch == 1 else {name: x.clone() for name, x in sample.items()}
     dimension = torch.export.Dim("batch", min=1)
     shapes = {name: {0: dimension} for name in example}
     try:
@@ -256,6 +258,48 @@ def save_torch(
             builder.add_file(exported_path, target_path="model.pt2")
         else:
             builder.add_file(module_path, target_path="model.pt")
+        layers = []
+        initialized = (
+            (name, p)
+            for name, p in model.named_parameters()
+            if not nn.parameter.is_lazy(p)
+        )
+        for name, parameter in initialized:
+            tensor = parameter.detach().cpu()
+            tensor = tensor.to_dense().abs() if tensor.is_complex() else tensor
+            # Both read the tensor in pieces: a float64 copy of a large parameter
+            # could take more memory than saving the model does.
+            bins = histogram(tensor)
+            mean, std = moments(bins, tensor)
+            layers.append(
+                {
+                    "name": name,
+                    "shape": list(parameter.shape),
+                    "parameters": parameter.numel(),
+                    "mean": mean,
+                    "std": std,
+                    "min": bins.min,
+                    "max": bins.max,
+                    "counts": bins.counts,
+                }
+            )
+        builder.add_metadata(
+            FNNX_PRODUCER_NAME + "::weights_summary:v1",
+            {},
+            files={
+                "weights_summary.json": json.dumps({"layers": layers}, allow_nan=False)
+            },
+        )
+        # Graph capture is optional, even when dynamic export succeeded.
+        with suppress(Exception):
+            from luml.integrations.torch.packaging._graph import capture_graph
+
+            graph = capture_graph(module_path, sample, style, outputs)
+            builder.add_metadata(
+                FNNX_PRODUCER_NAME + "::model_graph:v1",
+                {},
+                files={"model_graph.json": json.dumps(graph)},
+            )
         path = path or f"torch_model_{get_epoch()}.luml"
         builder.save(path)
     return ModelReference(path)

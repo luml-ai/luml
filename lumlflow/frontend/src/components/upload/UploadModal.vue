@@ -11,14 +11,14 @@
     >
       <!-- Hidden, not unmounted: the form validates every field it registers, so `type` must stay one. -->
       <SelectButton
-        v-show="!publish && hasModels"
+        v-show="!publish && (hasModels || !!preview)"
         name="type"
-        :options="selectTypeOptions"
+        :options="hasModels ? selectTypeOptions : experimentOptions"
         option-label="label"
         option-value="value"
       />
       <p
-        v-if="!publish && modelsKnown && !hasModels"
+        v-if="!publish && modelsKnown && !hasModels && !preview"
         class="text-sm text-muted-color"
         data-testid="upload-experiment-only"
       >
@@ -60,6 +60,31 @@
           </template>
         </Select>
       </FormField>
+      <div v-if="preview" class="flex flex-col gap-2 text-sm">
+        <label class="flex items-center justify-between gap-2">
+          Also upload the experiments it was re-run from
+          <ToggleSwitch
+            v-model="includeAncestors"
+            input-id="include-ancestors"
+            :disabled="preview.items.length === 1 || uploadLoading"
+          />
+        </label>
+        <p v-if="preview.missing" class="text-muted-color">
+          {{ preview.missing }} is not in this tracker and cannot be uploaded.
+        </p>
+        <div v-if="shownItems.length" class="flex flex-col gap-1">
+          <div v-for="(item, index) in shownItems" :key="index" class="flex justify-between gap-2">
+            <span class="break-all">{{ item.name }}</span>
+            <span class="whitespace-nowrap">{{
+              item.uploaded ? 'Already uploaded' : getSizeText(item.size, ' ')
+            }}</span>
+          </div>
+          <div class="flex justify-between font-medium">
+            <span>Estimated total</span>
+            <span>{{ getSizeText(totalSize, ' ') }}</span>
+          </div>
+        </div>
+      </div>
       <CollectionField
         fieldName="collection"
         :organization-id="$form['organization']?.value"
@@ -98,6 +123,7 @@
           fluid
           rounded
           :loading="uploadLoading"
+          :disabled="previewLoading"
         />
         <ProgressBar
           v-if="progress !== null && progress !== undefined"
@@ -118,6 +144,7 @@ import {
   type PublishTarget,
   type UploadArtifactPayload,
   type UploadModalProps,
+  type UploadPreview,
 } from './upload.interface'
 import {
   Button,
@@ -140,6 +167,7 @@ import UiTagsSelect from '../ui/UiTagsSelect.vue'
 import CollectionField from './CollectionField.vue'
 import { requiredArtifactKinds, type ArtifactKind } from './collectionTypes'
 import type { Model } from '@/store/experiments/experiments.interface'
+import { getSizeText } from '@/helpers/string'
 import { LUML_APP_URL } from '@/helpers/luml'
 import { apiKeyReasonOf, isApiKeyDismissed, useAuthStore } from '@/store/auth'
 
@@ -205,20 +233,89 @@ const hasModels = computed(() => modelCount.value > 0)
 /** False while the experiment's models are still being fetched, so the note does not flash. */
 const modelsKnown = ref<boolean>(!!props.models || !props.experimentId)
 
-// With no models there is nothing for `model` to send and `auto` sends only the
-// experiment, so the choice is not offered and the experiment is what goes.
-function chosenType(event: FormSubmitEvent): UploadTypeEnum {
-  return hasModels.value ? event.values.type : UploadTypeEnum.EXPERIMENT
-}
-
-const requiredKinds = computed<ArtifactKind[]>(() =>
-  props.publish
-    ? [props.artifactKind ?? 'model']
-    : requiredArtifactKinds(
-        (formRef.value?.states['type']?.value as UploadTypeEnum | undefined) ?? UploadTypeEnum.AUTO,
-        modelCount.value,
-      ),
+const preview = ref<UploadPreview | null>(null)
+const previewLoading = ref(false)
+const includeAncestors = ref(false)
+const experimentOptions = selectTypeOptions.filter(
+  (option) => option.value !== UploadTypeEnum.MODEL,
 )
+const shownItems = computed(() => {
+  const items = preview.value?.items ?? []
+  return includeAncestors.value ? items : items.slice(-1).filter((item) => !item.uploaded)
+})
+const totalSize = computed(() => shownItems.value.reduce((sum, item) => sum + item.size, 0))
+const uploadType = computed<UploadTypeEnum>(
+  () => formRef.value?.states.type?.value ?? UploadTypeEnum.AUTO,
+)
+
+const requiredKinds = computed<ArtifactKind[]>(() => {
+  if (props.publish) return [props.artifactKind ?? 'model']
+  const kinds = requiredArtifactKinds(uploadType.value, modelCount.value)
+  if (!includeAncestors.value || !preview.value) return kinds
+  return [...new Set([...kinds, ...preview.value.items.flatMap((item) => item.kinds)])]
+})
+
+const previewParams = computed(() => {
+  const states = formRef.value?.states
+  const orbit = states?.orbit?.value
+  const organization = states?.organization?.value
+  if (!visible.value || !props.experimentId || props.publish || !orbit || !organization) return null
+  return {
+    organization_id: organization,
+    orbit_id: orbit,
+    experiment_id: props.experimentId,
+    upload_type: uploadType.value,
+    embed_experiment: uploadType.value === UploadTypeEnum.MODEL && !!states?.embedExperiment?.value,
+  }
+})
+
+watch([previewParams, error], async ([params], [previous], onCleanup) => {
+  if (!error.value && previous === params) return
+  let current = true
+  onCleanup(() => {
+    current = false
+  })
+  preview.value = null
+  if (
+    !params ||
+    previous?.orbit_id !== params.orbit_id ||
+    previous?.experiment_id !== params.experiment_id
+  )
+    includeAncestors.value = false
+  previewLoading.value = !!params
+  if (!params) return
+  try {
+    const outputModels =
+      props.modelOutputSizes &&
+      !models.value.length &&
+      modelCount.value &&
+      params.upload_type !== UploadTypeEnum.EXPERIMENT
+    const request =
+      outputModels && params.embed_experiment
+        ? { ...params, upload_type: UploadTypeEnum.EXPERIMENT }
+        : params
+    const result = await authStore.withApiKey(() => apiService.previewUpload(request))
+    const selected = result?.items.at(-1)
+    if (current && selected && !selected.uploaded && outputModels && props.modelOutputSizes) {
+      // Only the kernel has these models. Each gets the same snapshot at packaging time.
+      const sizes = await props.modelOutputSizes()
+      selected.kinds = requiredArtifactKinds(params.upload_type, sizes.length)
+      const copies = sizes.length + Number(selected.kinds.includes('experiment'))
+      selected.size = sizes.reduce((sum, size) => sum + size, selected.size * copies)
+    }
+    if (current) {
+      preview.value = result
+      if (!result || result.items.length === 1) includeAncestors.value = false
+    }
+  } catch (failure) {
+    if (current) {
+      includeAncestors.value = false
+      loadFailed(failure)
+    }
+  } finally {
+    if (current) previewLoading.value = false
+  }
+})
 
 async function getOrganizations() {
   try {
@@ -260,7 +357,7 @@ function publishTarget(event: FormSubmitEvent): PublishTarget {
 }
 
 function handleSubmit(event: FormSubmitEvent) {
-  if (!event.valid) return
+  if (!event.valid || previewLoading.value) return
   if (props.publish) {
     const publish = props.publish
     const target = publishTarget(event)
@@ -271,7 +368,8 @@ function handleSubmit(event: FormSubmitEvent) {
     const publishExperiment = props.publishExperiment
     const target = publishTarget(event)
     const options = {
-      upload_type: chosenType(event),
+      upload_type: uploadType.value,
+      include_ancestors: includeAncestors.value,
       embed_experiment: event.values.embedExperiment,
     }
     startUpload(() => publishExperiment(target, options))
@@ -280,7 +378,8 @@ function handleSubmit(event: FormSubmitEvent) {
   const experimentId = props.experimentId
   if (!experimentId) return
   const payload: UploadArtifactPayload = {
-    upload_type: chosenType(event),
+    upload_type: uploadType.value,
+    include_ancestors: includeAncestors.value,
     embed_experiment: event.values.embedExperiment,
     experiment_id: experimentId,
     organization_id: event.values.organization,

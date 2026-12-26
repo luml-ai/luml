@@ -4,17 +4,26 @@ import functools
 import importlib
 import inspect
 import os
+import re
 import sys
 import uuid
 import weakref
+from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from luml.artifacts._base import FileMap
 from luml.artifacts.model import ModelReference
+from luml.experiments._distributions import (
+    Histogram,
+    histogram,
+    model_distribution_tensors,
+    model_histograms,
+)
 from luml.experiments.backends import Backend, BackendRegistry
 from luml.experiments.backends._write_buffer import (
     DEFAULT_FLUSH_INTERVAL,
+    check_bindable,
     defer_while_locked,
 )
 from luml.experiments.backends.data_types import (
@@ -24,6 +33,8 @@ from luml.experiments.backends.data_types import (
     AnnotationValueType,
     AttachmentRecord,
     BatchEvalRecord,
+    DistributionPanel,
+    DistributionPoint,
     EvalColumns,
     EvalRecord,
     EvalTypedColumns,
@@ -31,10 +42,14 @@ from luml.experiments.backends.data_types import (
     ExperimentData,
     FileNode,
     Group,
+    MediaItem,
+    MediaPanel,
     MetricBuckets,
     MetricCatalog,
+    MetricTimes,
     Model,
     PaginatedResponse,
+    RunStatus,
     SpanRecord,
     TraceColumns,
     TraceDetails,
@@ -42,10 +57,13 @@ from luml.experiments.backends.data_types import (
     TraceState,
     TraceTypedColumns,
 )
+from luml.experiments.checkpoints import Checkpoint, checkpoint_size, save_checkpoint
+from luml.experiments.utils import metric_step
 from luml.utils.naming import generate_random_name
 
 if TYPE_CHECKING:
     from luml.artifacts.experiment import ExperimentReference
+    from luml.experiments._system_metrics import SystemMetrics
 
 _FLAVOR_REGISTRY: dict[str, tuple[str, str]] = {
     "function": ("luml.integrations.function.packaging", "save_function"),
@@ -78,17 +96,24 @@ _MODULE_PREFIX_TO_FLAVOR: dict[str, str] = {
 
 
 class _ActiveExperiment:
-    __slots__ = ("id",)
+    __slots__ = ("id", "samplers")
 
     def __init__(self) -> None:
         self.id: str | None = None
+        self.samplers: dict[str, SystemMetrics] = {}
+
+    def stop_sampling(self, experiment_id: str) -> None:
+        if sampler := self.samplers.pop(experiment_id, None):
+            sampler.stop()
 
 
 def _fail_active_experiment(backend: Backend, active: _ActiveExperiment) -> None:
-    if active.id is None:
-        return
     # A finalizer can run on a thread that is inside the backend's locks.
     if defer_while_locked(functools.partial(_fail_active_experiment, backend, active)):
+        return
+    for sampler in active.samplers.values():
+        sampler.stop()
+    if active.id is None:
         return
     with contextlib.suppress(Exception):
         backend.fail_experiment(active.id)
@@ -107,6 +132,10 @@ class ExperimentTracker:
             Default is 'sqlite://./experiments' for local SQLite storage.
         flush_interval: Seconds between background commits of buffered metrics,
             spans and eval samples. 0 commits every call immediately.
+        system_metrics: Sample system-wide CPU utilization (%) and used memory
+            (GB) at startup and every 10 seconds. With nvidia-ml-py and an NVIDIA
+            GPU, also log average GPU utilization (%) and total used GPU memory
+            (GB). Set to False to disable automatic sampling.
 
     Example:
     ```python
@@ -124,9 +153,13 @@ class ExperimentTracker:
         self,
         connection_string: str = "sqlite://./experiments",
         flush_interval: float = DEFAULT_FLUSH_INTERVAL,
+        system_metrics: bool = True,
     ) -> None:
         self.backend = self._parse_connection_string(connection_string, flush_interval)
+        self._next_model_steps: dict[str, int] = {}
+        self._rerun_model_steps: dict[str, dict[str, int]] = {}
         self._active_experiment = _ActiveExperiment()
+        self._system_metrics = system_metrics
         weakref.finalize(
             self, _fail_active_experiment, self.backend, self._active_experiment
         )
@@ -223,8 +256,20 @@ class ExperimentTracker:
         self.backend.initialize_experiment(
             experiment_id, group, name, tags, source=self._detect_source()
         )
-        self.current_experiment_id = experiment_id
+        self._activate(experiment_id)
         return experiment_id
+
+    def _activate(self, experiment_id: str) -> None:
+        self.current_experiment_id = experiment_id
+        with contextlib.suppress(Exception):
+            from luml.experiments._system_metrics import SystemMetrics
+
+            sampler = SystemMetrics(self.backend, experiment_id, self._system_metrics)
+            sampler.heartbeat(initial=True)
+            if self._system_metrics:
+                sampler.sample(initial=True)
+            sampler.start()
+            self._active_experiment.samplers[experiment_id] = sampler
 
     def end_experiment(self, experiment_id: str | None = None) -> None:
         """
@@ -245,6 +290,7 @@ class ExperimentTracker:
         if exp_id is None:
             raise ValueError("No active experiment to end.")
 
+        self._active_experiment.stop_sampling(exp_id)
         self.backend.end_experiment(exp_id)
 
         if exp_id == self.current_experiment_id:
@@ -256,6 +302,7 @@ class ExperimentTracker:
         if exp_id is None:
             raise ValueError("No active experiment to fail.")
 
+        self._active_experiment.stop_sampling(exp_id)
         self.backend.fail_experiment(exp_id)
 
         if exp_id == self.current_experiment_id:
@@ -423,6 +470,8 @@ class ExperimentTracker:
 
         Records one data point from a model evaluation run, including its inputs,
         model outputs, ground-truth references, computed scores, and optional metadata.
+        Use ``luml.experiments.EvalMedia(kind, data)`` for image, audio or video
+        fields in inputs, outputs or references. Plain paths remain text.
 
         Args:
             eval_id (str): Unique identifier for this evaluation sample.
@@ -543,6 +592,263 @@ class ExperimentTracker:
             }
         """
         return self.backend.get_evals_annotation_summaries(experiment_id, eval_ids)
+
+    def log_checkpoint(
+        self,
+        path: str | Path,
+        step: int | None = None,
+        experiment_id: str | None = None,
+    ) -> None:
+        """Reference a local file or bucket address without copying the file."""
+        self._checkpoint(path, step, experiment_id)
+
+    def save_checkpoint(
+        self,
+        path: str | Path,
+        model: object,
+        optimizer: object | None = None,
+        step: int | None = None,
+        *,
+        experiment_id: str | None = None,
+        **extra,
+    ) -> None:
+        """Save PyTorch training state or a Keras model and record its path."""
+        self._checkpoint(path, step, experiment_id, (model, optimizer, extra))
+
+    def _checkpoint(
+        self,
+        path: str | Path,
+        step: int | None,
+        experiment_id: str | None,
+        state: tuple[object, object, dict[str, Any]] | None = None,
+    ) -> None:
+        exp_id = experiment_id or self.current_experiment_id
+        if exp_id is None:
+            raise ValueError("No active experiment. Call start_experiment() first.")
+        path = os.fspath(path)
+        if not isinstance(path, str) or not path or "\0" in path:
+            raise ValueError("Expected a nonempty checkpoint path")
+        if step is not None:
+            step = metric_step(step)
+            check_bindable((step,))
+        fmt = None
+        if state is not None:
+            self.check_experiments_exists([exp_id])
+            fmt = save_checkpoint(path, *state)
+        self.backend.log_checkpoint(exp_id, path, step, fmt)
+
+    def get_checkpoints(self, experiment_id: str | None = None) -> list[Checkpoint]:
+        """List checkpoint references by step, without loading training state."""
+        exp_id = experiment_id or self.current_experiment_id
+        if exp_id is None:
+            raise ValueError("No active experiment. Call start_experiment() first.")
+        return self.backend.get_checkpoints(exp_id)
+
+    def get_rerun(self, experiment_id: str) -> dict[str, Any] | None:
+        """Return the immediate parent and the boundary of the copied history."""
+        return self.backend.get_rerun(experiment_id)
+
+    def get_reruns(self, experiment_id: str) -> list[dict[str, Any]]:
+        """List the experiments started from this experiment's checkpoints."""
+        return self.backend.get_reruns(experiment_id)
+
+    def resume_from(
+        self,
+        experiment_id: str,
+        step: int | None = None,
+        path: str | Path | None = None,
+        *,
+        experiment_name: str | None = None,
+        group: str | None = None,
+        name: str | None = None,
+        copy_history: bool = True,
+    ) -> Checkpoint:
+        """Start a new run from an experiment ID or unique local name.
+
+        For an experiment on another machine supply its ID, step, path and
+        optionally experiment_name. The returned reference loads no state.
+        """
+        if not isinstance(experiment_id, str) or not experiment_id:
+            raise ValueError("Expected an experiment ID or name")
+        if step is not None:
+            step = metric_step(step)
+        parent = self.backend.find_experiment(experiment_id)
+        if parent is not None:
+            experiment_id = parent.id
+            experiment_name = parent.name
+            group = group or parent.group_name
+            checkpoints = self.get_checkpoints(experiment_id)
+            matches = [c for c in checkpoints if step is None or c.step == step]
+            if not matches:
+                raise ValueError(f"No matching checkpoint in {experiment_id}")
+            checkpoint = matches[-1]
+        else:
+            if (
+                step is None
+                or not path
+                or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", experiment_id)
+            ):
+                raise ValueError(
+                    "A nonlocal checkpoint requires an experiment ID, step and path"
+                )
+            path = os.fspath(path)
+            if not isinstance(path, str) or "\0" in path:
+                raise ValueError("Invalid checkpoint path")
+            checkpoint = Checkpoint(step, path, checkpoint_size(path), None, None)
+        check_bindable((checkpoint.step, checkpoint.step + 1))
+        child = str(uuid.uuid4())
+        parent_name = experiment_name or experiment_id
+        self.backend.initialize_experiment(
+            child,
+            group or "default",
+            name or f"{parent_name}-rerun-{checkpoint.step}",
+            source=self._detect_source(),
+        )
+        try:
+            self.backend.record_rerun(
+                child,
+                experiment_id,
+                parent_name,
+                checkpoint,
+                parent if copy_history else None,
+            )
+        except BaseException:
+            self.backend.delete_experiment(child)
+            raise
+        self._next_model_steps[child] = checkpoint.step + 1
+        self._rerun_model_steps[child] = {}
+        self._activate(child)
+        return checkpoint
+
+    def log_image(
+        self,
+        key: str,
+        data: bytes | str | Path,
+        step: int | None = None,
+        item: str = "",
+        experiment_id: str | None = None,
+    ) -> None:
+        """Log image from a file or encoded bytes. Name items to share a step."""
+        self._log_media(key, "image", data, step, item, experiment_id)
+
+    def log_audio(
+        self,
+        key: str,
+        data: bytes | str | Path,
+        step: int | None = None,
+        item: str = "",
+        experiment_id: str | None = None,
+    ) -> None:
+        """Log audio from a file or encoded bytes. Name items to share a step."""
+        self._log_media(key, "audio", data, step, item, experiment_id)
+
+    def log_video(
+        self,
+        key: str,
+        data: bytes | str | Path,
+        step: int | None = None,
+        item: str = "",
+        experiment_id: str | None = None,
+    ) -> None:
+        """Log video from a file or encoded bytes. Name items to share a step."""
+        self._log_media(key, "video", data, step, item, experiment_id)
+
+    def _log_media(
+        self,
+        key: str,
+        kind: str,
+        data: bytes | str | Path,
+        step: int | None,
+        item: str,
+        experiment_id: str | None,
+    ) -> None:
+        exp_id = experiment_id or self.current_experiment_id
+        if exp_id is None:
+            raise ValueError("No active experiment. Call start_experiment() first.")
+        self.backend.log_media(exp_id, key, kind, data, step, item)
+
+    def get_media_panels(self, experiment_id: str) -> list[MediaPanel]:
+        return self.backend.get_media_panels(experiment_id)
+
+    def get_media_items(self, experiment_id: str, key: str) -> list[MediaItem]:
+        return self.backend.get_media_items(experiment_id, key)
+
+    def log_distribution(
+        self,
+        key: str,
+        values: object,
+        step: int | None = None,
+        experiment_id: str | None = None,
+    ) -> None:
+        """Log a histogram of numeric values, counting NaN and infinity separately."""
+        exp_id = experiment_id or self.current_experiment_id
+        if exp_id is None:
+            raise ValueError("No active experiment. Call start_experiment() first.")
+        if not isinstance(key, str) or not key:
+            raise ValueError("Expected a nonempty distribution name")
+        if step is not None:
+            step = metric_step(step)
+        self.backend.log_distributions(exp_id, {key: histogram(values)}, step)
+
+    def log_distributions(
+        self,
+        model: object,
+        step: int | None = None,
+        *,
+        layers: Iterable[str] | None = None,
+        every_n_steps: int = 100,
+        gradients: Iterable[object] | None = None,
+        experiment_id: str | None = None,
+    ) -> None:
+        """Log weights and available gradients of PyTorch or Keras layers.
+
+        Call after backpropagation. For Keras, pass gradients in the order of
+        model.trainable_variables. Omit layers to include every layer.
+        """
+        exp_id = experiment_id or self.current_experiment_id
+        if exp_id is None:
+            raise ValueError("No active experiment. Call start_experiment() first.")
+        every_n_steps = metric_step(every_n_steps)
+        if every_n_steps < 1:
+            raise ValueError("every_n_steps must be positive")
+        if step is not None:
+            step = metric_step(step)
+        next_step = self._next_model_steps.get(exp_id, 0)
+        if (rerun_steps := self._rerun_model_steps.get(exp_id)) is not None:
+            # Count skipped samples only for names present in this call.
+            # A gradient can first appear later than its weights.
+            batches: dict[int, dict[str, Histogram]] = {}
+            updates = {}
+            for key, tensors in model_distribution_tensors(model, layers, gradients):
+                implicit = rerun_steps.get(key, next_step)
+                current = implicit if step is None else step
+                updates[key] = max(implicit, current + 1)
+                if current % every_n_steps == 0:
+                    batches.setdefault(current, {})[key] = histogram(*tensors)
+            for minimum, histograms in batches.items():
+                self.backend.log_distributions(
+                    exp_id, histograms, step, minimum_step=minimum
+                )
+            rerun_steps.update(updates)
+            return
+
+        # Count skipped calls too, without touching the model or the database.
+        current = next_step if step is None else step
+        if current % every_n_steps == 0:
+            histograms = model_histograms(model, layers, gradients)
+            if histograms:
+                self.backend.log_distributions(
+                    exp_id, histograms, step, minimum_step=current
+                )
+        self._next_model_steps[exp_id] = max(next_step, current + 1)
+
+    def get_distribution_panels(self, experiment_id: str) -> list[DistributionPanel]:
+        return self.backend.get_distribution_panels(experiment_id)
+
+    def get_distribution_points(
+        self, experiment_id: str, key: str
+    ) -> list[DistributionPoint]:
+        return self.backend.get_distribution_points(experiment_id, key)
 
     def log_attachment(
         self,
@@ -694,7 +1000,10 @@ class ExperimentTracker:
         tracker.delete_experiment("old-experiment-id")
         ```
         """
+        self._active_experiment.stop_sampling(experiment_id)
         self.backend.delete_experiment(experiment_id)
+        self._next_model_steps.pop(experiment_id, None)
+        self._rerun_model_steps.pop(experiment_id, None)
 
     def create_group(
         self,
@@ -1177,6 +1486,10 @@ class ExperimentTracker:
             rationale,
         )
 
+    def get_run_status(self, experiment_id: str) -> RunStatus | None:
+        """Return liveness, the latest training step and any logging warning."""
+        return self.backend.get_run_status(experiment_id)
+
     def get_experiment_record(self, experiment_id: str) -> Experiment | None:
         """
         Retrieve experiment metadata by ID.
@@ -1367,6 +1680,27 @@ class ExperimentTracker:
         ```
         """
         return self.backend.get_metric_catalog(experiment_id)
+
+    def get_first_metric_time_ms(self, experiment_id: str) -> int | None:
+        """Return the earliest known metric timestamp across all steps and keys."""
+        return self.backend.get_first_metric_time_ms(experiment_id)
+
+    def get_timed_metric_buckets(
+        self,
+        experiment_id: str,
+        key: str,
+        level: int,
+        start_step: int | None = None,
+        end_step: int | None = None,
+    ) -> tuple[MetricBuckets, MetricTimes]:
+        """Return the usual buckets and their earliest and latest logged times.
+
+        Times are epoch milliseconds in bucket order, or (None, None) for
+        a bucket with no timestamps. The step range is inclusive.
+        """
+        return self.backend.get_timed_metric_buckets(
+            experiment_id, key, level, start_step, end_step
+        )
 
     def get_metric_buckets(
         self,
@@ -1649,6 +1983,28 @@ class ExperimentTracker:
             description=description,
             tags=tags,
         )
+
+    def get_metric_panel_keys(self, experiment_id: str) -> list[str]:
+        """Return metric names in first-logged order for the panel view."""
+        return self.backend.get_metric_panel_keys(experiment_id)
+
+    def get_group_layout(self, group_id: str) -> dict[str, Any] | None:
+        """Return the group's layout, or None for automatic order."""
+        return self.backend.get_layout("group", group_id)
+
+    def set_group_layout(self, group_id: str, layout: dict[str, Any] | None) -> None:
+        """Replace the group's layout, or restore automatic order with None."""
+        self.backend.set_layout("group", group_id, layout)
+
+    def get_experiment_layout(self, experiment_id: str) -> dict[str, Any] | None:
+        """Return the experiment's own layout, or None when following its group."""
+        return self.backend.get_layout("experiment", experiment_id)
+
+    def set_experiment_layout(
+        self, experiment_id: str, layout: dict[str, Any] | None
+    ) -> None:
+        """Set an independent layout ({} for automatic), or follow the group with None."""
+        self.backend.set_layout("experiment", experiment_id, layout)
 
     def get_experiment_metadata(self, experiment_id: str) -> dict[str, Any]:
         """Return the free-form ``metadata`` JSON map for an experiment.

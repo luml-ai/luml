@@ -1,7 +1,8 @@
 # Connecting a coding agent to Flow
 
-An agent works in flows through Flow's MCP server, `lumlflow mcp` on stdio. It
-needs no workspace argument: the agent passes the flow's path in each call.
+Flow's MCP server runs as `lumlflow mcp` on stdio without a workspace argument.
+Use the flow's path for notebook work. To [read an experiment](flows.md#reading-experiments),
+pass its tracker ID to `experiment-catalog`.
 
 ## Set up the MCP entry
 

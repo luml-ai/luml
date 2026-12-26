@@ -26,6 +26,7 @@ import type {
   Eval,
   Experiment,
   ExperimentMetricHistory,
+  RunStatus,
   Model,
   Span,
   Trace,
@@ -37,12 +38,16 @@ import type {
   MetricBucketsRequestWire,
   MetricBucketsWire,
   MetricCatalogWire,
+  Rerun,
+  DistributionPoint,
+  MediaItem,
 } from '@luml/experiments'
 import type {
   CollectionInfo,
   OrbitInfo,
   OrganizationInfo,
   UploadArtifactPayload,
+  UploadPreview,
 } from '@/components/upload/upload.interface'
 import { attachmentsApi } from './slices/attachments/attachments.api'
 import { modelApi } from './slices/model/model.api'
@@ -105,6 +110,19 @@ export const apiService = {
     return data
   },
 
+  getReruns: async (experimentId: string) => {
+    const { data } = await api.get<Rerun[]>(`/experiments/${experimentId}/reruns`)
+    return data
+  },
+
+  getRunStatus: async (experimentId: string, signal: AbortSignal) => {
+    const { data } = await api.get<RunStatus>(
+      `/experiments/${encodeURIComponent(experimentId)}/run-status`,
+      { signal, timeout: 30000 },
+    )
+    return data
+  },
+
   updateExperiment: async (experimentId: string, payload: UpdateExperimentPayload) => {
     const { data } = await api.patch<Experiment>(`/experiments/${experimentId}`, payload)
     return data
@@ -128,10 +146,29 @@ export const apiService = {
     return data
   },
 
+  getDistributionPoints: async (experimentId: string, key: string, signal?: AbortSignal) => {
+    const { data } = await api.get<DistributionPoint[]>(
+      `/experiments/${experimentId}/distributions`,
+      {
+        params: { key },
+        signal,
+      },
+    )
+    return data
+  },
+
+  getMediaItems: async (experimentId: string, key: string, signal?: AbortSignal) => {
+    const { data } = await api.get<MediaItem[]>(`/experiments/${experimentId}/media`, {
+      params: { key },
+      signal,
+    })
+    return data
+  },
+
   getExperimentMetricCatalog: async (experimentId: string, signal?: AbortSignal) => {
     const { data } = await api.get<MetricCatalogWire>(
       `/experiments/${experimentId}/metric-catalog`,
-      { signal },
+      { params: { order: 'logged' }, signal },
     )
     return data
   },
@@ -380,6 +417,11 @@ export const apiService = {
     const { data } = await api.get<PaginatedResponse<CollectionInfo>>(`/luml/collections`, {
       params: { ...rest, start_after: cursor },
     })
+    return data
+  },
+
+  previewUpload: async (params: Omit<UploadArtifactPayload, 'collection_id' | 'artifact'>) => {
+    const { data } = await api.get<UploadPreview | null>('/luml/artifact/preview', { params })
     return data
   },
 

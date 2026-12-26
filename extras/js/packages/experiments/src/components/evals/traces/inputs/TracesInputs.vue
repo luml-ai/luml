@@ -19,12 +19,13 @@
       </div>
     </header>
     <div class="list">
-      <UiMultiTypeText
+      <EvalField
         v-for="input in inputsList"
         :key="input[0]"
         :title="input[0]"
-        :text="input[1]"
-      ></UiMultiTypeText>
+        :model-id="selectedModel"
+        :value="input[1]"
+      ></EvalField>
     </div>
   </div>
 </template>
@@ -35,7 +36,7 @@ import { CircleArrowDown } from '@lucide/vue'
 import { Select } from 'primevue'
 import { computed, ref, watch } from 'vue'
 import { useEvalsStore } from '@/store/evals'
-import UiMultiTypeText from '../../../ui/UiMultiTypeText.vue'
+import EvalField from '../EvalField.vue'
 
 type Props = {
   modelsInfo: ModelsInfo
@@ -45,7 +46,7 @@ const props = defineProps<Props>()
 
 const evalsStore = useEvalsStore()
 
-const selectedModel = ref<string>()
+const selectedModel = ref('')
 
 const uniqueModelsIds = computed(() => {
   if (!evalsStore.currentEvalData) return []

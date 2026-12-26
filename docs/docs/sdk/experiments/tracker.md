@@ -171,6 +171,197 @@ for epoch in range(10):
     tracker.log_dynamic("train_loss", loss, step=epoch)
 ```
 
+#### Logging media
+
+Use `log_image`, `log_audio` and `log_video` to follow generated samples during
+training. Give related panels the same prefix to group them in the Metrics tab.
+
+```python
+tracker = ExperimentTracker()
+tracker.start_experiment()
+tracker.log_image("samples/frame", "original.png", step=300, item="original")
+tracker.log_image("samples/frame", "generated.png", step=300, item="generated")
+tracker.log_audio("samples/voice", "output.wav", step=300)
+tracker.log_video("samples/clip", "output.mp4", step=300)
+tracker.end_experiment()
+```
+
+Pass a file path or encoded bytes. File paths support PNG, JPEG, GIF and WebP
+images, WAV, MP3 and Ogg audio, and MP4, WebM and Ogg video (`.ogv`). For bytes,
+use PNG, WAV or MP4 respectively. Each call stores a copy under the reserved
+`_media` attachment folder, which travels with the experiment.
+
+Use a separate name for each kind of media. Omit `step` to start at zero and
+advance one past the highest step for that name. To show several items side by
+side, give them different `item` names and the same explicit step. Logging the same
+item at that step again replaces it. Use `experiment_id` to target a specific run.
+
+In **Step**, moving a slider selects the same step across panels. **Grid** shows
+steps across the top and leaves a dash where a sample is missing. **Compare** lets
+you choose two to four items and a step for each. Open an image to download it.
+
+#### Logging distributions
+
+Use `log_distribution` for any numeric array or tensor, including activations.
+In **Metrics**, click a heatmap column to inspect the histogram for that step.
+Switch to the full range to see outliers. NaN and infinite values have separate
+counts and markers. The panel menu offers PNG, SVG and CSV exports.
+
+```python
+tracker = ExperimentTracker()
+exp_id = tracker.start_experiment()
+tracker.log_distribution("activations/encoder.out", [[0.1, 0.3], [0.2, 0.4]], step=0)
+tracker.log_distribution("activations/encoder.out", [0.2, float("nan")], step=1)
+tracker.end_experiment()
+```
+
+Each step stores its finite range and 64 equal-width bin counts. A constant
+array uses one bin. An array with no finite values has no range. Omit `step`
+to start at zero and advance one past the highest step for that name.
+Logging the same name and step replaces the previous histogram.
+
+Use `log_distributions` inside a training loop to log all layers of a PyTorch
+or Keras model. The tracker groups each layer's parameters, including its bias,
+under `weights/<layer name>` and any available gradients under
+`gradients/<layer name>`. For PyTorch, call it after `backward()` and before
+clearing the gradients.
+
+```python
+loss.backward()
+tracker.log_distributions(model, step=step, layers=["encoder.embed", "decoder.proj"])
+optimizer.step()
+```
+
+For Keras with TensorFlow, pass the gradients from the training loop in
+`model.trainable_variables` order, including any `None` entries.
+
+```python
+gradients = tape.gradient(loss, model.trainable_variables)
+tracker.log_distributions(model, step=step, gradients=gradients, every_n_steps=10)
+optimizer.apply_gradients(zip(gradients, model.trainable_variables))
+```
+
+By default, `log_distributions` samples steps 0, 100, 200 and so on. Set
+`every_n_steps=1` to log every step. If you omit `step`, the tracker counts
+calls per experiment, including skipped calls. Omit `layers` to include all
+layers or pass their dotted names. Both logging methods take `experiment_id`
+to target a specific run.
+
+Use `tracker.get_distribution_panels(exp_id)` to list names in logging order
+and `tracker.get_distribution_points(exp_id, "activations/encoder.out")` to
+read the histograms in step order.
+
+#### Logging checkpoints and re-running a range
+
+Save a checkpoint **after** the optimizer update for its step. Use a different
+path for each state you want to keep. This PyTorch example saves every 250 steps
+and logs distributions every 100 steps.
+
+```python
+tracker = ExperimentTracker()
+run_id = tracker.start_experiment("tts-ft-v2", group="tts")
+try:
+    for step, batch in enumerate(batches):
+        optimizer.zero_grad()
+        loss = training_loss(model, batch)
+        loss.backward()
+        tracker.log_dynamic("train/loss", loss.item(), step=step)
+        tracker.log_distributions(model, step=step)
+        optimizer.step()
+        if step % 250 == 0:
+            tracker.save_checkpoint(
+                f"step_{step}.pt", model, optimizer, step=step, epoch=epoch
+            )
+except Exception:
+    tracker.fail_experiment()
+    raise
+else:
+    tracker.end_experiment()
+```
+
+If training fails near step 800, find the first spike in the loss chart or
+the first NaN marker on a heatmap. In **Metrics**, open **Checkpoints** and
+choose **Re-run from this checkpoint** at step 750. Copy the code into your
+training script. Restore any other state your loop needs, including the data
+position, then log the suspect layers at every step through 800.
+
+```python
+ckpt = tracker.resume_from("tts-ft-v2", step=750)
+state = ckpt.load(map_location="cpu")
+model.load_state_dict(state["model"])
+optimizer.load_state_dict(state["optimizer"])
+epoch = state["epoch"]
+for step in range(ckpt.step + 1, 801):
+    optimizer.zero_grad()
+    loss = training_loss(model, batches[step])
+    loss.backward()
+    tracker.log_dynamic("train/loss", loss.item())
+    tracker.log_distributions(
+        model, layers=["encoder.embed", "decoder.proj"], every_n_steps=1
+    )
+    optimizer.step()
+tracker.end_experiment()
+```
+
+The new experiment starts in the same group. Compare the two runs in Flow
+to see where their curves diverge. The re-run alone shows the copied metrics
+and distributions through step 750 and its own points from step 751. Media,
+system metrics and checkpoint files stay out of the copy. Pass
+`copy_history=False` to skip copying a long history. Implicit steps still
+continue from the checkpoint. Pass `group` or `name` to choose another group
+or a name for the new run.
+
+Use an experiment ID or a unique local name for `resume_from`. Omit `step` to
+use the highest checkpoint step. `tracker.get_checkpoints(run_id)` lists
+references in step order. Each has `step`, `path`, `format`, `size` in bytes,
+`logged_ms` and `exists`. Only call `load()` on trusted files. Arguments go
+to the framework loader. For Keras, use
+`tracker.save_checkpoint("step_750.keras", model, step=750, epoch=epoch)`.
+The native model includes its compiled optimizer. Keras serializes extra
+values inside a `.keras` file, including arrays and tensors. Access them as
+`ckpt.load().checkpoint_extra`.
+
+If your code saves the file, call `tracker.log_checkpoint(path, step=750)`
+and use your own loader on `ckpt.path`. The tracker records the path as given.
+Logging the same step again replaces its reference. Use absolute local paths
+when Flow and your script run from different directories. A bucket address
+has unknown size and availability. On another machine without the original
+experiment, supply its ID, step, path and optionally its name.
+
+```python
+ckpt = tracker.resume_from(
+    run_id, step=750, path="s3://checkpoints/step_750.pt", experiment_name="tts-ft-v2"
+)
+```
+
+The new run retains the reference to the original experiment without copying
+history. Exported experiments include recorded paths, so keep credentials
+out of them. Checkpoint files stay where you saved them.
+
+#### How to log less
+
+After the first 10 minutes, the SDK and Flow estimate daily growth from
+the last 10 minutes of experiment data and media. Above 5 GB a day, the SDK
+prints a warning once. Flow shows it on **Metrics** while the rate stays high.
+Logging continues. When the run ends, Flow shows the total size logged.
+
+Keep the loss curve detailed and sample the larger outputs less often.
+For example, log a preview every 100 steps and distributions for two layers
+every 500 steps.
+
+```python
+tracker.log_dynamic("train/loss", loss.item(), step=step)
+if step % 100 == 0:
+    tracker.log_image("samples/frame", "preview.png", step=step)
+tracker.log_distributions(
+    model, step=step, layers=["encoder.embed", "decoder.proj"], every_n_steps=500
+)
+```
+
+For media, choose a few representative items and use smaller images or shorter
+clips. For activations, put `log_distribution` inside the same step check as
+the preview.
+
 <a id="luml.experiments.tracker.ExperimentTracker.log_span"></a>
 
 #### log_span
@@ -295,6 +486,28 @@ tracker.log_eval_sample(
     scores={"bleu": 0.72, "rouge_l": 0.65},
 )
 ```
+
+Use `EvalMedia` in inputs, outputs or references to attach an image, audio
+recording or video. Pass a file path or encoded bytes (PNG, WAV or MP4).
+A plain string stays text, even if it names a file.
+
+```python
+from luml.experiments import EvalMedia
+
+tracker.log_eval_sample(
+    eval_id="sample_002",
+    dataset_id="speech",
+    inputs={"prompt": "The meeting moved to half past three."},
+    outputs={
+        "audio": EvalMedia("audio", "generated.wav"),
+        "spectrogram": EvalMedia("image", "mel.png"),
+    },
+    references={"audio": EvalMedia("audio", "reference.wav")},
+)
+```
+
+Open the sample ID to preview or download its files. CSV exports use
+`media content` for media cells.
 
 <a id="luml.experiments.tracker.ExperimentTracker.link_eval_sample_to_trace"></a>
 

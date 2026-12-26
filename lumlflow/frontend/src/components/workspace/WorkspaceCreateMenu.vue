@@ -1,6 +1,12 @@
 <template>
   <div>
-    <template v-if="!store.isDirectoryLoading && store.currentDirectory">
+    <span
+      v-if="!store.isDirectoryLoading && store.isReadOnlyListing"
+      class="flex items-center gap-1.5 text-sm text-muted-color"
+    >
+      <Lock :size="14" />Experiment store · read-only
+    </span>
+    <template v-else-if="!store.isDirectoryLoading && store.currentDirectory">
       <Button
         v-if="store.isNotebookListing"
         label="New notebook"
@@ -42,7 +48,7 @@
 import { computed, ref, useTemplateRef, watch, type Component } from 'vue'
 import { Button, SplitButton, useToast, type SplitButtonPassThroughOptions } from 'primevue'
 import type { MenuItem } from 'primevue/menuitem'
-import { FilePlus, FolderPlus, Plus } from '@lucide/vue'
+import { FilePlus, FolderPlus, Lock, Plus } from '@lucide/vue'
 import CreateNewFlow from '@/components/workspace/CreateNewFlow.vue'
 import CreateEntryDialog from '@/components/workspace/folder/CreateEntryDialog.vue'
 import { operationError } from '@/components/workspace/folder/operations'

@@ -277,18 +277,18 @@ describe('catalogMetricEntries', () => {
       ]),
     )
     expect(entries).toEqual([
-      { key: 'acc', range: { first: 5, last: 5 } },
       { key: 'loss', range: { first: 0, last: 50 } },
+      { key: 'acc', range: { first: 5, last: 5 } },
     ])
   })
 
-  it('sorts numbered names naturally', () => {
+  it('keeps numbered names in logging order', () => {
     const entries = catalogMetricEntries(
       catalogsOf([
         ['layer_10', 'layer_2', 'layer_1'].map((key) => ({ key, first_step: 0, last_step: 1 })),
       ]),
     )
-    expect(entries.map((entry) => entry.key)).toEqual(['layer_1', 'layer_2', 'layer_10'])
+    expect(entries.map((entry) => entry.key)).toEqual(['layer_10', 'layer_2', 'layer_1'])
   })
 
   it('is empty for an empty catalog', () => {

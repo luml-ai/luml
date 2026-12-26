@@ -369,6 +369,7 @@ function sameRequest(left: BucketReadRequest | null, right: BucketReadRequest): 
     left.keys.join('\n') === right.keys.join('\n') &&
     left.startStep === right.startStep &&
     left.endStep === right.endStep &&
+    left.includeTime === right.includeTime &&
     left.bucketBudget === right.bucketBudget
   )
 }
@@ -402,6 +403,7 @@ export class MetricBucketStore {
   // Refreshes run one after another, so each starts from the catalogs the previous one left
   // and a slow earlier refresh never overwrites a later one.
   private refreshQueue: Promise<unknown> = Promise.resolve()
+  private readonly timed = new Set<string>()
   private readonly fractionalStepModels = new Set<string>()
   private readonly statusListeners = new Set<() => void>()
   // Status reads in the order they started, and the latest one applied: a re-read that started
@@ -716,6 +718,17 @@ export class MetricBucketStore {
     request: BucketReadRequest,
     overflow: BucketCache | null,
   ): BucketReadPlan | null {
+    // Upgrade just these series once. Timed buckets can also serve step charts.
+    if (request.includeTime) {
+      for (const id of request.modelIds) {
+        for (const key of request.keys) {
+          const series = JSON.stringify([id, key])
+          if (this.timed.has(series)) continue
+          this.timed.add(series)
+          this.dropMetric(id, key)
+        }
+      }
+    }
     const shared = this.cache
     const view: BucketCacheView = overflow
       ? {
@@ -891,6 +904,9 @@ export class MetricBucketStore {
       start_step: fetch.startStep,
       end_step: fetch.endStep,
       level,
+    }
+    if (fetch.keys.some((key) => this.timed.has(JSON.stringify([modelId, key])))) {
+      request.include_time = true
     }
     const versions = new Map(fetch.keys.map((key) => [key, this.versionOf(modelId, key)]))
     let result: ExperimentResult<MetricBucketsResponse>

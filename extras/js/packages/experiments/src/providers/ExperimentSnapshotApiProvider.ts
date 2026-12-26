@@ -1,3 +1,4 @@
+import { alignRerunTimes } from '../metric-buckets/rerun'
 import type {
   EvalsInfo,
   ExperimentSnapshotDynamicMetric,
@@ -28,6 +29,8 @@ import {
   NEEDS_NEWER_READER,
   READ_FAILED,
   TOO_MANY_BUCKETS,
+  type DistributionPoint,
+  type MediaItem,
   type ExperimentMetricCatalog,
   type ExperimentReadError,
   type ExperimentResult,
@@ -58,6 +61,10 @@ function decodeSum(value: number | null): number | null {
 
 function decodeCatalog(wire: MetricCatalogWire): ExperimentMetricCatalog {
   return {
+    ...(wire.rerun && { rerun: wire.rerun }),
+    ...(wire.checkpoints?.length && { checkpoints: wire.checkpoints }),
+    ...(wire.distributions?.length && { distributions: wire.distributions }),
+    ...(wire.media?.length && { media: wire.media }),
     revision: wire.revision,
     bucket_min_level: wire.bucket_min_level,
     bucket_max_level: wire.bucket_max_level,
@@ -96,7 +103,27 @@ function decodeBucket([
 function decodeBuckets(wire: MetricBucketsWire): MetricBucketsResponse {
   return {
     level: wire.level,
-    series: wire.series.map((series) => ({ ...series, buckets: series.buckets.map(decodeBucket) })),
+    series: wire.series.map(({ logged_ms, ...series }) => ({
+      ...series,
+      buckets: series.buckets.map((tuple, i) => {
+        const bucket = decodeBucket(tuple)
+        if (!logged_ms) return bucket
+        const pair = logged_ms[i]
+        if (
+          !Array.isArray(pair) ||
+          pair.length !== 2 ||
+          ![...pair, wire.start_ms].every((t) => t === null || Number.isSafeInteger(t))
+        ) {
+          throw new TypeError('Invalid metric timestamps')
+        }
+        return {
+          ...bucket,
+          first_logged_ms: pair[0],
+          last_logged_ms: pair[1],
+          start_ms: wire.start_ms,
+        }
+      }),
+    })),
   }
 }
 
@@ -129,6 +156,10 @@ function apiReadError(error: unknown): ExperimentReadError {
 export class ExperimentSnapshotApiProvider implements ExperimentSnapshotProvider {
   private _artifacts: ArtifactInfo[] | null = null
   private catalogResults = new Map<string, ExperimentResult<ExperimentMetricCatalog>>()
+  // A refresh replaces only the live runs' catalogs. Keep the other runs'
+  // media and distributions at the same step as their line charts.
+  private media = new WeakMap<ExperimentMetricCatalog, Map<string, MediaItem[]>>()
+  private distributions = new WeakMap<ExperimentMetricCatalog, Map<string, DistributionPoint[]>>()
   private _datasetsCursors: Record<string, Array<string | null>> = {}
   private _tracesCursors: Record<string, Array<string | null>> = {}
 
@@ -182,6 +213,52 @@ export class ExperimentSnapshotApiProvider implements ExperimentSnapshotProvider
     return results
   }
 
+  private async panelData<T>(
+    cache: WeakMap<ExperimentMetricCatalog, Map<string, T[]>>,
+    key: string,
+    modelIds: string[],
+    signal: AbortSignal | undefined,
+    read: (id: string) => Promise<T[]>,
+  ) {
+    return Promise.all(
+      modelIds.map((id) =>
+        this.apiResult(id, signal, async () => {
+          const catalog = this.catalogResults.get(id)
+          if (!catalog?.ok || this.artifacts.length === 1) return read(id)
+          let panels = cache.get(catalog.value)
+          if (!panels) {
+            panels = new Map()
+            cache.set(catalog.value, panels)
+          }
+          const previous = panels.get(key)
+          if (previous) return previous
+          const data = await read(id)
+          panels.set(key, data)
+          return data
+        }),
+      ),
+    )
+  }
+
+  async getDistributionPoints(key: string, modelIds: string[], signal?: AbortSignal) {
+    return this.panelData(this.distributions, key, modelIds, signal, (id) => {
+      if (!this.apiService.getDistributionPoints) throw new Error('Distributions unavailable')
+      return this.apiService.getDistributionPoints(id, key, signal)
+    })
+  }
+
+  async getMediaItems(key: string, modelIds: string[], signal?: AbortSignal) {
+    return this.panelData(this.media, key, modelIds, signal, (id) => {
+      if (!this.apiService.getMediaItems) throw new Error('Media unavailable')
+      return this.apiService.getMediaItems(id, key, signal)
+    })
+  }
+
+  async readAttachment(id: string, path: string) {
+    if (!this.apiService.getAttachmentContent) throw new Error('Attachment unavailable')
+    return this.apiService.getAttachmentContent(id, { file_path: path })
+  }
+
   /** One `POST metric-buckets` per experiment, all keys in its body. */
   async getMetricBuckets(request: MetricBucketsRequest, signal?: AbortSignal) {
     const fetchBuckets = this.apiService.getExperimentMetricBuckets?.bind(this.apiService)
@@ -190,6 +267,7 @@ export class ExperimentSnapshotApiProvider implements ExperimentSnapshotProvider
       start_step: request.start_step ?? null,
       end_step: request.end_step ?? null,
       level: request.level,
+      ...(request.include_time && { include_time: true }),
     }
     const artifacts = request.modelIds
       ? this.artifacts.filter(({ id }) => request.modelIds?.includes(id))
@@ -198,7 +276,11 @@ export class ExperimentSnapshotApiProvider implements ExperimentSnapshotProvider
       artifacts.map(({ id }) =>
         this.apiResult(id, signal, async () => {
           if (!fetchBuckets) throw new Error('The API does not serve metric buckets')
-          return decodeBuckets(await fetchBuckets(id, body, signal))
+          const catalog = this.catalogResults.get(id)
+          return alignRerunTimes(
+            decodeBuckets(await fetchBuckets(id, body, signal)),
+            catalog?.ok ? catalog.value.rerun : undefined,
+          )
         }),
       ),
     )

@@ -1,3 +1,4 @@
+import type { DistributionPoint, ExperimentMetricCatalog, MediaItem } from '../metric-buckets/types'
 import type {
   AddAnnotationPayload,
   Annotation,
@@ -28,6 +29,13 @@ export interface TraceInfo {
 }
 
 export interface ApiServiceInterface {
+  getDistributionPoints?: (
+    experimentId: string,
+    key: string,
+    signal?: AbortSignal,
+  ) => Promise<DistributionPoint[]>
+  getMediaItems?: (experimentId: string, key: string, signal?: AbortSignal) => Promise<MediaItem[]>
+  getAttachmentContent?: (experimentId: string, params: { file_path: string }) => Promise<Blob>
   getExperimentMetricHistory: (
     artifactId: string,
     metricName: string,
@@ -219,6 +227,10 @@ export interface GetBatchExperimentsEvalsParams {
 export type WireNumber = number | 'Infinity' | '-Infinity' | null
 
 export interface MetricCatalogWire {
+  checkpoints?: ExperimentMetricCatalog['checkpoints']
+  rerun?: ExperimentMetricCatalog['rerun']
+  distributions?: ExperimentMetricCatalog['distributions']
+  media?: ExperimentMetricCatalog['media']
   revision: number
   bucket_min_level: number | null
   bucket_max_level: number | null
@@ -238,6 +250,7 @@ export interface MetricCatalogWire {
 }
 
 export interface MetricBucketsRequestWire {
+  include_time?: boolean
   keys: string[]
   start_step: number | null
   end_step: number | null
@@ -257,12 +270,14 @@ export type MetricBucketWire = [
 ]
 
 export interface MetricBucketsWire {
+  start_ms?: number | null
   level: number
   series: {
     key: string
     first_step: number | null
     last_step: number | null
     buckets: MetricBucketWire[]
+    logged_ms?: [number | null, number | null][]
     skipped_rows: number
   }[]
 }

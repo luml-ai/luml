@@ -1,3 +1,4 @@
+import type { LayoutCopy } from '../panels/layout'
 import type { SnapshotErrorCode } from '../providers/snapshot-source/errors'
 import type { SnapshotTransportFallback } from '../providers/snapshot-source/openRawSnapshot'
 
@@ -69,7 +70,56 @@ export interface MetricCatalogEntry {
   writes?: number | null
 }
 
+export type MediaKind = 'image' | 'audio' | 'video'
+
+export interface MediaItem {
+  step: number
+  item: string
+  file_path: string
+  size: number | null
+  logged_ms: number | null
+}
+
+export interface DistributionPoint {
+  step: number
+  min: number | null
+  max: number | null
+  counts: number[]
+  nan_count: number
+  inf_count: number
+  logged_ms: number | null
+}
+
+export interface Checkpoint {
+  step: number
+  path: string
+  size: number | null
+  logged_ms: number | null
+  format: string | null
+  exists?: boolean | null
+  reruns?: { id: string; name: string; group_id: string }[]
+}
+
+export interface Rerun {
+  id: string
+  name: string
+  step: number
+  group_id?: string | null
+  time_shift_ms?: number | null
+  origin_ms?: number | null
+  previous_shifts?: [number, number][]
+  /** Elapsed milliseconds at each metric's last copied point. */
+  copied_ms?: Record<string, number>
+}
+
 export interface ExperimentMetricCatalog {
+  checkpoints?: Checkpoint[]
+  rerun?: Rerun
+  distributions?: { position: number; key: string }[]
+  media?: { position: number; key: string; kind: MediaKind }[]
+  layoutCopy?: LayoutCopy
+  /** Present when the snapshot's first-seen order differs from catalog key order. */
+  panelOrder?: string[]
   revision: number
   bucket_min_level: number | null
   bucket_max_level: number | null
@@ -103,6 +153,10 @@ export interface ReadCallOptions {
 
 /** Aggregate of the points whose step falls in `[bucket * 4^level, (bucket + 1) * 4^level)`. */
 export interface MetricBucket {
+  /** Requested only for time charts. All three are Unix milliseconds. */
+  first_logged_ms?: number | null
+  last_logged_ms?: number | null
+  start_ms?: number | null
   bucket: number
   first_step: number
   last_step: number
@@ -135,6 +189,7 @@ export interface MetricBucketsResponse {
 }
 
 export interface MetricBucketsRequest {
+  include_time?: boolean
   /** Experiments to read; all loaded experiments when omitted. */
   modelIds?: string[]
   keys: string[]

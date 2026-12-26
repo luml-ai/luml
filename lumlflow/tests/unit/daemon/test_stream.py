@@ -482,3 +482,20 @@ async def test_a_catch_up_and_a_change_carry_only_the_agents_working_there(
     assert "elsewhere" not in str(changed)
     assert changed["type"] == "presence"
     assert [row["actor"] for row in changed["agents"]] == ["above-1"]
+
+
+async def test_running_experiment_is_visible_live_and_on_reconnect():
+    streams = Streams()
+    watching = streams.subscribe()
+    watching.journals.add("churn.flow")
+    run = start("run-1")
+    ref = {"experiment_id": "exp-1", "store": "/tracker"}
+    streams.kernel("churn.flow", "started", run, step=3)
+    streams.kernel("churn.flow", "experiment_started", {**run, **ref}, step=3)
+    _, frame = await frames(watching, 2)
+    assert frame["event"] == "experiment_started"
+    assert frame["experiment_id"] == ref["experiment_id"]
+    assert frame["store"] == ref["store"]
+    assert streams.running("churn.flow") == [{**run, **ref, "awaiting": 1}]
+    streams.kernel("churn.flow", "materialized", run, step=4)
+    assert streams.running("churn.flow") == []

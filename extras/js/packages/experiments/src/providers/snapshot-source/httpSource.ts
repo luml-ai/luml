@@ -128,6 +128,11 @@ function responseHeaderOf(request: XMLHttpRequest, name: string): string | null 
  * timeout, not the call's, whatever its size allowance on top.
  */
 export const SYNC_RANGE_TIMEOUT_MS = 25_000
+/**
+ * The base allowance of the one request that asks a stalled storage again for a call sent
+ * before the stall: a storage that works again answers well within it.
+ */
+export const STALL_PROBE_TIMEOUT_MS = 5_000
 const SLOWEST_LINK_BYTES_PER_S = 32 * 1024
 // Smaller requests are mostly latency, so their rate understates the link.
 const MIN_MEASURED_BYTES = 64 * 1024
@@ -138,8 +143,8 @@ const READ_AHEAD_TIME_SHARE = 0.5
  * XHR's timeout bounds the whole transfer, not idle time, so it grows with the request:
  * a large read-ahead over a slow link must still finish.
  */
-export function syncRangeTimeoutMs(length: number): number {
-  return SYNC_RANGE_TIMEOUT_MS + Math.ceil((length / SLOWEST_LINK_BYTES_PER_S) * 1000)
+export function syncRangeTimeoutMs(length: number, baseMs = SYNC_RANGE_TIMEOUT_MS): number {
+  return baseMs + Math.ceil((length / SLOWEST_LINK_BYTES_PER_S) * 1000)
 }
 
 /**
@@ -427,6 +432,8 @@ export class HttpRangeFile implements RangeFile {
   // Each wrong answer may have cost a whole-object download, so it is never asked again.
   private latched: SnapshotRangeUnsupportedError | SnapshotSourcePageError | null = null
   private bytesPerMs: number | undefined
+  // The last request the storage left without an answer, until one is answered again.
+  private stall: { at: number; limit: number; probed: boolean } | null = null
 
   constructor(
     private readonly modelId: string,
@@ -437,6 +444,8 @@ export class HttpRangeFile implements RangeFile {
     cacheOptions: Partial<RangeCacheOptions> = {},
     /** When the caller of the running read gives up (epoch ms); Infinity when it never does. */
     private readonly readDeadline: () => number = () => Infinity,
+    /** When the running read's call was sent (epoch ms); Infinity when that is not known. */
+    private readonly callSentAt: () => number = () => Infinity,
   ) {
     this.location = toSourceLocation(source)
     this.cache = new RangeChunkCache(
@@ -468,7 +477,14 @@ export class HttpRangeFile implements RangeFile {
     const started = Date.now()
     const timeLeft = this.readDeadline() - started
     if (timeLeft <= 0) throw new SnapshotSourceTimeoutError(this.modelId, 0, true)
-    const ownTimeoutMs = syncRangeTimeoutMs(length)
+    // A call sent before the storage stalled waited behind the stalled request already: a
+    // request with the full allowance would hold the worker, and the calls behind it, as long
+    // again. The first such call asks once more with a short allowance, in case one request
+    // was lost; when that gets no answer either, the others are not sent.
+    const stall = this.stall && this.callSentAt() <= this.stall.at ? this.stall : null
+    if (stall?.probed) throw new SnapshotSourceTimeoutError(this.modelId, stall.limit)
+    const baseTimeoutMs = stall ? STALL_PROBE_TIMEOUT_MS : SYNC_RANGE_TIMEOUT_MS
+    const ownTimeoutMs = syncRangeTimeoutMs(length, baseTimeoutMs)
     const timeoutMs = Math.min(ownTimeoutMs, Math.ceil(timeLeft))
     let bytes: Uint8Array
     try {
@@ -486,11 +502,11 @@ export class HttpRangeFile implements RangeFile {
       // storage's base allowance and got no answer is the storage's stall, even when the call's
       // deadline also cut its size allowance.
       if (errorName(error) === 'TimeoutError') {
-        throw new SnapshotSourceTimeoutError(
-          this.modelId,
-          timeoutMs,
-          timeoutMs < SYNC_RANGE_TIMEOUT_MS,
-        )
+        const callDeadline = timeoutMs < baseTimeoutMs
+        if (!callDeadline) {
+          this.stall = { at: Date.now(), limit: stall?.limit ?? timeoutMs, probed: !!stall }
+        }
+        throw new SnapshotSourceTimeoutError(this.modelId, timeoutMs, callDeadline)
       }
       // A failed sync XHR's message names the URL, signature included.
       const status = error instanceof RangeStatusError ? error.status : undefined
@@ -504,6 +520,7 @@ export class HttpRangeFile implements RangeFile {
     if (bytes.length !== length) {
       throw this.latchRangeUnsupported(`Range request returned ${bytes.length} of ${length} bytes`)
     }
+    this.stall = null
     this.measure(length, Date.now() - started)
     return bytes
   }

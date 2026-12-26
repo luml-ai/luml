@@ -9,14 +9,14 @@ import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 import type { MetricBucket } from '../../../extras/js/packages/experiments/src/metric-buckets/types'
 
-// Draws the real metric chart traces with the real plotly.js-basic-dist-min in Chromium and
+// Draws the real metric chart traces with the real plotly.js-cartesian-dist-min in Chromium and
 // checks the SVG Plotly renders: unit tests mock Plotly, and Plotly ignores some trace fields
 // silently.
 
 const here = dirname(fileURLToPath(import.meta.url))
 const require = createRequire(import.meta.url)
 const EXPERIMENTS_SRC = resolve(here, '../../../extras/js/packages/experiments/src')
-const PLOTLY = require.resolve('plotly.js-basic-dist-min')
+const PLOTLY = require.resolve('plotly.js-cartesian-dist-min')
 const THEMES = {
   light: { alpha: 0.2, background: '#ffffff', colors: ['#2673fd', '#d62728', '#2ca02c'] },
   dark: { alpha: 0.35, background: '#18181b', colors: ['#2462d0', '#b12526', '#298629'] },
@@ -360,6 +360,7 @@ import { createApp, h, ref } from 'vue'
 import PrimeVue from 'primevue/config'
 import Tooltip from 'primevue/tooltip'
 import DynamicMetricsItem from '@/components/dynamic-metrics/DynamicMetricsItem.vue'
+import DistributionPlot from '@/components/dynamic-metrics/DistributionPlot.vue'
 import { ThemeKey } from '@/lib/theme/ThemeProvider'
 
 window.finalSeen = []
@@ -399,9 +400,16 @@ const store = {
   },
 }
 
+const points = Array.from({ length: 10000 }, (_, i) => ({
+  step: i * 2, min: -1, max: 1, counts: [2, 3], nan_count: +(i === 5001), inf_count: 0, logged_ms: null,
+}))
 createApp({
-  render: () =>
-    h(DynamicMetricsItem, {
+  render: () => location.search === '?distribution'
+    ? h(DistributionPlot, {
+        ref: plot => { window.distribution = plot },
+        runs: [{ name: 'Model A', color: 'var(--p-primary-color)', points }],
+      })
+    : h(DynamicMetricsItem, {
       store,
       metricName: 'loss',
       modelIds: ['m1'],
@@ -451,7 +459,12 @@ test.describe('metric chart state', () => {
     const entry = output.output.find((file) => file.type === 'chunk' && file.isEntry)!
     files.set(
       '/',
-      `<!doctype html><div id="app" style="width:640px"></div>` +
+      `<!doctype html><style>body{--p-primary-color:#2673fd}</style>` +
+        [...files.keys()]
+          .filter((path) => path.endsWith('.css'))
+          .map((path) => `<link rel="stylesheet" href="${path}">`)
+          .join('') +
+        `<div id="app" style="width:640px"></div>` +
         `<script type="module" src="./${entry.fileName}"></script>`,
     )
     server = createServer((request, response) => {
@@ -471,6 +484,39 @@ test.describe('metric chart state', () => {
 
   test.afterAll(async () => {
     await new Promise((done) => server?.close(done))
+  })
+
+  test('an unsampled nonfinite step opens from its mark and zoom restores individual columns', async ({
+    page,
+  }) => {
+    await page.goto(origin + '?distribution')
+    const plot = page.locator('.heatmap')
+    await expect(plot.locator('.heatmaplayer image')).toBeVisible({ timeout: 30_000 })
+    await expect(
+      page.getByText('Click a step to see its histogram, zoom in to see every logged step'),
+    ).toBeVisible()
+    const stripe = plot.locator('.scatterlayer path.js-line').first()
+    const box = (await stripe.boundingBox())!
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+    await expect(page.getByText('Step 10,002', { exact: true })).toBeVisible()
+    await expect(page.locator('.histogram .barlayer path').first()).toBeAttached()
+    const download = page.waitForEvent('download')
+    await page.evaluate(() =>
+      (
+        window as unknown as {
+          distribution: {
+            exportImage(format: string, filename: string, title: string): Promise<void>
+          }
+        }
+      ).distribution.exportImage('svg', 'gradient', 'Gradient'),
+    )
+    expect((await download).suggestedFilename()).toBe('gradient.svg')
+    await page.getByLabel('Close histogram').click()
+    await page.mouse.move(box.x - 12, box.y + 20)
+    await page.mouse.down()
+    await page.mouse.move(box.x + 12, box.y + 100, { steps: 6 })
+    await page.mouse.up()
+    await expect(page.getByText('Click a step to see its histogram', { exact: true })).toBeVisible()
   })
 
   test('a chart turns final only once Plotly has drawn its trace', async ({ page }) => {

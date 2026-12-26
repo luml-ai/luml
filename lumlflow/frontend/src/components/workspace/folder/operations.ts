@@ -4,6 +4,7 @@ import { deleteFlowConfirmOptions } from '@/confirm/confirm'
 import type { IWorkspaceFolderItem } from './interface'
 
 export const FILE_PATH_NOTE = 'Cells that read this file by path are not updated.'
+export const READ_ONLY_NOTE = 'Read-only. The experiment store lives here.'
 export const ENTRY_DIALOG_PT = {
   root: { class: 'w-[600px] max-w-[95vw] rounded-lg!' },
   header: { class: 'text-xl uppercase' },
@@ -20,6 +21,8 @@ export function invalidName(name: string) {
 export function operationError(error: unknown) {
   if (!(error instanceof WorkspaceRefusedError)) return error
   if (error.kind === 'Protected') return new Error('This directory is protected.')
+  if (error.kind === 'StoreProtected')
+    return new Error('Files in the experiment store cannot be changed here.')
   if (error.kind === 'NotAFile')
     return new Error('This operation is unavailable for notebook or internal files.')
   return error

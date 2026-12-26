@@ -1,5 +1,5 @@
 # flake8: noqa: E501
-"""Metric storage of experiment schema revision 3: points, keys and buckets."""
+"""Metric storage for experiment schema revisions 3 and later."""
 
 import logging
 import math
@@ -17,10 +17,12 @@ from luml.experiments.backends.data_types import (
     MetricBuckets,
     MetricCatalog,
     MetricSummary,
+    MetricTimes,
 )
 from luml.experiments.backends.metric_schema import (
     BUCKET_MAX_LEVEL,
     BUCKET_MIN_LEVEL,
+    LEGACY_LOGGED_MS_SQL,
     NUMERIC_SQL,
     SUMMABLE_SQL,
 )
@@ -64,18 +66,37 @@ def _value_aggregates(value: str) -> str:
     )
 
 
+def _bucket_times(*, stored: bool, aggregate: bool) -> str:
+    # Migration 005 leaves existing buckets untimed. Resolve each missing
+    # child before aggregating, or a new sibling would hide the old times.
+    expressions = []
+    for fn, column in (("min", "first_logged_ms"), ("max", "last_logged_ms")):
+        expr = (
+            f"(SELECT {fn}(p.logged_ms) FROM metric_points p "
+            "WHERE p.metric_id = c.metric_id AND p.step BETWEEN c.first_step AND c.last_step)"
+        )
+        if stored:
+            expr = f"coalesce(c.{column}, {expr})"
+        expressions.append(f"{fn}({expr})" if aggregate else expr)
+    return ", ".join(expressions)
+
+
 _BUCKET_AGGREGATES = (
     "sum(c.count), sum(c.finite_count), min(c.min), max(c.max), sum(c.sum), "
-    "min(c.first_step), max(c.last_step)"
+    "min(c.first_step), max(c.last_step), " + _bucket_times(stored=True, aggregate=True)
 )
 
-_BUCKET_COLUMNS = "level, metric_id, bucket, count, finite_count, min, max, sum, first_step, last_step"
+_BUCKET_COLUMNS = (
+    "level, metric_id, bucket, count, finite_count, min, max, sum, "
+    "first_step, last_step, first_logged_ms, last_logged_ms"
+)
 
 # One bucket per parameter row. HAVING drops a bucket without points, which can only be
 # a bucket that never had any: points are replaced, never deleted, so REPLACE is exact.
 _REBUILD_POINT_BUCKET = f"""
     INSERT OR REPLACE INTO metric_buckets ({_BUCKET_COLUMNS})
-    SELECT {BUCKET_MIN_LEVEL}, ?1, ?2, {_value_aggregates("value")}, min(step), max(step)
+    SELECT {BUCKET_MIN_LEVEL}, ?1, ?2, {_value_aggregates("value")}, min(step), max(step),
+           min(logged_ms), max(logged_ms)
     FROM metric_points
     WHERE metric_id = ?1
       AND step BETWEEN ?2 << {2 * BUCKET_MIN_LEVEL}
@@ -113,7 +134,7 @@ _CREATE_TOUCHED = f"""
 _REBUILD_POINT_LEVEL = f"""
     INSERT OR REPLACE INTO metric_buckets ({_BUCKET_COLUMNS})
     SELECT t.level, t.metric_id, t.bucket, {_value_aggregates("p.value")},
-           min(p.step), max(p.step)
+           min(p.step), max(p.step), min(p.logged_ms), max(p.logged_ms)
     FROM {_TOUCHED} t CROSS JOIN metric_points p
     WHERE t.level = {BUCKET_MIN_LEVEL} AND p.metric_id = t.metric_id
       AND p.step BETWEEN t.bucket << {2 * BUCKET_MIN_LEVEL}
@@ -244,6 +265,21 @@ def _points_in_key_order(rows: list[PendingRow]) -> list[PendingRow]:
     return ordered
 
 
+def rerun_step(conn: sqlite3.Connection) -> int | None:
+    row = conn.execute(
+        "SELECT value FROM experiment_info WHERE key = 'rerun_step'"
+    ).fetchone()
+    return int(row[0]) if row else None
+
+
+def highest_step(stored: int | None, boundary: int | None) -> int:
+    if boundary is not None and (
+        stored is None or isinstance(stored, int) and stored < boundary
+    ):
+        return boundary
+    return -1 if stored is None else stored
+
+
 def _number_points(
     conn: sqlite3.Connection,
     db_path: str,
@@ -258,11 +294,12 @@ def _number_points(
     """
     # As SQLite's MAX orders them: numbers by value, below any text or blob.
     highest: dict[int, int | float | str | bytes] = {}
+    floor = rerun_step(conn)
     for metric_id in metric_ids:
         (stored,) = conn.execute(
             "SELECT MAX(step) FROM metric_points WHERE metric_id = ?", (metric_id,)
         ).fetchone()
-        highest[metric_id] = -1 if stored is None else stored
+        highest[metric_id] = highest_step(stored, floor)
     numbered: list[PendingRow] = []
     for sql, params in rows:
         if sql == METRIC_POINT_SQL and params[0] in highest:
@@ -312,7 +349,10 @@ class MetricWriteHook:
         self, conn: sqlite3.Connection, db_path: str, rows: list[PendingRow]
     ) -> list[PendingRow]:
         known = self.cached_ids(conn, db_path)
-        keys = {params[0] for sql, params in rows if sql == METRIC_POINT_SQL}
+        # IDs determine panel order, including keys first seen in the same flush.
+        keys = dict.fromkeys(
+            params[0] for sql, params in rows if sql == METRIC_POINT_SQL
+        )
         if keys:
             self._batch_keys[db_path] = BatchKeys(
                 count=len(keys), mean_length=sum(map(len, keys)) // len(keys)
@@ -328,7 +368,7 @@ class MetricWriteHook:
             # The steps are read in the transaction that writes them: another writer
             # cannot commit the same step in between.
             conn.execute("BEGIN IMMEDIATE")
-        missing = keys.difference(known)
+        missing = [key for key in keys if key not in known]
         fresh = self._register_keys(conn, missing) if missing else {}
         self._uncommitted[db_path] = (conn, fresh)
         ids = known | fresh if fresh else known
@@ -345,8 +385,7 @@ class MetricWriteHook:
         return _points_in_key_order(prepared) if len(keys) > 1 else prepared
 
     @staticmethod
-    def _register_keys(conn: sqlite3.Connection, keys: set[str]) -> dict[str, int]:
-        ordered = sorted(keys)
+    def _register_keys(conn: sqlite3.Connection, ordered: list[str]) -> dict[str, int]:
         conn.executemany(
             "INSERT OR IGNORE INTO metric_keys (key) VALUES (?)",
             [(key,) for key in ordered],
@@ -568,15 +607,33 @@ def _metric_span(
     return None if row[0] is None else (row[0], row[1])
 
 
-def _bucket_source_query(schema: ExperimentSchema, level: int) -> tuple[str, str]:
+def first_metric_time_ms(
+    conn: sqlite3.Connection, schema: ExperimentSchema
+) -> int | None:
+    """Fallback origin for experiments without a creation time, across all keys."""
+    if schema.has_metric_points:
+        return conn.execute("SELECT min(logged_ms) FROM metric_points").fetchone()[0]
+    return conn.execute(
+        f"SELECT min({LEGACY_LOGGED_MS_SQL}) FROM dynamic_metrics d WHERE {_LEGACY_ROW}"
+    ).fetchone()[0]
+
+
+def _bucket_source_query(
+    schema: ExperimentSchema, level: int, include_time: bool
+) -> tuple[str, str]:
     """Returns the query for `level` and the unit its bounds are given in."""
     min_level, max_level = schema.bucket_min_level, schema.bucket_max_level
+    times = ""
     if schema.has_metric_points and min_level is not None and max_level is not None:
+        if include_time and level >= min_level:
+            times = ", " + _bucket_times(
+                stored=schema.revision >= 5, aggregate=level > max_level
+            )
         if min_level <= level <= max_level:
             return (
-                """
-                SELECT bucket, first_step, last_step, count, finite_count, min, max, sum
-                FROM metric_buckets
+                f"""
+                SELECT bucket, first_step, last_step, count, finite_count, min, max, sum{times}
+                FROM metric_buckets c
                 WHERE level = :level AND metric_id = :metric_id
                   AND bucket BETWEEN :low AND :high
                 ORDER BY bucket LIMIT :limit
@@ -587,7 +644,7 @@ def _bucket_source_query(schema: ExperimentSchema, level: int) -> tuple[str, str
             return (
                 f"""
                 SELECT c.bucket >> :coarsen AS b, min(c.first_step), max(c.last_step),
-                       sum(c.count), sum(c.finite_count), min(c.min), max(c.max), sum(c.sum)
+                       sum(c.count), sum(c.finite_count), min(c.min), max(c.max), sum(c.sum){times}
                 FROM metric_buckets c
                 WHERE c.level = {max_level} AND c.metric_id = :metric_id
                   AND c.bucket BETWEEN :low AND :high
@@ -595,14 +652,17 @@ def _bucket_source_query(schema: ExperimentSchema, level: int) -> tuple[str, str
                 """,
                 "top",
             )
+    if include_time:
+        logged = "logged_ms" if schema.has_metric_points else LEGACY_LOGGED_MS_SQL
+        times = f", min({logged}), max({logged})"
     if not schema.has_metric_points:
         # The fractional REAL steps of the walked range form the NULL group, which
         # sorts first; only its count is used.
         return (
             f"""
             SELECT CASE WHEN typeof(step) = 'integer' THEN step >> :shift END AS b,
-                   min(step), max(step), {_value_aggregates("value")}
-            FROM dynamic_metrics
+                   min(step), max(step), {_value_aggregates("value")}{times}
+            FROM dynamic_metrics d
             WHERE key = :key AND step BETWEEN :walk_low AND :walk_high
               AND (typeof(step) = 'integer' AND step BETWEEN :low AND :high
                    OR typeof(step) = 'real' AND step BETWEEN :start AND :end)
@@ -612,7 +672,7 @@ def _bucket_source_query(schema: ExperimentSchema, level: int) -> tuple[str, str
         )
     return (
         f"""
-        SELECT step >> :shift AS b, min(step), max(step), {_value_aggregates("value")}
+        SELECT step >> :shift AS b, min(step), max(step), {_value_aggregates("value")}{times}
         FROM metric_points WHERE metric_id = :metric_id AND step BETWEEN :low AND :high
         GROUP BY b ORDER BY b LIMIT :limit
         """,
@@ -627,7 +687,10 @@ def fetch_metric_buckets(
     level: int,
     start_step: int | None = None,
     end_step: int | None = None,
+    *,
+    logged_ms: MetricTimes | None = None,
 ) -> MetricBuckets:
+    """Optionally collect each bucket's time range in the same read as its values."""
     if (
         isinstance(level, bool)
         or not isinstance(level, int)
@@ -653,7 +716,7 @@ def fetch_metric_buckets(
     # in full. `>>` is an arithmetic shift, a floor division also for negative steps.
     low = _clamp_step((start >> shift) << shift)
     high = _clamp_step((((end >> shift) + 1) << shift) - 1)
-    query, unit = _bucket_source_query(schema, level)
+    query, unit = _bucket_source_query(schema, level, logged_ms is not None)
     params: dict[str, int | float | str | None] = {
         "level": level,
         "metric_id": metric_id,
@@ -688,5 +751,9 @@ def fetch_metric_buckets(
         result.skipped_rows = rows.pop(0)[3]
     if len(rows) > MAX_RETURNED_BUCKETS:
         raise TooManyBucketsError(MAX_RETURNED_BUCKETS)
-    result.buckets = [MetricBucket(*row) for row in rows]
+    if logged_ms is None:
+        result.buckets = [MetricBucket(*row) for row in rows]
+    else:
+        result.buckets = [MetricBucket(*row[:-2]) for row in rows]
+        logged_ms.extend((row[-2], row[-1]) for row in rows)
     return result
