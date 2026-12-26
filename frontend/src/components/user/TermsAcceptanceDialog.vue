@@ -35,7 +35,7 @@
         severity="secondary"
         variant="text"
         :disabled="accepting || retrying"
-        @click="authStore.logout()"
+        @click="logOut"
       />
       <Button
         v-if="state === 'prompt'"
@@ -52,7 +52,7 @@
 import type { DialogPassThroughOptions } from 'primevue'
 import { Button, Dialog, Message } from 'primevue'
 import { computed, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { api } from '@/lib/api'
 import { getErrorMessage } from '@/helpers/helpers'
 import { useAuthStore } from '@/stores/auth'
@@ -79,6 +79,7 @@ const authStore = useAuthStore()
 const termsStore = useTermsStore()
 const userStore = useUserStore()
 const route = useRoute()
+const router = useRouter()
 
 const accepting = ref(false)
 const retrying = ref(false)
@@ -116,6 +117,11 @@ async function accept() {
   } finally {
     accepting.value = false
   }
+}
+
+async function logOut() {
+  if (route.meta.requireAuth) await router.push({ name: 'home' }).catch(() => {})
+  await authStore.logout()
 }
 
 async function retry() {

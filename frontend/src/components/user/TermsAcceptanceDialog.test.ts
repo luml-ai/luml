@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   logout: vi.fn(),
   loadTerms: vi.fn(),
   reloadTerms: vi.fn(),
+  push: vi.fn(),
 }))
 const authStore = reactive({ isAuth: true, logout: mocks.logout })
 const userStore = reactive({
@@ -31,13 +32,16 @@ const termsStore = reactive({
   loadTerms: mocks.loadTerms,
   reloadTerms: mocks.reloadTerms,
 })
-const route = reactive({ meta: {} as { layout?: string } })
+const route = reactive({ meta: {} as { layout?: string; requireAuth?: boolean } })
 
 vi.mock('@/lib/api', () => ({ api: { acceptTerms: mocks.acceptTerms } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => authStore }))
 vi.mock('@/stores/user', () => ({ useUserStore: () => userStore }))
 vi.mock('@/stores/terms', () => ({ useTermsStore: () => termsStore }))
-vi.mock('vue-router', () => ({ useRoute: () => route }))
+vi.mock('vue-router', () => ({
+  useRoute: () => route,
+  useRouter: () => ({ push: mocks.push }),
+}))
 
 const mounted: ReturnType<typeof mount>[] = []
 
@@ -221,6 +225,40 @@ describe('TermsAcceptanceDialog', () => {
 
     expect(mocks.logout).toHaveBeenCalledOnce()
     expect(mocks.acceptTerms).not.toHaveBeenCalled()
+    expect(mocks.push).not.toHaveBeenCalled()
+  })
+
+  it('leaves a page that needs a session before it logs out', async () => {
+    route.meta = { requireAuth: true }
+    let finishNavigation = () => {}
+    mocks.push.mockReturnValue(
+      new Promise<void>((resolve) => {
+        finishNavigation = resolve
+      }),
+    )
+    const wrapper = mountDialog()
+
+    await findButton(wrapper, 'Log out').trigger('click')
+    await flushPromises()
+
+    expect(mocks.push).toHaveBeenCalledExactlyOnceWith({ name: 'home' })
+    expect(mocks.logout).not.toHaveBeenCalled()
+
+    finishNavigation()
+    await flushPromises()
+
+    expect(mocks.logout).toHaveBeenCalledOnce()
+  })
+
+  it('logs out even when the page that needs a session cannot be left', async () => {
+    route.meta = { requireAuth: true }
+    mocks.push.mockRejectedValue(new Error('Navigation failed'))
+    const wrapper = mountDialog()
+
+    await findButton(wrapper, 'Log out').trigger('click')
+    await flushPromises()
+
+    expect(mocks.logout).toHaveBeenCalledOnce()
   })
 
   it.each<{ name: string; status: TTermsLoadStatus }>([

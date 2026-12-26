@@ -135,6 +135,37 @@ test.describe('Terms acceptance of a signed-in user', () => {
     expect(acceptedVersions).toEqual([])
   })
 
+  test('logs out from the prompt on an organization page without opening that page', async ({
+    page,
+    apiMocks,
+  }) => {
+    let loggedOut = false
+    const requestsAfterLogout: string[] = []
+    await mockUserWhoHasNotAccepted(apiMocks)
+    await apiMocks.get('**/v1/auth/terms', TERMS)
+    await apiMocks.post('**/v1/auth/logout', () => {
+      loggedOut = true
+      return { detail: 'ok' }
+    })
+    page.on('request', (request) => {
+      const { pathname } = new URL(request.url())
+      if (loggedOut && pathname.startsWith('/v1/')) {
+        requestsAfterLogout.push(`${request.method()} ${pathname}`)
+      }
+    })
+
+    await page.goto(`/organization/${ORG_ID}`)
+    await page
+      .getByRole('dialog', { name: 'Terms of Service' })
+      .getByRole('button', { name: 'Log out' })
+      .click()
+
+    await expect(page.getByRole('heading', { name: HOME_HEADING })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible()
+    await expect(page).toHaveURL(/\/$/)
+    expect(requestsAfterLogout).toEqual([])
+  })
+
   test('offers to retry or log out instead of the application when the Terms cannot be loaded', async ({
     page,
     apiMocks,
