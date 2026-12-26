@@ -184,9 +184,11 @@ must be string literals, which `tests/unit/infra/test_log_templates.py` checks.
 To export one more attribute, add it to `SanitizedSpanExporter.ATTRIBUTE_NAMES`
 in `luml/infra/observability.py`.
 
-Traces are sampled when they end. A trace with an error-level record, a trace
-slower than `LOGFIRE_SLOW_TRACE_SECONDS` and a trace with a WARNING log are
-exported in full; the rest at `LOGFIRE_SAMPLE_RATE`. No more than
+A trace with an error-level record, a trace slower than
+`LOGFIRE_SLOW_TRACE_SECONDS` and a trace with a WARNING log are exported as
+soon as that is known, the rest at `LOGFIRE_SAMPLE_RATE`. A background task
+runs after its request is decided, so its records are always exported, on
+their own if the request was dropped. No more than
 `LOGFIRE_MAX_RECORDS_PER_MINUTE` records leave the process in one minute, and
 the excess is dropped without a log line. With the default rate one request in
 twenty is exported, so set `LOGFIRE_SAMPLE_RATE=1.0` to check an environment.
