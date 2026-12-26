@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -347,6 +348,31 @@ class TestUserRepository:
                 )
 
         assert remaining == [(1, 1), (0, 0)]
+
+    async def test_delete_expired_signups_does_not_wait_for_a_locked_signup(
+        self, repository: UserRepository, engine: AsyncEngine, new_user: CreateUser
+    ) -> None:
+        long_ago = datetime.now(UTC) - UserRepository.unconfirmed_signup_lifetime
+        locked, free = [
+            await repository.create_user(
+                new_user.model_copy(
+                    update={"email": f"expired_{uuid.uuid4().hex}@example.com"}
+                )
+            )
+            for _ in range(2)
+        ]
+        for signup in (locked, free):
+            await set_signed_up_at(engine, signup.id, long_ago)
+
+        async with AsyncSession(engine) as session, session.begin():
+            await session.execute(
+                select(UserOrm.id).where(UserOrm.id == locked.id).with_for_update()
+            )
+            async with asyncio.timeout(5):
+                await repository.delete_expired_signups()
+
+        assert await repository.get_user_by_id(locked.id) is not None
+        assert await repository.get_user_by_id(free.id) is None
 
     async def test_get_user_returns_user(
         self, repository: UserRepository, seeded_user: UserFixtureData
