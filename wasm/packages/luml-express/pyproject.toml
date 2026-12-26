@@ -9,7 +9,7 @@ dependencies = ["fnnx>=0.2.0,<0.3.0"]
 [project.optional-dependencies]
 tabular = [
     "falcon-ml==1.0.1",
-    "luml-sdk>=0.7.0rc0,<0.8.0",
+    "luml-sdk>=0.7.0,<0.8.0",
     "numpy==2.2.5",
     "onnx==1.22.0",
     "optuna==4.2.1",
@@ -18,7 +18,7 @@ tabular = [
     "scipy==1.14.1",
 ]
 forecasting = [
-    "luml-sdk>=0.7.0rc0,<0.8.0",
+    "luml-sdk>=0.7.0,<0.8.0",
     "numpy==2.2.5",
     "pandas==2.3.3",
     "scipy==1.14.1",
@@ -30,7 +30,7 @@ prompt-opt = [
 prompt-optimization = [
     "fnnx[extras]>=0.2.0,<0.3.0",
     "luml-express[prompt-opt]",
-    "luml-sdk>=0.7.0rc0,<0.8.0",
+    "luml-sdk>=0.7.0,<0.8.0",
     "optuna==4.2.1",
     "pandas==2.3.3",
     "scipy==1.14.1",
