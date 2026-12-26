@@ -81,4 +81,22 @@ describe('InvitationsList expired invitation', () => {
 
     expect(addToast.mock.calls.map(([toast]) => toast.detail)).toEqual([expiredMessage, fallback])
   })
+
+  it.each([
+    ['Accept invitation', 'acceptInvitation'],
+    ['Decline invitation', 'rejectInvitation'],
+  ] as const)(
+    'tells that the invitation no longer exists when "%s" finds none',
+    async (label, action) => {
+      const missingMessage = 'Organization invite not found'
+      vi.spyOn(useInvitationsStore(), action).mockRejectedValueOnce({
+        response: { status: 404, data: { detail: missingMessage } },
+      })
+
+      await mountList().find(`[aria-label="${label}"]`).trigger('click')
+      await flushPromises()
+
+      expect(addToast.mock.calls.map(([toast]) => toast.detail)).toEqual([missingMessage])
+    },
+  )
 })

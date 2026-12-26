@@ -348,5 +348,24 @@ test.describe('Invitation links', () => {
         page.getByText('There are currently no invitations awaiting response.'),
       ).toBeVisible()
     })
+
+    test(`removes an invitation that no longer exists at the ${action} request`, async ({
+      page,
+      apiMocks,
+    }) => {
+      await mockAuthenticatedInvitationPage(apiMocks)
+      await apiMocks.post(`**/v1/users/me/invitations/${INVITE_ID}/${action}`, {
+        status: 404,
+        body: { detail: 'Organization invite not found' },
+      })
+
+      await page.goto('/invitations')
+      await page.getByRole('button', { name: button }).click()
+
+      await expect(page.getByText('Organization invite not found')).toBeVisible()
+      await expect(
+        page.getByText('There are currently no invitations awaiting response.'),
+      ).toBeVisible()
+    })
   }
 })

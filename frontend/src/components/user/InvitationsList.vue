@@ -63,7 +63,7 @@ import { ref } from 'vue'
 import OwnershipTransferInvitations from './OwnershipTransferInvitations.vue'
 import { Trash2, Check } from '@lucide/vue'
 import { ProgressSpinner, useToast } from 'primevue'
-import { isInvitationExpired, useInvitationsStore } from '@/stores/invitations'
+import { isInvitationGone, useInvitationsStore } from '@/stores/invitations'
 import { simpleErrorToast, simpleSuccessToast, simpleWardToast } from '@/lib/primevue/data/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 
@@ -80,7 +80,7 @@ async function retry() {
 }
 
 function failureMessage(error: unknown, fallback: string) {
-  return isInvitationExpired(error) ? getErrorMessage(error, fallback) : fallback
+  return isInvitationGone(error) ? getErrorMessage(error, fallback) : fallback
 }
 
 async function accept(inviteId: string, organizationId: string) {

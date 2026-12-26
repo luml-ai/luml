@@ -5,8 +5,9 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { useOrganizationStore } from './organization'
 
-export function isInvitationExpired(error: unknown) {
-  return (error as ApiError | null)?.response?.status === 410
+export function isInvitationGone(error: unknown) {
+  const status = (error as ApiError | null)?.response?.status
+  return status === 404 || status === 410
 }
 
 export const useInvitationsStore = defineStore('invitations', () => {
@@ -68,7 +69,7 @@ export const useInvitationsStore = defineStore('invitations', () => {
     try {
       await request()
     } catch (error) {
-      if (isInvitationExpired(error)) removeInvitation(inviteId)
+      if (isInvitationGone(error)) removeInvitation(inviteId)
       throw error
     }
     removeInvitation(inviteId)
