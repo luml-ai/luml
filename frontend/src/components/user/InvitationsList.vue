@@ -65,6 +65,7 @@ import { Trash2, Check } from '@lucide/vue'
 import { ProgressSpinner, useToast } from 'primevue'
 import { useInvitationsStore } from '@/stores/invitations'
 import { simpleErrorToast, simpleSuccessToast, simpleWardToast } from '@/lib/primevue/data/toasts'
+import { getRateLimitMessage } from '@/helpers/helpers'
 
 const invitationsStore = useInvitationsStore()
 const toast = useToast()
@@ -73,8 +74,8 @@ const loading = ref(false)
 async function retry() {
   try {
     await invitationsStore.getInvitations()
-  } catch {
-    toast.add(simpleErrorToast('Failed to load invitations'))
+  } catch (e) {
+    toast.add(simpleErrorToast(getRateLimitMessage(e) ?? 'Failed to load invitations'))
   }
 }
 
@@ -84,8 +85,8 @@ async function accept(inviteId: string, organizationId: string) {
   try {
     await invitationsStore.acceptInvitation(inviteId, organizationId)
     toast.add(simpleSuccessToast('You’ve joined the organization successfully.'))
-  } catch {
-    toast.add(simpleErrorToast('Failed to accept the invitation'))
+  } catch (e) {
+    toast.add(simpleErrorToast(getRateLimitMessage(e) ?? 'Failed to accept the invitation'))
   } finally {
     loading.value = false
   }
@@ -97,8 +98,8 @@ async function reject(inviteId: string) {
   try {
     await invitationsStore.rejectInvitation(inviteId)
     toast.add(simpleWardToast('The invitation has been declined.'))
-  } catch {
-    toast.add(simpleErrorToast('Failed to reject the invitation'))
+  } catch (e) {
+    toast.add(simpleErrorToast(getRateLimitMessage(e) ?? 'Failed to reject the invitation'))
   } finally {
     loading.value = false
   }

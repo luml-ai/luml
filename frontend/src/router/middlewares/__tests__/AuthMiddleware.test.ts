@@ -5,6 +5,10 @@ import { authMiddleware } from '../AuthMiddleware'
 
 const auth = vi.hoisted(() => ({ isAuth: false, checkIsLoggedIn: vi.fn() }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
+vi.mock('primevue', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('primevue')>()),
+  useToast: () => ({ add: vi.fn() }),
+}))
 vi.mock('@/pages/HomePage.vue', () => ({ default: {} }))
 vi.mock('@/router/middlewares', () => ({ installMiddlewares: vi.fn() }))
 

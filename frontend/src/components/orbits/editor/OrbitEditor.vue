@@ -82,6 +82,7 @@ import { useRelaysStore } from '@/stores/relays'
 import { getRelayOptions } from '../relay-options'
 import { useOrbitsStore } from '@/stores/orbits'
 import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { getRateLimitMessage } from '@/helpers/helpers'
 import { deleteOrbitConfirmOptions } from '@/lib/primevue/data/confirm'
 import type { FooterActions, FooterButton } from '@/components/ui/dialogs/UiDialogRight.vue'
 import UiDialogRight from '@/components/ui/dialogs/UiDialogRight.vue'
@@ -168,8 +169,8 @@ async function saveChanges({ valid, values }: FormSubmitEvent) {
     await orbitsStore.updateOrbit(props.orbit.organization_id, payload)
     toast.add(simpleSuccessToast('Orbit info successfully updated'))
     visible.value = false
-  } catch {
-    toast.add(simpleErrorToast('Failed to update orbit'))
+  } catch (e) {
+    toast.add(simpleErrorToast(getRateLimitMessage(e) ?? 'Failed to update orbit'))
   } finally {
     loading.value = false
   }
@@ -185,8 +186,8 @@ async function deleteOrbit() {
     await orbitsStore.deleteOrbit(props.orbit.organization_id, props.orbit.id)
     toast.add(simpleSuccessToast('Orbit successfully deleted'))
     visible.value = false
-  } catch {
-    toast.add(simpleErrorToast('Failed to delete orbit'))
+  } catch (e) {
+    toast.add(simpleErrorToast(getRateLimitMessage(e) ?? 'Failed to delete orbit'))
   } finally {
     loading.value = false
   }

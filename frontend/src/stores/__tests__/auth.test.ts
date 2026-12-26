@@ -13,9 +13,14 @@ const userStore = vi.hoisted(() => ({
   resetUser: vi.fn(),
   getUserEmail: 'user@example.com',
 }))
+const addToast = vi.hoisted(() => vi.fn())
 
 vi.mock('@/lib/api', () => ({ api: apiMocks }))
 vi.mock('@/stores/user', () => ({ useUserStore: () => userStore }))
+vi.mock('primevue', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('primevue')>()),
+  useToast: () => ({ add: addToast }),
+}))
 vi.mock('@/lib/analytics/AnalyticsService', () => ({
   AnalyticsService: { identify: vi.fn() },
 }))
@@ -114,6 +119,41 @@ describe('authentication session check', () => {
     expect(next).toHaveBeenCalledWith()
     expect(useAuthStore().isAuth).toBe(false)
     expect(userStore.loadUser).toHaveBeenCalledOnce()
+    expect(addToast).not.toHaveBeenCalled()
+  })
+
+  it('shows the wait and checks the session again on the next page after a rate limited check', async () => {
+    userStore.loadUser
+      .mockRejectedValueOnce({
+        message: 'Request failed with status code 429',
+        response: {
+          status: 429,
+          headers: { 'retry-after': '30' },
+          data: { detail: 'Too many requests' },
+        },
+      })
+      .mockResolvedValue(undefined)
+
+    const next = await navigate('/dashboard', { requireAuth: true })
+
+    expect(next).toHaveBeenCalledExactlyOnceWith({
+      name: 'sign-in',
+      query: { redirect: '/dashboard' },
+    })
+    expect(addToast).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        severity: 'error',
+        detail: 'Too many requests. Try again in 30 seconds.',
+      }),
+    )
+    expect(useAuthStore().isAuth).toBe(false)
+
+    const retried = await navigate('/dashboard', { requireAuth: true })
+
+    expect(retried).toHaveBeenCalledExactlyOnceWith()
+    expect(useAuthStore().isAuth).toBe(true)
+    expect(userStore.loadUser).toHaveBeenCalledTimes(2)
+    expect(addToast).toHaveBeenCalledOnce()
   })
 
   it.each(['email', 'Google', 'Microsoft'])(

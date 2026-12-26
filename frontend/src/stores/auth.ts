@@ -8,6 +8,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { useUserStore } from './user'
 import { AnalyticsService } from '@/lib/analytics/AnalyticsService'
+import { getRateLimitMessage } from '@/helpers/helpers'
 import { useRoute, useRouter } from 'vue-router'
 
 export const useAuthStore = defineStore('auth', () => {
@@ -55,15 +56,19 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       await api.logout()
     } catch (e) {
-      console.error('Logout error:', e)
-    } finally {
-      clearSession()
-      isLoggingOut.value = false
-      if (route.meta.requireAuth) {
-        setTimeout(() => {
-          router.push({ name: 'home' }).catch(() => {})
-        }, 0)
+      const waitMessage = getRateLimitMessage(e)
+      if (waitMessage) {
+        isLoggingOut.value = false
+        return waitMessage
       }
+      console.error('Logout error:', e)
+    }
+    clearSession()
+    isLoggingOut.value = false
+    if (route.meta.requireAuth) {
+      setTimeout(() => {
+        router.push({ name: 'home' }).catch(() => {})
+      }, 0)
     }
   }
 
@@ -73,8 +78,12 @@ export const useAuthStore = defineStore('auth', () => {
         () => {
           if (authCheck === check) isAuth.value = true
         },
-        () => {
-          if (authCheck === check) isAuth.value = false
+        (error) => {
+          if (authCheck !== check) return
+          isAuth.value = false
+          if (!getRateLimitMessage(error)) return
+          authCheck = undefined
+          throw error
         },
       )
       authCheck = check

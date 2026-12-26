@@ -1,4 +1,7 @@
+import { useToast } from 'primevue'
 import { useAuthStore } from '@/stores/auth'
+import { getRateLimitMessage } from '@/helpers/helpers'
+import { simpleErrorToast } from '@/lib/primevue/data/toasts'
 import type { NavigationGuardNext, RouteLocationNormalized } from 'vue-router'
 
 export async function authMiddleware(
@@ -8,6 +11,7 @@ export async function authMiddleware(
 ) {
   const authStore = useAuthStore()
   if (authStore.isAuth) return next()
+  const toast = useToast()
   try {
     await authStore.checkIsLoggedIn()
     const isLoggedIn = authStore.isAuth
@@ -17,7 +21,9 @@ export async function authMiddleware(
     } else {
       next()
     }
-  } catch {
+  } catch (error) {
+    const waitMessage = getRateLimitMessage(error)
+    if (waitMessage) toast.add(simpleErrorToast(waitMessage))
     if (to.meta.requireAuth) {
       next({ name: 'sign-in', query: { redirect: to.fullPath } })
     } else {

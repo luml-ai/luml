@@ -94,7 +94,7 @@ import UserChangeEmail from './UserChangeEmail.vue'
 import { ChevronDown } from '@lucide/vue'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from 'primevue/usetoast'
-import { passwordChangedSuccessToast } from '@/lib/primevue/data/toasts'
+import { passwordChangedSuccessToast, simpleErrorToast } from '@/lib/primevue/data/toasts'
 import UserInvitations from './UserInvitations.vue'
 import ApiKeyModal from './ApiKeyModal.vue'
 
@@ -167,7 +167,8 @@ const toggleMenu = () => {
 }
 
 const onButtonLogoutClick = async () => {
-  await authStore.logout()
+  const waitMessage = await authStore.logout()
+  if (waitMessage) toast.add(simpleErrorToast(waitMessage))
 }
 
 const onShowChangeEmail = () => {

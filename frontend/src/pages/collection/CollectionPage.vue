@@ -18,6 +18,7 @@ import { useCollectionsStore } from '@/stores/collections'
 import { useOrbitsStore } from '@/stores/orbits'
 import { useToast } from 'primevue'
 import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { getRateLimitMessage } from '@/helpers/helpers'
 import { useOrganizationStore } from '@/stores/organization'
 import Ui404 from '@/components/ui/Ui404.vue'
 import UiPageLoader from '@/components/ui/UiPageLoader.vue'
@@ -51,9 +52,9 @@ async function init(organizationId: string, orbitId: string, collectionId: strin
       orbitsStore.setCurrentOrbitDetails(details)
     }
     await collectionsStore.setCurrentCollection(collectionId)
-  } catch {
+  } catch (e) {
     if (initId === latestInit) {
-      toast.add(simpleErrorToast('Failed to load collection data'))
+      toast.add(simpleErrorToast(getRateLimitMessage(e) ?? 'Failed to load collection data'))
     }
   } finally {
     if (initId === latestInit) loading.value = false

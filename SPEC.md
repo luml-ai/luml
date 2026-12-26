@@ -228,5 +228,5 @@ A hand-written page in the Guides tab of the docs lists the enforced limits, exp
 - [x] feat: retry rate-limited requests in luml-api and document rate limits
   The client retries and raises RateLimitError, and the docs have the rate limits page.
 - [x] feat: wait for Retry-After in the satellite agent and luml-relay
-- [ ] feat: show the wait time for rate-limited requests in the web app
+- [x] feat: show the wait time for rate-limited requests in the web app
 - [ ] feat: add a statement timeout, pool settings and a request body limit

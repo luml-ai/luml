@@ -1,7 +1,10 @@
-import type { NavigationGuardNext, RouteLocationNormalized } from 'vue-router'
+import { START_LOCATION, type NavigationGuardNext, type RouteLocationNormalized } from 'vue-router'
+import { useToast } from 'primevue'
 import { useAuthStore } from '@/stores/auth'
 import { useOrbitsStore } from '@/stores/orbits'
 import { useOrganizationStore } from '@/stores/organization'
+import { getRateLimitMessage } from '@/helpers/helpers'
+import { simpleErrorToast } from '@/lib/primevue/data/toasts'
 import {
   ORBIT_TAB_ROUTES,
   RESOURCE_ROUTE_TO_TAB_ROUTE,
@@ -26,9 +29,17 @@ export async function orbitMiddleware(
   const authStore = useAuthStore()
   const orbitsStore = useOrbitsStore()
   const organizationStore = useOrganizationStore()
+  const toast = useToast()
 
   const tabRoute = orbitTabRoute(to.name as string)
   const targetTab = ROUTE_TO_TAB[tabRoute] ?? 'registry'
+
+  const onLoadFailure = (error: unknown) => {
+    const waitMessage = getRateLimitMessage(error)
+    if (!waitMessage) return toSetup(next, targetTab)
+    toast.add(simpleErrorToast(waitMessage))
+    return from === START_LOCATION ? next({ name: 'home' }) : next(false)
+  }
 
   if (!authStore.isAuth) {
     return toSetup(next, targetTab)
@@ -40,8 +51,8 @@ export async function orbitMiddleware(
   ) {
     try {
       await organizationStore.getAvailableOrganizations()
-    } catch {
-      return toSetup(next, targetTab)
+    } catch (error) {
+      return onLoadFailure(error)
     }
   }
 
@@ -54,14 +65,14 @@ export async function orbitMiddleware(
   if (organizationStore.currentOrganization?.id !== urlOrgId) {
     try {
       await organizationStore.switchOrganization(urlOrgId)
-    } catch {
-      return toSetup(next, targetTab)
+    } catch (error) {
+      return onLoadFailure(error)
     }
   } else if (!orbitsStore.orbitsList.length) {
     try {
       await orbitsStore.loadOrbitsList(urlOrgId)
-    } catch {
-      return toSetup(next, targetTab)
+    } catch (error) {
+      return onLoadFailure(error)
     }
   }
 

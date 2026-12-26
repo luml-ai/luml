@@ -1,6 +1,12 @@
 import { fromCSV } from 'arquero'
 import { describe, expect, it } from 'vitest'
-import { convertObjectToCsvBlob, getErrorDetail, getErrorMessage, getSizeText } from './helpers'
+import {
+  convertObjectToCsvBlob,
+  getErrorDetail,
+  getErrorMessage,
+  getRateLimitMessage,
+  getSizeText,
+} from './helpers'
 
 describe('getSizeText', () => {
   it.each([
@@ -80,6 +86,11 @@ describe('getErrorDetail', () => {
 })
 
 describe('getErrorMessage', () => {
+  const tooManyRequests = (headers: Record<string, unknown>) => ({
+    message: 'Request failed with status code 429',
+    response: { status: 429, headers, data: { detail: 'Too many authentication attempts' } },
+  })
+
   it('never renders a validation error list as [object Object]', () => {
     const error = {
       message: 'Request failed with status code 422',
@@ -94,6 +105,61 @@ describe('getErrorMessage', () => {
   it('falls back to the error message and then to the default', () => {
     expect(getErrorMessage({ message: 'Network Error' })).toBe('Network Error')
     expect(getErrorMessage({}, 'Failed to update collection')).toBe('Failed to update collection')
+  })
+
+  it.each([
+    ['1', 'Too many requests. Try again in 1 second.'],
+    ['40', 'Too many requests. Try again in 40 seconds.'],
+    ['59', 'Too many requests. Try again in 59 seconds.'],
+    ['60', 'Too many requests. Try again in 1 minute.'],
+    ['61', 'Too many requests. Try again in 2 minutes.'],
+    ['2400', 'Too many requests. Try again in 40 minutes.'],
+    ['3600', 'Too many requests. Try again in 60 minutes.'],
+  ])('shows the wait for a 429 with Retry-After %s', (retryAfter, expected) => {
+    expect(getErrorMessage(tooManyRequests({ 'retry-after': retryAfter }), 'Fallback')).toBe(
+      expected,
+    )
+  })
+
+  it.each([
+    ['missing', {}],
+    ['empty', { 'retry-after': '' }],
+    ['an HTTP date', { 'retry-after': 'Wed, 21 Oct 2026 07:28:00 GMT' }],
+    ['negative', { 'retry-after': '-30' }],
+    ['fractional', { 'retry-after': '1.5' }],
+  ])('asks to try again later when Retry-After is %s', (_, headers) => {
+    expect(getErrorMessage(tooManyRequests(headers), 'Fallback')).toBe(
+      'Too many requests. Try again later.',
+    )
+  })
+
+  it('asks to try again later for a 429 without headers', () => {
+    expect(getErrorMessage({ response: { status: 429 } })).toBe(
+      'Too many requests. Try again later.',
+    )
+  })
+})
+
+describe('getRateLimitMessage', () => {
+  it('gives the wait for a 429', () => {
+    const error = {
+      message: 'Request failed with status code 429',
+      response: { status: 429, headers: { 'retry-after': '2400' }, data: { detail: 'Slow down' } },
+    }
+
+    expect(getRateLimitMessage(error)).toBe('Too many requests. Try again in 40 minutes.')
+  })
+
+  it.each([
+    [
+      'a server error',
+      { message: 'Request failed with status code 500', response: { status: 500, headers: {} } },
+    ],
+    ['a network error', { message: 'Network Error' }],
+    ['a thrown string', 'Orbit not found'],
+    ['nothing', undefined],
+  ])('leaves the text of the caller for %s', (_, error) => {
+    expect(getRateLimitMessage(error) ?? 'Failed to load tracks').toBe('Failed to load tracks')
   })
 })
 

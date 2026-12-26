@@ -1,4 +1,4 @@
-import type { AxiosInstance } from 'axios'
+import { isAxiosError, type AxiosInstance } from 'axios'
 
 export const installInterceptors = (api: AxiosInstance) => {
   let refreshRequest: Promise<unknown> | undefined
@@ -45,7 +45,8 @@ export const installInterceptors = (api: AxiosInstance) => {
         try {
           await refreshRequest
         } catch (refreshError) {
-          if (!originalRequest.sessionCheck && !logoutDispatched) {
+          const rateLimited = isAxiosError(refreshError) && refreshError.response?.status === 429
+          if (!originalRequest.sessionCheck && !rateLimited && !logoutDispatched) {
             logoutDispatched = true
             console.error('Token refresh failed, logging out')
             window.dispatchEvent(new CustomEvent('auth:logout'))

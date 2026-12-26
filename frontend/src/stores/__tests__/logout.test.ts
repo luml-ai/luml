@@ -139,6 +139,36 @@ describe('logout state cleanup', () => {
     expect(s.invitations.ownershipTransfers).toEqual([])
   })
 
+  it('keeps the session and gives the wait when the platform refuses the sign-out with 429', async () => {
+    const s = stores()
+    await s.auth.checkIsLoggedIn()
+    await flushPromises()
+    s.organization.availableOrganizations = [{ id: 'org-1' }] as Organization[]
+    s.organization.setCurrentOrganizationId('org-1')
+    api.logout.mockRejectedValueOnce({
+      message: 'Request failed with status code 429',
+      response: {
+        status: 429,
+        headers: { 'retry-after': '30' },
+        data: { detail: 'Too many requests' },
+      },
+    })
+
+    expect(await s.auth.logout()).toBe('Too many requests. Try again in 30 seconds.')
+
+    expect(s.auth.isAuth).toBe(true)
+    expect(s.user.getUserId).toBe('user-1')
+    expect(s.organization.currentOrganization).toEqual({ id: 'org-1' })
+    expect(LocalStorageService.get('currentOrganizationId')).toBe('org-1')
+    expect(console.error).not.toHaveBeenCalled()
+
+    await s.auth.logout()
+
+    expect(api.logout).toHaveBeenCalledTimes(2)
+    expect(s.auth.isAuth).toBe(false)
+    expect(s.user.getUserId).toBeUndefined()
+  })
+
   it('resets persisted and store state even without a loaded user', async () => {
     const s = stores()
     LocalStorageService.set('currentOrganizationId', 'org-1')

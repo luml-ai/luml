@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises } from '@vue/test-utils'
 import type { NavigationGuardNext, RouteLocationNormalized } from 'vue-router'
-import { createMemoryHistory, createRouter } from 'vue-router'
+import { START_LOCATION, createMemoryHistory, createRouter } from 'vue-router'
 import { api } from '@/lib/api'
 import type { Orbit, Organization } from '@/lib/api/api.interfaces'
 import { useOrganizationStore } from '@/stores/organization'
@@ -11,9 +11,14 @@ import { LocalStorageService } from '@/utils/services/LocalStorageService'
 import { orbitMiddleware } from './OrbitMiddleware'
 
 const authStore = vi.hoisted(() => ({ isAuth: true }))
+const addToast = vi.hoisted(() => vi.fn())
 
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => authStore,
+}))
+vi.mock('primevue', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('primevue')>()),
+  useToast: () => ({ add: addToast }),
 }))
 
 vi.mock('@/lib/api', () => ({
@@ -190,6 +195,64 @@ describe('orbitMiddleware URL selection', () => {
 
     expect(useOrbitsStore().currentOrbit).toBeNull()
     expect(next).toHaveBeenCalledWith({ name: 'setup', query: { tab: 'registry' } })
+    expect(addToast).not.toHaveBeenCalled()
+  })
+
+  const tooManyRequests = {
+    message: 'Request failed with status code 429',
+    response: {
+      status: 429,
+      headers: { 'retry-after': '30' },
+      data: { detail: 'Too many requests' },
+    },
+  }
+  const waitToast = expect.objectContaining({
+    severity: 'error',
+    detail: 'Too many requests. Try again in 30 seconds.',
+  })
+
+  it.each([
+    [
+      'the organizations',
+      () => {
+        vi.mocked(api.getOrganizations).mockRejectedValueOnce(tooManyRequests)
+      },
+    ],
+    [
+      'the orbits of the URL organization',
+      () => {
+        vi.mocked(api.getOrganizationOrbits).mockImplementation(async (id) => {
+          if (id === 'organization-b') throw tooManyRequests
+          return [savedOrbit]
+        })
+      },
+    ],
+    [
+      'the orbits of the current organization',
+      () => {
+        useOrganizationStore().availableOrganizations = organizations
+        useOrganizationStore().setCurrentOrganizationId('organization-b')
+        vi.mocked(api.getOrganizationOrbits).mockRejectedValue(tooManyRequests)
+      },
+    ],
+  ])('stays on the current page with the wait when %s are rate limited', async (_, limit) => {
+    limit()
+    const next = vi.fn() as NavigationGuardNext
+
+    await orbitMiddleware(to, from, next)
+
+    expect(next).toHaveBeenCalledExactlyOnceWith(false)
+    expect(addToast).toHaveBeenCalledExactlyOnceWith(waitToast)
+  })
+
+  it('opens the home page with the wait when the first page of the app is rate limited', async () => {
+    vi.mocked(api.getOrganizations).mockRejectedValueOnce(tooManyRequests)
+    const next = vi.fn() as NavigationGuardNext
+
+    await orbitMiddleware(to, START_LOCATION, next)
+
+    expect(next).toHaveBeenCalledExactlyOnceWith({ name: 'home' })
+    expect(addToast).toHaveBeenCalledExactlyOnceWith(waitToast)
   })
 })
 

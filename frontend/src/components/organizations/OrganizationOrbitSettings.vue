@@ -160,7 +160,7 @@ import { OrbitRoleEnum } from '../orbits/orbits.interfaces'
 import { OrganizationRoleEnum } from './organization.interfaces'
 import { deleteUserConfirmOptions } from '@/lib/primevue/data/confirm'
 import { useUserStore } from '@/stores/user'
-import { getErrorMessage } from '@/helpers/helpers'
+import { getErrorMessage, getRateLimitMessage } from '@/helpers/helpers'
 
 const dialogPt: DialogPassThroughOptions = {
   root: {
@@ -290,7 +290,15 @@ async function addMembers() {
       await refreshCount(organizationId)
     }
     if (searchModel.value.length) {
-      toast.add(simpleErrorToast('Failed to add selected members to orbit. Please try again.'))
+      const failure = results.find(
+        (result): result is PromiseRejectedResult => result.status === 'rejected',
+      )
+      toast.add(
+        simpleErrorToast(
+          getRateLimitMessage(failure?.reason) ??
+            'Failed to add selected members to orbit. Please try again.',
+        ),
+      )
     }
   } catch (e: unknown) {
     toast.add(simpleErrorToast(getErrorMessage(e, 'Failed to add members to orbit')))
@@ -309,8 +317,8 @@ async function getOrbitDetails() {
     orbitAgents.value = details.agents ?? []
     orbitMembers.value = details.members.map((member) => ({ ...member }))
     initialOrbitMembers.value = details.members.map((member) => ({ ...member }))
-  } catch {
-    toast.add(simpleErrorToast('Failed to load orbit details'))
+  } catch (e) {
+    toast.add(simpleErrorToast(getRateLimitMessage(e) ?? 'Failed to load orbit details'))
   } finally {
     loading.value = false
   }
