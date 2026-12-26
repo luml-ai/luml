@@ -14,7 +14,9 @@ Luml supports email registration and third-party sign-in through Google and Micr
 
 To register with email, open the sign-up page, enter a username, email address, and password, then confirm the verification link sent to your inbox. After verification, sign in with the credentials you created.
 
-Alternatively, select "Sign in with Google" on the login page and choose the account you want to use. The platform will create a profile automatically and log you in.
+Alternatively, select "Continue with Google" on the login page and choose the account you want to use. The platform will create a profile automatically and log you in.
+
+If the deployment has Terms of Service set up, you accept them before the account is created: with a checkbox on the sign-up page, or on a separate step after your first Google or Microsoft sign-in.
 
 ![](/img/sign-in.webp)
 
