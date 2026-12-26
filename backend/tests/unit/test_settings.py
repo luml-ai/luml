@@ -136,10 +136,19 @@ class TestSettings:
             "MAX_REQUEST_BODY_BYTES": 10 * 1024 * 1024,
         }
 
+    def test_accepts_the_longest_statement_timeout_postgres_takes(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("POSTGRESQL_STATEMENT_TIMEOUT_SECONDS", "2147483")
+
+        assert Settings().POSTGRESQL_STATEMENT_TIMEOUT_SECONDS == 2147483.0
+
     @pytest.mark.parametrize(
         ("name", "value"),
         [
             ("POSTGRESQL_STATEMENT_TIMEOUT_SECONDS", "0"),
+            ("POSTGRESQL_STATEMENT_TIMEOUT_SECONDS", "2147484"),
+            ("POSTGRESQL_STATEMENT_TIMEOUT_SECONDS", "inf"),
             ("POSTGRESQL_POOL_SIZE", "0"),
             ("POSTGRESQL_MAX_OVERFLOW", "-1"),
             ("POSTGRESQL_POOL_TIMEOUT_SECONDS", "0"),

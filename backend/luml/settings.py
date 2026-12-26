@@ -108,7 +108,9 @@ class Settings(BaseSettings):
     AUTH_COOKIE_SAMESITE: Literal["lax", "strict", "none"] = "lax"
 
     POSTGRESQL_DSN: str
-    POSTGRESQL_STATEMENT_TIMEOUT_SECONDS: Annotated[float, Field(gt=0.0)] = 30.0
+    POSTGRESQL_STATEMENT_TIMEOUT_SECONDS: Annotated[
+        float, Field(gt=0.0, le=2_147_483.0)
+    ] = 30.0
     POSTGRESQL_POOL_SIZE: PositiveInt = 5
     POSTGRESQL_MAX_OVERFLOW: NonNegativeInt = 10
     POSTGRESQL_POOL_TIMEOUT_SECONDS: Annotated[float, Field(gt=0.0, lt=10.0)] = 5.0

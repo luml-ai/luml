@@ -325,11 +325,12 @@ the API directly can put any address in the header.
 ## Database and request bodies
 
 The API's own database connections cancel a statement that runs longer than
-`POSTGRESQL_STATEMENT_TIMEOUT_SECONDS` (30 by default), also one waiting for a
-lock, and the request answers 504 with `The request took too long`. The timeout
-is sent as the `statement_timeout` startup parameter of each connection the API
-opens, not set on the database, its roles or `POSTGRESQL_DSN`, so migrations and
-other clients of the database run without it.
+`POSTGRESQL_STATEMENT_TIMEOUT_SECONDS` (30 by default, at most 2 147 483, the
+longest Postgres accepts), also one waiting for a lock, and the request answers
+504 with `The request took too long`. The timeout is sent as the
+`statement_timeout` startup parameter of each connection the API opens, not set
+on the database, its roles or `POSTGRESQL_DSN`, so migrations and other clients
+of the database run without it.
 
 Each API worker keeps `POSTGRESQL_POOL_SIZE` connections (5 by default) and opens
 up to `POSTGRESQL_MAX_OVERFLOW` more under load (10 by default). A request that

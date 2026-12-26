@@ -115,3 +115,19 @@ class TestDatabaseEngine:
             await engine.dispose()
 
         assert timeout == "30s"
+
+    async def test_the_longest_accepted_statement_timeout_is_accepted_by_postgres(
+        self, database_dsn: str
+    ) -> None:
+        engine = create_database_engine(
+            config.model_copy(
+                update={"POSTGRESQL_STATEMENT_TIMEOUT_SECONDS": 2147483.0}
+            )
+        )
+        try:
+            async with engine.connect() as connection:
+                timeout = await connection.scalar(text("SHOW statement_timeout"))
+        finally:
+            await engine.dispose()
+
+        assert timeout == "2147483s"
