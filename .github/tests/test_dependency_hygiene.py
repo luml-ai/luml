@@ -5,6 +5,7 @@ import json
 import re
 import shlex
 import subprocess
+import tempfile
 import tomllib
 import unittest
 from pathlib import Path
@@ -22,9 +23,10 @@ def project_file(relative):
 def dependency(relative, name):
     requirements = project_file(relative)["project"]["dependencies"]
     return next(
-        requirement
+        name + requirement[len(found) :]
         for requirement in requirements
-        if re.match(r"[A-Za-z0-9_.-]+", requirement)[0] == name
+        for found in re.findall(r"^[A-Za-z0-9_.-]+", requirement)
+        if re.sub(r"[-_.]+", "-", found).lower() == name
     )
 
 
@@ -95,6 +97,16 @@ class DependencyHygieneTests(unittest.TestCase):
                     dependency("extras/python/luml-mlflow/pyproject.toml", name),
                     dependency("lumlflow/pyproject.toml", name),
                 )
+
+    def test_dependency_is_found_under_either_spelling_of_its_name(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manifest = Path(directory) / "pyproject.toml"
+            manifest.write_text(
+                '[project]\ndependencies = ["luml_api>=0.7.0rc0,<0.8.0"]\n'
+            )
+            self.assertEqual(
+                dependency(manifest, "luml-api"), "luml-api>=0.7.0rc0,<0.8.0"
+            )
 
     def test_development_ports_only_publish_on_loopback(self):
         for relative in ("backend/docker-compose.yml", "dev/docker-compose.yml"):
