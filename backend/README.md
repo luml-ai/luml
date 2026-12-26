@@ -170,7 +170,7 @@ not pattern based, and Logfire's own pattern scrubbing is off:
 | Outgoing HTTP request | Method and host as the name (`GET accounts.google.com`), status code |
 | `luml` log | Logger name, level, source location and the message template (`Relay %s: %s is inactive, %s`), never the arguments |
 | Other log | Logger name, level, source location and the text `log from <logger name>` |
-| Exception | Type, and the file, line and function of each frame, for chained and grouped exceptions too; no message and no source lines |
+| Exception | Type, and the file, line and function of each frame, for chained and grouped exceptions too; no source lines and no message, except that a message which itself contains a traceback keeps the `File …` lines and type names of that traceback |
 | Span written with `traced(...)` | Its fixed name |
 | Background task | `BackgroundTask <function name>` |
 
