@@ -135,6 +135,7 @@ class Relay:
         self._report_refused = False
         # Slots of new agents that passed the cap check but are not registered yet.
         self._reserved_agent_slots = 0
+        install_access_log_redaction()
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "lifespan":
@@ -645,7 +646,6 @@ class RelayServer(uvicorn.Server):
     def __init__(self, relay: Relay, config: uvicorn.Config) -> None:
         super().__init__(config)
         self._relay = relay
-        install_access_log_redaction()
 
     async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
         await self._relay.ask_agents_to_reconnect()

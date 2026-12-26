@@ -1,16 +1,25 @@
 import logging
-from collections.abc import Iterator
+from collections.abc import AsyncGenerator, Iterator
 from typing import Any
 
 import pytest
+from starlette.types import Receive, Scope, Send
 from uvicorn.config import LOGGING_CONFIG
 from uvicorn.logging import AccessFormatter
 from uvicorn.protocols.utils import get_client_addr, get_path_with_query_string
 
 from luml_relay.access_log import AccessLogRedactionFilter, install_access_log_redaction
+from luml_relay.frames import RelayLimits
 from luml_relay.relay import LAUNCH_PATH, Relay
 from luml_relay.tokens import TokenKind
-from tests.harness import FakeRelayApi, running_agent, viewer, viewer_websocket
+from tests.harness import (
+    FakeRelayApi,
+    create_relay,
+    running_agent,
+    serve,
+    viewer,
+    viewer_websocket,
+)
 
 
 def _record(logger: str, message: object, *arguments: object) -> logging.LogRecord:
@@ -42,6 +51,23 @@ class _RequestLog(logging.Handler):
 
     def emit(self, record: logging.LogRecord) -> None:
         self.messages.append(record.getMessage())
+
+
+@pytest.fixture()
+def relay(luml: FakeRelayApi, relay_limits: RelayLimits, monkeypatch: pytest.MonkeyPatch) -> Relay:
+    for name in (AccessLogRedactionFilter.access_logger, AccessLogRedactionFilter.server_logger):
+        monkeypatch.setattr(logging.getLogger(name), "filters", [])
+    return create_relay(luml, relay_limits)
+
+
+@pytest.fixture(params=["relay-server", "plain-server"])
+async def relay_port(request: pytest.FixtureRequest, relay: Relay) -> AsyncGenerator[int]:
+    async def relay_without_its_server(scope: Scope, receive: Receive, send: Send) -> None:
+        await relay(scope, receive, send)
+
+    app = relay if request.param == "relay-server" else relay_without_its_server
+    async with serve(app) as port:
+        yield port
 
 
 @pytest.fixture()
