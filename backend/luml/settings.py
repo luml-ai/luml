@@ -7,6 +7,7 @@ from packaging.version import Version
 from pydantic import (
     BaseModel,
     Field,
+    NonNegativeInt,
     PositiveInt,
     SecretStr,
     field_validator,
@@ -107,6 +108,11 @@ class Settings(BaseSettings):
     AUTH_COOKIE_SAMESITE: Literal["lax", "strict", "none"] = "lax"
 
     POSTGRESQL_DSN: str
+    POSTGRESQL_STATEMENT_TIMEOUT_SECONDS: Annotated[float, Field(gt=0.0)] = 30.0
+    POSTGRESQL_POOL_SIZE: PositiveInt = 5
+    POSTGRESQL_MAX_OVERFLOW: NonNegativeInt = 10
+    POSTGRESQL_POOL_TIMEOUT_SECONDS: Annotated[float, Field(gt=0.0, lt=10.0)] = 5.0
+    MAX_REQUEST_BODY_BYTES: PositiveInt = 10 * 1024 * 1024
     REDIS_URL: str
     CLIENT_IP_HEADER: str | None = None
     RATE_LIMITS: RateLimits = RateLimits()

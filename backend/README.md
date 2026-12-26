@@ -321,3 +321,26 @@ platform's ingress routers, which all users share, so every App Platform
 environment sets `CLIENT_IP_HEADER=do-connecting-ip`. Set the variable only when
 the API is reachable exclusively through that ingress: a client that can reach
 the API directly can put any address in the header.
+
+## Database and request bodies
+
+The API's own database connections cancel a statement that runs longer than
+`POSTGRESQL_STATEMENT_TIMEOUT_SECONDS` (30 by default), also one waiting for a
+lock, and the request answers 504 with `The request took too long`. The timeout
+is sent as the `statement_timeout` startup parameter of each connection the API
+opens, not set on the database, its roles or `POSTGRESQL_DSN`, so migrations and
+other clients of the database run without it.
+
+Each API worker keeps `POSTGRESQL_POOL_SIZE` connections (5 by default) and opens
+up to `POSTGRESQL_MAX_OVERFLOW` more under load (10 by default). A request that
+finds no free connection within `POSTGRESQL_POOL_TIMEOUT_SECONDS` (5 by default)
+answers 503 with `The server is busy`, and `luml-api` retries it when it is a
+GET. The wait must stay shorter than 10 seconds, the timeout of the web app and
+luml-relay, or they give up before the answer arrives, so the backend refuses to
+start otherwise. Both answers are also given when the connection was needed to
+authenticate the request.
+
+A request body larger than `MAX_REQUEST_BODY_BYTES` (10 MB, 10 485 760 bytes, by
+default) is refused with 413 and `The request body is too large`: at once when
+its `Content-Length` declares it, before the request is authenticated or routed,
+and as soon as the body read so far goes over the limit when it does not.

@@ -29,6 +29,8 @@ from luml.infra.exceptions import ApplicationError
 from luml.infra.middleware import (
     CookieCSRFMiddleware,
     CrossOriginBlockMiddleware,
+    DatabaseErrorMiddleware,
+    RequestBodyLimitMiddleware,
     SecurityHeadersMiddleware,
 )
 from luml.infra.rate_limits import (
@@ -62,6 +64,10 @@ class AppService(FastAPI):
             self.include_router(router=platform_admin_routers, prefix="/v1")
         self.add_middleware(SenderRateLimitMiddleware)
         self.include_authentication()
+        self.add_middleware(DatabaseErrorMiddleware)
+        self.add_middleware(
+            RequestBodyLimitMiddleware, max_bytes=config.MAX_REQUEST_BODY_BYTES
+        )
         self.include_error_handlers()
         self.openapi()
 

@@ -115,3 +115,42 @@ class TestSettings:
 
         with pytest.raises(ValidationError, match="RATE_LIMIT"):
             Settings()
+
+    def test_database_and_request_body_limits_default_to_the_release_values(
+        self,
+    ) -> None:
+        assert {
+            name: Settings.model_fields[name].default
+            for name in (
+                "POSTGRESQL_STATEMENT_TIMEOUT_SECONDS",
+                "POSTGRESQL_POOL_SIZE",
+                "POSTGRESQL_MAX_OVERFLOW",
+                "POSTGRESQL_POOL_TIMEOUT_SECONDS",
+                "MAX_REQUEST_BODY_BYTES",
+            )
+        } == {
+            "POSTGRESQL_STATEMENT_TIMEOUT_SECONDS": 30.0,
+            "POSTGRESQL_POOL_SIZE": 5,
+            "POSTGRESQL_MAX_OVERFLOW": 10,
+            "POSTGRESQL_POOL_TIMEOUT_SECONDS": 5.0,
+            "MAX_REQUEST_BODY_BYTES": 10 * 1024 * 1024,
+        }
+
+    @pytest.mark.parametrize(
+        ("name", "value"),
+        [
+            ("POSTGRESQL_STATEMENT_TIMEOUT_SECONDS", "0"),
+            ("POSTGRESQL_POOL_SIZE", "0"),
+            ("POSTGRESQL_MAX_OVERFLOW", "-1"),
+            ("POSTGRESQL_POOL_TIMEOUT_SECONDS", "0"),
+            ("POSTGRESQL_POOL_TIMEOUT_SECONDS", "10"),
+            ("MAX_REQUEST_BODY_BYTES", "0"),
+        ],
+    )
+    def test_rejects_unusable_database_and_request_body_limits(
+        self, monkeypatch: pytest.MonkeyPatch, name: str, value: str
+    ) -> None:
+        monkeypatch.setenv(name, value)
+
+        with pytest.raises(ValidationError, match=name):
+            Settings()
