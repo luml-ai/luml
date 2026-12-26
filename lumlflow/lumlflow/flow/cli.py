@@ -534,7 +534,7 @@ def cells_list(
     """What this lane holds."""
     params = {"branch": lane, "unsynced": stale}
     result = _call("cells.list", params, flow=flow, as_json=as_json)
-    _emit(result, as_json, render.cells)
+    _emit(result, as_json, lambda payload: render.cells(payload, stale=stale))
 
 
 @cells_app.command("show")
