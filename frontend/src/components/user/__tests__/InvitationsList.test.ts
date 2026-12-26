@@ -6,7 +6,7 @@ import { useInvitationsStore } from '@/stores/invitations'
 import type { Invitation, OwnershipTransfer } from '@/lib/api/api.interfaces'
 
 const { api, addToast } = vi.hoisted(() => ({
-  api: { acceptInvitation: vi.fn() },
+  api: { acceptInvitation: vi.fn(), getInvitations: vi.fn() },
   addToast: vi.fn(),
 }))
 
@@ -18,6 +18,14 @@ vi.mock('primevue', async (importOriginal) => ({
 }))
 
 const placeholder = 'There are currently no invitations awaiting response.'
+const tooManyRequests = {
+  message: 'Request failed with status code 429',
+  response: {
+    status: 429,
+    headers: { 'retry-after': '30' },
+    data: { detail: 'Too many requests' },
+  },
+}
 
 function mountList() {
   return mount(InvitationsList, {
@@ -100,6 +108,44 @@ describe('InvitationsList accepting an invitation', () => {
 
     expect(addToast).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ severity: 'error', detail: 'Failed to accept the invitation' }),
+    )
+  })
+})
+
+describe('InvitationsList load failure', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  async function failLoad(error: unknown) {
+    api.getInvitations.mockRejectedValue(error)
+    await useInvitationsStore()
+      .getInvitations()
+      .catch(() => undefined)
+    return mountList()
+  }
+
+  it('shows the wait next to Retry when the invitations are refused with 429', async () => {
+    const wrapper = await failLoad(tooManyRequests)
+
+    expect(wrapper.get('.status').text()).toBe('Too many requests. Try again in 30 seconds.')
+    expect(wrapper.find('.status [label="Retry"]').exists()).toBe(true)
+  })
+
+  it('shows the wait again when Retry is refused with 429', async () => {
+    const wrapper = await failLoad({ message: 'Network Error' })
+    expect(wrapper.get('.status').text()).toBe('Failed to load invitations.')
+
+    api.getInvitations.mockRejectedValue(tooManyRequests)
+    await wrapper.get('.status [label="Retry"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('.status').text()).toBe('Too many requests. Try again in 30 seconds.')
+    expect(addToast).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        severity: 'error',
+        detail: 'Too many requests. Try again in 30 seconds.',
+      }),
     )
   })
 })

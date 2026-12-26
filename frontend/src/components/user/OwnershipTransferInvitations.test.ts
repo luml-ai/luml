@@ -86,3 +86,29 @@ it('reports a closed request and refreshes the list', async () => {
   expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' }))
   wrapper.unmount()
 })
+it('shows the wait next to Retry when the requests are refused with 429', async () => {
+  mocks.get.mockRejectedValue({
+    message: 'Request failed with status code 429',
+    response: {
+      status: 429,
+      headers: { 'retry-after': '30' },
+      data: { detail: 'Too many requests' },
+    },
+  })
+  const wrapper = setup()
+  await flushPromises()
+  expect(wrapper.get('p').text()).toBe('Too many requests. Try again in 30 seconds. Retry')
+  mocks.get.mockResolvedValue([request])
+  await wrapper.get('p button').trigger('click')
+  await flushPromises()
+  expect(wrapper.find('p button').exists()).toBe(false)
+  expect(wrapper.find('article').exists()).toBe(true)
+  wrapper.unmount()
+})
+it('keeps its own text next to Retry when the requests fail for another reason', async () => {
+  mocks.get.mockRejectedValue(new Error('Network Error'))
+  const wrapper = setup()
+  await flushPromises()
+  expect(wrapper.get('p').text()).toBe('Could not load ownership requests. Retry')
+  wrapper.unmount()
+})

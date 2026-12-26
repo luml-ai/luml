@@ -1,5 +1,5 @@
 import { START_LOCATION, type NavigationGuardNext, type RouteLocationNormalized } from 'vue-router'
-import { useToast } from 'primevue'
+import { useToast, type ToastServiceMethods } from 'primevue'
 import { useAuthStore } from '@/stores/auth'
 import { useOrbitsStore } from '@/stores/orbits'
 import { useOrganizationStore } from '@/stores/organization'
@@ -14,6 +14,16 @@ import {
 
 function toSetup(next: NavigationGuardNext, tab: string) {
   return next({ name: 'setup', query: { tab } })
+}
+
+function stayForWait(
+  toast: ToastServiceMethods,
+  waitMessage: string,
+  from: RouteLocationNormalized,
+  next: NavigationGuardNext,
+) {
+  toast.add(simpleErrorToast(waitMessage))
+  return from === START_LOCATION ? next({ name: 'home' }) : next(false)
 }
 
 function orbitTabRoute(routeName: string) {
@@ -37,8 +47,7 @@ export async function orbitMiddleware(
   const onLoadFailure = (error: unknown) => {
     const waitMessage = getRateLimitMessage(error)
     if (!waitMessage) return toSetup(next, targetTab)
-    toast.add(simpleErrorToast(waitMessage))
-    return from === START_LOCATION ? next({ name: 'home' }) : next(false)
+    return stayForWait(toast, waitMessage, from, next)
   }
 
   if (!authStore.isAuth) {
@@ -103,6 +112,7 @@ export async function setupGuard(
   const authStore = useAuthStore()
   const organizationStore = useOrganizationStore()
   const orbitsStore = useOrbitsStore()
+  const toast = useToast()
 
   if (!authStore.isAuth || !organizationStore.currentOrganization) {
     return next()
@@ -113,8 +123,10 @@ export async function setupGuard(
   if (!orbitsStore.orbitsList.length) {
     try {
       await orbitsStore.loadOrbitsList(orgId)
-    } catch {
-      return next()
+    } catch (error) {
+      const waitMessage = getRateLimitMessage(error)
+      if (!waitMessage) return next()
+      return stayForWait(toast, waitMessage, from, next)
     }
   }
 

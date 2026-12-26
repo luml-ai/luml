@@ -8,7 +8,7 @@ import type { Orbit, Organization } from '@/lib/api/api.interfaces'
 import { useOrganizationStore } from '@/stores/organization'
 import { useOrbitsStore } from '@/stores/orbits'
 import { LocalStorageService } from '@/utils/services/LocalStorageService'
-import { orbitMiddleware } from './OrbitMiddleware'
+import { orbitMiddleware, setupGuard } from './OrbitMiddleware'
 
 const authStore = vi.hoisted(() => ({ isAuth: true }))
 const addToast = vi.hoisted(() => vi.fn())
@@ -379,5 +379,72 @@ describe('orbitMiddleware deep-link navigation', () => {
 
     expect(router.currentRoute.value.name).toBe('setup')
     expect(router.currentRoute.value.query).toEqual({ tab })
+  })
+})
+
+describe('setupGuard', () => {
+  const setupRoute = { name: 'setup', query: { tab: 'flow' } } as unknown as RouteLocationNormalized
+  const tooManyRequests = {
+    message: 'Request failed with status code 429',
+    response: {
+      status: 429,
+      headers: { 'retry-after': '30' },
+      data: { detail: 'Too many requests' },
+    },
+  }
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
+    vi.resetAllMocks()
+    useOrganizationStore().availableOrganizations = organizations
+    useOrganizationStore().setCurrentOrganizationId('organization-b')
+  })
+
+  it('opens the requested tab of the first orbit', async () => {
+    vi.mocked(api.getOrganizationOrbits).mockResolvedValue([firstOrbit, urlOrbit])
+    const next = vi.fn() as NavigationGuardNext
+
+    await setupGuard(setupRoute, from, next)
+
+    expect(next).toHaveBeenCalledExactlyOnceWith({
+      name: 'orbit-flow',
+      params: { organizationId: 'organization-b', id: firstOrbit.id },
+    })
+  })
+
+  it('stays on the current page with the wait when the orbits are rate limited', async () => {
+    vi.mocked(api.getOrganizationOrbits).mockRejectedValue(tooManyRequests)
+    const next = vi.fn() as NavigationGuardNext
+
+    await setupGuard(setupRoute, from, next)
+
+    expect(next).toHaveBeenCalledExactlyOnceWith(false)
+    expect(addToast).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        severity: 'error',
+        detail: 'Too many requests. Try again in 30 seconds.',
+      }),
+    )
+  })
+
+  it('opens the home page with the wait when the first page of the app is rate limited', async () => {
+    vi.mocked(api.getOrganizationOrbits).mockRejectedValue(tooManyRequests)
+    const next = vi.fn() as NavigationGuardNext
+
+    await setupGuard(setupRoute, START_LOCATION, next)
+
+    expect(next).toHaveBeenCalledExactlyOnceWith({ name: 'home' })
+    expect(addToast).toHaveBeenCalledOnce()
+  })
+
+  it('opens the setup page without a message when the orbits fail for another reason', async () => {
+    vi.mocked(api.getOrganizationOrbits).mockRejectedValue(new Error('Orbits unavailable'))
+    const next = vi.fn() as NavigationGuardNext
+
+    await setupGuard(setupRoute, from, next)
+
+    expect(next).toHaveBeenCalledExactlyOnceWith()
+    expect(addToast).not.toHaveBeenCalled()
   })
 })

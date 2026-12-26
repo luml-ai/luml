@@ -5,7 +5,7 @@
     <span>Loading invitations...</span>
   </div>
   <div v-else-if="invitationsStore.loadError" class="status">
-    <span>Failed to load invitations.</span>
+    <span>{{ invitationsStore.loadError }}</span>
     <d-button label="Retry" size="small" :loading="invitationsStore.isLoading" @click="retry" />
   </div>
   <div v-else-if="invitationsStore.invitations.length" class="table">

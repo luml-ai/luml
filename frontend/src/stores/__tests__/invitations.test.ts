@@ -27,6 +27,14 @@ const ownershipTransfer = {
   id: 'transfer-1',
   organization_id: 'organization-2',
 } as OwnershipTransfer
+const tooManyRequests = {
+  message: 'Request failed with status code 429',
+  response: {
+    status: 429,
+    headers: { 'retry-after': '30' },
+    data: { detail: 'Too many requests' },
+  },
+}
 
 describe('invitations store', () => {
   beforeEach(() => {
@@ -48,7 +56,7 @@ describe('invitations store', () => {
     expect(store.invitations).toEqual([invitation])
     expect(store.isLoading).toBe(false)
     expect(store.isLoaded).toBe(true)
-    expect(store.loadError).toBe(false)
+    expect(store.loadError).toBe('')
   })
 
   it('distinguishes a failed load from an empty result', async () => {
@@ -60,7 +68,21 @@ describe('invitations store', () => {
     expect(store.invitations).toEqual([])
     expect(store.isLoading).toBe(false)
     expect(store.isLoaded).toBe(true)
-    expect(store.loadError).toBe(true)
+    expect(store.loadError).toBe('Failed to load invitations.')
+  })
+
+  it('gives the wait as the load error when invitations are refused with 429', async () => {
+    apiMocks.getInvitations.mockRejectedValue(tooManyRequests)
+    const store = useInvitationsStore()
+
+    await expect(store.getInvitations()).rejects.toBe(tooManyRequests)
+
+    expect(store.loadError).toBe('Too many requests. Try again in 30 seconds.')
+
+    apiMocks.getInvitations.mockResolvedValue([invitation])
+    await store.getInvitations()
+
+    expect(store.loadError).toBe('')
   })
 
   it('removes an accepted invitation after dependent data refreshes', async () => {
@@ -159,7 +181,22 @@ describe('invitations store', () => {
     await expect(store.getOwnershipTransfers()).rejects.toThrow('unavailable')
 
     expect(store.ownershipTransfers).toEqual([ownershipTransfer])
-    expect(store.ownershipTransfersLoadError).toBe(true)
+    expect(store.ownershipTransfersLoadError).toBe('Could not load ownership requests.')
+  })
+
+  it('gives the wait as the load error when ownership transfers are refused with 429', async () => {
+    apiMocks.getOwnershipTransfers
+      .mockRejectedValueOnce(tooManyRequests)
+      .mockResolvedValueOnce([ownershipTransfer])
+    const store = useInvitationsStore()
+
+    await expect(store.getOwnershipTransfers()).rejects.toBe(tooManyRequests)
+
+    expect(store.ownershipTransfersLoadError).toBe('Too many requests. Try again in 30 seconds.')
+
+    await store.getOwnershipTransfers()
+
+    expect(store.ownershipTransfersLoadError).toBe('')
   })
 
   it('drops ownership transfers that arrive after a reset', async () => {

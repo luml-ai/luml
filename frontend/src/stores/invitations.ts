@@ -2,6 +2,7 @@ import type { CreateInvitePayload, Invitation, OwnershipTransfer } from '@/lib/a
 import { api } from '@/lib/api'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
+import { getRateLimitMessage } from '@/helpers/helpers'
 import { useOrganizationStore } from './organization'
 
 export const useInvitationsStore = defineStore('invitations', () => {
@@ -10,9 +11,9 @@ export const useInvitationsStore = defineStore('invitations', () => {
   const invitations = ref<Invitation[]>([])
   const isLoading = ref(false)
   const isLoaded = ref(false)
-  const loadError = ref(false)
+  const loadError = ref('')
   const ownershipTransfers = ref<OwnershipTransfer[]>([])
-  const ownershipTransfersLoadError = ref(false)
+  const ownershipTransfersLoadError = ref('')
   let invitationsRequestId = 0
   let ownershipTransfersRequestId = 0
 
@@ -23,7 +24,7 @@ export const useInvitationsStore = defineStore('invitations', () => {
   async function getInvitations() {
     const requestId = ++invitationsRequestId
     isLoading.value = true
-    loadError.value = false
+    loadError.value = ''
 
     try {
       const response = await api.getInvitations()
@@ -31,7 +32,7 @@ export const useInvitationsStore = defineStore('invitations', () => {
     } catch (error) {
       if (requestId === invitationsRequestId) {
         invitations.value = []
-        loadError.value = true
+        loadError.value = getRateLimitMessage(error) ?? 'Failed to load invitations.'
       }
       throw error
     } finally {
@@ -48,9 +49,11 @@ export const useInvitationsStore = defineStore('invitations', () => {
       const response = await api.getOwnershipTransfers()
       if (requestId !== ownershipTransfersRequestId) return
       ownershipTransfers.value = response
-      ownershipTransfersLoadError.value = false
+      ownershipTransfersLoadError.value = ''
     } catch (error) {
-      if (requestId === ownershipTransfersRequestId) ownershipTransfersLoadError.value = true
+      if (requestId === ownershipTransfersRequestId)
+        ownershipTransfersLoadError.value =
+          getRateLimitMessage(error) ?? 'Could not load ownership requests.'
       throw error
     }
   }
@@ -82,10 +85,10 @@ export const useInvitationsStore = defineStore('invitations', () => {
     invitations.value = []
     isLoading.value = false
     isLoaded.value = false
-    loadError.value = false
+    loadError.value = ''
     ownershipTransfersRequestId++
     ownershipTransfers.value = []
-    ownershipTransfersLoadError.value = false
+    ownershipTransfersLoadError.value = ''
   }
 
   return {

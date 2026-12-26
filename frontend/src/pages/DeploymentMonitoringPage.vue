@@ -27,8 +27,8 @@
     <MonitoringStatePanel
       v-else-if="store.status === 'unavailable'"
       testid="monitoring-unavailable"
-      title="Monitoring is unreachable"
-      description="The Satellite dashboard could not be launched. No monitoring data is proxied through the Platform."
+      :title="unavailableTitle"
+      :description="unavailableDescription"
     >
       <template #icon><TriangleAlert :size="40" /></template>
       <template #action>
@@ -123,6 +123,16 @@ const disabledDescription = computed(() => {
   }
   return 'Monitoring is turned off for this deployment. Enable monitoring to view the dashboard.'
 })
+
+const unavailableTitle = computed(() =>
+  store.waitMessage ? 'Monitoring was not launched' : 'Monitoring is unreachable',
+)
+
+const unavailableDescription = computed(
+  () =>
+    store.waitMessage ??
+    'The Satellite dashboard could not be launched. No monitoring data is proxied through the Platform.',
+)
 
 const themeStore = useThemeStore()
 // the store exposes the value as getCurrentTheme; there is no raw `theme` field

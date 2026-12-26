@@ -1,15 +1,17 @@
-import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { reactive } from 'vue'
 import SetupPage from '../SetupPage.vue'
 
 vi.mock('vue-router', () => ({
   useRoute: () => ({ query: { tab: 'flow' }, fullPath: '/setup?tab=flow' }),
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
 }))
-const state = vi.hoisted(() => ({
+const state = reactive({
   isAuth: false,
   currentOrganization: null as { id: string; permissions: { orbit: string[] } } | null,
-}))
+})
+const mocks = vi.hoisted(() => ({ loadOrbitsList: vi.fn(), toast: vi.fn() }))
 
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
@@ -25,7 +27,15 @@ vi.mock('@/stores/organization', () => ({
     },
   }),
 }))
-vi.mock('@/stores/orbits', () => ({ useOrbitsStore: () => ({ orbitsList: [] }) }))
+vi.mock('@/stores/orbits', () => ({
+  useOrbitsStore: () => ({ orbitsList: [], loadOrbitsList: mocks.loadOrbitsList }),
+}))
+vi.mock('primevue', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('primevue')>()),
+  useToast: () => ({ add: mocks.toast }),
+}))
+
+enableAutoUnmount(afterEach)
 
 beforeEach(() => {
   state.isAuth = false
@@ -100,5 +110,48 @@ describe('SetupPage first card', () => {
     expect(card.find('.title').text()).toBe('No orbits yet')
     expect(card.text()).toContain('add you to an orbit')
     expect(card.find('.actions').exists()).toBe(false)
+  })
+})
+
+describe('SetupPage orbit loading', () => {
+  async function openOrganization() {
+    state.isAuth = true
+    const wrapper = mount(SetupPage, {
+      global: { stubs: { DButton: true, OrbitCreator: true, UiPageLoader: true } },
+    })
+    state.currentOrganization = { id: 'organization-a', permissions: { orbit: ['list'] } }
+    await flushPromises()
+    return wrapper
+  }
+
+  it('shows the wait when the orbits of the organization are refused with 429', async () => {
+    mocks.loadOrbitsList.mockRejectedValue({
+      message: 'Request failed with status code 429',
+      response: {
+        status: 429,
+        headers: { 'retry-after': '30' },
+        data: { detail: 'Too many requests' },
+      },
+    })
+
+    const wrapper = await openOrganization()
+
+    expect(mocks.loadOrbitsList).toHaveBeenCalledExactlyOnceWith('organization-a')
+    expect(mocks.toast).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        severity: 'error',
+        detail: 'Too many requests. Try again in 30 seconds.',
+      }),
+    )
+    expect(wrapper.findAll('.card')[0]!.find('.title').text()).toBe('No orbits yet')
+  })
+
+  it('shows no message when the orbits fail for another reason', async () => {
+    mocks.loadOrbitsList.mockRejectedValue(new Error('Orbits unavailable'))
+
+    await openOrganization()
+
+    expect(mocks.loadOrbitsList).toHaveBeenCalledOnce()
+    expect(mocks.toast).not.toHaveBeenCalled()
   })
 })
