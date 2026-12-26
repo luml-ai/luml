@@ -173,6 +173,11 @@ class TestAccessLog:
         self, application: list[str]
     ) -> None:
         port = _free_port()
+        environment = {
+            name: value
+            for name, value in os.environ.items()
+            if not name.startswith("UVICORN_")
+        }
         server = subprocess.Popen(
             [
                 sys.executable,
@@ -185,7 +190,7 @@ class TestAccessLog:
                 str(port),
             ],
             cwd=self.backend_dir,
-            env={**os.environ, "PYTEST_VERSION": "1", "LOGFIRE_TOKEN": ""},
+            env={**environment, "PYTEST_VERSION": "1", "LOGFIRE_TOKEN": ""},
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
