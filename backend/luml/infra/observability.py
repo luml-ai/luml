@@ -371,6 +371,10 @@ class SanitizedSpanExporter(SpanExporter):
 
 
 class ExportProblemHandler(logging.StreamHandler):
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.levelno >= logging.WARNING:
+            super().emit(record)
+
     def format(self, record: logging.LogRecord) -> str:
         args = record.args if isinstance(record.args, tuple) else ()
         status = next(

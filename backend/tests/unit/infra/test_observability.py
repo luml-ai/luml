@@ -353,6 +353,25 @@ def test_rejected_export_is_reported_on_stderr_without_the_token(
     engine.dispose()
 
 
+def test_http_client_debug_logging_is_not_reported_as_an_export_problem(
+    captured_telemetry: InMemorySpanExporter,
+    rejecting_collector: str,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG, logger="urllib3")
+    engine = create_engine("sqlite://")
+    with patch("luml.infra.observability.OTLPSpanExporter", OTLPSpanExporter):
+        configure_observability(
+            FastAPI(), engine, enabled_settings(LOGFIRE_BASE_URL=rejecting_collector)
+        )
+    with traced("rejected export"):
+        pass
+    assert any(record.name.startswith("urllib3") for record in caplog.records)
+    assert capsys.readouterr().err.count("telemetry export problem") == 1
+    engine.dispose()
+
+
 @pytest.fixture
 def http_server() -> Generator[str]:
     class RequestHandler(BaseHTTPRequestHandler):
