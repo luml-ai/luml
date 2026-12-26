@@ -198,6 +198,7 @@ class TestAccessLog:
                         f"http://127.0.0.1:{port}/v1/auth/confirm-email",
                         params={"confirmation_token": "secret-value"},
                         headers={"X-Forwarded-For": "203.0.113.7"},
+                        trust_env=False,
                     )
                     break
                 except httpx2.TransportError:
