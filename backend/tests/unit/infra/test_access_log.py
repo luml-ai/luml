@@ -164,14 +164,21 @@ class TestAccessLog:
         for logger in loggers:
             assert [type(item) for item in logger.filters] == [AccessLogRedactionFilter]
 
-    def test_the_served_app_logs_no_client_address_and_no_query(self) -> None:
+    @pytest.mark.parametrize(
+        "application",
+        [["luml.server:app"], ["luml.service:AppService", "--factory"]],
+        ids=["server-module", "app-factory"],
+    )
+    def test_the_served_app_logs_no_client_address_and_no_query(
+        self, application: list[str]
+    ) -> None:
         port = _free_port()
         server = subprocess.Popen(
             [
                 sys.executable,
                 "-m",
                 "uvicorn",
-                "luml.server:app",
+                *application,
                 "--host",
                 "127.0.0.1",
                 "--port",
