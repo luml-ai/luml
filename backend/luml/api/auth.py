@@ -22,7 +22,7 @@ from luml.clients.oauth_providers import (
 from luml.handlers.auth import AuthHandler
 from luml.infra.dependencies import UserAuthentication
 from luml.infra.exceptions import AuthError, RefreshTokenReusedError
-from luml.infra.rate_limits import Count, limit_auth_attempts
+from luml.infra.rate_limits import Count, limit_auth_attempts, limit_requests
 from luml.schemas.auth import ForgotPasswordIn, Token
 from luml.schemas.user import (
     ChangeEmailIn,
@@ -228,6 +228,7 @@ async def change_password(
     passwords: ChangePasswordIn,
     _: Annotated[None, Depends(is_user_authenticated)],
 ) -> dict[str, str]:
+    await limit_requests(Count.per_user("password_change_per_user", request.user.id))
     tokens = await auth_handler.handle_change_password(request.user.id, passwords)
     set_auth_cookies(response, tokens)
     return {"detail": "Password changed successfully"}

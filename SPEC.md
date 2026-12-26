@@ -219,7 +219,7 @@ A hand-written page in the Guides tab of the docs lists the enforced limits, exp
 
 - [x] feat: make rate limits configurable with enforced and log-only modes
   The routes limited today run on their limits from the release table, apart from failed password checks, with the shared-network IP rules, the headers, log-only warnings visible in Logfire, and the Redis timeout and pause.
-- [ ] feat: limit invitations, ownership transfers and password changes
+- [x] feat: limit invitations, ownership transfers and password changes
   The limits on these three from the release table refuse over-limit requests without creating anything or sending email.
 - [ ] feat: limit password guessing and failed Google and Microsoft sign-ins
   Failed password checks of one email count together on every route that checks the password until a password reset clears them, and failed callbacks count per IP and are refused before the provider is called.

@@ -360,6 +360,60 @@ class TestRateLimits:
             "X-RateLimit-Reset": "1800",
         }
 
+    @pytest.mark.parametrize(
+        ("minimum_value", "hits", "status_code", "value", "remaining"),
+        [
+            (30, 25, 200, "30", "5"),
+            (30, 31, 429, "30", "0"),
+            (5, 19, 200, "20", "1"),
+            (5, 21, 429, "20", "0"),
+        ],
+    )
+    def test_a_minimum_value_raises_the_limit_but_never_lowers_it(
+        self,
+        minimum_value: int,
+        hits: int,
+        status_code: int,
+        value: str,
+        remaining: str,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(
+            config,
+            "RATE_LIMITS",
+            config.RATE_LIMITS.model_copy(
+                update={
+                    "invitation_per_organization": RateLimit(
+                        value=20, window_seconds=3600, mode="enforced"
+                    )
+                }
+            ),
+        )
+        limiter = limiter_with(AsyncMock(side_effect=answering((hits, 1_800_000))))
+        app = FastAPI()
+        app.add_middleware(RateLimitHeadersMiddleware)
+
+        @app.get("/")
+        async def endpoint() -> dict[str, str]:
+            await limiter.hit(
+                [
+                    Count.per_organization(
+                        "invitation_per_organization",
+                        uuid7(),
+                        minimum_value=minimum_value,
+                    )
+                ]
+            )
+            return {}
+
+        response = TestClient(app).get("/")
+
+        assert response.status_code == status_code
+        assert (
+            response.headers["X-RateLimit-Limit"],
+            response.headers["X-RateLimit-Remaining"],
+        ) == (value, remaining)
+
     @pytest.mark.parametrize("mode", ["enforced", "log-only"])
     def test_ip_email_and_log_only_limits_never_set_headers(
         self,

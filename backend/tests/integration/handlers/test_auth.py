@@ -245,6 +245,46 @@ class TestPasswordSecurity:
         assert (await client.get("/v1/auth/users/me")).status_code == 200
         await signin(client, new_user.email, PASSWORD)
 
+    async def test_sixth_password_change_within_a_minute_is_refused(
+        self, client: AsyncClient, new_user: CreateUser
+    ) -> None:
+        await signin(client, new_user.email, PASSWORD)
+        attempts = [
+            ("incorrect-password", NEW_PASSWORD),
+            (PASSWORD, NEW_PASSWORD),
+            ("incorrect-password", "another-password"),
+            ("incorrect-password", "another-password"),
+            ("incorrect-password", "another-password"),
+            (NEW_PASSWORD, "another-password"),
+        ]
+        responses = [
+            await client.post(
+                "/v1/auth/change-password",
+                json={"current_password": current, "new_password": new},
+            )
+            for current, new in attempts
+        ]
+
+        assert [response.status_code for response in responses] == [
+            400,
+            200,
+            400,
+            400,
+            400,
+            429,
+        ]
+        assert responses[-1].json() == {"detail": "Too many requests"}
+        assert 0 < int(responses[-1].headers["Retry-After"]) <= 60
+        assert [
+            (
+                response.headers["X-RateLimit-Limit"],
+                response.headers["X-RateLimit-Remaining"],
+            )
+            for response in responses
+        ] == [("5", remaining) for remaining in ("4", "3", "2", "1", "0", "0")]
+        client.cookies.clear()
+        await signin(client, new_user.email, NEW_PASSWORD)
+
     async def test_failed_password_write_does_not_consume_reset_token(
         self, client: AsyncClient, new_user: CreateUser
     ) -> None:

@@ -200,6 +200,11 @@ read from the `RATE_LIMITS` setting. Every route has its own counters:
 | `email_change_confirmation_per_ip` | IP | 60 per minute |
 | `platform_admin_token_per_ip` | IP, password grant | 60 per minute |
 | `platform_admin_token_per_email` | email, password grant | 5 per minute |
+| `password_change_per_user` | user | 5 per minute |
+| `invitation_per_organization` | organization | 20 per hour, or the organization's member limit if higher |
+| `invitation_per_invitee` | invitee address, across all organizations | 3 per hour |
+| `ownership_transfer_request_per_organization` | organization | 20 per hour |
+| `ownership_transfer_request_per_recipient` | recipient, across all organizations | 3 per hour |
 
 All limits are enforced by default. Set one field of a limit with a nested
 variable, for example `RATE_LIMITS__SIGNUP_PER_IP__VALUE=50` or
@@ -207,28 +212,37 @@ variable, for example `RATE_LIMITS__SIGNUP_PER_IP__VALUE=50` or
 `WINDOW_SECONDS` and `MODE` can be set, and the fields not named keep their
 defaults. A change takes effect after a restart.
 
-A request over an enforced limit receives HTTP 429 with `Too many authentication
-attempts` and a `Retry-After` header in seconds. Refused requests count too. A
-window starts at the first request. On sign-in only failed attempts count
-towards the IP limit, also when they arrive at the same time, but once an IP is
-over it, every sign-in from it is refused until the window resets. An IPv6
-client is counted as its /64 network.
+A request over an enforced limit receives HTTP 429 with a `Retry-After` header in
+seconds and `Too many authentication attempts` on sign-up, sign-in, password
+reset, email change and the platform admin token, `Too many requests` on the
+other routes. Refused requests count too. A window starts at the first request.
+On sign-in only failed attempts count towards the IP limit, also when they arrive
+at the same time, but once an IP is over it, every sign-in from it is refused
+until the window resets. An IPv6 client is counted as its /64 network.
+
+Every password change counts, whether the current password is right or not. An
+invitation or an ownership transfer request counts only once it has passed the
+permission and validation checks, right before it is stored, so a request
+refused for any other reason uses up no one's quota, and a request over a limit
+creates nothing and sends no email.
 
 A request over a log-only limit passes. The warning `Log-only rate limit
 exceeded` is logged when the count first goes over the value and each time it
 doubles in the same window (requests 601, 1201 and 2401 for a value of 600). It
-carries `rate_limit.name`, `rate_limit.count` and, for a limit counted per user,
-`rate_limit.caller_id`; IPs and emails are never logged.
+carries `rate_limit.name`, `rate_limit.count` and, for a limit counted per user
+or organization, `rate_limit.caller_id`; IPs, emails and recipients are never
+logged.
 
-A response from a route with an enforced limit counted per user carries
-`X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` (seconds)
-for the limit closest to running out. Limits counted per IP or email never
-appear in these headers. CORS exposes them and `Retry-After` to the allowed
-origins.
+A response from a route with an enforced limit counted per user or organization
+carries `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset`
+(seconds) for the limit closest to running out. Limits counted per IP, email,
+invitee address or recipient never appear in these headers. CORS exposes them
+and `Retry-After` to the allowed origins.
 
 Counters live in Redis (`REDIS_URL`) and are shared across API workers; keys are
 HMAC digests of the limit name and the scope, so Redis never stores addresses,
-emails or user ids in clear text, and they expire with the window. The limiter
+emails or user and organization ids in clear text, and they expire with the
+window. The limiter
 waits for Redis at most `RATE_LIMIT_REDIS_TIMEOUT_SECONDS` (0.2 by default),
 counting only time in which the event loop keeps up: it checks four times within
 the wait, and a check that comes more than 10 ms late does not count, so time

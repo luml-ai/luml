@@ -282,7 +282,7 @@ async def reserve_organization_slot(
     lock: bool = True,
     excluded_session_id: str | None = None,
     include_pending_invites: bool = False,
-) -> None:
+) -> int:
     """Refuse when the organization has used up its limit for the resource.
 
     With `lock`, the organization row stays locked until the caller's
@@ -305,6 +305,7 @@ async def reserve_organization_slot(
             if include_pending_invites
             else _LIMIT_MESSAGES[resource]
         )
+    return limit
 
 
 async def reserve_user_membership_slot(

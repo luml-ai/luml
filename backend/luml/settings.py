@@ -54,6 +54,21 @@ class RateLimits(BaseModel):
     platform_admin_token_per_email: RateLimit = RateLimit(
         value=5, window_seconds=60, mode="enforced"
     )
+    password_change_per_user: RateLimit = RateLimit(
+        value=5, window_seconds=60, mode="enforced"
+    )
+    invitation_per_organization: RateLimit = RateLimit(
+        value=20, window_seconds=3600, mode="enforced"
+    )
+    invitation_per_invitee: RateLimit = RateLimit(
+        value=3, window_seconds=3600, mode="enforced"
+    )
+    ownership_transfer_request_per_organization: RateLimit = RateLimit(
+        value=20, window_seconds=3600, mode="enforced"
+    )
+    ownership_transfer_request_per_recipient: RateLimit = RateLimit(
+        value=3, window_seconds=3600, mode="enforced"
+    )
 
 
 class Settings(BaseSettings):

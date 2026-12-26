@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from fastapi.testclient import TestClient
 from luml.infra.exceptions import AuthError, RefreshTokenReusedError
+from luml.infra.rate_limits import Count
 from luml.schemas.auth import Token
 from luml.schemas.user import AuthProvider, ChangePasswordIn, CurrentUserOut
 
@@ -48,9 +49,13 @@ class TestAuth:
         assert response.status_code == 200
         mock_update_user.assert_awaited_once()
 
+    @patch("luml.api.auth.limit_requests", new_callable=AsyncMock)
     @patch("luml.api.auth.auth_handler.handle_change_password", new_callable=AsyncMock)
     def test_change_password(
-        self, mock_change_password: AsyncMock, client: TestClient
+        self,
+        mock_change_password: AsyncMock,
+        mock_limit_requests: AsyncMock,
+        client: TestClient,
     ) -> None:
         mock_change_password.return_value = Token(
             access_token="fresh-access",
@@ -75,6 +80,9 @@ class TestAuth:
             ChangePasswordIn(
                 current_password="current-password", new_password="new-password"
             ),
+        )
+        mock_limit_requests.assert_awaited_once_with(
+            Count.per_user("password_change_per_user", USER_ID)
         )
 
     @patch("luml.api.auth.auth_handler.handle_change_password", new_callable=AsyncMock)
@@ -277,6 +285,7 @@ def test_account_routes_act_on_the_authenticated_user_id(
             f"luml.api.auth.auth_handler.{handler}", new_callable=AsyncMock
         ) as mocked,
         patch("luml.api.auth.limit_auth_attempts"),
+        patch("luml.api.auth.limit_requests"),
     ):
         if handler == "handle_change_password":
             mocked.return_value = Token(

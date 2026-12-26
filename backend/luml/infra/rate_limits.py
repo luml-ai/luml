@@ -48,6 +48,7 @@ class Count:
     key: str
     caller_id: str | None = None
     failures_only: bool = False
+    minimum_value: int = 0
 
     @classmethod
     def per_ip(
@@ -62,6 +63,17 @@ class Count:
     @classmethod
     def per_user(cls, limit: str, user_id: UUID) -> Self:
         return cls(limit, f"user:{user_id}", caller_id=str(user_id))
+
+    @classmethod
+    def per_organization(
+        cls, limit: str, organization_id: UUID, *, minimum_value: int = 0
+    ) -> Self:
+        return cls(
+            limit,
+            f"organization:{organization_id}",
+            caller_id=str(organization_id),
+            minimum_value=minimum_value,
+        )
 
 
 @dataclass(frozen=True)
@@ -113,13 +125,15 @@ return 0
     async def attempt(
         self, counts: Sequence[Count], *, detail: str = "Too many requests"
     ) -> AsyncGenerator[None]:
-        counted = await self._hit(counts, detail)
+        counted = await self.hit(counts, detail=detail)
         yield
         failures = [self._key(count) for count in counts if count.failures_only]
         if counted and failures:
             await self._run(self._release, failures, [])
 
-    async def _hit(self, counts: Sequence[Count], detail: str) -> bool:
+    async def hit(
+        self, counts: Sequence[Count], *, detail: str = "Too many requests"
+    ) -> bool:
         limits: list[RateLimit] = [
             getattr(config.RATE_LIMITS, count.limit) for count in counts
         ]
@@ -135,14 +149,15 @@ return 0
         for count, limit, hits, ttl in zip(
             counts, limits, results[::2], results[1::2], strict=True
         ):
+            value = max(limit.value, count.minimum_value)
             if limit.mode == "log-only":
-                self._warn_when_doubled(count, limit, hits)
+                self._warn_when_doubled(count, value, hits)
                 continue
             reset = max(math.ceil(ttl / 1000), 1)
             if count.caller_id is not None and statuses is not None:
-                remaining = max(limit.value - hits, 0)
-                statuses.append(RateLimitStatus(limit.value, remaining, reset))
-            if hits > limit.value:
+                remaining = max(value - hits, 0)
+                statuses.append(RateLimitStatus(value, remaining, reset))
+            if hits > value:
                 retry_after = max(retry_after, reset)
         if retry_after:
             raise HTTPException(
@@ -192,8 +207,8 @@ return 0
         return f"{self.key_prefix}{digest}"
 
     @staticmethod
-    def _warn_when_doubled(count: Count, limit: RateLimit, hits: int) -> None:
-        times, rest = divmod(hits - 1, limit.value)
+    def _warn_when_doubled(count: Count, value: int, hits: int) -> None:
+        times, rest = divmod(hits - 1, value)
         if rest or not times or times & (times - 1):
             return
         details: dict[str, str | int] = {
@@ -236,3 +251,7 @@ rate_limiter = RateLimiter(redis_client)
 
 def limit_auth_attempts(*counts: Count) -> AbstractAsyncContextManager[None]:
     return rate_limiter.attempt(counts, detail="Too many authentication attempts")
+
+
+async def limit_requests(*counts: Count) -> None:
+    await rate_limiter.hit(counts)

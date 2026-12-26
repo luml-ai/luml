@@ -60,6 +60,11 @@ class TestSettings:
             "email_change_confirmation_per_ip": (60, 60, "enforced"),
             "platform_admin_token_per_ip": (60, 60, "enforced"),
             "platform_admin_token_per_email": (5, 60, "enforced"),
+            "password_change_per_user": (5, 60, "enforced"),
+            "invitation_per_organization": (20, 3600, "enforced"),
+            "invitation_per_invitee": (3, 3600, "enforced"),
+            "ownership_transfer_request_per_organization": (20, 3600, "enforced"),
+            "ownership_transfer_request_per_recipient": (3, 3600, "enforced"),
         }
         assert Settings.model_fields["RATE_LIMIT_REDIS_TIMEOUT_SECONDS"].default == 0.2
 
