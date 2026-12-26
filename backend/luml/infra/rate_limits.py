@@ -112,6 +112,7 @@ class RateLimiter:
     key_prefix = "rate-limit:"
     pause_seconds = 5.0
     redis_wait_checks = 4
+    redis_wait_ceiling_factor = 10
     loop_lag_seconds = 0.01
     count_script = """
 local counts = {}
@@ -229,12 +230,18 @@ return redis.call('DEL', unpack(KEYS))
         return True
 
     async def clear(self, counts: Sequence[Count]) -> None:
-        await self._run(self._clear, [self._key(count) for count in counts], [])
+        keys = [self._key(count) for count in counts]
+        await self._run(self._clear, keys, [], while_paused=True)
 
     async def _run(
-        self, script: AsyncScript, keys: list[str], args: list[int]
+        self,
+        script: AsyncScript,
+        keys: list[str],
+        args: list[int],
+        *,
+        while_paused: bool = False,
     ) -> list[int] | None:
-        if time.monotonic() < self._paused_until:
+        if not while_paused and time.monotonic() < self._paused_until:
             return None
         try:
             with traced("rate limit"):
@@ -248,10 +255,12 @@ return redis.call('DEL', unpack(KEYS))
     async def _answer(self, call: Coroutine[None, None, list[int]]) -> list[int]:
         loop = asyncio.get_running_loop()
         answer = asyncio.ensure_future(call)
-        step = config.RATE_LIMIT_REDIS_TIMEOUT_SECONDS / self.redis_wait_checks
+        timeout = config.RATE_LIMIT_REDIS_TIMEOUT_SECONDS
+        step = timeout / self.redis_wait_checks
+        given_up_at = loop.time() + timeout * self.redis_wait_ceiling_factor
         checks = 0
         try:
-            while checks < self.redis_wait_checks:
+            while checks < self.redis_wait_checks and loop.time() < given_up_at:
                 deadline = loop.time() + step
                 await asyncio.wait([answer], timeout=step)
                 if answer.done():

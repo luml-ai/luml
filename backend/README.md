@@ -304,10 +304,13 @@ clear text, and they expire with the window. The limiter
 waits for Redis at most `RATE_LIMIT_REDIS_TIMEOUT_SECONDS` (0.2 by default),
 counting only time in which the event loop keeps up: it checks four times within
 the wait, and a check that comes more than 10 ms late does not count, so time
-the process spends on other work is never taken for a slow Redis.
+the process spends on other work is never taken for a slow Redis. It gives up
+after ten times that wait in all, 2 seconds by default, also when the event loop
+never keeps up.
 After an error or a late answer it lets every request through for 5 seconds
 without calling Redis and logs the error `Rate limiter is unavailable` once per
-such pause. No limit holds during the pause, sign-in included.
+such pause. No limit holds during the pause, sign-in included. A password reset
+still sends its clearing of the counts to Redis during the pause.
 
 `REDIS_URL` is mandatory: the backend refuses to start without it, so a
 deployment can never silently run without rate limits.

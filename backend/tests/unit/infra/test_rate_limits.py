@@ -360,6 +360,56 @@ class TestRateLimits:
         assert script.await_count == 2
         assert limiter_records(caplog) == []
 
+    async def test_a_redis_wait_ends_after_ten_timeouts_while_the_event_loop_lags(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        monkeypatch.setattr(config, "RATE_LIMIT_REDIS_TIMEOUT_SECONDS", 0.05)
+        never = asyncio.Event()
+
+        async def silent(keys: list[str], args: list[int]) -> list[int]:
+            await never.wait()
+            return [1, 60_000]
+
+        limiter = limiter_with(AsyncMock(side_effect=silent))
+        count = Count.per_email("signin_per_email", "user@example.com")
+        lagging = True
+
+        async def lag() -> None:
+            while lagging:
+                await asyncio.sleep(0)
+                time.sleep(0.05)
+
+        lagger = asyncio.create_task(lag())
+        try:
+            with caplog.at_level(logging.ERROR, logger="luml.infra.rate_limits"):
+                started = time.monotonic()
+                async with asyncio.timeout(5), limiter.attempt([count]):
+                    pass
+                waited = time.monotonic() - started
+        finally:
+            lagging = False
+            await lagger
+
+        assert 0.5 <= waited < 2
+        assert [record.getMessage() for record in limiter_records(caplog)] == [
+            "Rate limiter is unavailable"
+        ]
+
+    async def test_a_clear_reaches_redis_while_the_limiter_is_paused(self) -> None:
+        script = AsyncMock(side_effect=RedisError)
+        limiter = limiter_with(script)
+        count = Count.per_email("password_failures_per_email", "user@example.com")
+        async with limiter.attempt([count]):
+            pass
+        script.side_effect = None
+        script.return_value = 1
+
+        await limiter.clear([count])
+        async with limiter.attempt([count]):
+            pass
+
+        assert script.await_count == 2
+
     async def test_the_limiter_asks_redis_again_after_the_pause(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
