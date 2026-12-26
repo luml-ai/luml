@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { reactive } from 'vue'
 import PrimeVue from 'primevue/config'
 import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
@@ -19,11 +20,11 @@ const PENDING = { provider: 'google', signup_token: 'pending-token', email: 'new
 
 const completeOAuthSignUp = vi.hoisted(() => vi.fn())
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }))
-const termsStore = vi.hoisted(() => ({
+const termsStore = reactive({
   terms: null as ITerms | null,
   loadTerms: vi.fn(),
   reloadTerms: vi.fn(),
-}))
+})
 
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ completeOAuthSignUp }) }))
 vi.mock('@/stores/terms', () => ({ useTermsStore: () => termsStore }))
@@ -194,5 +195,19 @@ describe('SignUpTermsPage', () => {
     expect(page.text()).toContain('Unable to load the Terms of Service.')
     await page.get('form').trigger('submit')
     expect(completeOAuthSignUp).not.toHaveBeenCalled()
+  })
+
+  it('asks again when the Terms change after the box was ticked', async () => {
+    page = await mountPage()
+    await page.get('input[type="checkbox"]').setValue(true)
+
+    termsStore.terms = NEXT_TERMS
+    await flushPromises()
+    await page.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(page.get<HTMLInputElement>('input[type="checkbox"]').element.checked).toBe(false)
+    expect(completeOAuthSignUp).not.toHaveBeenCalled()
+    expect(page.text()).toContain('Accept the Terms of Service to continue.')
   })
 })

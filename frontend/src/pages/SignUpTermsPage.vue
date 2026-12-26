@@ -103,6 +103,13 @@ watch(accepted, () => {
   acceptanceMissing.value = false
 })
 
+watch(
+  () => termsStore.terms?.version,
+  () => {
+    accepted.value = false
+  },
+)
+
 onBeforeMount(async () => {
   if (!pending) {
     router.replace({ name: 'sign-in' })

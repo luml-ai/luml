@@ -199,6 +199,13 @@ watch(
 watch(termsAccepted, () => {
   termsAcceptanceMissing.value = false
 })
+
+watch(
+  () => termsStore.terms?.version,
+  () => {
+    termsAccepted.value = false
+  },
+)
 </script>
 
 <style scoped>
