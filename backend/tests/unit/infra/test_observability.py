@@ -300,7 +300,10 @@ def test_export_failure_does_not_fail_a_request(
 
 
 @pytest.fixture
-def rejecting_collector() -> Generator[str]:
+def rejecting_collector(monkeypatch: pytest.MonkeyPatch) -> Generator[str]:
+    for name in ("NO_PROXY", "no_proxy"):
+        monkeypatch.setenv(name, "127.0.0.1")
+
     class RequestHandler(BaseHTTPRequestHandler):
         def do_POST(self) -> None:  # noqa: N802
             self.rfile.read(int(self.headers.get("Content-Length", 0)))
