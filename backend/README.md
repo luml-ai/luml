@@ -198,11 +198,14 @@ With the default rate one request in twenty is exported, so set
 While Logfire is enabled, the root logger has the Logfire handler. Python then
 no longer prints WARNING and above from loggers without a handler of their own
 to stderr: those records reach Logfire only, in the form above. Uvicorn's
-loggers and the platform admin logger keep writing to the process output. A
-failed export, for example a token that the region in `LOGFIRE_BASE_URL`
-rejects, is reported on stderr as one fixed line with the HTTP status or the
-error class, for example `telemetry export problem, HTTP 401`. The line never
-holds the response text or the token.
+loggers and the platform admin logger keep writing to the process output. An
+export that cannot be sent or is answered with an HTTP error, for example a
+token that the region in `LOGFIRE_BASE_URL` rejects, is reported on stderr in
+fixed lines such as `telemetry export problem, HTTP 401`. The HTTP status or
+the error class is added when the exporter gives one; an export that is
+retried (throttling, a gateway error, a lost connection) writes a line per
+retry and one when it gives up, none with the status. No line holds the
+response text or the token.
 
 `LOGFIRE_TOKEN` loses whitespace around the value. A token with a space, a
 control character or a non-ASCII character inside stops the application at
