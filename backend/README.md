@@ -128,7 +128,7 @@ from GET and the artifact status does not change.
 
 The API enables Logfire only when `LOGFIRE_TOKEN` is nonempty. Without a token,
 startup, tests and migration jobs do not configure instrumentation or send
-telemetry. Existing local logging continues to work.
+telemetry, and local logging is unchanged.
 
 Provide configuration through environment variables or the backend `.env`:
 
@@ -138,34 +138,86 @@ Provide configuration through environment variables or the backend `.env`:
 | `LOGFIRE_ENVIRONMENT` | `dev`, `staging` or `prod` | `dev` |
 | `LOGFIRE_SERVICE_VERSION` | Release identifier, preferably the deployed commit SHA | `0.1.0` |
 | `LOGFIRE_BASE_URL` | `https://logfire-us.pydantic.dev` or `https://logfire-eu.pydantic.dev`; must match the token's project region | US |
+| `LOGFIRE_SAMPLE_RATE` | Share of ordinary traces that is exported, from 0 to 1 | `0.05` |
+| `LOGFIRE_SLOW_TRACE_SECONDS` | A trace that takes longer is always exported | `1.0` |
+| `LOGFIRE_MAX_RECORDS_PER_MINUTE` | Most records exported in one fixed 60-second window; the rest is dropped | `1000` |
 
 The service name is `luml-backend`. Use separate project tokens per environment,
 or filter a shared project by its environment metadata. Keep tokens out of source
 control, frontend configuration and build arguments. The `PRE_DEPLOY` migration
-job needs no Logfire configuration.
+job needs no Logfire configuration. The region is not read from the token:
+records are sent to `LOGFIRE_BASE_URL`, and Logfire tokens are valid in one
+region only.
 
 When enabled, Logfire records FastAPI requests, SQLAlchemy operations, outgoing
-HTTPX requests and standard application logging. Only SQLAlchemy is instrumented;
-asyncpg is left uninstrumented to avoid duplicate database spans. Requests to
-`/health` and its subpaths are excluded. Application `luml` logs are captured at
-INFO and above, including the platform admin logger.
+`httpx` and `httpx2` requests and standard application logging. Only SQLAlchemy
+is instrumented; asyncpg is left uninstrumented to avoid duplicate database
+spans. Redis and SendGrid have no automatic instrumentation: the authentication
+rate limit, email sending and password hashing are covered by spans written in
+the code with `traced(...)`. Requests to `/health` and its subpaths are
+excluded. Application `luml` logs are captured at INFO and above, including the
+platform admin logger; other loggers at their own level, WARNING and above by
+default. Uvicorn's loggers do not reach the root logger, so its access and
+error lines are not exported.
 
-Before OTLP export, an allowlist retains timings, trace context, HTTP methods,
-route templates, status codes, database system, exception types, log levels and
-source locations. It removes SQL text and parameters, URL paths and queries,
-headers and bodies, log arguments, baggage and unknown attributes. Log messages,
-exception messages and stacktraces are exported after scrubbing: Logfire's
-default patterns (password, secret, auth, api key, session, cookie, jwt and
-others) are extended with `token`, `dsn`, `bearer`, email addresses and URL
-credentials. A matching message or stacktrace line is replaced by `[Scrubbed]`
-as a whole; stacktrace location lines (`File "…", line N, in …`) are always
-kept. Pattern scrubbing cannot recognise a secret whose value and surrounding
-text look harmless, so review logs for leaks after enabling the integration and
-extend `SCRUBBING_PATTERNS` in `luml/infra/observability.py` when needed. The
-SDK's default exporter, console output and metrics are disabled so they cannot
-bypass this filter. Legacy
-`OTEL_*_EXPORTER` selectors are set to `none` when enabling this integration,
-preventing old OTLP endpoint variables from creating additional exporters.
+Every record passes an allowlist before OTLP export. The filter is structural,
+not pattern based, and Logfire's own pattern scrubbing is off:
+
+| Record | Exported |
+| --- | --- |
+| Request | Method and route template as the name (`GET /v1/organizations/{organization_id}`), status code, FastAPI dependency and endpoint timings; an unrouted request is `HTTP` and its method (`HTTP GET`) |
+| Database query | First keyword and first table of the statement as the name (`SELECT users`, `WITH lineage_nodes`), database system, and the SQL text with every string literal and number replaced by `?`, comments removed, at most 2000 characters; the keywords `true`, `false` and `null` stay, and so does what follows the first `*/` of a nested comment |
+| Outgoing HTTP request | Method and host as the name (`GET accounts.google.com`), status code |
+| `luml` log | Logger name, level, source location and the message template (`Relay %s: %s is inactive, %s`), never the arguments |
+| Other log | Logger name, level, source location and the text `log from <logger name>` |
+| Exception | Type, and the file, line and function of each frame, for chained and grouped exceptions too; no source lines and no message, except that a message which itself contains a traceback keeps the `File …` lines and type names of that traceback |
+| Span written with `traced(...)` | Its fixed name |
+| Background task | `BackgroundTask <function name>` |
+
+Paths, query strings, headers, bodies, client addresses, SQL parameters, log
+arguments, baggage, span status descriptions and all other attributes are
+dropped; any other span is exported as `application operation`. The resource
+carries only the service name, the service version and the environment.
+Outgoing requests carry no trace headers. SQL identifiers are exported as
+written, so SQL must not be built from user input. Log templates and span names
+must be string literals, which `tests/unit/infra/test_log_templates.py` checks.
+To export one more attribute, add it to `SanitizedSpanExporter.ATTRIBUTE_NAMES`
+in `luml/infra/observability.py`.
+
+A trace with an error-level record, a trace slower than
+`LOGFIRE_SLOW_TRACE_SECONDS` and a trace with a WARNING log are always
+exported, the rest at `LOGFIRE_SAMPLE_RATE`. A trace is checked when one of its
+spans or logs starts or ends, so a slow trace is picked at the next such event
+after the threshold, not at the threshold itself. Picked records leave once
+they have ended, in batches a few seconds apart, so a running trace shows up in
+Logfire with a delay. A background task runs after its request is decided, so
+its records are always exported, on their own if the request was dropped. No
+more than `LOGFIRE_MAX_RECORDS_PER_MINUTE` records leave the process in one
+fixed 60-second window, so a burst across two windows can be twice that; the
+excess is dropped record by record, also from an exported trace, without a log
+line. With the default rate one request in twenty is exported, so set
+`LOGFIRE_SAMPLE_RATE=1.0` to check an environment.
+
+While Logfire is enabled, the root logger has the Logfire handler. Python then
+no longer prints WARNING and above from loggers without a handler of their own
+to stderr: those records reach Logfire only, in the form above. Uvicorn's
+loggers and the platform admin logger keep writing to the process output. An
+export that cannot be sent or is answered with an HTTP error, for example a
+token that the region in `LOGFIRE_BASE_URL` rejects, is reported on stderr in
+fixed lines such as `telemetry export problem, HTTP 401`. The HTTP status or
+the error class is added when the exporter gives one; an export that is
+retried (throttling, a gateway error, a lost connection) writes a line per
+retry and one when it gives up, none with the status. No line holds the
+response text or the token.
+
+`LOGFIRE_TOKEN` loses whitespace around the value. A token with a space, a
+control character or a non-ASCII character inside stops the application at
+startup.
+
+The SDK's default exporter, console output and metrics are disabled so they
+cannot bypass this filter. Legacy `OTEL_*_EXPORTER` selectors are set to `none`
+when enabling this integration, preventing old OTLP endpoint variables from
+creating additional exporters.
 
 Provider setup and export filtering live in `luml/infra/observability.py`; business
 code continues using standard logging. A future provider change can be made at
