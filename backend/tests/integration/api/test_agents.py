@@ -108,6 +108,14 @@ def _headers(user: User) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
+@asynccontextmanager
+async def another_instance() -> AsyncGenerator[AsyncClient]:
+    async with AsyncClient(
+        transport=ASGITransport(app=AppService()), base_url="http://test"
+    ) as client:
+        yield client
+
+
 @pytest.fixture
 def app(
     seeded_organization: OrganizationFixtureData, monkeypatch: pytest.MonkeyPatch
@@ -773,7 +781,8 @@ async def test_delete_is_permanent_for_every_state_and_cleans_queue(
     assert (await client.get(profile)).status_code == 404
     assert (await client.delete(profile)).status_code == 404
     assert (await client.get(path)).json() == []
-    assert (await client.post("/pct/v1/poll", headers=worker)).status_code == 401
+    async with another_instance() as other:
+        assert (await other.post("/pct/v1/poll", headers=worker)).status_code == 401
     await agent_api.message_queue.maintain()
     outcome = probe_package.get_nowait()
     assert (outcome.id, outcome.status) == (pending.id, "not delivered")
@@ -2222,7 +2231,8 @@ async def test_work_is_bound_to_the_agent_and_revoked_on_repair(
         await client.post("/pct/v1/pair", headers=new_key, json=MOCK_DECLARATION)
     ).status_code == 200
     assert (await client.post(fetch, headers=new_key)).status_code == 404
-    assert (await client.get(orbit, headers=token)).status_code == 401
+    async with another_instance() as other:
+        assert (await other.get(orbit, headers=token)).status_code == 401
 
 
 async def test_work_token_counts_only_for_its_own_work(
@@ -2333,13 +2343,10 @@ async def test_work_token_is_replaced_and_bound_to_its_orbit_key_and_agent(
             .where(AgentOrm.id == agent_id)
             .values(api_key_hash=key_hash)
         )
-    async with AsyncClient(
-        transport=ASGITransport(app=AppService()), base_url="http://test"
-    ) as other_instance:
-        assert (await other_instance.get(path, headers=token)).status_code == 200
-
-    assert (await client.post(f"{org}/agents/{agent_id}/retire")).is_success
-    assert (await client.get(path, headers=token)).status_code == 401
+    async with another_instance() as other:
+        assert (await other.get(path, headers=token)).status_code == 200
+        assert (await client.post(f"{org}/agents/{agent_id}/retire")).is_success
+        assert (await other.get(path, headers=token)).status_code == 401
 
 
 async def test_agent_authorship_on_collections_secrets_satellites_and_track_stages(
