@@ -91,6 +91,26 @@ describe('terms store', () => {
     expect(getTerms).toHaveBeenCalledTimes(2)
   })
 
+  it('keeps the result of a reload when the request before it answers later', async () => {
+    const next = { ...TERMS, version: '2027-03-01' }
+    let answerFirst = (_terms: ITerms) => {}
+    getTerms
+      .mockReturnValueOnce(
+        new Promise<ITerms>((resolve) => {
+          answerFirst = resolve
+        }),
+      )
+      .mockResolvedValue(next)
+    const store = useTermsStore()
+    const first = store.loadTerms()
+
+    await store.reloadTerms()
+    answerFirst(TERMS)
+    await first
+
+    expect([store.terms, store.status]).toEqual([next, 'loaded'])
+  })
+
   it('tries again after a failed load', async () => {
     getTerms.mockRejectedValueOnce(new Error('Network unavailable')).mockResolvedValue(TERMS)
     const store = useTermsStore()

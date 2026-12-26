@@ -15,8 +15,9 @@ export const useTermsStore = defineStore('terms', () => {
       status.value = 'loading'
       const started: Promise<void> = api.getTerms().then(
         (data) => {
+          if (request !== started) return
           terms.value = data
-          if (request === started) status.value = 'loaded'
+          status.value = 'loaded'
         },
         () => {
           if (request !== started) return
