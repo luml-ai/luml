@@ -15,55 +15,28 @@
   <a href="https://discord.com/invite/qVPPstSv9R">Discord</a>
 </p>
 
-<div align="center">
-
-<a href="https://luml.ai/flow"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/card-flow-dark.svg"><img alt="Flow: an interactive environment where you and your agents explore, build, and iterate on ML projects." src="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/card-flow-light.svg" width="270"></picture></a>
-<a href="https://luml.ai/prisma"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/card-prisma-dark.svg"><img alt="Prisma: autonomous agents that run ML research on their own, from objective to deployable model." src="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/card-prisma-light.svg" width="270"></picture></a>
-<a href="https://luml.ai/core"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/card-core-dark.svg"><img alt="Core: the foundational layer for your AI lifecycle: registry, deployments, and monitoring." src="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/card-core-light.svg" width="270"></picture></a>
-
-</div>
+<p align="center">
+<a href="https://github.com/luml-ai/luml"><picture><source media="(prefers-color-scheme: dark) and (max-width: 560px)" srcset="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/map-narrow-dark.svg"><source media="(max-width: 560px)" srcset="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/map-narrow-light.svg"><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/map-wide-dark.svg"><img alt="LUML has three parts: Flow, Prisma and Core. You are on the page dedicated to Flow notebooks. See all of LUML." src="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/map-wide-light.svg" width="830"></picture></a>
+</p>
 
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/star-dark.svg">
-  <img alt="Give us a star! It helps more developers find LUML." src="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/star-light.svg" width="830">
+  <img alt="Give us a star! It helps more developers find LUML." src="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/star-light.svg" width="560">
 </picture>
 </p>
 
 <br>
 
-<a name="start"></a>
+<a name="canvas"></a>
 <p align="center">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/s-start-dark.svg">
-  <img alt="Ask your coding agent how LUML fits" src="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/s-start-light.svg" width="688">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/s-canvas-dark.svg">
+  <img alt="Focus on outputs, not source code" src="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/s-canvas-light.svg" width="688">
 </picture>
 </p>
 
-<p align="center">Paste this prompt into your coding agent or a chat assistant.<br>It asks about your work, reads your code if it can, and explains where LUML helps.</p>
-
-```text
-Read https://raw.githubusercontent.com/luml-ai/luml/main/.agents-onboarding/index.md
-and help me understand how LUML could fit my work.
-```
-
-<p align="center">
-<a href="https://claude.ai/new?q=Read%20https%3A%2F%2Fraw.githubusercontent.com%2Fluml-ai%2Fluml%2Fmain%2F.agents-onboarding%2Findex.md%20and%20help%20me%20understand%20how%20LUML%20could%20fit%20my%20work."><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/btn-claude-dark.svg"><img alt="Open in Claude" src="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/btn-claude-light.svg" width="154" height="36"></picture></a>&nbsp;
-<a href="https://chatgpt.com/?q=Read%20https%3A%2F%2Fraw.githubusercontent.com%2Fluml-ai%2Fluml%2Fmain%2F.agents-onboarding%2Findex.md%20and%20help%20me%20understand%20how%20LUML%20could%20fit%20my%20work."><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/btn-chatgpt-dark.svg"><img alt="Open in ChatGPT" src="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/btn-chatgpt-light.svg" width="166" height="36"></picture></a>&nbsp;
-<a href="https://cursor.com/link/prompt?text=Read%20https%3A%2F%2Fraw.githubusercontent.com%2Fluml-ai%2Fluml%2Fmain%2F.agents-onboarding%2Findex.md%20and%20help%20me%20understand%20how%20LUML%20could%20fit%20my%20work."><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/btn-cursor-dark.svg"><img alt="Open in Cursor" src="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/btn-cursor-light.svg" width="152" height="36"></picture></a>
-</p>
-
-<br>
-
-<a name="interactive"></a>
-<p align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/s-interactive-dark.svg">
-  <img alt="Build models together with agents" src="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/s-interactive-light.svg" width="688">
-</picture>
-</p>
-
-<p align="center">Your agent edits and runs cells in the same workspace as you. Each change is versioned and shows who made it.</p>
+<p align="center">Your agent writes the cells. On the canvas, each one shows its result as a table, chart or metric.</p>
 
 <p align="center">
 <picture>
@@ -74,34 +47,38 @@ and help me understand how LUML could fit my work.
 
 <br>
 
-<a name="autonomous"></a>
+<a name="compare"></a>
 <p align="center">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/s-autonomous-dark.svg">
-  <img alt="Let agents run experiments on their own" src="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/s-autonomous-light.svg" width="688">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/s-compare-dark.svg">
+  <img alt="Notebooks weren't built for agents" src="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/s-compare-light.svg" width="688">
 </picture>
 </p>
 
-<p align="center">Give them a goal and a metric. They try ideas in separate git branches, and you merge the best result.</p>
+<div align="center">
 
-<p align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/prisma-dark.webp">
-  <img alt="A research tree: three directions from a baseline, a crash fixed by a debug step, the best run marked" src="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/prisma-light.webp" width="100%">
-</picture>
-</p>
+| Jupyter notebook | Flow notebook |
+| --- | --- |
+| Outputs sit between blocks of code. | Each cell shows its result first. The code is one click away. |
+| Another idea means another copy of the cells. | Each idea gets its own lane. Nothing is copied, and saved results are reused. |
+| After a change, you rerun the cells below by hand. | Flow reruns what depends on the change. Slow cells wait for you. |
+| Cells run out of order, so outputs can disagree with the code. | Cells pass data by name, and a stale result is marked out of date. |
+| An edit replaces the old code. | Every edit is a step. You can go back to any step. |
+| Variables are gone when the kernel stops, so you rerun to continue. | Results stay on disk. You see them without running Python. |
+
+</div>
 
 <br>
 
-<a name="tracked"></a>
+<a name="tracker"></a>
 <p align="center">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/s-tracked-dark.svg">
-  <img alt="Track every experiment" src="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/s-tracked-light.svg" width="688">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/s-tracker-dark.svg">
+  <img alt="Experiment tracker built in" src="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/s-tracker-light.svg" width="688">
 </picture>
 </p>
 
-<p align="center">Every run is logged with its metrics, LLM traces and evals, whether you or an agent started it.</p>
+<p align="center">Tracking experiments usually takes a separate tool. Flow has one in the same app as your notebooks.<br>It covers both ML and LLM experiments: metrics, traces and evals.</p>
 
 <p align="center">
 <picture>
@@ -112,35 +89,78 @@ and help me understand how LUML could fit my work.
 
 <br>
 
-<a name="production"></a>
+<a name="agents"></a>
 <p align="center">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/s-production-dark.svg">
-  <img alt="Deploy and monitor on your own servers" src="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/s-production-light.svg" width="688">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/s-agents-dark.svg">
+  <img alt="Keep the agent you already use" src="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/s-agents-light.svg" width="688">
 </picture>
 </p>
 
-<p align="center">Version models in the registry, deploy them to servers you run, and monitor them in production.</p>
+<p align="center">Connect it once. It edits and runs the cells, and you see each change as it happens.</p>
 
 <p align="center">
+<picture><source media="(prefers-color-scheme: dark) and (max-width: 560px)" srcset="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/agents-narrow-dark.svg"><source media="(max-width: 560px)" srcset="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/agents-narrow-light.svg"><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/agents-wide-dark.svg"><img alt="Claude Code, Codex CLI, Cursor, Gemini CLI, Copilot CLI, VS Code, Windsurf, OpenCode, JetBrains AI Assistant, Claude Desktop and any MCP client" src="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/agents-wide-light.svg" width="688"></picture>
+</p>
+
+```text
+In the churn.flow, load data/customers.csv, make features, and train a model
+that predicts churned. Try two models on separate lanes and compare them.
+```
+
+<br>
+
+<a name="cells"></a>
+<p align="center">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/core-dark.webp">
-  <img alt="A model version promoted in the registry, deployed to your server, then monitored for drift" src="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/core-light.webp" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/s-cells-dark.svg">
+  <img alt="Plain Python cells, no hidden state" src="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/s-cells-light.svg" width="688">
 </picture>
 </p>
+
+<p align="center">Each cell is a .py file with named inputs and outputs. Your agent edits it like any code.</p>
+
+```python
+# churn.flow/cells/train_model.py
+
+
+class TrainModel:
+    """Train the churn model on the prepared features."""
+
+    consumes = {"train": "features.train_split"}
+    produces = {"model": "model", "run": "experiment"}
+    params = {"C": 1.0, "seed": 1337}
+
+    def materialize(self, ctx, train):
+        from sklearn.linear_model import LogisticRegression
+
+        ctx.seed()
+        model = LogisticRegression(C=self.params["C"])
+        model.fit(train.drop(columns="churned"), train["churned"])
+        ctx.tracker.log_params(self.params)
+        return {"model": model, "run": ctx.tracker.record}
+```
 
 <br>
 
 <a name="get-started"></a>
 <p align="center">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/s-cta-dark.svg">
-  <img alt="Ready to start with LUML?" src="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/s-cta-light.svg" width="688">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/s-prompt-dark.svg">
+  <img alt="Start with one prompt" src="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/s-prompt-light.svg" width="688">
 </picture>
 </p>
 
+<p align="center">Paste this prompt into your coding agent, in your project folder.</p>
+
+```text
+Install Flow with `uv tool install lumlflow`, then read `lumlflow guide`.
+Make a notebook with `lumlflow init` for the ML work in this project, run it,
+and tell me how to open it.
+```
+
 <p align="center">
-<a href="https://app.luml.ai"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/btn-start-dark.svg"><img alt="Open the app" src="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/btn-start-light.svg" width="173" height="44"></picture></a>
+<a href="https://docs.luml.ai/apps/lumlflow/notebooks/getting-started"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/btn-guide-dark.svg"><img alt="Read the guide" src="https://raw.githubusercontent.com/Dataforce-Solutions/static_assets/main/readme/btn-guide-light.svg" width="184" height="44"></picture></a>
 </p>
 
 <br>
