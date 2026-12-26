@@ -28,6 +28,15 @@ def dependency(relative, name):
     )
 
 
+def uv_image_tags(dockerfile):
+    return [
+        tag or "latest"
+        for line in dockerfile.splitlines()
+        if not line.lstrip().startswith("#")
+        for tag in re.findall(r"ghcr\.io/astral-sh/uv(?:[:@](\S+))?", line)
+    ]
+
+
 class DependencyHygieneTests(unittest.TestCase):
     def test_lumlflow_commits_a_complete_dependency_lock(self):
         lock = project_file("lumlflow/uv.lock")
@@ -207,10 +216,17 @@ class DependencyHygieneTests(unittest.TestCase):
         ).stdout.split()
         tags = {}
         for relative in dockerfiles:
-            text = (ROOT / relative).read_text()
-            for tag in re.findall(r"ghcr\.io/astral-sh/uv:(\S+)", text):
+            for tag in uv_image_tags((ROOT / relative).read_text()):
                 tags.setdefault(tag, []).append(relative)
         self.assertEqual(len(tags), 1, tags)
+
+    def test_uv_image_tags_cover_untagged_references_and_skip_comments(self):
+        dockerfile = (
+            "# FROM ghcr.io/astral-sh/uv:0.9.5 AS uv\n"
+            "FROM ghcr.io/astral-sh/uv AS uv\n"
+            "COPY --from=ghcr.io/astral-sh/uv:0.12.23 /uv /uvx /bin/\n"
+        )
+        self.assertEqual(uv_image_tags(dockerfile), ["latest", "0.12.23"])
 
 
 if __name__ == "__main__":
