@@ -31,7 +31,10 @@ from luml.infra.middleware import (
     CrossOriginBlockMiddleware,
     SecurityHeadersMiddleware,
 )
-from luml.infra.rate_limits import RateLimitHeadersMiddleware
+from luml.infra.rate_limits import (
+    RateLimitHeadersMiddleware,
+    SenderRateLimitMiddleware,
+)
 from luml.infra.security import JWTAuthenticationBackend
 from luml.settings import config
 
@@ -57,6 +60,7 @@ class AppService(FastAPI):
         self.include_router(router=bucket_secret_urls_router, prefix="/v1")
         if platform_admin_config.enabled:
             self.include_router(router=platform_admin_routers, prefix="/v1")
+        self.add_middleware(SenderRateLimitMiddleware)
         self.include_authentication()
         self.include_error_handlers()
         self.openapi()

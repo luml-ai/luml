@@ -2333,7 +2333,10 @@ async def test_work_token_is_replaced_and_bound_to_its_orbit_key_and_agent(
             .where(AgentOrm.id == agent_id)
             .values(api_key_hash=key_hash)
         )
-    assert (await client.get(path, headers=token)).status_code == 200
+    async with AsyncClient(
+        transport=ASGITransport(app=AppService()), base_url="http://test"
+    ) as other_instance:
+        assert (await other_instance.get(path, headers=token)).status_code == 200
 
     assert (await client.post(f"{org}/agents/{agent_id}/retire")).is_success
     assert (await client.get(path, headers=token)).status_code == 401

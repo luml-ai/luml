@@ -186,7 +186,8 @@ References: [Logfire API](https://pydantic.dev/docs/logfire/api/logfire/),
 Each limit has a value, a window in seconds and a mode, `enforced` or `log-only`,
 read from the `RATE_LIMITS` setting. Every route has its own counters, except
 failed password checks, which count together on every route that checks a
-password:
+password, and the traffic limits at the end of the table, which count all their
+routes together:
 
 | Limit | Counted per | Default |
 | --- | --- | --- |
@@ -211,9 +212,16 @@ password:
 | `invitation_per_invitee` | invitee address, across all organizations | 3 per hour |
 | `ownership_transfer_request_per_organization` | organization | 20 per hour |
 | `ownership_transfer_request_per_recipient` | recipient, across all organizations | 3 per hour |
+| `browser_session_requests_per_user` | user, requests with a browser session, session refresh, sign-out and account activation | 600 per minute, log-only |
+| `api_key_requests_per_user` | user, requests with an API key | 600 per minute, log-only |
+| `agent_requests_per_agent` | agent, requests with a pairing key or a work token | 600 per minute, log-only |
+| `satellite_access_checks_per_satellite` | satellite, inference access and monitoring token checks about keys and tokens valid for it | 600 per minute, log-only |
+| `satellite_requests_per_satellite` | satellite, its other requests | 120 per minute, log-only |
+| `relay_requests_per_relay` | relay, its requests, token and grant checks only about tokens and grants active on it | 300 per minute, log-only |
 
-All limits are enforced by default. Set one field of a limit with a nested
-variable, for example `RATE_LIMITS__SIGNUP_PER_IP__VALUE=50` or
+The traffic limits are log-only by default, all other limits are enforced. Set
+one field of a limit with a nested variable, for example
+`RATE_LIMITS__SIGNUP_PER_IP__VALUE=50` or
 `RATE_LIMITS__SIGNIN_FAILURES_PER_IP__MODE=log-only`; `VALUE`,
 `WINDOW_SECONDS` and `MODE` can be set, and the fields not named keep their
 defaults. A change takes effect after a restart.
@@ -245,23 +253,50 @@ counts only once it has passed the permission and validation checks, right
 before it is stored, so a request refused for any other reason uses up no one's
 quota, and a request over a limit creates nothing and sends no email.
 
-A request over a log-only limit passes. The warning `Log-only rate limit
-exceeded` is logged when the count first goes over the value and each time it
-doubles in the same window (requests 601, 1201 and 2401 for a value of 600). It
-carries `rate_limit.name`, `rate_limit.count` and, for a limit counted per user
-or organization, `rate_limit.caller_id`; IPs, emails and recipients are never
-logged.
+Every authenticated request counts towards the traffic limit of its sender
+before it is routed, also when no route matches it, and never towards a limit
+per IP. A user's browser session and API key have separate counters, so a script
+over its limit does not block the same user in the web app. Session refresh,
+sign-out and account activation carry a token instead of a session and count
+towards the browser-session limit of the token's user, once per request, also
+when the request carries a session of that user. A satellite's inference access
+check and monitoring token check count towards
+`satellite_access_checks_per_satellite` instead of its polling, and a relay's
+token and grant checks towards `relay_requests_per_relay`, but only when the key,
+token or grant asked about is valid for that satellite or relay: a key that may
+call the deployment, a monitoring token issued for that satellite, a token or
+grant active on that relay. A flood of made-up keys, or of an outsider's own
+keys and tokens, sent to a deployment or a relay does not use up the limit of
+its real callers.
 
-A response from a route with an enforced limit counted per user or organization
-carries `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset`
-(seconds) for the limit closest to running out. Limits counted per IP, email,
-invitee address or recipient never appear in these headers. CORS exposes them
-and `Retry-After` to the allowed origins.
+An API key, a pairing key, a work token, a satellite key or a relay token that
+the platform does not find is remembered as unknown for 60 seconds and answered
+with 401 without a database lookup. Each API worker keeps its own memory of at
+most 10 000 unknown keys, the oldest leaving first, and holds only HMAC digests
+of them. Unknown keys count towards no limit, so one misconfigured script cannot
+lock out the other clients on its network. A key that is found is looked up on
+every request, also when it is refused, for example because its user is
+disabled. A browser session token's signature and expiry are checked before
+anything is read from the database.
+
+A request over a log-only limit passes and gets no rate limit headers. The
+warning `Log-only rate limit exceeded` is logged when the count first goes over
+the value and each time it doubles in the same window (requests 601, 1201 and
+2401 for a value of 600). It carries `rate_limit.name`, `rate_limit.count` and,
+for a limit counted per user, agent, organization, satellite or relay,
+`rate_limit.caller_id`; IPs, emails and recipients are never logged.
+
+A response to a request counted towards an enforced limit per user, agent,
+organization, satellite or relay carries `X-RateLimit-Limit`,
+`X-RateLimit-Remaining` and `X-RateLimit-Reset` (seconds) for the limit closest
+to running out. Limits counted per IP, email, invitee address or recipient never
+appear in these headers. CORS exposes them and `Retry-After` to the allowed
+origins.
 
 Counters live in Redis (`REDIS_URL`) and are shared across API workers; keys are
 HMAC digests of the limit name and the scope, so Redis never stores addresses,
-emails or user and organization ids in clear text, and they expire with the
-window. The limiter
+emails or the ids of users, organizations, agents, satellites and relays in
+clear text, and they expire with the window. The limiter
 waits for Redis at most `RATE_LIMIT_REDIS_TIMEOUT_SECONDS` (0.2 by default),
 counting only time in which the event loop keeps up: it checks four times within
 the wait, and a check that comes more than 10 ms late does not count, so time

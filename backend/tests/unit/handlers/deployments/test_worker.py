@@ -1,21 +1,30 @@
 import datetime
-from unittest.mock import Mock
-from uuid import UUID
+from unittest.mock import AsyncMock, Mock, call
+from uuid import UUID, uuid7
 
 import pytest
+from fastapi import HTTPException
+from luml.handlers.agents import AgentHandler
 from luml.handlers.deployments import DeploymentHandler
+from luml.infra.agent_work import AgentWorkAccess
 from luml.infra.exceptions import (
     ApplicationError,
     InsufficientPermissionsError,
     NotFoundError,
 )
+from luml.infra.rate_limits import Count
+from luml.models.auth import AuthAgent
+from luml.repositories.agent_work import AgentWorkRepository
 from luml.schemas.deployment import (
     Deployment,
     DeploymentStatus,
     DeploymentUpdate,
     DeploymentUpdateIn,
 )
+from luml.schemas.orbit import OrbitRole
+from luml.schemas.organization import OrgRole
 from luml.schemas.permissions import Action, Resource
+from luml.settings import RateLimit
 from pydantic import ValidationError
 
 from tests.support.ids import (
@@ -24,10 +33,12 @@ from tests.support.ids import (
     DEPLOYMENT_ID,
     ORBIT_ID,
     ORGANIZATION_ID,
+    OTHER_USER_ID,
     SATELLITE_ID,
     USER_ID,
 )
 from tests.support.mocks import CollaboratorMocks
+from tests.support.rate_limits import counting_in_memory, set_limits
 
 
 class TestWorkerDeployments:
@@ -359,7 +370,9 @@ class TestWorkerDeployments:
             id=ORBIT_ID, organization_id=ORGANIZATION_ID
         )
 
-        result = await mocks.handler.verify_user_inference_access(ORBIT_ID, api_key)
+        result = await mocks.handler.verify_user_inference_access(
+            SATELLITE_ID, ORBIT_ID, api_key
+        )
 
         assert result is True
         mocks.api_key_handler.authenticate_api_key.assert_awaited_once_with(api_key)
@@ -375,7 +388,9 @@ class TestWorkerDeployments:
 
         mocks.api_key_handler.authenticate_api_key.return_value = None
 
-        result = await mocks.handler.verify_user_inference_access(ORBIT_ID, api_key)
+        result = await mocks.handler.verify_user_inference_access(
+            SATELLITE_ID, ORBIT_ID, api_key
+        )
 
         assert result is False
         mocks.api_key_handler.authenticate_api_key.assert_awaited_once_with(api_key)
@@ -390,7 +405,9 @@ class TestWorkerDeployments:
         )
         mocks.orbit_repo.get_orbit_by_id.return_value = None
 
-        result = await mocks.handler.verify_user_inference_access(ORBIT_ID, api_key)
+        result = await mocks.handler.verify_user_inference_access(
+            SATELLITE_ID, ORBIT_ID, api_key
+        )
 
         assert result is False
         mocks.api_key_handler.authenticate_api_key.assert_awaited_once_with(api_key)
@@ -411,7 +428,9 @@ class TestWorkerDeployments:
             InsufficientPermissionsError()
         )
 
-        result = await mocks.handler.verify_user_inference_access(ORBIT_ID, api_key)
+        result = await mocks.handler.verify_user_inference_access(
+            SATELLITE_ID, ORBIT_ID, api_key
+        )
 
         assert result is False
         mocks.api_key_handler.authenticate_api_key.assert_awaited_once_with(api_key)
@@ -435,9 +454,169 @@ class TestWorkerDeployments:
             "Orbit not found"
         )
 
-        result = await mocks.handler.verify_user_inference_access(ORBIT_ID, api_key)
+        result = await mocks.handler.verify_user_inference_access(
+            SATELLITE_ID, ORBIT_ID, api_key
+        )
 
         assert result is False
         mocks.permissions_handler.check_permissions.assert_awaited_once_with(
             ORGANIZATION_ID, USER_ID, Resource.DEPLOYMENT, Action.READ, ORBIT_ID
         )
+
+    @pytest.mark.parametrize(
+        ("user", "permissions_error", "may_call"),
+        [
+            (None, None, False),
+            (Mock(id=USER_ID, disabled=True), None, False),
+            (
+                Mock(id=OTHER_USER_ID, disabled=False),
+                InsufficientPermissionsError(),
+                False,
+            ),
+            (Mock(id=USER_ID, disabled=False), None, True),
+        ],
+        ids=["made-up", "disabled", "outsider", "may-call"],
+    )
+    async def test_an_api_key_check_counts_for_the_satellite_only_when_the_key_may_call(
+        self,
+        mocks: CollaboratorMocks[DeploymentHandler],
+        monkeypatch: pytest.MonkeyPatch,
+        user: Mock | None,
+        permissions_error: InsufficientPermissionsError | None,
+        may_call: bool,
+    ) -> None:
+        counted = AsyncMock()
+        monkeypatch.setattr("luml.handlers.deployments.limit_requests", counted)
+        mocks.api_key_handler.authenticate_api_key.return_value = user
+        mocks.orbit_repo.get_orbit_by_id.return_value = Mock(
+            id=ORBIT_ID, organization_id=ORGANIZATION_ID
+        )
+        mocks.permissions_handler.check_permissions.side_effect = permissions_error
+
+        result = await mocks.handler.verify_user_inference_access(
+            SATELLITE_ID, ORBIT_ID, "dfs_key"
+        )
+
+        assert result is may_call
+        access_check = Count.per_satellite(
+            "satellite_access_checks_per_satellite", SATELLITE_ID
+        )
+        assert counted.await_args_list == ([call(access_check)] if may_call else [])
+
+    @pytest.mark.parametrize(
+        ("agent", "access", "may_call"),
+        [
+            (None, AsyncMock(), False),
+            (
+                AuthAgent(uuid7(), "key-hash", uuid7()),
+                AsyncMock(side_effect=InsufficientPermissionsError()),
+                False,
+            ),
+            (
+                AuthAgent(uuid7(), "key-hash", uuid7()),
+                AsyncMock(
+                    return_value=AgentWorkAccess(
+                        uuid7(),
+                        uuid7(),
+                        "Runner",
+                        ORBIT_ID,
+                        ORGANIZATION_ID,
+                        USER_ID,
+                        OrbitRole.MEMBER,
+                        OrgRole.MEMBER,
+                    )
+                ),
+                True,
+            ),
+        ],
+        ids=["made-up", "work-of-another-orbit", "may-call"],
+    )
+    async def test_a_work_token_check_counts_for_the_satellite_only_when_it_may_call(
+        self,
+        mocks: CollaboratorMocks[DeploymentHandler],
+        monkeypatch: pytest.MonkeyPatch,
+        agent: AuthAgent | None,
+        access: AsyncMock,
+        may_call: bool,
+    ) -> None:
+        counted = AsyncMock()
+        monkeypatch.setattr("luml.handlers.deployments.limit_requests", counted)
+        monkeypatch.setattr(
+            AgentHandler, "authenticate_work_token", AsyncMock(return_value=agent)
+        )
+        monkeypatch.setattr(AgentWorkRepository, "access", access)
+
+        result = await mocks.handler.verify_user_inference_access(
+            SATELLITE_ID, ORBIT_ID, "work_token"
+        )
+
+        assert result is may_call
+        access_check = Count.per_satellite(
+            "satellite_access_checks_per_satellite", SATELLITE_ID
+        )
+        assert counted.await_args_list == ([call(access_check)] if may_call else [])
+
+    async def test_an_access_check_over_an_enforced_limit_is_refused(
+        self,
+        mocks: CollaboratorMocks[DeploymentHandler],
+        rate_limit_script: AsyncMock,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        set_limits(
+            monkeypatch,
+            satellite_access_checks_per_satellite=RateLimit(
+                value=600, window_seconds=60, mode="enforced"
+            ),
+        )
+        rate_limit_script.side_effect = lambda keys, args: [601, 30_000]
+        mocks.api_key_handler.authenticate_api_key.return_value = Mock(
+            id=USER_ID, disabled=False
+        )
+        mocks.orbit_repo.get_orbit_by_id.return_value = Mock(
+            id=ORBIT_ID, organization_id=ORGANIZATION_ID
+        )
+
+        with pytest.raises(HTTPException) as refused:
+            await mocks.handler.verify_user_inference_access(
+                SATELLITE_ID, ORBIT_ID, "dfs_key"
+            )
+
+        assert refused.value.status_code == 429
+        assert refused.value.headers == {"Retry-After": "30"}
+
+    async def test_made_up_keys_never_use_up_the_access_checks_of_valid_callers(
+        self,
+        mocks: CollaboratorMocks[DeploymentHandler],
+        rate_limit_script: AsyncMock,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        set_limits(
+            monkeypatch,
+            satellite_access_checks_per_satellite=RateLimit(
+                value=600, window_seconds=60, mode="enforced"
+            ),
+        )
+        rate_limit_script.side_effect = counting_in_memory()
+        mocks.api_key_handler.authenticate_api_key.return_value = None
+        mocks.orbit_repo.get_orbit_by_id.return_value = Mock(
+            id=ORBIT_ID, organization_id=ORGANIZATION_ID
+        )
+
+        flood = [
+            await mocks.handler.verify_user_inference_access(
+                SATELLITE_ID, ORBIT_ID, f"dfs_made-up-{index}"
+            )
+            for index in range(10_000)
+        ]
+        mocks.api_key_handler.authenticate_api_key.return_value = Mock(
+            id=USER_ID, disabled=False
+        )
+        callers = [
+            await mocks.handler.verify_user_inference_access(
+                SATELLITE_ID, ORBIT_ID, "dfs_valid"
+            )
+            for _ in range(600)
+        ]
+
+        assert not any(flood)
+        assert all(callers)

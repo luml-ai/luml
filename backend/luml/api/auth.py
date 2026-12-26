@@ -1,4 +1,5 @@
 from typing import Annotated
+from uuid import UUID
 
 import jwt
 from fastapi import (
@@ -27,6 +28,7 @@ from luml.infra.rate_limits import (
     limit_attempts,
     limit_auth_attempts,
     limit_requests,
+    sender_count,
 )
 from luml.schemas.auth import ForgotPasswordIn, Token
 from luml.schemas.user import (
@@ -100,15 +102,25 @@ def delete_auth_cookies(response: Response) -> None:
         )
 
 
-def password_reset_subject(reset_token: str) -> str | None:
+def token_subject(token: str, token_type: str) -> str | None:
     try:
-        payload = jwt.decode(reset_token, config.AUTH_SECRET_KEY, algorithms=["HS256"])
+        payload = jwt.decode(token, config.AUTH_SECRET_KEY, algorithms=["HS256"])
     except InvalidTokenError:
         return None
     subject = payload.get("sub")
-    if payload.get("type") != "password_reset" or not isinstance(subject, str):
+    if payload.get("type") != token_type or not isinstance(subject, str):
         return None
     return subject
+
+
+async def limit_token_requests(request: Request, token: str, token_type: str) -> None:
+    try:
+        user_id = UUID(token_subject(token, token_type) or "")
+    except ValueError:
+        return
+    count = Count.per_user("browser_session_requests_per_user", user_id)
+    if sender_count(request) != count:
+        await limit_requests(count)
 
 
 @auth_router.post("/signup", response_model=DetailResponse)
@@ -186,6 +198,7 @@ async def refresh(
     refresh_token = request.cookies.get("refresh_token")
     if not refresh_token:
         raise HTTPException(status_code=401, detail="Refresh token not found")
+    await limit_token_requests(request, refresh_token, "refresh")
 
     try:
         tokens = await auth_handler.handle_refresh_token(refresh_token)
@@ -298,6 +311,7 @@ async def logout(request: Request, response: Response) -> dict[str, str]:
 
     if not refresh_token:
         raise HTTPException(status_code=401, detail="Refresh token not found")
+    await limit_token_requests(request, refresh_token, "refresh")
 
     await auth_handler.handle_logout(access_token, refresh_token)
 
@@ -308,8 +322,10 @@ async def logout(request: Request, response: Response) -> dict[str, str]:
 
 @auth_router.get("/confirm-email")
 async def confirm_email(
+    request: Request,
     confirmation_token: str,
 ) -> RedirectResponse:
+    await limit_token_requests(request, confirmation_token, "email_confirmation")
     await auth_handler.handle_email_confirmation(confirmation_token)
     return RedirectResponse(f"{config.APP_URL}/email-confirmed")
 
@@ -321,7 +337,7 @@ async def reset_password(
     new_password: Annotated[str, Body(min_length=8, max_length=128)],
 ) -> dict[str, str]:
     counts = [Count.per_ip("password_reset_per_ip", request)]
-    if (subject := password_reset_subject(reset_token)) is not None:
+    if (subject := token_subject(reset_token, "password_reset")) is not None:
         counts.append(Count.per_email("password_reset_per_email", subject))
     async with limit_auth_attempts(*counts):
         await auth_handler.handle_reset_password(reset_token, new_password)

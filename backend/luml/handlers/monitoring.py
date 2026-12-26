@@ -13,6 +13,7 @@ from luml.handlers.permissions import PermissionsHandler
 from luml.infra.agent_work import current_agent_work
 from luml.infra.db import engine
 from luml.infra.exceptions import ApplicationError, NotFoundError
+from luml.infra.rate_limits import Count, limit_requests
 from luml.repositories.agent_work import AgentWorkRepository
 from luml.repositories.deployments import DeploymentRepository
 from luml.repositories.monitoring import MonitoringLaunchTokenRepository
@@ -188,8 +189,11 @@ class MonitoringHandler:
             ):
                 return MonitoringTokenIntrospectOut(active=False)
 
-            if payload.get("monitoring_session"):
-                return MonitoringTokenIntrospectOut(active=True)
+        await limit_requests(
+            Count.per_satellite("satellite_access_checks_per_satellite", satellite_id)
+        )
+        if "work_id" in payload and payload.get("monitoring_session"):
+            return MonitoringTokenIntrospectOut(active=True)
 
         if not await self.__launch_token_repo.consume(claims.jti, claims.exp):
             return MonitoringTokenIntrospectOut(active=False)

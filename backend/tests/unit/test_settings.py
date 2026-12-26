@@ -69,6 +69,12 @@ class TestSettings:
             "invitation_per_invitee": (3, 3600, "enforced"),
             "ownership_transfer_request_per_organization": (20, 3600, "enforced"),
             "ownership_transfer_request_per_recipient": (3, 3600, "enforced"),
+            "browser_session_requests_per_user": (600, 60, "log-only"),
+            "api_key_requests_per_user": (600, 60, "log-only"),
+            "agent_requests_per_agent": (600, 60, "log-only"),
+            "satellite_access_checks_per_satellite": (600, 60, "log-only"),
+            "satellite_requests_per_satellite": (120, 60, "log-only"),
+            "relay_requests_per_relay": (300, 60, "log-only"),
         }
         assert Settings.model_fields["RATE_LIMIT_REDIS_TIMEOUT_SECONDS"].default == 0.2
 

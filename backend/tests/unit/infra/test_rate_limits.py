@@ -1,9 +1,10 @@
 import asyncio
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from typing import Literal
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid7
 
 import pytest
@@ -15,8 +16,55 @@ from luml.infra.rate_limits import (
     RateLimitHeadersMiddleware,
     client_network,
 )
+from luml.infra.security import JWTAuthenticationBackend
+from luml.schemas.monitoring import MonitoringTokenIntrospectOut
+from luml.schemas.relay import SessionTokenVerdict, ViewerGrantVerdict
+from luml.service import AppService
 from luml.settings import RateLimit, config
 from redis.exceptions import RedisError
+
+from tests.support.auth import (
+    ANONYMOUS,
+    API_KEY_USER,
+    SIGNED_IN_USER,
+    Principal,
+    agent,
+    relay,
+    satellite,
+)
+from tests.support.ids import GRANT_ID, ORBIT_ID, RELAY_ID, SATELLITE_ID, USER_ID
+from tests.support.rate_limits import set_limits
+
+
+@pytest.fixture(scope="module")
+def service() -> AppService:
+    service = AppService()
+
+    @service.get("/sender-check")
+    async def sender_check() -> dict[str, bool]:
+        return {"ok": True}
+
+    return service
+
+
+@pytest.fixture
+def counted(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+    record = AsyncMock()
+    monkeypatch.setattr("luml.infra.rate_limits.limit_requests", record)
+    return record
+
+
+@contextmanager
+def sent_by(service: AppService, principal: Principal) -> Generator[TestClient]:
+    with (
+        patch.object(
+            JWTAuthenticationBackend,
+            "authenticate",
+            new=AsyncMock(return_value=principal),
+        ),
+        TestClient(service) as client,
+    ):
+        yield client
 
 
 def limiter_with(script: AsyncMock) -> RateLimiter:
@@ -57,6 +105,81 @@ class TestRateLimits:
         "X-RateLimit-Remaining",
         "X-RateLimit-Reset",
     )
+    agent_id = uuid7()
+    senders = [
+        pytest.param(
+            SIGNED_IN_USER,
+            Count.per_user("browser_session_requests_per_user", USER_ID),
+            id="browser-session",
+        ),
+        pytest.param(
+            API_KEY_USER,
+            Count.per_user("api_key_requests_per_user", USER_ID),
+            id="api-key",
+        ),
+        pytest.param(
+            agent(agent_id),
+            Count.per_agent("agent_requests_per_agent", agent_id),
+            id="pairing-key",
+        ),
+        pytest.param(
+            agent(agent_id, uuid7()),
+            Count.per_agent("agent_requests_per_agent", agent_id),
+            id="work-token",
+        ),
+        pytest.param(
+            satellite(SATELLITE_ID, ORBIT_ID),
+            Count.per_satellite("satellite_requests_per_satellite", SATELLITE_ID),
+            id="satellite",
+        ),
+        pytest.param(
+            relay(),
+            Count.per_relay("relay_requests_per_relay", RELAY_ID),
+            id="relay",
+        ),
+    ]
+    checks = [
+        pytest.param(
+            satellite(SATELLITE_ID, ORBIT_ID),
+            "/satellites/v1/deployments/inference-access",
+            {"api_key": "dfs_made-up"},
+            (
+                "luml.api.satellites.deployment_handler.verify_user_inference_access",
+                False,
+            ),
+            id="inference-access",
+        ),
+        pytest.param(
+            satellite(SATELLITE_ID, ORBIT_ID),
+            "/satellites/v1/monitoring/introspect",
+            {"token": "made-up"},
+            (
+                "luml.api.satellites.monitoring_handler.introspect_token",
+                MonitoringTokenIntrospectOut(active=False),
+            ),
+            id="monitoring-token",
+        ),
+        pytest.param(
+            relay(),
+            "/relays/v1/tokens/validate",
+            {"token": "made-up"},
+            (
+                "luml.api.relays.relay_worker_handler.validate_token",
+                SessionTokenVerdict(active=False),
+            ),
+            id="relay-token",
+        ),
+        pytest.param(
+            relay(),
+            "/relays/v1/grants/check",
+            {"grant_id": str(GRANT_ID)},
+            (
+                "luml.api.relays.relay_worker_handler.check_grant",
+                ViewerGrantVerdict(active=False),
+            ),
+            id="relay-grant",
+        ),
+    ]
 
     @pytest.mark.parametrize(
         ("host", "network"),
@@ -460,3 +583,118 @@ class TestRateLimits:
         assert not [
             name for name in self.rate_limit_headers if name in response.headers
         ]
+
+    @pytest.mark.parametrize(("principal", "count"), senders)
+    def test_every_request_counts_towards_the_limit_of_its_sender(
+        self,
+        service: AppService,
+        counted: AsyncMock,
+        principal: Principal,
+        count: Count,
+    ) -> None:
+        with sent_by(service, principal) as client:
+            response = client.get("/sender-check")
+
+        assert response.status_code == 200
+        counted.assert_awaited_once_with(count)
+
+    @pytest.mark.parametrize(
+        ("principal", "path", "status_code", "count"),
+        [
+            pytest.param(
+                API_KEY_USER,
+                "/v1/no-such-route",
+                404,
+                Count.per_user("api_key_requests_per_user", USER_ID),
+                id="unknown-path",
+            ),
+            pytest.param(
+                relay(),
+                "/relays/v1/tokens/validate",
+                405,
+                Count.per_relay("relay_requests_per_relay", RELAY_ID),
+                id="check-path-with-another-method",
+            ),
+            pytest.param(
+                satellite(SATELLITE_ID, ORBIT_ID),
+                "/satellites/v1/deployments/inference-access",
+                422,
+                Count.per_satellite("satellite_requests_per_satellite", SATELLITE_ID),
+                id="check-path-of-another-route",
+            ),
+        ],
+    )
+    def test_a_request_answered_before_any_handler_counts_towards_its_sender(
+        self,
+        service: AppService,
+        counted: AsyncMock,
+        principal: Principal,
+        path: str,
+        status_code: int,
+        count: Count,
+    ) -> None:
+        with sent_by(service, principal) as client:
+            response = client.get(path)
+
+        assert response.status_code == status_code
+        counted.assert_awaited_once_with(count)
+
+    def test_a_request_without_a_sender_counts_towards_no_limit(
+        self, service: AppService, counted: AsyncMock
+    ) -> None:
+        with sent_by(service, ANONYMOUS) as client:
+            response = client.get("/sender-check")
+
+        assert response.status_code == 200
+        counted.assert_not_awaited()
+
+    @pytest.mark.parametrize(("principal", "path", "body", "handler"), checks)
+    def test_access_and_relay_checks_are_counted_only_by_their_handlers(
+        self,
+        service: AppService,
+        counted: AsyncMock,
+        principal: Principal,
+        path: str,
+        body: dict[str, str],
+        handler: tuple[str, object],
+    ) -> None:
+        with (
+            patch(handler[0], new_callable=AsyncMock, return_value=handler[1]) as check,
+            sent_by(service, principal) as client,
+        ):
+            response = client.post(path, json=body)
+
+        assert response.status_code == 200
+        check.assert_awaited_once()
+        counted.assert_not_awaited()
+
+    def test_a_sender_over_an_enforced_limit_is_refused_with_the_limit_headers(
+        self,
+        service: AppService,
+        rate_limit_script: AsyncMock,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        set_limits(
+            monkeypatch,
+            api_key_requests_per_user=RateLimit(
+                value=600, window_seconds=60, mode="enforced"
+            ),
+        )
+        rate_limit_script.side_effect = [[600, 30_000], [601, 29_500]]
+
+        with sent_by(service, API_KEY_USER) as client:
+            last = client.get("/sender-check")
+            refused = client.get("/sender-check")
+
+        assert last.json() == {"ok": True}
+        assert refused.status_code == 429
+        assert refused.json() == {"detail": "Too many requests"}
+        assert refused.headers["Retry-After"] == "30"
+        for response in (last, refused):
+            assert {
+                name: response.headers[name] for name in self.rate_limit_headers
+            } == {
+                "X-RateLimit-Limit": "600",
+                "X-RateLimit-Remaining": "0",
+                "X-RateLimit-Reset": "30",
+            }

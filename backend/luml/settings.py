@@ -81,6 +81,24 @@ class RateLimits(BaseModel):
     ownership_transfer_request_per_recipient: RateLimit = RateLimit(
         value=3, window_seconds=3600, mode="enforced"
     )
+    browser_session_requests_per_user: RateLimit = RateLimit(
+        value=600, window_seconds=60, mode="log-only"
+    )
+    api_key_requests_per_user: RateLimit = RateLimit(
+        value=600, window_seconds=60, mode="log-only"
+    )
+    agent_requests_per_agent: RateLimit = RateLimit(
+        value=600, window_seconds=60, mode="log-only"
+    )
+    satellite_access_checks_per_satellite: RateLimit = RateLimit(
+        value=600, window_seconds=60, mode="log-only"
+    )
+    satellite_requests_per_satellite: RateLimit = RateLimit(
+        value=120, window_seconds=60, mode="log-only"
+    )
+    relay_requests_per_relay: RateLimit = RateLimit(
+        value=300, window_seconds=60, mode="log-only"
+    )
 
 
 class Settings(BaseSettings):

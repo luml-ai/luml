@@ -1,20 +1,55 @@
 import asyncio
 import logging
 import time
+from unittest.mock import AsyncMock, patch
 from uuid import uuid7
 
+import httpx2
 import pytest
 from fastapi import HTTPException
+from luml.handlers.satellites import SatelliteHandler
 from luml.infra.rate_limits import (
     Count,
     RateLimiter,
     RateLimitStatus,
     caller_rate_limits,
 )
-from luml.settings import RateLimit
+from luml.infra.security import JWTAuthenticationBackend
+from luml.repositories.base import RepositoryBase
+from luml.repositories.satellites import SatelliteRepository
+from luml.schemas.satellite import SatelliteCreate
+from luml.service import AppService
+from luml.settings import RateLimit, RateLimits, config
 from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from tests.support.rate_limits import set_limits
+from tests.support.auth import API_KEY_USER, SIGNED_IN_USER, Principal
+from tests.support.ids import USER_ID
+from tests.support.rate_limits import set_limits, stored_keys
+from tests.support.seeds import OrbitFixtureData
+
+
+@pytest.fixture
+def service() -> AppService:
+    service = AppService()
+
+    @service.get("/sender-check")
+    async def sender_check() -> dict[str, bool]:
+        return {"ok": True}
+
+    return service
+
+
+async def send(
+    service: AppService, principal: Principal, times: int
+) -> list[httpx2.Response]:
+    with patch.object(
+        JWTAuthenticationBackend, "authenticate", new=AsyncMock(return_value=principal)
+    ):
+        async with httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app=service), base_url="http://test"
+        ) as client:
+            return [await client.get("/sender-check") for _ in range(times)]
 
 
 async def admitted(limiter: RateLimiter, *counts: Count, fail: bool = False) -> bool:
@@ -31,10 +66,6 @@ async def admitted(limiter: RateLimiter, *counts: Count, fail: bool = False) -> 
     return True
 
 
-async def stored_keys(redis_client: Redis) -> list[bytes]:
-    return [key async for key in redis_client.scan_iter(f"{RateLimiter.key_prefix}*")]
-
-
 def limiter_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
     return [
         record for record in caplog.records if record.name == "luml.infra.rate_limits"
@@ -42,6 +73,12 @@ def limiter_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]
 
 
 class TestRateLimiter:
+    rate_limit_headers = (
+        "X-RateLimit-Limit",
+        "X-RateLimit-Remaining",
+        "X-RateLimit-Reset",
+    )
+
     async def test_concurrent_attempts_never_pass_more_than_the_limit(
         self, rate_limiter: RateLimiter, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -356,3 +393,106 @@ class TestRateLimiter:
         assert [record.getMessage() for record in limiter_records(caplog)] == [
             "Rate limiter is unavailable"
         ]
+
+    async def test_a_script_over_the_log_only_api_key_limit_is_served_and_logged(
+        self,
+        service: AppService,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        set_limits(
+            monkeypatch,
+            api_key_requests_per_user=RateLimit(
+                value=600, window_seconds=60, mode="log-only"
+            ),
+        )
+
+        with caplog.at_level(logging.WARNING, logger="luml.infra.rate_limits"):
+            responses = await send(service, API_KEY_USER, 1300)
+
+        assert {response.status_code for response in responses} == {200}
+        assert not [
+            name
+            for response in responses
+            for name in self.rate_limit_headers
+            if name in response.headers
+        ]
+        assert [
+            (
+                getattr(record, "rate_limit.name"),
+                getattr(record, "rate_limit.count"),
+                getattr(record, "rate_limit.caller_id"),
+            )
+            for record in limiter_records(caplog)
+        ] == [
+            ("api_key_requests_per_user", 601, str(USER_ID)),
+            ("api_key_requests_per_user", 1201, str(USER_ID)),
+        ]
+
+    async def test_an_api_key_over_its_limit_does_not_block_the_web_app(
+        self, service: AppService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        enforced = RateLimit(value=5, window_seconds=60, mode="enforced")
+        set_limits(
+            monkeypatch,
+            api_key_requests_per_user=enforced,
+            browser_session_requests_per_user=enforced,
+        )
+
+        script = await send(service, API_KEY_USER, 6)
+        web_app = await send(service, SIGNED_IN_USER, 5)
+
+        assert [response.status_code for response in script] == [200] * 5 + [429]
+        assert [response.status_code for response in web_app] == [200] * 5
+        assert [response.headers["X-RateLimit-Remaining"] for response in web_app] == [
+            "4",
+            "3",
+            "2",
+            "1",
+            "0",
+        ]
+
+    async def test_a_satellite_polling_for_a_minute_with_defaults_logs_no_warning(
+        self,
+        seeded_orbit: OrbitFixtureData,
+        redis_client: Redis,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        engine = seeded_orbit.engine
+        monkeypatch.setattr(
+            RepositoryBase, "_get_session", lambda self: AsyncSession(engine)
+        )
+        monkeypatch.setattr(config, "RATE_LIMITS", RateLimits())
+        await SatelliteRepository(engine).create_satellite(
+            SatelliteCreate(
+                orbit_id=seeded_orbit.orbit.id,
+                name="poller",
+                api_key_hash=SatelliteHandler()._get_key_hash("dfssat_poller"),
+            )
+        )
+        capabilities = {"capabilities": {"deploy": {"version": 1}}}
+        minute = [
+            ("POST", "/satellites/v1/pair", capabilities),
+            ("GET", "/satellites/v1/contract", None),
+            ("GET", "/satellites/v1/deployments", None),
+            ("GET", "/satellites/v1/tasks?status=running", None),
+            *[("GET", "/satellites/v1/tasks?status=pending", None)] * 30,
+            ("GET", "/satellites/v1/deployments", None),
+        ]
+
+        with caplog.at_level(logging.WARNING, logger="luml.infra.rate_limits"):
+            async with httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app=AppService()),
+                base_url="http://test",
+                headers={"Authorization": "Bearer dfssat_poller"},
+            ) as client:
+                codes = [
+                    (await client.request(method, path, json=body)).status_code
+                    for method, path, body in minute
+                ]
+
+        assert codes == [200] * len(minute)
+        assert limiter_records(caplog) == []
+        (key,) = await stored_keys(redis_client)
+        assert await redis_client.get(key) == str(len(minute)).encode()

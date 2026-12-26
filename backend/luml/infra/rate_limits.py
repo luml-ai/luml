@@ -17,6 +17,8 @@ from redis.asyncio import Redis
 from redis.commands.core import AsyncScript
 from redis.exceptions import RedisError
 from starlette.datastructures import MutableHeaders
+from starlette.requests import HTTPConnection
+from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from luml.infra.observability import traced
@@ -76,6 +78,18 @@ class Count:
             caller_id=str(organization_id),
             minimum_value=minimum_value,
         )
+
+    @classmethod
+    def per_agent(cls, limit: str, agent_id: UUID) -> Self:
+        return cls(limit, f"agent:{agent_id}", caller_id=str(agent_id))
+
+    @classmethod
+    def per_satellite(cls, limit: str, satellite_id: UUID) -> Self:
+        return cls(limit, f"satellite:{satellite_id}", caller_id=str(satellite_id))
+
+    @classmethod
+    def per_relay(cls, limit: str, relay_id: UUID) -> Self:
+        return cls(limit, f"relay:{relay_id}", caller_id=str(relay_id))
 
 
 @dataclass(frozen=True)
@@ -253,6 +267,58 @@ class RateLimitHeadersMiddleware:
             await self.app(scope, receive, send_with_headers)
         finally:
             caller_rate_limits.reset(token)
+
+
+def sender_count(connection: HTTPConnection) -> Count | None:
+    if not connection.user.is_authenticated:
+        return None
+    scopes, sender_id = connection.auth.scopes, connection.user.id
+    if "jwt" in scopes:
+        return Count.per_user("browser_session_requests_per_user", sender_id)
+    if "api_key" in scopes:
+        return Count.per_user("api_key_requests_per_user", sender_id)
+    if "agent" in scopes or "agent_work" in scopes:
+        return Count.per_agent("agent_requests_per_agent", sender_id)
+    if "satellite" in scopes:
+        return Count.per_satellite("satellite_requests_per_satellite", sender_id)
+    if "relay" in scopes:
+        return Count.per_relay("relay_requests_per_relay", sender_id)
+    return None
+
+
+class SenderRateLimitMiddleware:
+    checks_counted_by_handlers = {
+        "satellite_requests_per_satellite": {
+            ("POST", "/satellites/v1/deployments/inference-access"),
+            ("POST", "/satellites/v1/monitoring/introspect"),
+        },
+        "relay_requests_per_relay": {
+            ("POST", "/relays/v1/tokens/validate"),
+            ("POST", "/relays/v1/grants/check"),
+        },
+    }
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        count = sender_count(HTTPConnection(scope)) if scope["type"] == "http" else None
+        if count is not None and not self._counted_by_handler(scope, count):
+            try:
+                await limit_requests(count)
+            except HTTPException as refusal:
+                response = JSONResponse(
+                    {"detail": refusal.detail},
+                    status_code=refusal.status_code,
+                    headers=refusal.headers,
+                )
+                await response(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+    def _counted_by_handler(self, scope: Scope, count: Count) -> bool:
+        checks = self.checks_counted_by_handlers.get(count.limit, set())
+        return (scope["method"], scope["path"]) in checks
 
 
 rate_limiter = RateLimiter(redis_client)

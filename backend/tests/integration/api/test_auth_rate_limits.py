@@ -25,6 +25,7 @@ from luml.handlers.platform_admin_auth import (
 )
 from luml.infra.exceptions import AuthError
 from luml.infra.rate_limits import RateLimitHeadersMiddleware
+from luml.infra.security import JWTAuthenticationBackend
 from luml.repositories.users import UserRepository
 from luml.schemas.auth import OAuthLogin, Token, UserInfo
 from luml.schemas.platform_admin import PlatformAdminToken
@@ -33,6 +34,8 @@ from luml.service import AppService
 from luml.settings import RateLimit, config
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from tests.support.auth import ANONYMOUS, CALLER_EMAIL, SIGNED_IN_USER, Principal
+from tests.support.ids import USER_ID
 from tests.support.rate_limits import UNLIMITED, set_limits
 
 RIGHT_PASSWORD = "right-password"
@@ -621,6 +624,61 @@ class TestAuthRateLimits:
             for _ in range(100):
                 response = await oauth_callback(service, provider, "code")
                 assert response.status_code == 200
+
+    @pytest.mark.parametrize(
+        "session", [ANONYMOUS, SIGNED_IN_USER], ids=["expired-session", "session"]
+    )
+    async def test_refreshing_one_session_700_times_logs_a_warning_for_its_user(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+        session: Principal,
+    ) -> None:
+        set_limits(
+            monkeypatch,
+            browser_session_requests_per_user=RateLimit(
+                value=600, window_seconds=60, mode="log-only"
+            ),
+        )
+        tokens = AuthHandler(secret_key=config.AUTH_SECRET_KEY)._create_tokens(
+            User(id=USER_ID, email=CALLER_EMAIL, auth_method=AuthProvider.EMAIL)
+        )
+        service = AppService()
+
+        with (
+            patch.object(
+                JWTAuthenticationBackend,
+                "authenticate",
+                new=AsyncMock(return_value=session),
+            ),
+            patch(
+                "luml.api.auth.auth_handler.handle_refresh_token",
+                new_callable=AsyncMock,
+                return_value=tokens,
+            ),
+            caplog.at_level(logging.WARNING, logger="luml.infra.rate_limits"),
+        ):
+            for _ in range(700):
+                response = await request(
+                    service,
+                    "POST",
+                    "/auth/refresh",
+                    headers={
+                        "Cookie": f"refresh_token={tokens.refresh_token}",
+                        "Origin": "http://test",
+                    },
+                )
+                assert response.status_code == 200
+
+        assert [
+            (
+                getattr(record, "rate_limit.name"),
+                getattr(record, "rate_limit.count"),
+                getattr(record, "rate_limit.caller_id"),
+            )
+            for record in caplog.records
+            if record.name == "luml.infra.rate_limits"
+        ] == [("browser_session_requests_per_user", 601, str(USER_ID))]
 
     async def test_failed_admin_google_logins_lock_the_ip_before_google_is_called(
         self, app: FastAPI, monkeypatch: pytest.MonkeyPatch
