@@ -82,10 +82,10 @@ async def test_send_keeps_event_loop_responsive_and_delivers_message(
     handler = EmailHandler(sender_email="sender@example.com")
     started = threading.Event()
     release = threading.Event()
-    sender_threads: list[int] = []
+    sender_threads: list[threading.Thread] = []
 
     def send(message: object) -> None:
-        sender_threads.append(threading.get_ident())
+        sender_threads.append(threading.current_thread())
         started.set()
         if not release.wait(timeout=5):
             raise TimeoutError("event loop did not release email send")
@@ -100,7 +100,7 @@ async def test_send_keeps_event_loop_responsive_and_delivers_message(
     try:
         assert await asyncio.to_thread(started.wait, 5)
         assert len(sender_threads) == 1
-        assert sender_threads[0] != threading.get_ident()
+        assert sender_threads[0].name.startswith("email-send")
         assert not delivery.done()
     finally:
         release.set()
