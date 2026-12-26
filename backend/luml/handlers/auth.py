@@ -575,10 +575,7 @@ class AuthHandler:
                 update_user.photo = userinfo.photo_url
 
             await self.__user_repository.update_user(
-                update_user,
-                discard_terms_acceptances=(
-                    user.auth_method == AuthProvider.EMAIL and not user.email_verified
-                ),
+                update_user, discard_terms_acceptances=True
             )
 
         if not user:

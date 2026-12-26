@@ -343,7 +343,7 @@ class TestAuthTerms:
             (AuthProvider.MICROSOFT, False),
         ],
     )
-    async def test_oauth_signin_of_other_accounts_keeps_their_acceptances(
+    async def test_oauth_signin_leaves_the_takeover_decision_to_the_repository(
         self,
         mocks: CollaboratorMocks[AuthHandler],
         monkeypatch: pytest.MonkeyPatch,
@@ -361,7 +361,7 @@ class TestAuthTerms:
             await mocks.handler.handle_oauth("code")
 
         update = mocks.user_repository.update_user.await_args
-        assert update.kwargs == {"discard_terms_acceptances": False}
+        assert update.kwargs == {"discard_terms_acceptances": True}
 
     @pytest.mark.usefixtures("terms")
     async def test_pending_signup_creates_the_account_once_the_terms_are_accepted(

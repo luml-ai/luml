@@ -343,3 +343,30 @@ class TestTerms:
 
         assert await _acceptances(engine) == [(VERSION, "prompt")]
         assert not await _acceptance_required(client)
+
+    async def test_provider_takeover_discards_the_acceptance_of_a_signup_it_did_not_see(
+        self,
+        client: AsyncClient,
+        engine: AsyncEngine,
+        provider: str,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        response = await client.post(
+            "/v1/auth/signup",
+            json={"email": EMAIL, "password": PASSWORD, "terms_version": VERSION},
+        )
+        assert response.status_code == 200
+        registrant = await UserRepository(engine).get_user(EMAIL)
+        assert registrant is not None
+        monkeypatch.setattr(
+            UserRepository,
+            "get_user",
+            AsyncMock(
+                return_value=registrant.model_copy(update={"email_verified": True})
+            ),
+        )
+
+        await _provider_callback(client, provider)
+
+        assert await _acceptances(engine) == []
+        assert await _acceptance_required(client)
