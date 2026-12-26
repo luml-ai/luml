@@ -12,7 +12,7 @@ This guide walks through a single end-to-end scenario: creating an account, sett
 
 Luml supports email registration and third-party sign-in through Google and Microsoft.
 
-To register with email, open the sign-up page, enter a username, email address, and password, then confirm the verification link sent to your inbox. After verification, sign in with the credentials you created. A registration that is not confirmed within 30 days is deleted, after which the same email address can be used to register again.
+To register with email, open the sign-up page, enter a username, email address, and password, then confirm the verification link sent to your inbox. After verification, sign in with the credentials you created. A registration that is not confirmed within 30 days expires: the same email address can be used to register again, and the expired registration is deleted the next time any user signs up, signs in or has their session renewed.
 
 Alternatively, select "Sign in with Google" on the login page and choose the account you want to use. The platform will create a profile automatically and log you in.
 
