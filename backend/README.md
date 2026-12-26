@@ -165,8 +165,8 @@ not pattern based, and Logfire's own pattern scrubbing is off:
 
 | Record | Exported |
 | --- | --- |
-| Request | Method and route template as the name (`GET /v1/organizations/{organization_id}`), status code, FastAPI dependency and endpoint timings; an unrouted request is `HTTP GET` |
-| Database query | Operation and table as the name (`SELECT users`), database system, and the SQL text with every literal and number replaced by `?`, comments removed, at most 2000 characters |
+| Request | Method and route template as the name (`GET /v1/organizations/{organization_id}`), status code, FastAPI dependency and endpoint timings; an unrouted request is `HTTP` and its method (`HTTP GET`) |
+| Database query | First keyword and first table of the statement as the name (`SELECT users`, `WITH lineage_nodes`), database system, and the SQL text with every literal and number replaced by `?`, comments removed, at most 2000 characters |
 | Outgoing HTTP request | Method and host as the name (`GET accounts.google.com`), status code |
 | `luml` log | Logger name, level, source location and the message template (`Relay %s: %s is inactive, %s`), never the arguments |
 | Other log | Logger name, level, source location and the text `log from <logger name>` |
