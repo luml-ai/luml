@@ -1,6 +1,6 @@
 FROM mambaorg/micromamba:2.9.0@sha256:7b93def90e48d6d7744938e31c29172e03b19bc9f56f0db512039f18efd21529 AS micromamba
 
-FROM ghcr.io/astral-sh/uv:0.11.8 AS uv
+FROM ghcr.io/astral-sh/uv:0.12.23 AS uv
 
 FROM python:3.14-slim-bookworm
 
