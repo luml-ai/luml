@@ -414,6 +414,38 @@ async def test_reconciliation_lists_deployments_again_only_after_retry_after() -
 
 
 @pytest.mark.asyncio
+async def test_reconciliation_waits_its_own_backoff_when_it_is_longer_than_retry_after() -> None:
+    platform = FakePlatform()
+    platform.script_responses(
+        "GET",
+        "/satellites/v1/deployments",
+        *[(503, {"detail": "temporarily unavailable"})] * 3,
+        (429, {"detail": "Too many requests"}, {"Retry-After": "3"}),
+    )
+    clock = FakeClock()
+    async with PlatformClient(
+        "http://platform",
+        platform.token,
+        transport=platform.transport,
+        clock=clock.monotonic,
+    ) as client:
+        runtime = ActualOnePassRuntime(
+            configuration(),
+            client,
+            FakeDriver(),
+            clock=clock,
+            jitter=lambda ceiling: ceiling,
+        )
+        await runtime.run_forever()
+
+    deployment_listings = [
+        request for request in platform.requests if request.path == "/satellites/v1/deployments"
+    ]
+    assert len(deployment_listings) == 5
+    assert clock.sleeps == [1.0, 2.0, 4.0, 8.0]
+
+
+@pytest.mark.asyncio
 async def test_runtime_retries_running_task_timeout_with_fresh_backoff() -> None:
     platform = FakePlatform()
     platform.script_responses(
