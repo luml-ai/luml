@@ -170,6 +170,19 @@ describe('authentication session check', () => {
     expect(userStore.loadUser).not.toHaveBeenCalled()
   })
 
+  it('completes a pending sign-up even when the profile of the new account cannot be loaded', async () => {
+    apiMocks.oauthSignUp.mockResolvedValue({ user_id: 1 })
+    userStore.loadUser.mockRejectedValue(new Error('Network unavailable'))
+    const store = useAuthStore()
+
+    await expect(
+      store.completeOAuthSignUp('google', 'pending', '2026-12-06'),
+    ).resolves.toBeUndefined()
+
+    expect(store.isAuth).toBe(true)
+    expect(userStore.loadUser).toHaveBeenCalledOnce()
+  })
+
   it.each(['email', 'Google', 'Microsoft'])(
     'allows %s login after an anonymous check',
     async (method) => {

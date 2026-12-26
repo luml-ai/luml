@@ -180,6 +180,45 @@ test.describe('Invitation links', () => {
     })
   }
 
+  test('opens the invitation route with a retry when the profile of the new account cannot be loaded', async ({
+    page,
+    apiMocks,
+  }) => {
+    const account = { created: false, profileAvailable: false }
+    const signupBodies: unknown[] = []
+    await apiMocks.get('**/v1/auth/users/me', () => {
+      if (!account.created) return { status: 401, body: { detail: 'Not authenticated' } }
+      return account.profileAvailable
+        ? USER_FIXTURE
+        : { status: 503, body: { detail: 'Service unavailable' } }
+    })
+    await apiMocks.post('**/v1/auth/google/callback/signup', (req: Request) => {
+      signupBodies.push(req.postDataJSON())
+      account.created = true
+      return SIGNIN_SUCCESS
+    })
+    await apiMocks.get('**/v1/users/me/organizations', [makeOrganization()])
+    await apiMocks.get('**/v1/users/me/invitations', [])
+
+    await startProviderSignUp(page, apiMocks, 'google', 'Google')
+    await page.getByRole('checkbox', { name: 'I accept the Terms of Service' }).check()
+    await page.getByRole('button', { name: 'Create account' }).click()
+
+    await expect(page).toHaveURL(/\/invitations$/)
+    const dialog = page.getByRole('dialog', { name: 'Terms of Service' })
+    await expect(dialog.getByRole('button', { name: 'Log out' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Create account' })).toHaveCount(0)
+
+    account.profileAvailable = true
+    await dialog.getByRole('button', { name: 'Retry' }).click()
+
+    await expect(page.getByRole('heading', { name: 'invitation center' })).toBeVisible()
+    await expect(page).toHaveURL(/\/invitations$/)
+    expect(signupBodies).toEqual([
+      { signup_token: SIGNUP_PENDING.signup_token, terms_version: TERMS.version },
+    ])
+  })
+
   test('returns to sign in with the invitation route kept when the Terms step is cancelled', async ({
     page,
     apiMocks,

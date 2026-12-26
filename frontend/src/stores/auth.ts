@@ -64,7 +64,7 @@ export const useAuthStore = defineStore('auth', () => {
       signup_token: signupToken,
       terms_version: termsVersion,
     })
-    await openProviderSession(response)
+    await openProviderSession(response).catch(() => {})
   }
 
   const clearSession = () => {
