@@ -9,5 +9,5 @@
 {% block note %}{% endblock %}Best regards,
 LUML Team
 
-Need help? Contact us: hi@dataforce.solutions
+Need help? Contact us: hi@luml.ai
 DataForce Solutions GmbH, Mengerstraße 8/18, 4040 Linz
