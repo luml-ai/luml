@@ -363,6 +363,93 @@ class TestAuthSignIn:
             sign_in_user.email, sign_in_user.password
         )
         create_tokens.assert_called_once_with(user)
+        mocks.invites_repository.delete_expired_invites.assert_awaited_once_with()
+        mocks.user_repository.delete_expired_signups.assert_awaited_once_with()
+
+    @pytest.mark.parametrize(
+        "failing", ["delete_expired_invites", "delete_expired_signups"]
+    )
+    async def test_handle_signin_succeeds_when_expired_records_cannot_be_deleted(
+        self,
+        mocks: CollaboratorMocks[AuthHandler],
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+        new_user_in: CreateUserIn,
+        user: User,
+        tokens: Token,
+        failing: str,
+    ) -> None:
+        repository = (
+            mocks.invites_repository
+            if failing == "delete_expired_invites"
+            else mocks.user_repository
+        )
+        getattr(repository, failing).side_effect = RuntimeError("database is down")
+        monkeypatch.setattr(
+            mocks.handler, "_authenticate_user", AsyncMock(return_value=user)
+        )
+        monkeypatch.setattr(mocks.handler, "_create_tokens", Mock(return_value=tokens))
+
+        actual = await mocks.handler.handle_signin(
+            SignInUser(email=new_user_in.email, password=new_user_in.password)
+        )
+
+        assert actual == SignInResponse(token=tokens, user_id=user.id)
+        assert "could not be deleted" in caplog.text
+        mocks.invites_repository.delete_expired_invites.assert_awaited_once_with()
+        mocks.user_repository.delete_expired_signups.assert_awaited_once_with()
+
+    async def test_handle_signin_deletes_nothing_when_authentication_fails(
+        self,
+        mocks: CollaboratorMocks[AuthHandler],
+        monkeypatch: pytest.MonkeyPatch,
+        new_user_in: CreateUserIn,
+    ) -> None:
+        monkeypatch.setattr(
+            mocks.handler,
+            "_authenticate_user",
+            AsyncMock(side_effect=AuthError("Email not verified", 400)),
+        )
+
+        with pytest.raises(AuthError):
+            await mocks.handler.handle_signin(
+                SignInUser(email=new_user_in.email, password=new_user_in.password)
+            )
+
+        mocks.invites_repository.delete_expired_invites.assert_not_awaited()
+        mocks.user_repository.delete_expired_signups.assert_not_awaited()
+
+    async def test_handle_signup_deletes_expired_signups_before_looking_up_the_email(
+        self,
+        mocks: CollaboratorMocks[AuthHandler],
+        monkeypatch: pytest.MonkeyPatch,
+        new_user_in: CreateUserIn,
+        new_user: CreateUser,
+        user: User,
+    ) -> None:
+        calls = Mock()
+        calls.attach_mock(
+            mocks.invites_repository.delete_expired_invites, "delete_expired_invites"
+        )
+        calls.attach_mock(
+            mocks.user_repository.delete_expired_signups, "delete_expired_signups"
+        )
+        calls.attach_mock(mocks.user_repository.get_user, "get_user")
+        monkeypatch.setattr(
+            mocks.handler,
+            "_get_password_hash",
+            Mock(return_value=new_user.hashed_password),
+        )
+        mocks.user_repository.get_user.return_value = None
+        mocks.user_repository.create_user.return_value = user
+
+        await mocks.handler.handle_signup(new_user_in)
+
+        assert [name for name, _, _ in calls.mock_calls] == [
+            "delete_expired_invites",
+            "delete_expired_signups",
+            "get_user",
+        ]
 
     async def test_update_user_updates_profile(
         self, mocks: CollaboratorMocks[AuthHandler], user: User

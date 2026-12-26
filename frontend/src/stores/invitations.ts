@@ -1,8 +1,14 @@
 import type { CreateInvitePayload, Invitation, OwnershipTransfer } from '@/lib/api/api.interfaces'
 import { api } from '@/lib/api'
+import type { ApiError } from '@/helpers/helpers'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { useOrganizationStore } from './organization'
+
+export function isInvitationGone(error: unknown) {
+  const status = (error as ApiError | null)?.response?.status
+  return status === 404 || status === 410
+}
 
 export const useInvitationsStore = defineStore('invitations', () => {
   const organizationStore = useOrganizationStore()
@@ -55,9 +61,22 @@ export const useInvitationsStore = defineStore('invitations', () => {
     }
   }
 
-  async function acceptInvitation(inviteId: string, organizationId: string) {
-    await api.acceptInvitation(inviteId)
+  function removeInvitation(inviteId: string) {
     invitations.value = invitations.value.filter((invitation) => invitation.id !== inviteId)
+  }
+
+  async function resolveInvitation(inviteId: string, request: () => Promise<unknown>) {
+    try {
+      await request()
+    } catch (error) {
+      if (isInvitationGone(error)) removeInvitation(inviteId)
+      throw error
+    }
+    removeInvitation(inviteId)
+  }
+
+  async function acceptInvitation(inviteId: string, organizationId: string) {
+    await resolveInvitation(inviteId, () => api.acceptInvitation(inviteId))
     await organizationStore.getAvailableOrganizations()
     if (organizationStore.currentOrganization?.id !== organizationId) {
       await organizationStore.switchOrganization(organizationId)
@@ -65,8 +84,7 @@ export const useInvitationsStore = defineStore('invitations', () => {
   }
 
   async function rejectInvitation(inviteId: string) {
-    await api.rejectInvitation(inviteId)
-    invitations.value = invitations.value.filter((invitation) => invitation.id !== inviteId)
+    await resolveInvitation(inviteId, () => api.rejectInvitation(inviteId))
   }
 
   async function createInvite(organizationId: string, payload: CreateInvitePayload) {

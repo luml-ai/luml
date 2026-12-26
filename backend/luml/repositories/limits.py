@@ -269,7 +269,8 @@ def organization_usage_query(
     )
     if include_pending_invites:
         invites = select(func.count(OrganizationInviteOrm.id)).where(
-            OrganizationInviteOrm.organization_id == organization_id
+            OrganizationInviteOrm.organization_id == organization_id,
+            ~OrganizationInviteOrm.expired(datetime.now(UTC)),
         )
         return select(members.scalar_subquery() + invites.scalar_subquery())
     return members

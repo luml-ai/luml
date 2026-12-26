@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from uuid import UUID
 
 from pydantic import EmailStr
@@ -11,6 +12,7 @@ from luml.infra.exceptions import (
     InsufficientPermissionsError,
     NotFoundError,
     OrganizationInviteAlreadyExistsError,
+    OrganizationInviteExpiredError,
     OrganizationInviteNotFoundError,
     OrganizationLimitReachedError,
     OrganizationMemberAlreadyExistsError,
@@ -218,7 +220,8 @@ class OrganizationHandler:
                 invite.email if invite else "",
                 get_invited_by_name(invite),
                 get_organization_email_name(invite),
-                f"{config.APP_URL}/invitations",
+                f"{config.APP_URL}/invitations"
+                f"?expires={int(invite.expires_at.timestamp())}",
             )
         except Exception as error:
             raise EmailDeliveryError(
@@ -241,9 +244,9 @@ class OrganizationHandler:
             organization_id, invite_id
         )
 
-    async def accept_invite(
-        self, invite_id: UUID, user_id: UUID, user_email: EmailStr
-    ) -> None:
+    async def _get_pending_invite(
+        self, invite_id: UUID, user_email: EmailStr
+    ) -> OrganizationInvite:
         invite = await self.__invites_repository.get_invite(invite_id)
 
         if not invite:
@@ -251,6 +254,19 @@ class OrganizationHandler:
 
         if invite.email.lower() != user_email.lower():
             raise InsufficientPermissionsError("This invite is not for you")
+
+        if invite.expires_at <= datetime.now(UTC):
+            await self.__invites_repository.delete_organization_invite(
+                invite.organization_id, invite_id
+            )
+            raise OrganizationInviteExpiredError()
+
+        return invite
+
+    async def accept_invite(
+        self, invite_id: UUID, user_id: UUID, user_email: EmailStr
+    ) -> None:
+        invite = await self._get_pending_invite(invite_id, user_email)
 
         await self._organization_membership_limit_check(user_id)
         await self._check_org_members_limit(invite.organization_id)
@@ -262,19 +278,14 @@ class OrganizationHandler:
                     organization_id=invite.organization_id,
                     role=invite.role,
                 ),
+                invite.id,
                 invite.email,
             )
         except DatabaseConstraintError as error:
             raise OrganizationMemberAlreadyExistsError() from error
 
     async def reject_invite(self, invite_id: UUID, user_email: EmailStr) -> None:
-        invite = await self.__invites_repository.get_invite(invite_id)
-
-        if not invite:
-            raise OrganizationInviteNotFoundError()
-
-        if invite.email.lower() != user_email.lower():
-            raise InsufficientPermissionsError("This invite is not for you")
+        invite = await self._get_pending_invite(invite_id, user_email)
 
         return await self.__invites_repository.delete_organization_invite(
             invite.organization_id, invite_id

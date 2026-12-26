@@ -47,6 +47,7 @@ from luml.repositories.agent_work import AgentWorkRepository
 from luml.repositories.agents import AgentRepository
 from luml.repositories.base import RepositoryBase
 from luml.repositories.bucket_secrets import BucketSecretRepository
+from luml.repositories.invites import InviteRepository
 from luml.repositories.orbits import OrbitRepository
 from luml.repositories.relays import RelayRepository
 from luml.repositories.skills import SkillRepository
@@ -126,6 +127,9 @@ def app(
         BucketSecretRepository(data.engine),
     )
     monkeypatch.setattr(AuthHandler, "_AuthHandler__user_repository", users)
+    monkeypatch.setattr(
+        AuthHandler, "_AuthHandler__invites_repository", InviteRepository(data.engine)
+    )
     monkeypatch.setattr(
         AuthHandler,
         "_AuthHandler__token_black_list_repository",
