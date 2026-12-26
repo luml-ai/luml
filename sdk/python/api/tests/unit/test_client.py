@@ -2,7 +2,8 @@ import pytest
 from respx import MockResponse, MockRouter
 
 from luml_api._client import AsyncLumlClient, LumlClient
-from luml_api._exceptions import NotFoundError
+from luml_api._exceptions import InternalServerError, NotFoundError, RateLimitError
+from luml_api._types import Organization
 from tests.conftest import TEST_API_KEY, TEST_BASE_URL
 
 
@@ -89,6 +90,64 @@ def test_error_handling(client_with_mocks: LumlClient, httpx2_mock: MockRouter) 
 
     with pytest.raises(NotFoundError):
         client_with_mocks.bucket_secrets.get(bucket_id)
+
+
+@pytest.mark.httpx2(base_url=TEST_BASE_URL)
+def test_client_retries_an_unavailable_platform_twice_by_default(
+    httpx2_mock: MockRouter,
+    sample_organization: Organization,
+    retry_waits: list[float],
+) -> None:
+    route = httpx2_mock.get("/v1/users/me/organizations").mock(
+        side_effect=[
+            MockResponse(503),
+            MockResponse(503),
+            MockResponse(200, json=[sample_organization.model_dump()]),
+        ]
+    )
+    httpx2_mock.get(f"/v1/organizations/{sample_organization.id}/orbits").mock(
+        return_value=MockResponse(200, json=[])
+    )
+
+    with LumlClient(api_key=TEST_API_KEY, base_url=TEST_BASE_URL) as client:
+        assert client.organization == sample_organization.id
+
+    assert route.call_count == 3
+    assert len(retry_waits) == 2
+
+
+@pytest.mark.httpx2(base_url=TEST_BASE_URL)
+def test_client_retries_as_often_as_max_retries_allows(
+    httpx2_mock: MockRouter, retry_waits: list[float]
+) -> None:
+    route = httpx2_mock.get("/v1/users/me/organizations").mock(
+        return_value=MockResponse(503)
+    )
+
+    with pytest.raises(InternalServerError):
+        LumlClient(api_key=TEST_API_KEY, base_url=TEST_BASE_URL, max_retries=1)
+
+    assert route.call_count == 2
+    assert len(retry_waits) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.httpx2(base_url=TEST_BASE_URL)
+async def test_async_client_takes_max_retries(
+    httpx2_mock: MockRouter, retry_waits: list[float]
+) -> None:
+    route = httpx2_mock.get("/v1/users/me/organizations").mock(
+        return_value=MockResponse(429, headers={"Retry-After": "1"})
+    )
+
+    async with AsyncLumlClient(
+        api_key=TEST_API_KEY, base_url=TEST_BASE_URL, max_retries=0
+    ) as client:
+        with pytest.raises(RateLimitError):
+            await client.organizations.list()
+
+    assert route.call_count == 1
+    assert retry_waits == []
 
 
 @pytest.mark.parametrize(

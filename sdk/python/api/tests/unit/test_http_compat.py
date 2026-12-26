@@ -14,6 +14,7 @@ from luml_api.handlers.azure_file_handler import AzureFileHandler
 from luml_api.handlers.s3_file_handler import S3FileHandler
 
 
+@pytest.mark.usefixtures("retry_waits")
 @pytest.mark.parametrize(
     "error_name", ["ConnectError", "ReadTimeout", "RemoteProtocolError"]
 )
@@ -36,6 +37,7 @@ def test_sync_errors_preserve_legacy_catches(error_name: str) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("retry_waits")
 async def test_async_errors_preserve_old_sdk_catch() -> None:
     legacy = importlib.import_module("httpx")
 
@@ -112,7 +114,7 @@ from luml_api._base_client import SyncBaseClient
 def fail(request):
     raise httpx2.ConnectError("unavailable", request=request)
 
-with SyncBaseClient("https://example.com") as client:
+with SyncBaseClient("https://example.com", max_retries=0) as client:
     client._client = httpx2.Client(transport=httpx2.MockTransport(fail))
     try:
         client.get("https://example.com")
@@ -130,6 +132,7 @@ assert "httpx" not in sys.modules
     assert result.returncode == 0, result.stderr
 
 
+@pytest.mark.usefixtures("retry_waits")
 def test_custom_error_subclass_preserves_legacy_catch() -> None:
     legacy = importlib.import_module("httpx")
 
@@ -163,7 +166,7 @@ from luml_api._base_client import SyncBaseClient
 def fail(request):
     raise httpx2.ConnectError("unavailable", request=request)
 
-with SyncBaseClient("https://example.com") as client:
+with SyncBaseClient("https://example.com", max_retries=0) as client:
     client._client = httpx2.Client(transport=httpx2.MockTransport(fail))
     try:
         client.get("https://example.com")

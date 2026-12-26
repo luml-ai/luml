@@ -27,11 +27,21 @@ description: "What changed in each version of luml-api"
 - `LumlClient(scope_to_orbit=True)` takes the organization and orbit IDs as
   given, without looking up the account, and refuses a request outside that
   orbit. It is always on for the work tokens of Prisma agents.
+- `RateLimitError` reports a 429 from a rate limit of the platform. It is an
+  `APIStatusError`, so code that catches `APIStatusError` keeps working.
+- `LumlClient` and `AsyncLumlClient` take `max_retries`, how many times a
+  request is sent again, 2 by default. 0 turns retries off.
 
 ### Changed
 
 - A model upload applies the manifest patches of the artifact and reads its
   metadata sidecars, so the platform stores the tags as patched.
+- The client sends a request again when the platform did not process it:
+  after a 429 for every method, and after a 502, a 503 or a failed connection
+  for a GET. It waits for `Retry-After` when that is 60 seconds or less and
+  raises at once when it is longer; without `Retry-After` the wait grows from
+  0.5 to 8 seconds. A 500, a 504 and a timeout are not retried, and neither is
+  a write after a server error, because it may already have been applied.
 
 ## 0.6.0
 
