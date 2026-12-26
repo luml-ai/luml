@@ -269,10 +269,10 @@ check and monitoring token check count towards
 `satellite_access_checks_per_satellite` instead of its polling, and a relay's
 token and grant checks towards `relay_requests_per_relay`, but only when the key,
 token or grant asked about is valid for that satellite or relay: a key that may
-call the deployment, a monitoring token issued for that satellite, a token or
-grant active on that relay. A flood of made-up keys, or of an outsider's own
-keys and tokens, sent to a deployment or a relay does not use up the limit of
-its real callers.
+call the deployment, a monitoring token issued for that satellite, a launch
+token only until its first use, a token or grant active on that relay. A flood
+of made-up keys, or of an outsider's own keys and tokens, sent to a deployment
+or a relay does not use up the limit of its real callers.
 
 An API key, a pairing key, a work token, a satellite key or a relay token that
 the platform does not find is remembered as unknown for 60 seconds and answered

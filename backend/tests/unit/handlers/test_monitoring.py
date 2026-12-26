@@ -42,9 +42,11 @@ BASE_URL = "https://satellite.example"
 
 @pytest.fixture
 def mocks() -> CollaboratorMocks[MonitoringHandler]:
-    return mock_collaborators(
+    mocks = mock_collaborators(
         MonitoringHandler(secret_key=SECRET, launch_token_expire=300)
     )
+    mocks.launch_token_repo.is_consumed.return_value = False
+    return mocks
 
 
 def _deployment(
@@ -551,6 +553,35 @@ class TestMonitoringHandler:
             "satellite_access_checks_per_satellite", SATELLITE_ID
         )
         assert counted.await_args_list == ([call(access_check)] if valid else [])
+        mocks.launch_token_repo.is_consumed.assert_not_awaited()
+
+    async def test_a_used_launch_token_is_inactive_and_counts_for_no_satellite(
+        self,
+        mocks: CollaboratorMocks[MonitoringHandler],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        counted = AsyncMock()
+        monkeypatch.setattr("luml.handlers.monitoring.limit_requests", counted)
+        used: set[UUID] = set()
+
+        async def consume(jti: UUID, expire_at: int) -> bool:
+            if jti in used:
+                return False
+            used.add(jti)
+            return True
+
+        mocks.launch_token_repo.consume.side_effect = consume
+        mocks.launch_token_repo.is_consumed.side_effect = lambda jti: jti in used
+        token = _make_token()
+
+        first = await mocks.handler.introspect_token(SATELLITE_ID, token)
+        replays = [
+            await mocks.handler.introspect_token(SATELLITE_ID, token) for _ in range(3)
+        ]
+
+        assert first.active is True
+        assert not any(replay.active for replay in replays)
+        counted.assert_awaited_once()
 
     async def test_introspection_over_an_enforced_limit_leaves_the_token_unused(
         self,

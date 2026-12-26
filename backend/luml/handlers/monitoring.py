@@ -162,6 +162,16 @@ class MonitoringHandler:
             expires_at=expires_at,
         )
 
+    async def _work_may_read(self, payload: dict[str, Any], user_id: UUID) -> bool:
+        try:
+            work_id = UUID(payload["work_id"])
+            orbit_id = UUID(payload["orbit_id"])
+        except (KeyError, ValueError, TypeError, AttributeError):
+            return False
+        return await self.__work.credential_permitted(
+            work_id, user_id, orbit_id, Resource.DEPLOYMENT, Action.READ
+        )
+
     async def introspect_token(
         self, satellite_id: UUID, token: str, *, supports_work_sessions: bool = False
     ) -> MonitoringTokenIntrospectOut:
@@ -176,23 +186,20 @@ class MonitoringHandler:
         if claims.scope != MONITORING_READ_SCOPE or claims.satellite_id != satellite_id:
             return MonitoringTokenIntrospectOut(active=False)
 
-        if "work_id" in payload:
-            if not supports_work_sessions:
-                return MonitoringTokenIntrospectOut(active=False)
-            try:
-                work_id = UUID(payload["work_id"])
-                orbit_id = UUID(payload["orbit_id"])
-            except (KeyError, ValueError, TypeError, AttributeError):
-                return MonitoringTokenIntrospectOut(active=False)
-            if not await self.__work.credential_permitted(
-                work_id, claims.user_id, orbit_id, Resource.DEPLOYMENT, Action.READ
-            ):
-                return MonitoringTokenIntrospectOut(active=False)
+        if "work_id" in payload and not (
+            supports_work_sessions
+            and await self._work_may_read(payload, claims.user_id)
+        ):
+            return MonitoringTokenIntrospectOut(active=False)
+
+        launch = not ("work_id" in payload and payload.get("monitoring_session"))
+        if launch and await self.__launch_token_repo.is_consumed(claims.jti):
+            return MonitoringTokenIntrospectOut(active=False)
 
         await limit_requests(
             Count.per_satellite("satellite_access_checks_per_satellite", satellite_id)
         )
-        if "work_id" in payload and payload.get("monitoring_session"):
+        if not launch:
             return MonitoringTokenIntrospectOut(active=True)
 
         if not await self.__launch_token_repo.consume(claims.jti, claims.exp):
