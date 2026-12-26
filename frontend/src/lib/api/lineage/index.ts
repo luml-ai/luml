@@ -5,6 +5,7 @@ import type {
   LineageCreateIn,
   LineageEdge,
   LineageGraph,
+  LineageNode,
 } from './interfaces'
 
 export class LineageApi {
@@ -27,6 +28,19 @@ export class LineageApi {
     const { data } = await this.api.get<LineageGraph>(
       `/v1/organizations/${organizationId}/orbits/${orbitId}/artifacts/${artifactId}/lineage`,
       { params: depth === undefined ? {} : { depth } },
+    )
+    return data
+  }
+
+  async getExperimentInput(
+    organizationId: string,
+    orbitId: string,
+    artifactId: string,
+    experimentId: string,
+  ): Promise<LineageNode | null> {
+    const { data } = await this.api.get<LineageNode | null>(
+      `/v1/organizations/${organizationId}/orbits/${orbitId}/artifacts/${artifactId}/lineage/experiment-input`,
+      { params: { experiment_id: experimentId } },
     )
     return data
   }

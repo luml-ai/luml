@@ -165,6 +165,18 @@ function indexBody(index: Record<string, [number, number]>) {
 }
 
 describe('artifact page', () => {
+  it.each([true, false])(
+    'uses the weights flag to enable the snapshot tab without an experiment (%s)',
+    async (has_weights_summary) => {
+      apiMocks.getArtifact.mockResolvedValue({ ...model(), file_index: {}, has_weights_summary })
+      const wrapper = mountPage()
+      await flushPromises()
+      expect(
+        wrapper.findComponent({ name: 'ArtifactTabs' }).props('experimentSnapshotDisabled'),
+      ).toBe(!has_weights_summary)
+    },
+  )
+
   it('shows an error toast when downloading an artifact returns a non-OK response', async () => {
     apiMocks.getArtifact.mockResolvedValue({
       ...model(),

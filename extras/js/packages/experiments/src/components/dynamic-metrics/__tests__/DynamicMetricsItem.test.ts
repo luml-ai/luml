@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, ref } from 'vue'
 import { CircleAlert } from '@lucide/vue'
+import PrimeVue from 'primevue/config'
 import DynamicMetricsItem from '../DynamicMetricsItem.vue'
+import DistributionPlot from '../DistributionPlot.vue'
 import MetricBucketPlot from '../MetricBucketPlot.vue'
 import type { PlotStatus } from '../dynamic-metrics.interface'
 import { plotlyService } from '@/services/PlotlyService'
@@ -714,4 +716,342 @@ describe('DynamicMetricsItem draw state', () => {
       getPlotly.mockImplementation(async () => plotlyMock.current as never)
     }
   })
+})
+
+describe('line chart axes and overlays', () => {
+  it('marks available checkpoints on steps and keeps copied history aligned across zoom and time', async () => {
+    const loss = points(0, 999).map((p) => ({ ...p, loggedMs: 1000 + p.step * 30000 }))
+    const { wrapper, element } = await mountChart({
+      data: { m1: { loss } },
+      fullRange: { first: 0, last: 999 },
+    })
+    const rerun = {
+      id: 'm0',
+      name: 'first',
+      step: 750,
+      time_shift_ms: 0,
+      copied_ms: { loss: 22500000 },
+    }
+    const checkpoint = { path: 'file.pt', step: 1050, format: null, size: null, logged_ms: null }
+    const catalog = {
+      rerun,
+      checkpoints: [checkpoint, { ...checkpoint, step: 800, exists: false }],
+    }
+    await wrapper.setProps({ catalog })
+    await settle()
+    const layout = () => mock.lastCall(element).layout
+    expect(layout().shapes).toMatchObject([
+      { type: 'rect', x0: 0, x1: 750, opacity: 0.04 },
+      { type: 'line', x0: 750 },
+      { type: 'line', x0: 1050 },
+    ])
+    expect(layout().annotations).toMatchObject([
+      { x: 750, hovertext: expect.stringContaining('Steps up to 750 are copied from first.') },
+      { x: 1050, hovertext: 'Checkpoint at step 1,050' },
+    ])
+    expect(lineOf('m1', element).customdata).toContainEqual([
+      expect.any(String),
+      expect.stringContaining('Re-run started from the checkpoint at step 750'),
+    ])
+    await wrapper.getComponent(MetricBucketPlot).vm.exportChart('svg')
+    expect(mock.plotly.downloadImage.mock.calls[0]?.[0].layout.shapes).toEqual(layout().shapes)
+    await wrapper.setProps({ byTime: true })
+    await settle()
+    expect(layout().annotations).toMatchObject([{ x: 375 }])
+    mock.fire(element, 'plotly_relayout', { 'xaxis.range': [50, 250] })
+    await settle()
+    expect(layout().shapes).toMatchObject([{ type: 'rect', x0: 50, x1: 250 }])
+    mock.fire(element, 'plotly_relayout', { 'xaxis.range': [410, 450] })
+    await settle()
+    expect(layout().shapes).toEqual([])
+    await wrapper.setProps({ byTime: false, catalog: { rerun: { ...rerun, time_shift_ms: null } } })
+    await settle()
+    expect(layout().shapes).toEqual([])
+    await wrapper.setProps({ catalog: { rerun: { ...rerun, step: -1 } } })
+    await settle()
+    expect(layout().shapes).toEqual([])
+    await wrapper.setProps({ catalog, modelIds: ['m1', 'm2'] })
+    await settle()
+    expect(layout().shapes).toEqual([])
+  })
+
+  it('uses elapsed minutes per run and refines a time zoom by the underlying steps', async () => {
+    const data = {
+      m1: { loss: points(0, 999).map((p) => ({ ...p, loggedMs: 1000 + p.step * 60000 })) },
+      m2: { loss: points(0, 999).map((p) => ({ ...p, loggedMs: 1000 + p.step * 120000 })) },
+    }
+    const { wrapper, element, requests, source } = await mountChart({
+      data,
+      fullRange: { first: 0, last: 999 },
+    })
+    await wrapper.setProps({ byTime: true })
+    await settle()
+    expect(source.bucketCalls.at(-1)?.include_time).toBe(true)
+    expect(lineOf('m1', element).x[0]).toBe(7.5)
+    expect(lineOf('m2', element).x[0]).toBe(15)
+    expect(xRange(element)).toEqual([0, 1998])
+    mock.fire(element, 'plotly_relayout', { 'xaxis.range': [60, 64] })
+    await settle()
+    expect(requests.at(-1)).toMatchObject({ startStep: 16, endStep: 79 })
+    expect(lineOf('m1', element).x).toContain(61)
+    expect(lineOf('m2', element).x).toContain(62)
+    await wrapper.setProps({ byTime: false })
+    await settle()
+    expect(xRange(element)).toEqual([0, 999])
+    expect(lineOf('m1', element).x).toEqual(lineOf('m2', element).x)
+  })
+
+  it('reads the steps of the whole new range when a time zoom is panned', async () => {
+    const data = {
+      m1: { loss: points(0, 999).map((p) => ({ ...p, loggedMs: 1000 + p.step * 60000 })) },
+    }
+    const { wrapper, element, requests } = await mountChart({
+      data,
+      fullRange: { first: 0, last: 999 },
+    })
+    await wrapper.setProps({ byTime: true })
+    await settle()
+    mock.fire(element, 'plotly_relayout', { 'xaxis.range': [100, 200] })
+    await settle()
+    expect(Math.max(...lineOf('m1', element).x)).toBeLessThanOrEqual(215)
+    mock.fire(element, 'plotly_relayout', { 'xaxis.range': [150, 250] })
+    await settle()
+    const request = requests.at(-1)!
+    expect(request.startStep).toBeLessThanOrEqual(150)
+    expect(request.endStep).toBeGreaterThanOrEqual(250)
+    const x = lineOf('m1', element).x
+    expect(x.some((minute) => minute > 230)).toBe(true)
+  })
+
+  it('keeps system data on time and leaves gaps in partially timed series', async () => {
+    const { element } = await mountChart({
+      data: {
+        m1: {
+          'system/cpu': [
+            { step: 0, value: 4, loggedMs: 1000 },
+            { step: 1, value: 2 },
+            { step: 2, value: 1, loggedMs: 61000 },
+          ],
+        },
+      },
+      metric: 'system/cpu',
+      fullRange: { first: 0, last: 2 },
+    })
+    expect(lineOf('m1', element).x).toEqual([0, null, 1])
+    expect(lineOf('m1', element).y).toEqual([4, null, 1])
+  })
+
+  it('aligns system samples with training points by time when added to a step chart', async () => {
+    const { wrapper, element } = await mountChart({
+      data: {
+        m1: {
+          loss: [
+            { step: 0, value: 2, loggedMs: 1000 },
+            { step: 50, value: 1, loggedMs: 31000 },
+          ],
+          'system/gpu_utilization': [
+            { step: 0, value: 30, loggedMs: 1000 },
+            { step: 1, value: 95, loggedMs: 11000 },
+          ],
+        },
+      },
+      fullRange: { first: 0, last: 50 },
+    })
+    await wrapper.setProps({ added: ['system/gpu_utilization'] })
+    await settle()
+    expect(traces(element).map((line) => line.x)).toEqual([
+      [0, 0.5],
+      [0, 1 / 6],
+    ])
+    await wrapper.setProps({ added: [] })
+    await settle()
+    expect(lineOf('m1', element).x).toEqual([0, 50])
+  })
+
+  it('uses color per experiment, dash per metric, and draws only available series', async () => {
+    const { wrapper, element } = await mountChart({
+      data: { m1: { loss: points(0, 2), val: points(0, 2) }, m2: { loss: points(1, 2) } },
+      fullRange: { first: 0, last: 2 },
+    })
+    await wrapper.setProps({ added: ['val'] })
+    await settle()
+    const lines = traces(element)
+    expect(new Set(lines.map((t) => t.uid)).size).toBe(3)
+    expect(lines.map((t) => t.name)).toEqual(['Model A · loss', 'Model A · val', 'Model B · loss'])
+    expect(lines[0]?.line).toMatchObject({ color: '#112233' })
+    expect(lines[1]?.line).toMatchObject({ color: '#112233', dash: '6 4' })
+    expect(lines[2]?.line).toMatchObject({ color: '#445566' })
+    expect(wrapper.findAll('.legend li').map((el) => el.text())).toEqual([
+      'Model A',
+      'Model B',
+      'loss',
+      'val',
+    ])
+  })
+
+  it('draws faint raw values and resets smoothing across gaps and nonpositive log values', async () => {
+    const { wrapper, element } = await mountChart({
+      data: { m1: { loss: points(0, 5, (i) => [4, 10, null, 0, 1, 100][i]!) } },
+      fullRange: { first: 0, last: 5 },
+    })
+    await wrapper.setProps({ smoothing: 0.5, logScale: true })
+    await settle()
+    expect(traces(element)[0]).toMatchObject({ y: [4, 10, null, null, 1, 100], opacity: 0.3 })
+    expect(lineOf('m1', element).y).toEqual([4, 7, null, null, 1, 50.5])
+    expect(mock.lastCall(element).layout.yaxis).toMatchObject({ type: 'log', range: [-0.1, 2.1] })
+  })
+})
+
+it('marks the last copied heatmap column, including on export, only while in view', async () => {
+  const points = [0, 100, 400, 751, 752].map((step) => ({
+    step,
+    min: 0,
+    max: 1,
+    counts: [1],
+    nan_count: 0,
+    inf_count: 0,
+    logged_ms: null,
+  }))
+  const rerun = { id: 'm0', name: 'first', step: 750, time_shift_ms: 1000 }
+  const wrapper = mount(DistributionPlot, {
+    props: { runs: [{ name: 'second', color: '#123456', points }], rerun },
+    global: { provide: { [ThemeKey]: ref('light') }, stubs: { Button: true } },
+  })
+  mounted.push(wrapper)
+  await settle()
+  const element = wrapper.get('.heatmap').element as HTMLElement
+  expect(mock.lastCall(element).layout.annotations).toMatchObject([{ x: 2.5 }])
+  await wrapper.vm.exportImage('png', 'weights', 'weights')
+  expect(mock.plotly.downloadImage.mock.calls[0]?.[0].layout.annotations).toMatchObject([
+    { x: 2.5 },
+  ])
+  mock.fire(element, 'plotly_relayout', { 'xaxis.range': [1, 4] })
+  await settle()
+  expect(mock.lastCall(element).layout.annotations).toMatchObject([{ x: 1.5 }])
+  mock.fire(element, 'plotly_relayout', { 'xaxis.range': [2, 3] })
+  await settle()
+  expect(mock.lastCall(element).layout.annotations).toEqual([])
+})
+
+it('gives each experiment of a comparison its own value axis and color scale on request', async () => {
+  const base = { nan_count: 0, inf_count: 0, logged_ms: null }
+  const wide = [0, 1].map((step) => ({ ...base, step, min: -2, max: 2, counts: [1, 1, 1, 1] }))
+  const narrow = [0, 1].map((step) => ({ ...base, step, min: 0.3, max: 0.4, counts: [3, 1] }))
+  const wrapper = mount(DistributionPlot, {
+    props: {
+      runs: [
+        { name: 'wide', color: '#111111', points: wide },
+        { name: 'narrow', color: '#222222', points: narrow },
+      ],
+    },
+    global: {
+      plugins: [[PrimeVue, { unstyled: true }]],
+      provide: { [ThemeKey]: ref('light') },
+      stubs: { Button: true },
+    },
+  })
+  mounted.push(wrapper)
+  await settle()
+  const element = wrapper.get('.heatmap').element as HTMLElement
+  const drawn = () => {
+    const { layout, traces: data } = mock.lastCall(element)
+    const maps = (data as { type: string; zmax: number; z: number[][] }[]).filter(
+      (trace) => trace.type === 'heatmap',
+    )
+    const rows = maps.map((map) => map.z.filter((row) => row[0]! > 0).length)
+    return { axes: [layout.yaxis.ticktext, layout.yaxis2.ticktext], maps, rows }
+  }
+
+  // One axis for both: the narrow experiment takes a couple of the 64 rows.
+  const shared = drawn()
+  expect(shared.axes[0]).toEqual(['-2', '0', '2'])
+  expect(shared.axes[1]).toEqual(shared.axes[0])
+  expect(shared.maps[0]!.zmax).toBe(shared.maps[1]!.zmax)
+  expect(shared.rows[1]).toBeLessThanOrEqual(3)
+  expect(wrapper.find('.peak').exists()).toBe(false)
+
+  const buttons = wrapper.findAll('.axes [role="radio"], .axes button')
+  await buttons.find((button) => button.text() === 'Own')!.trigger('click')
+  await settle()
+
+  const own = drawn()
+  expect(own.axes[0]).toEqual(['-2', '0', '2'])
+  expect(own.axes[1]).toEqual(['0.3', '0.35', '0.4'])
+  expect(own.rows[1]).toBe(64)
+  expect(own.maps[0]!.zmax).toBeLessThan(own.maps[1]!.zmax)
+  expect(wrapper.findAll('.peak')).toHaveLength(2)
+  expect(wrapper.get('.axes').text()).toContain('its own range and color scale')
+  // The panel that holds the chart keeps the choice.
+  expect(wrapper.emitted('update:own')).toEqual([[true]])
+
+  // A step's histogram still draws both experiments on the one common axis.
+  mock.fire(element, 'plotly_click', { points: [{ data: { meta: 1 }, pointNumber: [0, 0] }] })
+  await settle()
+  const bars = mock.lastCall(wrapper.get('.histogram').element as HTMLElement)
+  expect(bars.layout.xaxis.ticktext).toEqual(['-2', '0', '2'])
+  expect(bars.traces).toHaveLength(2)
+})
+
+it('zooms the value axis of a heatmap to the dragged range and back', async () => {
+  const base = { nan_count: 0, inf_count: 0, logged_ms: null }
+  const run = (name: string) => ({
+    name,
+    color: '#111111',
+    points: [0, 1].map((step) => ({ ...base, step, min: -2, max: 2, counts: [1, 1, 1, 1] })),
+  })
+  const wrapper = mount(DistributionPlot, {
+    props: { runs: [run('a'), run('b')] },
+    global: {
+      plugins: [[PrimeVue, { unstyled: true }]],
+      provide: { [ThemeKey]: ref('light') },
+      stubs: { Button: { props: ['label'], template: '<button>{{ label }}</button>' } },
+    },
+  })
+  mounted.push(wrapper)
+  await settle()
+  const element = wrapper.get('.heatmap').element as HTMLElement
+  const ticks = () => {
+    const layout = mock.lastCall(element).layout as Record<string, { ticktext: string[] }>
+    return [layout.yaxis!.ticktext, layout.yaxis2!.ticktext]
+  }
+  expect(wrapper.text()).toContain('Drag to zoom in')
+
+  // Rows 32 to 48 of 64 are the values from 0 to 1. On a shared axis both charts follow.
+  mock.fire(element, 'plotly_relayout', { 'yaxis2.range[0]': 48, 'yaxis2.range[1]': 32 })
+  await settle()
+  expect(ticks()).toEqual([
+    ['0', '0.5', '1'],
+    ['0', '0.5', '1'],
+  ])
+  expect(wrapper.text()).toContain('Zoomed in on values from 0 to 1.')
+  expect(wrapper.text()).not.toContain('Drag to zoom in')
+  // A quarter of the values of each step lies in each quarter of the range.
+  const map = mock.lastCall(element).traces.find((trace) => trace.type === 'heatmap') as {
+    z: number[][]
+  }
+  expect(map.z.reduce((sum, row) => sum + row[0]!, 0)).toBeCloseTo(0.25, 8)
+
+  await wrapper
+    .findAll('button')
+    .find((button) => button.text() === 'Reset zoom')!
+    .trigger('click')
+  await settle()
+  expect(ticks()[0]).toEqual(['-2', '0', '2'])
+
+  // With an axis each, only the dragged chart zooms.
+  await wrapper
+    .findAll('.axes button')
+    .find((button) => button.text() === 'Own')!
+    .trigger('click')
+  await settle()
+  mock.fire(element, 'plotly_relayout', { 'yaxis2.range': [0, 32] })
+  await settle()
+  expect(ticks()).toEqual([
+    ['-2', '0', '2'],
+    ['-2', '-1', '0'],
+  ])
+  mock.fire(element, 'plotly_doubleclick')
+  await settle()
+  expect(ticks()[1]).toEqual(['-2', '0', '2'])
+  expect(wrapper.text()).not.toContain('Reset zoom')
 })

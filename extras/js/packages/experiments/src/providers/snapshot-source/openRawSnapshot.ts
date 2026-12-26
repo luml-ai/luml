@@ -38,6 +38,8 @@ export interface RawSnapshotOptions {
   cache: Partial<RangeCacheOptions>
   /** When the caller of the running read gives up (epoch ms); range reads stay within it. */
   readDeadline?: () => number
+  /** When the call of the running read was sent (epoch ms). */
+  callSentAt?: () => number
 }
 
 export const DEFAULT_RAW_SNAPSHOT_OPTIONS: RawSnapshotOptions = {
@@ -119,6 +121,7 @@ export async function openRawSnapshot(
     transport.readRangeSync,
     options.cache,
     options.readDeadline,
+    options.callSentAt,
   )
   rangeFile.seed(probe.header)
   return {

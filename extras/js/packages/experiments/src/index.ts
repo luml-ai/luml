@@ -1,3 +1,4 @@
+export type { Checkpoint, Rerun, DistributionPoint, MediaItem } from './metric-buckets/types'
 import type {
   ModelSnapshot,
   ExperimentSnapshotProvider,
@@ -136,7 +137,7 @@ import ExperimentSnapshot from './ExperimentSnapshot.vue'
 import ComparisonHeader from './components/comparison/ComparisonHeader.vue'
 import ComparisonModelsList from './components/comparison/ComparisonModelsList.vue'
 import EvalsDatasetsList from './components/evals/EvalsDatasetsList.vue'
-import DynamicMetrics from './components/dynamic-metrics/DynamicMetrics.vue'
+import ExperimentPanels from './components/dynamic-metrics/ExperimentPanels.vue'
 import TracesDialog from './components/evals/traces/TracesDialog.vue'
 import TraceDialog from './components/evals/traces/trace/TraceDialog.vue'
 import TracesWrapper from './components/traces/TracesWrapper.vue'
@@ -206,7 +207,7 @@ export {
   ComparisonModelsList,
   ExperimentSnapshotDatabaseProvider,
   ExperimentSnapshotWorkerProxy,
-  DynamicMetrics,
+  ExperimentPanels,
   EvalsDatasetsList,
   provideTheme,
   TracesDialog,
@@ -265,3 +266,14 @@ export {
   metricStepRanges,
 }
 export { MarkdownRendererKey } from './helpers/texts'
+export type { PanelLayout, PanelSource, LayoutCopy } from './panels/layout'
+export { default as LineChartSettings } from './components/dynamic-metrics/LineChartSettings.vue'
+export { openView, saveView, type PanelView } from './panels/storage'
+export { smoothValues } from './lib/metric-charts/bucketTraces'
+export { default as MediaPanel } from './components/dynamic-metrics/MediaPanel.vue'
+export { default as DistributionPanel } from './components/dynamic-metrics/DistributionPanel.vue'
+export { PanelProviderKey } from './hooks/usePanelProvider'
+export type { MediaKind } from './metric-buckets/types'
+export { useMediaSteps } from './hooks/useMediaSteps'
+export { default as ModelWeights, type WeightsSummary } from './components/ModelWeights.vue'
+export type { ModelGraphData } from './lib/modelGraph'

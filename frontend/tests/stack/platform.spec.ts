@@ -194,20 +194,20 @@ const READ_AHEAD_CHUNK = 64 * 1024
 function measuredPlusOneChunk(requests: number, bytes: number): ReadBudget {
   return { requests: requests + 1, bytes: bytes + READ_AHEAD_CHUNK }
 }
-// `large` (3 metrics of 1M points) opened: 8 requests, 524,290 bytes (0.65% of it).
-const FIRST_PAINT_BUDGET = measuredPlusOneChunk(8, 524_290)
-// Its chart zoomed to 2% of the axis: 2 requests, 196,608 bytes.
-const ZOOM_BUDGET = measuredPlusOneChunk(2, 196_608)
+// `large` (3 metrics of 1M points) opened: 10 requests, 720,898 bytes (0.88% of it).
+const FIRST_PAINT_BUDGET = measuredPlusOneChunk(10, 720_898)
+// Its chart zoomed to 2% of the axis: 1 request, 65,536 bytes.
+const ZOOM_BUDGET = measuredPlusOneChunk(1, 65_536)
 // Each new-format experiment of a comparison, by label, whatever it is compared with. A small DB
 // is mostly its catalog and first pages, so the share it reads is high: of its member, new_a
-// and new_b 72%, short 59%, gen2_full 78% and model_gen2 all of it; large 0.49%.
+// and new_b 85%, short 67%, gen2_full 78% and model_gen2 90%; large 0.72%.
 const COMPARISON_ITEM_BUDGETS: Record<string, ReadBudget> = {
-  new_a: measuredPlusOneChunk(5, 458_752),
-  new_b: measuredPlusOneChunk(5, 458_752),
-  large: measuredPlusOneChunk(5, 393_216),
-  short: measuredPlusOneChunk(4, 327_680),
+  new_a: measuredPlusOneChunk(7, 655_360),
+  new_b: measuredPlusOneChunk(7, 655_360),
+  large: measuredPlusOneChunk(7, 589_824),
+  short: measuredPlusOneChunk(5, 458_752),
   gen2_full: measuredPlusOneChunk(9, 688_128),
-  model_gen2: measuredPlusOneChunk(9, 655_360),
+  model_gen2: measuredPlusOneChunk(8, 589_824),
 }
 
 function expectWithinBudget(requests: StorageRequest[], budget: ReadBudget, what: string) {
@@ -493,8 +493,8 @@ async function foldedCells(row: Locator): Promise<string[]> {
 const TRACES = data.traces
 // traces_new is about 3 MB (trace_data.py, the same in every run). Measured in 10 runs on S3 and
 // Azure, the same each time; each limit is that plus one read-ahead chunk. Its trace list reads
-// the summary table: 819,202 bytes.
-const TRACE_LIST_MAX_BYTES = 819_202 + READ_AHEAD_CHUNK
+// the summary table: 950,274 bytes.
+const TRACE_LIST_MAX_BYTES = 950_274 + READ_AHEAD_CHUNK
 // The big trace's span tree reads the covering index: 655,360 bytes.
 const SPAN_TREE_MAX_BYTES = 655_360 + READ_AHEAD_CHUNK
 // A chunk that holds a page next to a span's value touches a few of its pages: 27,314 bytes of
@@ -2238,7 +2238,7 @@ test.describe('slow network to storage', () => {
         const evalDialog = page
           .getByRole('dialog')
           .filter({ has: page.getByRole('button', { name: 'Trace', exact: true }) })
-        await evalDialog.getByRole('button', { name: 'Trace', exact: true }).nth(1).click()
+        await evalDialog.getByRole('button', { name: 'Trace', exact: true }).last().click()
         await expectRegularTrace(traceDialog(page), TRACES.evals['eval-0299']!.index)
         await page.keyboard.press('Escape')
         await page.keyboard.press('Escape')
@@ -2464,7 +2464,7 @@ test.describe('slow network to storage', () => {
     errors.expect({ kind: 'error state', text: /^full-screen chart$/ })
     await openSnapshot(page, storage, large)
     await settledChart(page, 'train/loss', [large.id])
-    await chartCard(page, 'train/loss').locator('.header-right').getByRole('button').click()
+    await chartCard(page, 'train/loss').getByRole('button', { name: 'Maximize' }).click()
     const dialog = page.getByRole('dialog')
     const status = dialog.getByTestId('scaled-status')
     await expect(dialog.getByTestId('metric-plot')).toBeVisible()
@@ -2599,7 +2599,7 @@ test.describe('slow network to storage', () => {
     const evalDialog = page
       .getByRole('dialog')
       .filter({ has: page.getByRole('button', { name: 'Trace', exact: true }) })
-    await evalDialog.getByRole('button', { name: 'Trace', exact: true }).nth(1).click()
+    await evalDialog.getByRole('button', { name: 'Trace', exact: true }).last().click()
     await expectRegularTrace(traceDialog(page), TRACES.evals['eval-0299']!.index)
     await page.keyboard.press('Escape')
     await page.keyboard.press('Escape')

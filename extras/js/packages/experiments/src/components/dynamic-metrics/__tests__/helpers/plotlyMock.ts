@@ -45,6 +45,7 @@ export function createPlotlyMock() {
   const plotly = {
     react,
     newPlot: vi.fn(),
+    downloadImage: vi.fn(),
     purge: vi.fn(),
     Plots: { resize: vi.fn() },
   }
@@ -128,7 +129,7 @@ export function installIntersectionObserver() {
       return []
     }
     report(element: Element, isIntersecting: boolean) {
-      const entry = { target: element, isIntersecting } as IntersectionObserverEntry
+      const entry = { target: element, isIntersecting, time: 0 } as IntersectionObserverEntry
       this.callback([entry], this as unknown as IntersectionObserver)
     }
   }

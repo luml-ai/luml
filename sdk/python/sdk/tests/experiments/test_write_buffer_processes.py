@@ -132,7 +132,9 @@ def test_fork_child_that_returns_writes_its_rows(
 def test_fork_child_that_returns_writes_points_logged_through_a_tracker(
     store: Path,
 ) -> None:
-    tracker = ExperimentTracker(f"sqlite://{store}", flush_interval=NO_TIMER_FLUSH)
+    tracker = ExperimentTracker(
+        f"sqlite://{store}", flush_interval=NO_TIMER_FLUSH, system_metrics=False
+    )
     tracker.start_experiment(experiment_id=EXP_ID)
     tracker.log_dynamic("loss", 0.0, step=0, experiment_id=EXP_ID)
 

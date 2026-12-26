@@ -32,6 +32,7 @@ export interface CreateArtifactPayload {
 }
 
 export interface Artifact {
+  has_weights_summary?: boolean
   type: ArtifactTypeEnum
   id: string
   collection_id: string

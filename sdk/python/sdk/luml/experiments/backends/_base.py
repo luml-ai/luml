@@ -1,9 +1,11 @@
 import dataclasses
 from abc import ABC, abstractmethod
 from contextlib import AbstractContextManager
+from pathlib import Path
 from typing import Any, Literal
 
 from luml.artifacts._base import _BaseFile
+from luml.experiments._distributions import Histogram
 from luml.experiments.backends._snapshot import ExperimentSnapshot
 from luml.experiments.backends._write_buffer import DEFAULT_FLUSH_INTERVAL
 from luml.experiments.backends.data_types import (
@@ -13,6 +15,8 @@ from luml.experiments.backends.data_types import (
     AnnotationValueType,
     AttachmentRecord,
     BatchEvalRecord,
+    DistributionPanel,
+    DistributionPoint,
     EvalColumns,
     EvalRecord,
     EvalTypedColumns,
@@ -20,10 +24,14 @@ from luml.experiments.backends.data_types import (
     ExperimentData,
     FileNode,
     Group,
+    MediaItem,
+    MediaPanel,
     MetricBuckets,
     MetricCatalog,
+    MetricTimes,
     Model,
     PaginatedResponse,
+    RunStatus,
     SpanRecord,
     TraceColumns,
     TraceDetails,
@@ -31,6 +39,7 @@ from luml.experiments.backends.data_types import (
     TraceState,
     TraceTypedColumns,
 )
+from luml.experiments.checkpoints import Checkpoint
 
 
 class Backend(ABC):
@@ -155,6 +164,90 @@ class Backend(ABC):
         tags: list[str] | None = None,
     ) -> Experiment | None:
         pass
+
+    def record_heartbeat(self, experiment_id: str) -> None:
+        raise NotImplementedError
+
+    def get_run_status(self, experiment_id: str) -> RunStatus | None:
+        raise NotImplementedError
+
+    def log_checkpoint(
+        self, experiment_id: str, path: str, step: int | None, fmt: str | None
+    ) -> None:
+        raise NotImplementedError
+
+    def get_checkpoints(self, experiment_id: str) -> list[Checkpoint]:
+        return []
+
+    def find_experiment(self, identifier: str) -> Experiment | None:
+        return self.get_experiment(identifier)
+
+    def record_rerun(
+        self,
+        experiment_id: str,
+        parent_id: str,
+        parent_name: str,
+        checkpoint: Checkpoint,
+        source: Experiment | None,
+    ) -> None:
+        raise NotImplementedError
+
+    def get_rerun(self, experiment_id: str) -> dict[str, Any] | None:
+        return None
+
+    def get_reruns(self, experiment_id: str) -> list[dict[str, Any]]:
+        return []
+
+    def log_media(
+        self,
+        experiment_id: str,
+        key: str,
+        kind: str,
+        data: bytes | str | Path,
+        step: int | None,
+        item: str,
+    ) -> None:
+        raise NotImplementedError
+
+    def get_media_panels(self, experiment_id: str) -> list[MediaPanel]:
+        return []
+
+    def get_media_items(self, experiment_id: str, key: str) -> list[MediaItem]:
+        return []
+
+    def log_distributions(
+        self,
+        experiment_id: str,
+        histograms: dict[str, Histogram],
+        step: int | None,
+        *,
+        minimum_step: int = -(2**63),
+    ) -> None:
+        raise NotImplementedError
+
+    def get_distribution_panels(self, experiment_id: str) -> list[DistributionPanel]:
+        return []
+
+    def get_distribution_points(
+        self, experiment_id: str, key: str
+    ) -> list[DistributionPoint]:
+        return []
+
+    def get_metric_panel_keys(self, experiment_id: str) -> list[str]:
+        return [metric.key for metric in self.get_metric_catalog(experiment_id).metrics]
+
+    def get_layout(
+        self, scope: Literal["experiment", "group"], scope_id: str
+    ) -> dict[str, Any] | None:
+        raise NotImplementedError
+
+    def set_layout(
+        self,
+        scope: Literal["experiment", "group"],
+        scope_id: str,
+        layout: dict[str, Any] | None,
+    ) -> None:
+        raise NotImplementedError
 
     @abstractmethod
     def get_experiment_metadata(self, experiment_id: str) -> dict[str, Any]:
@@ -591,6 +684,19 @@ class Backend(ABC):
     @abstractmethod
     def get_metric_catalog(self, experiment_id: str) -> MetricCatalog:
         pass
+
+    def get_first_metric_time_ms(self, experiment_id: str) -> int | None:
+        raise NotImplementedError
+
+    def get_timed_metric_buckets(
+        self,
+        experiment_id: str,
+        key: str,
+        level: int,
+        start_step: int | None = None,
+        end_step: int | None = None,
+    ) -> tuple[MetricBuckets, MetricTimes]:
+        raise NotImplementedError
 
     @abstractmethod
     def get_metric_buckets(

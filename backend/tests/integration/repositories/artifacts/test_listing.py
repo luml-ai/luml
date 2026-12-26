@@ -1068,3 +1068,41 @@ async def test_listing_reports_v2_only_artifact_as_having_snapshot(
     )
     snapshots = {item.id: item.has_experiment_snapshot for item in items}
     assert snapshots == {with_snapshot.id: True, without_snapshot.id: False}
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        (
+            "meta_artifacts/luml.ai~c~~c~weights_summary~c~v1~~et~~abc/weights_summary.json",
+            True,
+        ),
+        ("meta_artifacts/opaque/weights_summary.json", True),
+        ("weights_summary.json", False),
+        ("meta_artifacts/entry/nested/weights_summary.json", False),
+        ("meta_artifacts/entry/weights_summary.json.bak", False),
+    ],
+)
+async def test_weights_summary_on_artifact_and_lightweight_listing(
+    repository: ArtifactRepository,
+    seeded_collection: CollectionFixtureData,
+    new_artifact: ArtifactCreate,
+    path: str,
+    expected: bool,
+) -> None:
+    model = await repository.create_artifact(
+        new_artifact.model_copy(
+            update={
+                "collection_id": seeded_collection.collection.id,
+                "file_index": {path: (0, 10)},
+            }
+        )
+    )
+    details = await repository.get_artifact_details(model.id)
+    assert details is not None
+    assert details.model_dump()["has_weights_summary"] is expected
+    items, _ = await repository.get_collection_artifacts(
+        seeded_collection.orbit.id, PaginationParams(limit=10)
+    )
+    assert items[0].has_weights_summary is expected
+    assert not items[0].has_experiment_snapshot

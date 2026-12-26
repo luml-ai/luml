@@ -47,7 +47,7 @@
                   'bottom-border': !column.children?.length,
                 },
                 style: {
-                  width: getParentColumnWidth(column.title, column.children?.length || 1),
+                  width: getParentColumnWidth(column.title, column.children),
                 },
               },
             }"
@@ -166,6 +166,14 @@
             v-else-if="slotProps.data[column]?.isExpectationColumn"
             :data="slotProps.data[column]"
           ></ExpectationColumn>
+          <MediaTile
+            v-else-if="isEvalMedia(slotProps.data[column], column)"
+            :model-id="slotProps.data.modelId"
+            :name="displayId(slotProps.data.id)"
+            :label="column"
+            :kind="slotProps.data[column]._media.kind"
+            :path="slotProps.data[column]._media.file_path"
+          />
           <CellWithTooltip v-else :value="slotProps.data[column]"></CellWithTooltip>
         </template>
       </Column>
@@ -181,6 +189,8 @@ import { useEvalsStore } from '../../store/evals'
 import { useEvalsTable } from '@/hooks/useEvalsTable'
 import { COLUMNS_ICONS, COLUMNS_TITLES_MAP } from '@/constants/tables'
 import { ChevronDown, ChevronUp } from '@lucide/vue'
+import MediaTile from '../dynamic-metrics/MediaTile.vue'
+import { isEvalMedia } from './evalMedia'
 import EvalsToolbar from './EvalsToolbar.vue'
 import FeedbackSubheader from './FeedbackSubheader.vue'
 import ModelIdColumn from '../table/model-id-column/ModelIdColumn.vue'
@@ -228,21 +238,20 @@ const isSortableColumn = computed(() => (columnName: string) => {
   return scoresColumns.value.includes(columnName)
 })
 
-const getParentColumnWidth = computed(() => (columnName: string, childrenLength: number) => {
-  if (columnName === 'modelId') {
-    return 140 + 'px'
+function getParentColumnWidth(columnName: string, children?: string[]) {
+  if (columnName === 'modelId') return '140px'
+  if (!children?.length) return '200px'
+  if (columnName.startsWith('feedback') || columnName.startsWith('expectation')) {
+    return children.length * 194 + 'px'
   }
-  if (columnName.startsWith('feedback')) {
-    return childrenLength * 194 + 'px'
-  }
-  if (columnName === 'refs') {
-    return childrenLength * 200 + 'px'
-  }
-  if (columnName.startsWith('expectation')) {
-    return childrenLength * 194 + 'px'
-  }
-  return childrenLength * 200 + 'px'
-})
+  const first: Record<string, unknown> = tableData.value[0] ?? {}
+  return (
+    children.reduce((width, key) => {
+      const value = first[key]
+      return width + (isEvalMedia(value, key) && value._media.kind !== 'audio' ? 128 : 200)
+    }, 0) + 'px'
+  )
+}
 
 const useScroll = computed(() => tableData.value.length > 8)
 
@@ -538,6 +547,10 @@ button.header-cell-content {
 
 :deep(td) {
   height: 44px;
+}
+
+.evals-table :deep(tbody td:has(.media-tile)) {
+  padding-block: 5px;
 }
 
 .evals-table :deep(tbody > tr > td:first-child) {

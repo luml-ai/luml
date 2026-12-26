@@ -62,7 +62,16 @@
         :flows="openBeneath.length"
         :agents="openBeneath.reduce((sum, flow) => sum + flow.leased_sessions, 0)"
       />
+      <span
+        v-if="item.read_only"
+        class="read-only relative"
+        role="img"
+        :title="READ_ONLY_NOTE"
+        :aria-label="`${item.name}: ${READ_ONLY_NOTE}`"
+        ><Lock :size="14"
+      /></span>
       <Button
+        v-else
         severity="secondary"
         variant="text"
         class="relative"
@@ -92,12 +101,14 @@ import {
   FileVideo,
   Folder,
   Link2,
+  Lock,
   Package,
   Sheet,
 } from '@lucide/vue'
 import { dateToText } from '@/helpers/date'
 import { getSizeText } from '@/helpers/string'
 import { ROUTE_NAMES } from '@/router/router.const'
+import { READ_ONLY_NOTE } from './operations'
 import { useWorkspaceStore } from '@/store/workspace'
 import FlowStateMarker from '@/components/workspace/FlowStateMarker.vue'
 import InlineRename from './InlineRename.vue'
@@ -147,6 +158,9 @@ const icon = computed(() => {
 </script>
 
 <style scoped>
+.read-only {
+  @apply flex w-(--p-button-icon-only-width) justify-center text-muted-color;
+}
 @reference "@/assets/css/index.css";
 .item {
   @apply relative border-b border-(--p-datatable-body-cell-border-color) last:border-b-0 py-1 px-2 min-h-12.5 flex items-center justify-between gap-3;

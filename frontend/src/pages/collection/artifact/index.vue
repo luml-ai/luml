@@ -135,8 +135,11 @@ const isCardAvailable = computed(() => {
 
 const isExperimentSnapshotCardAvailable = computed(() => {
   if (!artifactsStore.currentArtifact) return false
-  const fileIndex = artifactsStore.currentArtifact.file_index
-  return !!FnnxService.findExperimentSnapshotArchiveName(fileIndex)
+  const artifact = artifactsStore.currentArtifact
+  return (
+    (artifact.type === ArtifactTypeEnum.model && !!artifact.has_weights_summary) ||
+    !!FnnxService.findExperimentSnapshotArchiveName(artifact.file_index)
+  )
 })
 
 const isModelAttachmentsVisible = computed(() => {

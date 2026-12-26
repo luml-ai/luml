@@ -5,16 +5,67 @@ import os
 import tarfile
 from collections import defaultdict
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
 from luml.artifacts._base import MANIFEST_PATCH_PATTERN, read_effective_manifest
 from luml.artifacts.dataset import HFDatasetPayload, TabularDatasetPayload
 from luml.artifacts.model import ModelReference
-from pydantic import ValidationError
+from pydantic import (
+    BaseModel,
+    Field,
+    FiniteFloat,
+    NonNegativeInt,
+    ValidationError,
+    model_validator,
+)
 
 from lumlflow.file_response import file_version
 from lumlflow.flow.daemon.files import os_errors, regular_file
 from lumlflow.flow.errors import FlowError
+
+
+class _WeightLayer(BaseModel):
+    name: str
+    shape: list[NonNegativeInt]
+    parameters: NonNegativeInt
+    mean: FiniteFloat | None
+    std: FiniteFloat | None = Field(ge=0)
+    min: FiniteFloat | None
+    max: FiniteFloat | None
+    counts: list[NonNegativeInt] = Field(min_length=1)
+
+
+class _WeightsSummary(BaseModel):
+    layers: list[_WeightLayer]
+
+
+class _GraphNode(BaseModel):
+    id: str = Field(min_length=1)
+    type: str = Field(min_length=1)
+    module: str | None = None
+    scope: str | None = None
+
+
+class _GraphEdge(BaseModel):
+    source: str = Field(alias="from")
+    to: str
+    shape: list[NonNegativeInt] | None = None
+
+
+class _ModelGraph(BaseModel):
+    nodes: list[_GraphNode] = Field(min_length=1)
+    edges: list[_GraphEdge]
+    modules: dict[str, str] | None = None
+
+    @model_validator(mode="after")
+    def check_references(self) -> Self:
+        ids = {node.id for node in self.nodes}
+        if len(ids) != len(self.nodes):
+            raise ValueError("Duplicate graph node ID")
+        for edge in self.edges:
+            if edge.source not in ids or edge.to not in ids:
+                raise ValueError("Unknown graph node ID")
+        return self
 
 
 def luml_file(path: str) -> Path:
@@ -91,7 +142,7 @@ def _hf_splits(
 
 
 @os_errors()
-def inspect_archive(path: Path) -> dict[str, Any]:
+def inspect_archive(path: Path, *, include_graph: bool = True) -> dict[str, Any]:
     result: dict[str, Any] = {"kind": "unknown", "manifest": None, "files": []}
     try:
         with path.open("rb") as handle, tarfile.open(fileobj=handle, mode="r:") as tar:
@@ -133,15 +184,44 @@ def inspect_archive(path: Path) -> dict[str, Any]:
                     # are incomplete or from another dataset format version.
                     pass
                 return result
+            # The SDK reads metadata in fnnx order without executing model code.
+            try:
+                metadata = ModelReference(str(path)).read().metadata
+            except OSError:
+                raise
+            except Exception:
+                return result
+            result["kind"] = "model"
+            # Use the latest tagged entry for each preview independently.
+            entries = {
+                tag: entry.id
+                for entry in metadata
+                if entry.id not in {"", ".", ".."} and "/" not in entry.id
+                for tag in entry.producer_tags
+            }
+            for key, schema in (
+                ("weights_summary", _WeightsSummary),
+                ("model_graph", _ModelGraph),
+            ):
+                entry_id = entries.get(f"luml.ai::{key}:v1")
+                if entry_id is None:
+                    continue
+                name = f"meta_artifacts/{entry_id}/{key}.json"
+                try:
+                    preview = schema.model_validate(
+                        _json_object(tar, members, name), strict=True
+                    )
+                except ValidationError:
+                    continue  # Keep the other preview when one entry is damaged.
+                if isinstance(preview, _ModelGraph) and not include_graph:
+                    result["model_graph_summary"] = {
+                        "nodes": len(preview.nodes),
+                        "edges": len(preview.edges),
+                    }
+                else:
+                    result[key] = preview.model_dump(
+                        by_alias=True, exclude_defaults=True
+                    )
     except (tarfile.TarError, EOFError):
         return result
-
-    # The SDK's model check parses fnnx metadata without loading model weights.
-    try:
-        ModelReference(str(path)).read()
-    except OSError:
-        raise
-    except Exception:
-        return result
-    result["kind"] = "model"
     return result

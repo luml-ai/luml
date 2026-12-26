@@ -38,7 +38,7 @@
     "jszip": "^3.10.1",
     "marked": "^17.0.0",
     "pinia": "^3.0.4",
-    "plotly.js-basic-dist-min": "^3.5.0",
+    "plotly.js-cartesian-dist-min": "^3.5.0",
     "primevue": "^4.4.1",
     "qs": "^6.17.0",
     "tailwindcss": "^4.1.18",

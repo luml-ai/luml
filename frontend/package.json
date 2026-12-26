@@ -52,7 +52,7 @@
     "marked": "^17.0.0",
     "parquet-wasm": "^0.7.1",
     "pinia": "^2.2.6",
-    "plotly.js-basic-dist-min": "^3.5.0",
+    "plotly.js-cartesian-dist-min": "^3.5.0",
     "primevue": "^4.4.1",
     "qs": "^6.17.0",
     "uuid": "^14.0.3",

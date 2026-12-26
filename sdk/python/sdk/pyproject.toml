@@ -12,6 +12,8 @@ dependencies = [
     "sqlparse>=0.4.4,<1.0.0",
     "pyyaml>=6.0.2,<7.0.0",
     "numpy>=2.0.0,<3.0.0",
+    # Pyodide has no psutil wheel. There the tracker runs without system metrics.
+    "psutil>=5.9.0,<8.0.0; sys_platform != 'emscripten'",
 ]
 
 [project.urls]

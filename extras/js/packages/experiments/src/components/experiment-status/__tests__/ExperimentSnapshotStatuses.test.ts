@@ -35,6 +35,7 @@ function mountSnapshot(provider: ExperimentSnapshotProvider, modelsIds: string[]
       plugins: [[PrimeVue, { unstyled: true }]],
       stubs: {
         DynamicMetricsItem: true,
+        Select: true,
         EvalsDatasetsList: true,
         TracesWrapper: true,
         TracesDialog: true,

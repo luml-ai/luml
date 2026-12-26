@@ -1,10 +1,9 @@
 import { api } from '@/api/client'
-import type { Model } from '@/store/experiments/experiments.interface'
-import type { ModelCardZip } from './model.interface'
+import type { ModelCardZip, ModelDetails, ModelGraphResponse } from './model.interface'
 
 export const modelApi = {
   getModel: async (modelId: string) => {
-    const { data } = await api.get<Model>(`/models/${modelId}`)
+    const { data } = await api.get<ModelDetails>(`/models/${modelId}`)
     return data
   },
 
@@ -12,6 +11,11 @@ export const modelApi = {
     const { data } = await api.get<ModelCardZip>(`/models/${modelId}/card`, {
       responseType: 'arraybuffer',
     })
+    return data
+  },
+
+  getModelGraph: async (modelId: string) => {
+    const { data } = await api.get<ModelGraphResponse>(`/models/${modelId}/graph`)
     return data
   },
 }

@@ -1,4 +1,6 @@
+import type { MetricCatalogWire } from '@luml/experiments'
 import type {
+  AssetTracker,
   FileBlock,
   ImageBlock,
   MarkdownBlock,
@@ -11,6 +13,8 @@ import type { KvValue, PreviewSection } from './preview.helpers'
 export interface CellChartProps {
   section: Extract<PreviewSection, { kind: 'lines' | 'bars' }>
   hidden: Set<number>
+  smoothing?: number
+  byTime?: boolean
 }
 
 export interface CellChartFilterProps {
@@ -44,6 +48,10 @@ export interface CellPlotImageProps {
 
 export interface CellPreviewBlocksProps {
   blocks: PreviewBlock[]
+  experimentId?: string
+  catalog?: MetricCatalogWire
+  unavailable?: string
+  tracker?: Pick<AssetTracker, 'group_id' | 'group'> | null
   truncated: boolean
   compact?: boolean
   slug?: string

@@ -308,9 +308,11 @@ def test_upload_success_marks_uploaded(
         )
         service_cls.return_value.upload_file.return_value = Mock(status_code=200)
 
-        uploaded = resource.upload("model.fnnx")
+        origin = {"id": "second", "rerun_of": "first"}
+        uploaded = resource.upload("model.fnnx", experiment_origin=origin)
 
     assert uploaded.collection_name == "Datasets (other types)"
+    assert mock_sync_client.post.call_args.kwargs["json"]["experiment_origin"] == origin
 
     path = mock_sync_client.patch.call_args.args[0]
     assert f"/collections/{sample_artifact.collection_id}/artifacts/" in path

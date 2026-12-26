@@ -75,7 +75,9 @@ def test_an_experiment_run_writes_metadata_params_metrics_and_completes(
         "alpha": 0.25,
         "optimizer": "adamw",
     }
-    assert data.dynamic_metrics == {
+    assert {
+        k: v for k, v in data.dynamic_metrics.items() if not k.startswith("system/")
+    } == {
         "rmse": [{"value": 0.4, "step": 7}],
         "mae": [{"value": 0.3, "step": 7}],
     }
@@ -224,10 +226,11 @@ def test_a_consumer_reads_the_live_experiment_without_observation_marks(
     assert consumed["state"] == "succeeded"
     assert consumed["identity_dependent"] is False
     assert consumed["external"] is False
+    assert experiment.dynamic_params["rmse"] == 0.4
     assert seen == {
         "id": experiment.id,
         "params": {"folds": 5, "optimizer": "adamw"},
-        "metrics": {"rmse": 0.4},
+        "metrics": experiment.dynamic_params,
         "history": [(1, 0.8), (2, 0.4)],
         "has_writer": False,
     }
@@ -910,13 +913,18 @@ def test_the_churn_evaluate_cell_runs_unchanged_and_logs_alpha(
     experiment = _only_experiment(tracker)
     assert record["state"] == "succeeded"
     assert experiment.static_params["alpha"] == 0.25
-    assert set(experiment.dynamic_params) == {"rmse", "mae", "r2"}
+    metrics = {
+        k: v
+        for k, v in experiment.dynamic_params.items()
+        if not k.startswith("system/")
+    }
+    assert set(metrics) == {"rmse", "mae", "r2"}
     restored = kernel.executor.fresh(
         record["outputs"]["metrics"]["value_ref"], "experiment"
     )
     assert isinstance(restored, ExperimentRef)
     assert restored.experiment_id == experiment.id
-    assert restored.snapshot["metrics"] == experiment.dynamic_params
+    assert restored.snapshot["metrics"] == metrics
 
 
 class _StartMarkingLink(FakeLink):

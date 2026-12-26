@@ -481,6 +481,7 @@ class ArtifactRepository(RepositoryBase, CrudMixin):
                     defer(ArtifactOrm.manifest, raiseload=True),
                     defer(ArtifactOrm.file_index, raiseload=True),
                     undefer(ArtifactOrm.has_experiment_snapshot),
+                    undefer(ArtifactOrm.has_weights_summary),
                     selectinload(ArtifactOrm.collection).load_only(
                         CollectionOrm.id,
                         CollectionOrm.name,

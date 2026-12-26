@@ -1,5 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { ExperimentSnapshotDatabaseProvider } from '../ExperimentSnapshotDatabaseProvider'
+import { readSnapshotTraits } from '../ExperimentSnapshotTraits'
+import { readMetricBuckets, readMetricCatalog } from '../snapshotMetricQueries'
+import { memoryDatabase } from './helpers/memoryDatabase'
 import {
   INVALID_LEVEL,
   NEEDS_NEWER_READER,
@@ -70,6 +73,106 @@ function seriesOf(response: MetricBucketsResponse, key: string) {
   return series
 }
 
+describe('metric bucket times', () => {
+  it('returns unknown times on a legacy table without a timestamp column', async () => {
+    const db = await revision2Database(
+      [{ key: 'loss', step: 0, value: 3 }],
+      'ALTER TABLE dynamic_metrics DROP COLUMN logged_at',
+    )
+    const provider = await providerFor([{ modelId: 'legacy', db }])
+    const [result] = await provider.getMetricBuckets({
+      keys: ['loss'],
+      level: 0,
+      include_time: true,
+    })
+    expect(seriesOf(valueOf(result), 'loss').buckets).toMatchObject([
+      { first_logged_ms: null, last_logged_ms: null, start_ms: null },
+    ])
+  })
+
+  it('uses the earliest log across keys in old raw and zipped exports, even for a subrange', async () => {
+    const start = 1_700_000_000_000
+    const provider = await providerFor([
+      {
+        modelId: 'legacy',
+        zip: true,
+        db: await revision2Database(
+          [],
+          `
+          INSERT INTO dynamic_metrics VALUES
+            ('first', 1, 0, '2023-11-14 22:13:20'),
+            ('loss', 2, 5, '2023-11-14T23:13:20.005999+01:00'),
+            ('loss', 3, 6, '2023-11-14 22:13:20.006'),
+            ('untimed', 4, 6, NULL);
+        `,
+        ),
+      },
+      {
+        modelId: 'raw',
+        db: await revision3Database([
+          { key: 'first', step: 0, value: 1 },
+          { key: 'loss', step: 5, value: 2 },
+          { key: 'loss', step: 6, value: 3 },
+        ]),
+      },
+    ])
+    for (const level of [1, 3, 13]) {
+      const results = await provider.getMetricBuckets({
+        keys: ['loss', 'untimed'],
+        start_step: 6,
+        level,
+        include_time: true,
+      })
+      for (const result of results) {
+        expect(seriesOf(valueOf(result), 'loss').buckets).toMatchObject([
+          { first_logged_ms: start + 5, last_logged_ms: start + 6, start_ms: start },
+        ])
+      }
+      expect(seriesOf(valueOf(results[0]), 'untimed').buckets).toMatchObject([
+        { first_logged_ms: null, last_logged_ms: null, start_ms: start },
+      ])
+    }
+  })
+
+  it('combines stored and migrated bucket times before aggregating and uses the exported start', async () => {
+    const db = await memoryDatabase()
+    db.run(`
+      PRAGMA user_version = 5;
+      CREATE TABLE experiment_info (key TEXT, value TEXT);
+      INSERT INTO experiment_info VALUES ('start_ms', '1000');
+      CREATE TABLE exp_schema_info (key TEXT, value TEXT);
+      INSERT INTO exp_schema_info VALUES ('bucket_min_level', '1'), ('bucket_max_level', '1');
+      CREATE TABLE metric_keys (id INTEGER PRIMARY KEY, key TEXT);
+      INSERT INTO metric_keys VALUES (1, 'loss');
+      CREATE TABLE metric_points (metric_id INTEGER, step INTEGER, value REAL, logged_ms INTEGER);
+      INSERT INTO metric_points VALUES (1, 0, 1, 1080), (1, 1, 2, 1030), (1, 4, 3, 1100);
+      CREATE TABLE metric_buckets (level, metric_id, bucket, count, finite_count, min, max, sum,
+                                   first_step, last_step, first_logged_ms, last_logged_ms);
+      INSERT INTO metric_buckets VALUES (1, 1, 0, 2, 2, 1, 2, 3, 0, 1, NULL, NULL),
+                                        (1, 1, 1, 1, 1, 3, 3, 3, 4, 4, 1100, 1100);
+    `)
+    const traits = readSnapshotTraits(db)
+    const catalog = readMetricCatalog(db, traits)
+    const buckets = (level: number, include_time = true) =>
+      readMetricBuckets(db, traits, 'run', catalog, { keys: ['loss'], level, include_time })
+        .series[0]!.buckets
+    expect(buckets(1, false)[0]).not.toHaveProperty('first_logged_ms')
+    expect(buckets(0)[0]).toMatchObject({
+      first_logged_ms: 1080,
+      last_logged_ms: 1080,
+      start_ms: 1000,
+    })
+    expect(buckets(1)).toMatchObject([
+      { first_logged_ms: 1030, last_logged_ms: 1080, start_ms: 1000 },
+      { first_logged_ms: 1100, last_logged_ms: 1100, start_ms: 1000 },
+    ])
+    expect(buckets(2)).toMatchObject([
+      { first_logged_ms: 1030, last_logged_ms: 1100, start_ms: 1000 },
+    ])
+    db.close()
+  })
+})
+
 describe('metric catalog and buckets on revision 2 and revision 3 databases', () => {
   const points = generatedMetrics()
   let provider: ExperimentSnapshotDatabaseProvider
@@ -92,6 +195,7 @@ describe('metric catalog and buckets on revision 2 and revision 3 databases', ()
       bucket_max_level: null,
       skipped_rows: 0,
       metrics: legacyCatalog(metrics),
+      panelOrder: [...new Set(points.map((point) => point.key))],
     } satisfies ExperimentMetricCatalog)
     expect(rev3).toEqual({
       revision: 3,
@@ -524,7 +628,7 @@ describe('reader rules of section 3', () => {
 
   it('refuses only the experiment whose min_reader_revision is too new', async () => {
     const provider = await providerFor([
-      { modelId: 'future', db: await revision3Database(points, { minReaderRevision: 5 }) },
+      { modelId: 'future', db: await revision3Database(points, { minReaderRevision: 6 }) },
       { modelId: 'current', db: await revision3Database(points) },
     ])
 
@@ -550,7 +654,7 @@ describe('reader rules of section 3', () => {
         transportFallback: null,
         unknownNewerRevision: false,
         skippedMetricRows: null,
-        error: { code: NEEDS_NEWER_READER, message: expect.stringMatching(/revision 5/) },
+        error: { code: NEEDS_NEWER_READER, message: expect.stringMatching(/revision 6/) },
       },
       {
         modelId: 'current',
@@ -566,11 +670,11 @@ describe('reader rules of section 3', () => {
 
   it('reads an unknown newer revision whose minimum is satisfied and flags it', async () => {
     const provider = await providerFor([
-      { modelId: 'newer', db: await revision3Database(points, { revision: 5 }) },
+      { modelId: 'newer', db: await revision3Database(points, { revision: 6 }) },
     ])
 
     const [catalog] = await provider.getMetricCatalogs()
-    expect(valueOf(catalog)).toMatchObject({ revision: 5, bucket_max_level: 12 })
+    expect(valueOf(catalog)).toMatchObject({ revision: 6, bucket_max_level: 12 })
     const [buckets] = await provider.getMetricBuckets({ keys: ['loss'], level: 6 })
     expectSameBuckets(
       seriesOf(valueOf(buckets), 'loss').buckets,
@@ -578,7 +682,7 @@ describe('reader rules of section 3', () => {
       'newer',
     )
     expect(await provider.getExperimentStatuses()).toEqual([
-      expect.objectContaining({ revision: 5, unknownNewerRevision: true, error: null }),
+      expect.objectContaining({ revision: 6, unknownNewerRevision: true, error: null }),
     ])
   })
 })
@@ -626,4 +730,113 @@ describe('mixed-generation comparison through the real provider', () => {
       'mixed',
     )
   })
+})
+
+describe('snapshot media', () => {
+  it('reads named items at exact steps from zipped and raw snapshots, alongside older runs', async () => {
+    const db = await revision2Database(
+      [],
+      `
+      CREATE TABLE media_keys (id INTEGER PRIMARY KEY, key TEXT UNIQUE, kind TEXT);
+      CREATE TABLE media_items (media_id INTEGER, step INTEGER, item TEXT, file_path TEXT, size INTEGER, logged_ms INTEGER, PRIMARY KEY (media_id,step,item));
+      INSERT INTO media_keys VALUES (1,'samples/frame','image'),(2,'clip','audio');
+      INSERT INTO media_items VALUES (1,400,'a','_media/panels/a.png',5,1000),(1,300,'b','_media/panels/b.png',6,NULL),(2,0,'','_media/panels/c.wav',7,NULL);
+    `,
+    )
+    const provider = await providerFor([
+      { modelId: 'raw', db },
+      { modelId: 'old', db: await revision2Database([]) },
+      { modelId: 'zip', db, zip: true },
+    ])
+    const catalogs = await provider.getMetricCatalogs()
+    expect(valueOf(catalogs[0]).media).toEqual([
+      { position: 1, key: 'samples/frame', kind: 'image' },
+      { position: 2, key: 'clip', kind: 'audio' },
+    ])
+    expect(valueOf(catalogs[1]).media).toBeUndefined()
+    const result = await provider.getMediaItems('samples/frame', ['raw', 'old', 'zip'])
+    expect(valueOf(result[0])).toEqual([
+      { item: 'b', step: 300, file_path: '_media/panels/b.png', size: 6, logged_ms: null },
+      { item: 'a', step: 400, file_path: '_media/panels/a.png', size: 5, logged_ms: 1000 },
+    ])
+    expect(valueOf(result[1])).toEqual([])
+    expect(valueOf(result[2])).toEqual(valueOf(result[0]))
+    expect(valueOf((await provider.getMediaItems("' OR 1=1", ['zip']))[0])).toEqual([])
+  })
+})
+
+it('reads ordered distributions from raw and zipped snapshots and rejects malformed counts', async () => {
+  const db = await revision2Database(
+    [],
+    `
+    CREATE TABLE distribution_keys (id INTEGER PRIMARY KEY, key TEXT UNIQUE);
+    CREATE TABLE distribution_points (distribution_id INTEGER, step INTEGER, min REAL, max REAL, counts TEXT, nan_count INTEGER, inf_count INTEGER, logged_ms INTEGER, PRIMARY KEY(distribution_id,step));
+    INSERT INTO distribution_keys VALUES (1,'weights/x'),(2,'bad');
+    INSERT INTO distribution_points VALUES (1,10,NULL,NULL,'[0,0]',2,1,NULL),(1,3,-2,4,'[2,3]',0,0,17),(2,0,0,1,'[-1,2]',0,0,0);
+  `,
+  )
+  const provider = await providerFor([
+    { modelId: 'raw', db },
+    { modelId: 'zip', db, zip: true },
+    { modelId: 'old', db: await revision2Database([]) },
+  ])
+  const catalogs = await provider.getMetricCatalogs()
+  expect(valueOf(catalogs[0]).distributions).toEqual([
+    { position: 1, key: 'weights/x' },
+    { position: 2, key: 'bad' },
+  ])
+  expect(valueOf(catalogs[2]).distributions).toBeUndefined()
+  const results = await provider.getDistributionPoints('weights/x', ['raw', 'zip', 'old'])
+  expect(valueOf(results[0])).toEqual([
+    { step: 3, min: -2, max: 4, counts: [2, 3], nan_count: 0, inf_count: 0, logged_ms: 17 },
+    { step: 10, min: null, max: null, counts: [0, 0], nan_count: 2, inf_count: 1, logged_ms: null },
+  ])
+  expect(valueOf(results[1])).toEqual(valueOf(results[0]))
+  expect(valueOf(results[2])).toEqual([])
+  expect((await provider.getDistributionPoints('bad', ['raw']))[0]?.ok).toBe(false)
+})
+
+it('reads checkpoint paths without a local file check and removes both gaps in a re-run chain', async () => {
+  const db = await revision2Database(
+    [],
+    `
+    INSERT INTO exp_schema_migrations (version) VALUES (3), (4), (5);
+    CREATE TABLE checkpoints (step INTEGER PRIMARY KEY, path TEXT, size INTEGER, format TEXT, logged_ms INTEGER);
+    INSERT INTO checkpoints VALUES (9, 'bucket://state', NULL, NULL, 10100), (6, 'saved.pt', 42, 'torch', 10015);
+    CREATE TABLE experiment_info (key TEXT, value TEXT);
+    INSERT INTO experiment_info VALUES ('rerun_of_id', 'b'), ('rerun_of_name', 'Second'),
+      ('rerun_step', '5'), ('start_ms', '10000'), ('rerun_origin_ms', '1000'),
+      ('rerun_time_shift_ms', '7800'), ('rerun_previous_shifts', '[[2,1000]]');
+    CREATE TABLE metric_keys (id INTEGER PRIMARY KEY, key TEXT);
+    INSERT INTO metric_keys VALUES (1,'loss'), (2,'system/cpu');
+    CREATE TABLE metric_points (metric_id INTEGER, step INTEGER, value REAL, logged_ms INTEGER);
+    INSERT INTO metric_points VALUES (1, 0, 3, 1010), (1, 3, 2, 2110), (1, 6, 1, 10010), (2, 0, 9, 10005);
+  `,
+  )
+  const instance = await providerFor([
+    { modelId: 'raw', db },
+    { modelId: 'zip', db, zip: true },
+  ])
+  for (const result of await instance.getMetricCatalogs()) {
+    const catalog = valueOf(result)
+    expect(catalog.rerun).toMatchObject({ name: 'Second', step: 5, copied_ms: { loss: 110 } })
+    expect(catalog.checkpoints).toEqual([
+      { step: 6, path: 'saved.pt', size: 42, format: 'torch', logged_ms: 10015 },
+      { step: 9, path: 'bucket://state', size: null, format: null, logged_ms: 10100 },
+    ])
+  }
+  for (const result of await instance.getMetricBuckets({
+    keys: ['loss', 'system/cpu'],
+    level: 0,
+    include_time: true,
+  })) {
+    const data = valueOf(result)
+    expect(seriesOf(data, 'loss').buckets.map((b) => b.last_logged_ms! - b.start_ms!)).toEqual([
+      10, 110, 210,
+    ])
+    expect(seriesOf(data, 'system/cpu').buckets[0]).toMatchObject({
+      start_ms: 10000,
+      last_logged_ms: 10005,
+    })
+  }
 })

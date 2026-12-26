@@ -2293,6 +2293,101 @@ def _capture_experiment_uploads(
     return packaged, uploaded
 
 
+def test_automatic_history_includes_the_notebook_parents_stored_model(
+    tmp_path: Path, tracker: TrackerProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import tarfile
+    from unittest.mock import MagicMock
+
+    from luml.experiments.tracker import ExperimentTracker
+    from lumlflow.flow.daemon import client
+    from lumlflow.flow.daemon.kernel_proc import KernelProcess
+    from lumlflow.handlers.luml.artifacts import ArtifactHandler
+    from lumlflow.schemas.luml import ArtifactIn, UploadArtifactForm, UploadType
+
+    from tests.helpers.daemon import LocalDaemon
+
+    root = make_workspace(tmp_path / "project")
+    write_cell(root / "churn.flow", "train", MODEL_AND_EXPERIMENT_CELL)
+    packaged = []
+
+    async def export_model(self, value_ref, kind, *, destination, samples):
+        packaged.append(destination)
+        with tarfile.open(destination, "w") as bundle:
+            bundle.addfile(tarfile.TarInfo("trained-model"))
+        return {}
+
+    def upload(**kwargs):
+        if kwargs["name"] != "child":
+            with tarfile.open(kwargs["file_path"]) as bundle:
+                assert "trained-model" in bundle.getnames()
+                assert any(name.endswith("/exp.db") for name in bundle.getnames())
+        artifact = MagicMock(id=kwargs["name"])
+        artifact.model_dump.return_value = {"id": artifact.id}
+        return artifact
+
+    handler = ArtifactHandler()
+    remote = MagicMock()
+    remote.post.return_value = []
+    remote.artifacts.upload.side_effect = upload
+    monkeypatch.setattr(handler, "_get_luml_client", lambda *_: remote)
+    monkeypatch.setattr(KernelProcess, "export_model", export_model)
+    with asyncio.Runner() as runner:
+        api = Api(Hub(tracker=tracker), directory=root)
+        monkeypatch.setattr(
+            client, "connect", lambda _: LocalDaemon(api, runner.get_loop())
+        )
+        try:
+            runner.run(api.run({"flow": "churn", "target": "train"}))
+            session = api.hub.session("churn")
+            (run,) = ops_of(session, RunRecorded)
+            parent = run.experiment_id
+            assert parent and not tracker.get_models(parent)
+            sdk = ExperimentTracker(f"sqlite://{tracker.store_path}")
+            sdk.log_checkpoint("s3://bucket/model", step=750, experiment_id=parent)
+            sdk.resume_from(parent, name="child")
+            child = sdk.current_experiment_id
+            assert child
+            sdk.end_experiment()
+            runner.run(api.hub.close_session(session))
+
+            preview = handler.preview_upload(
+                child, "org", "orbit", UploadType.AUTO, False
+            )
+            custom = handler.preview_upload(
+                child, "org", "orbit", UploadType.EXPERIMENT, False
+            )
+            assert preview and custom
+            ancestor = preview.items[0]
+            assert ancestor.kinds == ["model"]
+            assert ancestor.size == custom.items[0].size + run.outputs["model"].size
+            assert not packaged
+
+            form = UploadArtifactForm(
+                experiment_id=child,
+                organization_id="org",
+                orbit_id="orbit",
+                collection_id="collection",
+                upload_type=UploadType.AUTO,
+                include_ancestors=True,
+                artifact=ArtifactIn(name="child"),
+            )
+            handler.progress_store.create("history")
+            handler.upload_artifact(form, "history")
+            job = handler.progress_store.get("history")
+            assert job and job.status == "complete", job
+            first, last = remote.artifacts.upload.call_args_list
+            assert first.kwargs["name"] == ancestor.name
+            assert first.kwargs["experiment_origin"] == {
+                "id": parent,
+                "model_id": "train.model",
+            }
+            assert last.kwargs["lineage_inputs"] == [ancestor.name]
+            assert packaged and not packaged[0].exists()
+        finally:
+            runner.run(api.hub.close())
+
+
 async def test_publishing_an_experiment_prefers_the_models_linked_in_the_tracker(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2377,6 +2472,7 @@ async def test_publishing_an_experiment_packages_every_model_of_the_cell(
                 "target": "train.run",
                 "upload_type": "model",
                 "embed_experiment": True,
+                "include_ancestors": True,
                 "organization_id": "org",
                 "orbit_id": "orbit",
                 "collection_id": "coll",
@@ -2388,6 +2484,7 @@ async def test_publishing_an_experiment_packages_every_model_of_the_cell(
     assert sorted(published["models"]) == ["train.boost", "train.forest"]
     assert len(packaged) == 2
     assert uploaded[0]["form"].embed_experiment is True
+    assert uploaded[0]["form"].include_ancestors is True
 
 
 async def test_publishing_only_the_experiment_packages_no_model(

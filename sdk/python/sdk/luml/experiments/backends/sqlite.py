@@ -3,7 +3,6 @@ import atexit
 import contextlib
 import json
 import logging
-import operator
 import re
 import shutil
 import sqlite3
@@ -15,9 +14,11 @@ import weakref
 from collections.abc import Generator, Iterator
 from datetime import UTC, datetime
 from pathlib import Path, PureWindowsPath
-from typing import Any, Literal, SupportsIndex
+from typing import Any, Literal
 
 from luml.artifacts._base import DiskFile, _BaseFile
+from luml.experiments import EvalMedia
+from luml.experiments._distributions import Histogram
 from luml.experiments.backends._base import Backend
 from luml.experiments.backends._cursor import Cursor
 from luml.experiments.backends._exceptions import (
@@ -49,6 +50,8 @@ from luml.experiments.backends.data_types import (
     BatchEvalRecord,
     ColumnField,
     ColumnType,
+    DistributionPanel,
+    DistributionPoint,
     EvalColumns,
     EvalRecord,
     EvalTypedColumns,
@@ -59,10 +62,14 @@ from luml.experiments.backends.data_types import (
     FeedbackSummaryItem,
     FileNode,
     Group,
+    MediaItem,
+    MediaPanel,
     MetricBuckets,
     MetricCatalog,
+    MetricTimes,
     Model,
     PaginatedResponse,
+    RunStatus,
     SpanRecord,
     TraceColumns,
     TraceDetails,
@@ -70,11 +77,16 @@ from luml.experiments.backends.data_types import (
     TraceState,
     TraceTypedColumns,
 )
+from luml.experiments.backends.metric_schema import BUCKET_MIN_LEVEL
 from luml.experiments.backends.metric_store import (
     METRIC_POINT_SQL,
     MetricWriteHook,
     fetch_metric_buckets,
     fetch_metric_catalog,
+    first_metric_time_ms,
+    highest_step,
+    refresh_buckets,
+    rerun_step,
 )
 from luml.experiments.backends.migration_runner import (
     KNOWN_EXPERIMENT_REVISION,
@@ -84,7 +96,8 @@ from luml.experiments.backends.migration_runner import (
     MetaDBMigrationRunner,
     read_experiment_schema,
 )
-from luml.experiments.utils import guess_span_type
+from luml.experiments.checkpoints import Checkpoint, checkpoint_size
+from luml.experiments.utils import guess_span_type, metric_step
 from luml.utils.tar import create_and_index_tar
 
 try:
@@ -112,17 +125,16 @@ _warned_newer_revisions: set[str] = set()
 # Schema revision 3 has a generated column, which older SQLite cannot parse.
 MIN_SQLITE_VERSION = (3, 31, 0)
 
+# Media and distribution IDs are one-based positions among all logged names.
+# Opening a write connection flushes pending metrics first.
+_NEXT_PANEL_POSITION = """(
+    (SELECT count(*) FROM metric_keys) +
+    (SELECT count(*) FROM media_keys) +
+    (SELECT count(*) FROM distribution_keys) + 1
+)"""
+
 _LOGGED_AT_FROM_MS = "strftime('%Y-%m-%d %H:%M:%S', logged_ms / 1000, 'unixepoch')"
 _HAS_POINTS = "EXISTS (SELECT 1 FROM metric_points p WHERE p.metric_id = k.id)"
-
-
-def _metric_step(step: SupportsIndex | float) -> int:
-    """Bucket indexes are integer shifts of the step, so steps must be integers."""
-    if isinstance(step, float):
-        if not step.is_integer():
-            raise TypeError(f"Metric step must be an integer, got {step!r}")
-        return int(step)
-    return operator.index(step)
 
 
 def _metric_key(key: object) -> str:
@@ -160,10 +172,21 @@ def _utc_now_ms() -> int:
     return time.time_ns() // 1_000_000
 
 
+def _format_size(size: int) -> str:
+    for unit, divisor in (("TB", 10**12), ("GB", 10**9), ("MB", 10**6), ("KB", 1000)):
+        if size >= divisor:
+            return f"{size / divisor:.1f}".removesuffix(".0") + f" {unit}"
+    return f"{size} B"
+
+
+class _PooledConnection(sqlite3.Connection):
+    write_configured = False
+
+
 class ConnectionPool:
     def __init__(self, max_connections: int = 10) -> None:
         self.max_connections = max_connections
-        self._connections: dict[str, sqlite3.Connection] = {}
+        self._connections: dict[str, _PooledConnection] = {}
         self._write_locks: dict[str, GuardedLock] = {}
         self._checkouts: dict[str, int] = {}
         self._pending_closes: set[str] = set()
@@ -192,7 +215,7 @@ class ConnectionPool:
                 if len(self._connections) >= self.max_connections:
                     self._evict_inactive_connection()
 
-                conn = sqlite3.Connection(
+                conn = _PooledConnection(
                     db_path
                     if create
                     else Path(db_path).absolute().as_uri() + "?mode=rw",
@@ -202,11 +225,6 @@ class ConnectionPool:
                 )
                 try:
                     conn.execute("PRAGMA foreign_keys = ON")
-                    conn.execute("PRAGMA journal_mode = WAL")
-                    # In WAL mode NORMAL cannot corrupt the database; a power loss
-                    # can only drop the last commits, in exchange for no fsync per commit.
-                    conn.execute("PRAGMA synchronous = NORMAL")
-                    conn.execute(f"PRAGMA journal_size_limit = {WAL_SIZE_LIMIT}")
                 except BaseException:
                     conn.close()
                     raise
@@ -228,6 +246,14 @@ class ConnectionPool:
                 if conn in self._retired_checkouts:
                     raise DeletedDatabaseError(f"{db_path} was deleted")
                 try:
+                    # Switching to WAL changes the database header even on a read.
+                    if write and not conn.write_configured:
+                        conn.execute("PRAGMA journal_mode = WAL")
+                        # In WAL mode NORMAL avoids an fsync per commit. A power
+                        # loss can drop recent commits without corrupting the file.
+                        conn.execute("PRAGMA synchronous = NORMAL")
+                        conn.execute(f"PRAGMA journal_size_limit = {WAL_SIZE_LIMIT}")
+                        conn.write_configured = True
                     yield conn
                 except BaseException:
                     if write:
@@ -460,9 +486,9 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
         """Returns the database path and the generation that log calls hand to the
         write buffer, which refuses their rows once the experiment is deleted.
 
-        Only a metric write (`metrics=True`) migrates past revision 2, which released
-        SDKs also bring older databases to: a process with an older SDK may still be
-        logging metrics to this one, and revision 3 changes only the metric tables.
+        Metric and media writes (`metrics=True`) require the current revision.
+        Other writes stop at revision 2 so a released SDK can keep logging
+        metrics to an older experiment.
         """
         if metrics:
             ready = self._metric_writable_experiment_dbs
@@ -844,7 +870,7 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
         value = float(value)
         key = _metric_key(key)
         if step is not None:
-            step = _metric_step(step)
+            step = metric_step(step)
         check_bindable((key, step, value))
         db_path, generation = self._ensure_experiment_initialized(
             experiment_id, metrics=True
@@ -862,6 +888,452 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
             metric_point=True,
         ):
             raise ValueError(f"Experiment {experiment_id} not initialized")
+
+    def log_checkpoint(
+        self, experiment_id: str, path: str, step: int | None, fmt: str | None
+    ) -> None:
+        self._ensure_experiment_initialized(experiment_id, metrics=True)
+        with self._get_experiment_connection(experiment_id, write=True) as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO checkpoints (step, path, size, format, logged_ms)
+                SELECT coalesce(?, max(step) + 1, 0), ?, ?, ?, ?
+                FROM (SELECT max(step) AS step FROM checkpoints UNION ALL
+                      SELECT CAST(value AS INTEGER) FROM experiment_info WHERE key = 'rerun_step')
+                """,
+                (step, path, checkpoint_size(path), fmt, _utc_now_ms()),
+            )
+            conn.commit()
+
+    def get_checkpoints(self, experiment_id: str) -> list[Checkpoint]:
+        with self._open_experiment(experiment_id) as (conn, schema):
+            if schema.revision < 5:
+                return []
+            return [
+                Checkpoint(*row)
+                for row in conn.execute(
+                    "SELECT step, path, size, format, logged_ms FROM checkpoints ORDER BY step"
+                )
+            ]
+
+    def find_experiment(self, identifier: str) -> Experiment | None:
+        if experiment := self.get_experiment(identifier):
+            return experiment
+        with self._get_meta_connection() as conn:
+            matches = conn.execute(
+                "SELECT id FROM experiments WHERE name = ? LIMIT 2", (identifier,)
+            ).fetchall()
+        if len(matches) > 1:
+            raise ValueError("Ambiguous experiment name. Use the experiment ID.")
+        return self.get_experiment(matches[0][0]) if matches else None
+
+    def get_reruns(self, experiment_id: str) -> list[dict[str, Any]]:
+        with self._get_meta_connection() as conn:
+            return [
+                {"id": child, "name": name, "group_id": group, "step": step}
+                for child, name, group, step in conn.execute(
+                    "SELECT id, name, group_id, rerun_step FROM experiments WHERE rerun_of = ? ORDER BY created_at",
+                    (experiment_id,),
+                )
+            ]
+
+    def get_rerun(self, experiment_id: str) -> dict[str, Any] | None:
+        with self._get_meta_connection() as conn:
+            row = conn.execute(
+                """
+                SELECT e.rerun_of, e.rerun_step, p.name, p.group_id
+                FROM experiments e LEFT JOIN experiments p ON e.rerun_of = p.id
+                WHERE e.id = ? AND e.rerun_of IS NOT NULL
+                """,
+                (experiment_id,),
+            ).fetchone()
+        if not row:
+            return None
+        parent, step, name, group_id = row
+        with self._get_experiment_connection(experiment_id) as conn:
+            info = dict(conn.execute("SELECT key, value FROM experiment_info"))
+            result = {
+                "id": parent,
+                "step": step,
+                "group_id": group_id,
+                "name": name or info.get("rerun_of_name") or parent,
+            }
+            if "rerun_time_shift_ms" in info:
+                origin = int(info["rerun_origin_ms"])
+                shifts = json.loads(info.get("rerun_previous_shifts", "[]"))
+                # The last copied timestamp is needed even if the boundary
+                # falls inside a single aggregated bucket on the time axis.
+                copied = {
+                    key: logged - origin - sum(gap for end, gap in shifts if last > end)
+                    for key, last, logged in conn.execute(
+                        """
+                        SELECT k.key, p.step, p.logged_ms FROM metric_keys k
+                        CROSS JOIN metric_points p ON p.metric_id = k.id AND p.step = (
+                            SELECT max(step) FROM metric_points WHERE metric_id = k.id AND step <= ?
+                        ) WHERE k.key NOT GLOB 'system/*' AND p.logged_ms IS NOT NULL
+                        """,
+                        (step,),
+                    )
+                }
+                result.update(
+                    origin_ms=origin,
+                    previous_shifts=shifts,
+                    copied_ms=copied,
+                    time_shift_ms=int(info["rerun_time_shift_ms"]),
+                )
+        return result
+
+    def record_rerun(
+        self,
+        experiment_id: str,
+        parent_id: str,
+        parent_name: str,
+        checkpoint: Checkpoint,
+        source: Experiment | None,
+    ) -> None:
+        step = checkpoint.step
+        info = {
+            "rerun_of_id": parent_id,
+            "rerun_of_name": parent_name,
+            "rerun_step": str(step),
+        }
+        # A separate connection keeps the source read-only and detaches it
+        # on close even when the copy fails. No checkpoint files are opened.
+        path = self._get_experiment_db_path(experiment_id)
+        with (
+            contextlib.closing(
+                sqlite3.connect(path.absolute().as_uri() + "?mode=rw", uri=True)
+            ) as db,
+            db,
+        ):
+            if source is not None:
+                parent = self._get_experiment_db_path(parent_id)
+                db.execute(
+                    "ATTACH DATABASE ? AS original",
+                    (parent.absolute().as_uri() + "?mode=ro",),
+                )
+                db.execute("BEGIN")
+                db.execute(
+                    """
+                    INSERT INTO metric_keys (id, key)
+                    SELECT id, key FROM original.metric_keys k
+                    WHERE key NOT GLOB 'system/*' AND EXISTS (
+                        SELECT 1 FROM original.metric_points WHERE metric_id = k.id AND step <= ?
+                    )
+                """,
+                    (step,),
+                )
+                points = db.execute(
+                    """
+                    INSERT INTO metric_points (metric_id, step, value, logged_ms)
+                    SELECT metric_id, step, value, logged_ms FROM original.metric_points
+                    WHERE step <= ? AND metric_id IN (SELECT id FROM metric_keys)
+                """,
+                    (step,),
+                ).rowcount
+                # Copy intact buckets directly. Only the bucket containing
+                # the checkpoint can be cut at each level.
+                db.execute(
+                    """
+                    INSERT INTO metric_buckets
+                    SELECT level, metric_id, bucket, count, finite_count, min, max, sum,
+                           first_step, last_step, first_logged_ms, last_logged_ms
+                    FROM original.metric_buckets
+                    WHERE last_step <= ? AND metric_id IN (SELECT id FROM metric_keys)
+                """,
+                    (step,),
+                )
+                refresh_buckets(
+                    db,
+                    {
+                        (key, step >> (2 * BUCKET_MIN_LEVEL))
+                        for (key,) in db.execute("SELECT id FROM metric_keys")
+                    },
+                )
+
+                # Distribution IDs are positions in the combined panel list.
+                # Compact it around omitted media, system metrics and later keys.
+                metrics = iter(
+                    db.execute("""
+                    SELECT id IN (SELECT id FROM metric_keys) FROM original.metric_keys ORDER BY id
+                """)
+                )
+                media = {
+                    row[0] for row in db.execute("SELECT id FROM original.media_keys")
+                }
+                position = 0
+                previous = 0
+                for old_id, key, keep in db.execute(
+                    """
+                    SELECT id, key, EXISTS (
+                        SELECT 1 FROM original.distribution_points WHERE distribution_id = k.id AND step <= ?
+                    ) FROM original.distribution_keys k ORDER BY id
+                """,
+                    (step,),
+                ):
+                    for index in range(previous + 1, old_id):
+                        if index not in media:
+                            position += next(metrics)[0]
+                    previous = old_id
+                    if keep:
+                        position += 1
+                        db.execute(
+                            "INSERT INTO distribution_keys VALUES (?, ?)",
+                            (position, key),
+                        )
+                        points += db.execute(
+                            """
+                            INSERT INTO distribution_points
+                            SELECT ?, step, min, max, counts, nan_count, inf_count, logged_ms
+                            FROM original.distribution_points WHERE distribution_id = ? AND step <= ?
+                        """,
+                            (position, old_id, step),
+                        ).rowcount
+                if points and checkpoint.logged_ms is not None:
+                    prior = dict(
+                        db.execute("SELECT key, value FROM original.experiment_info")
+                    )
+                    info["rerun_origin_ms"] = prior.get(
+                        "rerun_origin_ms",
+                        str(int(source.created_at.timestamp() * 1000)),
+                    )
+                    if "rerun_time_shift_ms" in prior:
+                        shifts = json.loads(prior.get("rerun_previous_shifts", "[]"))
+                        shifts.append(
+                            [
+                                int(prior["rerun_step"]),
+                                int(prior["rerun_time_shift_ms"]),
+                            ]
+                        )
+                        info["rerun_previous_shifts"] = json.dumps(shifts)
+            start = _utc_now_ms()
+            if "rerun_origin_ms" in info and checkpoint.logged_ms is not None:
+                info["rerun_time_shift_ms"] = str(start - checkpoint.logged_ms)
+            db.executemany(
+                "INSERT INTO experiment_info (key, value) VALUES (?, ?)", info.items()
+            )
+        with self._get_meta_connection(write=True) as conn:
+            conn.execute(
+                "UPDATE experiments SET rerun_of = ?, rerun_step = ?, created_at = ? WHERE id = ?",
+                (
+                    parent_id,
+                    step,
+                    datetime.fromtimestamp(start / 1000, UTC).strftime(
+                        "%Y-%m-%d %H:%M:%S.%f"
+                    ),
+                    experiment_id,
+                ),
+            )
+            conn.commit()
+
+    def _write_media_file(
+        self,
+        experiment_id: str,
+        folder: str,
+        kind: str,
+        data: bytes | str | Path,
+        cleanup: contextlib.ExitStack,
+    ) -> tuple[str, str, int]:
+        formats = {
+            "image": ("png", "jpg", "jpeg", "gif", "webp"),
+            "audio": ("wav", "mp3", "ogg"),
+            "video": ("mp4", "webm", "ogv"),
+        }
+        if kind not in formats:
+            raise ValueError(f"Unsupported media kind: {kind}")
+        source = None if isinstance(data, bytes) else Path(data)
+        extension = source.suffix.lower().lstrip(".") if source else formats[kind][0]
+        if extension not in formats[kind]:
+            raise ValueError(f"Unsupported {kind} file extension: {extension}")
+        if source and not source.is_file():
+            raise FileNotFoundError(source)
+
+        self._ensure_experiment_initialized(experiment_id, metrics=True)
+        attachment_id = str(uuid.uuid4())
+        name = f"_media/{folder}/{attachment_id}.{extension}"
+        path = self._get_attachment_path(experiment_id, name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("xb") as target:
+            cleanup.callback(path.unlink, missing_ok=True)
+            if isinstance(data, bytes):
+                target.write(data)
+            else:
+                with Path(data).open("rb") as stream:
+                    shutil.copyfileobj(stream, target)
+            return attachment_id, name, target.tell()
+
+    def log_media(
+        self,
+        experiment_id: str,
+        key: str,
+        kind: str,
+        data: bytes | str | Path,
+        step: int | None,
+        item: str,
+    ) -> None:
+        if not isinstance(key, str) or not key or not isinstance(item, str):
+            raise ValueError("Expected a nonempty media name and a string item")
+        step = metric_step(step) if step is not None else None
+        check_bindable((key, item, step))
+        # Publish fresh files only when their database transaction commits.
+        with contextlib.ExitStack() as cleanup:
+            attachment_id, name, size = self._write_media_file(
+                experiment_id, "panels", kind, data, cleanup
+            )
+            with self._get_experiment_connection(experiment_id, write=True) as conn:
+                conn.execute(
+                    f"""
+                    INSERT OR IGNORE INTO media_keys (id, key, kind)
+                    VALUES ({_NEXT_PANEL_POSITION}, ?, ?)
+                    """,
+                    (key, kind),
+                )
+                media_id, existing = conn.execute(
+                    "SELECT id, kind FROM media_keys WHERE key = ?", (key,)
+                ).fetchone()
+                if existing != kind:
+                    raise ValueError(f"{key!r} already holds {existing} items")
+                if step is None:
+                    last = conn.execute(
+                        "SELECT max(step) FROM media_items WHERE media_id = ?",
+                        (media_id,),
+                    ).fetchone()[0]
+                    step = highest_step(last, rerun_step(conn)) + 1
+                old = conn.execute(
+                    "SELECT file_path FROM media_items WHERE media_id=? AND step=? AND item=?",
+                    (media_id, step, item),
+                ).fetchone()
+                conn.execute(
+                    "INSERT INTO attachments (id, name, file_path, size) VALUES (?, ?, ?, ?)",
+                    (attachment_id, name, name, size),
+                )
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO media_items
+                        (media_id, step, item, file_path, size, logged_ms)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (media_id, step, item, name, size, _utc_now_ms()),
+                )
+                if old:
+                    if not re.fullmatch(
+                        r"_media/panels/[a-f0-9-]{36}\.[a-z0-9]+", old[0]
+                    ):
+                        raise ValueError("Invalid media attachment path")
+                    conn.execute("DELETE FROM attachments WHERE name = ?", old)
+                conn.commit()
+            cleanup.pop_all()
+        if old:
+            # Remove only a generated file in the same folder, never a path
+            # supplied by a caller or a symlink target.
+            folder = self._get_attachment_path(experiment_id, "_media/panels")
+            (folder / Path(old[0]).name).unlink(missing_ok=True)
+
+    def get_media_panels(self, experiment_id: str) -> list[MediaPanel]:
+        with self._open_experiment(experiment_id) as (conn, schema):
+            if schema.revision < 5:
+                return []
+            return [
+                MediaPanel(*row)
+                for row in conn.execute(
+                    "SELECT id, key, kind FROM media_keys ORDER BY id"
+                )
+            ]
+
+    def get_media_items(self, experiment_id: str, key: str) -> list[MediaItem]:
+        with self._open_experiment(experiment_id) as (conn, schema):
+            if schema.revision < 5:
+                return []
+            return [
+                MediaItem(*row)
+                for row in conn.execute(
+                    """
+                    SELECT step, item, file_path, size, logged_ms FROM media_items
+                    WHERE media_id = (SELECT id FROM media_keys WHERE key = ?)
+                    ORDER BY step, item
+                    """,
+                    (key,),
+                )
+            ]
+
+    def log_distributions(
+        self,
+        experiment_id: str,
+        histograms: dict[str, Histogram],
+        step: int | None,
+        *,
+        minimum_step: int = -(2**63),
+    ) -> None:
+        for key in histograms:
+            check_bindable((key, step, minimum_step))
+        self._ensure_experiment_initialized(experiment_id, metrics=True)
+        logged_ms = _utc_now_ms()
+        with self._get_experiment_connection(experiment_id, write=True) as conn:
+            if step is None and (floor := rerun_step(conn)) is not None:
+                minimum_step = max(minimum_step, floor + 1)
+            for key, data in histograms.items():
+                conn.execute(
+                    f"""
+                    INSERT OR IGNORE INTO distribution_keys (id, key)
+                    VALUES ({_NEXT_PANEL_POSITION}, ?)
+                    """,
+                    (key,),
+                )
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO distribution_points
+                        (distribution_id, step, min, max, counts, nan_count, inf_count, logged_ms)
+                    -- Count skipped calls without overwriting an implicit step
+                    -- already logged for this name by another writer.
+                    SELECT id, coalesce(?, max(?, coalesce((
+                        SELECT max(step) + 1 FROM distribution_points
+                        WHERE distribution_id = distribution_keys.id
+                    ), 0))), ?, ?, ?, ?, ?, ?
+                    FROM distribution_keys WHERE key = ?
+                    """,
+                    (
+                        step,
+                        minimum_step,
+                        data.min,
+                        data.max,
+                        json.dumps(data.counts, separators=(",", ":")),
+                        data.nan_count,
+                        data.inf_count,
+                        logged_ms,
+                        key,
+                    ),
+                )
+            conn.commit()
+
+    def get_distribution_panels(self, experiment_id: str) -> list[DistributionPanel]:
+        with self._open_experiment(experiment_id) as (conn, schema):
+            if schema.revision < 5:
+                return []
+            return [
+                DistributionPanel(*row)
+                for row in conn.execute(
+                    "SELECT id, key FROM distribution_keys ORDER BY id"
+                )
+            ]
+
+    def get_distribution_points(
+        self, experiment_id: str, key: str
+    ) -> list[DistributionPoint]:
+        with self._open_experiment(experiment_id) as (conn, schema):
+            if schema.revision < 5:
+                return []
+            return [
+                DistributionPoint(step, low, high, json.loads(counts), nan, inf, logged)
+                for step, low, high, counts, nan, inf, logged in conn.execute(
+                    """
+                    SELECT step, min, max, counts, nan_count, inf_count, logged_ms
+                    FROM distribution_points
+                    WHERE distribution_id = (SELECT id FROM distribution_keys WHERE key = ?)
+                    ORDER BY step
+                    """,
+                    (key,),
+                )
+            ]
 
     def log_attachment(
         self, experiment_id: str, name: str, data: bytes | str, binary: bool = False
@@ -888,7 +1360,13 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
             raise ValueError("Attachment data must be bytes or str")
 
         file_path = self._get_attachment_path(experiment_id, name)
-        if file_path == self._get_attachments_dir(experiment_id).resolve():
+        relative = file_path.relative_to(
+            self._get_attachments_dir(experiment_id).resolve()
+        )
+        for parts in (PureWindowsPath(name).parts, relative.parts):
+            if parts and parts[0].casefold() == "_media":
+                raise ValueError("The _media folder is reserved for logged media")
+        if not relative.parts:
             raise ValueError("Attachment path must name a file")
         file_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -899,11 +1377,7 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
         with self._get_experiment_connection(experiment_id, write=True) as conn:
             cursor = conn.cursor()
 
-            relative_path = str(
-                file_path.relative_to(
-                    self._get_attachments_dir(experiment_id).resolve()
-                )
-            )
+            relative_path = str(relative)
             cursor.execute("SELECT id FROM attachments WHERE name = ?", (name,))
             existing = cursor.fetchone()
             if existing and existing[0] is not None:
@@ -1045,36 +1519,76 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
         db_path, generation = self._ensure_experiment_initialized(
             experiment_id, write=True
         )
-        inputs_json = json.dumps(inputs)
-        outputs_json = json.dumps(outputs) if outputs else None
-        references_json = json.dumps(references) if references else None
-        scores_json = json.dumps(scores) if scores else None
-        metadata_json = json.dumps(metadata) if metadata else None
-        # REPLACE deletes the old row, so created_at restarts too, as with the defaults.
-        now = _sqlite_utc_now()
-
-        if not self._write_buffer.append(
-            db_path,
-            generation,
-            """
+        sql = """
             INSERT OR REPLACE INTO evals (
                 id, dataset_id, inputs, outputs, refs, scores, metadata,
                 created_at, updated_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
+        """
+        # REPLACE deletes the old row, so created_at restarts too.
+        now = _sqlite_utc_now()
+        attachments: list[tuple[str, str, int]] = []
+
+        def encode(field: dict[str, Any]) -> str:
+            converted = field.copy()
+            for key, value in field.items():
+                if isinstance(value, EvalMedia):
+                    uid, name, size = self._write_media_file(
+                        experiment_id, "evals", value.kind, value.data, cleanup
+                    )
+                    attachments.append((uid, name, size))
+                    converted[key] = {
+                        "_media": {"kind": value.kind, "file_path": name, "size": size}
+                    }
+            return json.dumps(converted)
+
+        with contextlib.ExitStack() as cleanup:
+            params = (
                 eval_id,
                 dataset_id,
-                inputs_json,
-                outputs_json,
-                references_json,
-                scores_json,
-                metadata_json,
+                encode(inputs),
+                encode(outputs) if outputs else None,
+                encode(references) if references else None,
+                json.dumps(scores) if scores else None,
+                json.dumps(metadata) if metadata else None,
                 now,
                 now,
-            ),
-        ):
-            raise ValueError(f"Experiment {experiment_id} not initialized")
+            )
+            # Keep ordinary evals buffered. Even a text-only replacement can
+            # retire files once this experiment has logged eval media.
+            if (
+                not attachments
+                and not (Path(db_path).parent / "attachments/_media/evals").is_dir()
+            ):
+                if not self._write_buffer.append(db_path, generation, sql, params):
+                    raise ValueError(f"Experiment {experiment_id} not initialized")
+                return
+
+            folder = self._get_attachment_path(experiment_id, "_media/evals")
+            # Scope attachment IDs to the sample, so replacements can find
+            # their files via the primary key without trusting old eval JSON.
+            prefix = (
+                uuid.uuid5(uuid.NAMESPACE_OID, json.dumps([dataset_id, eval_id])).hex
+                + "-"
+            )
+            with self._get_experiment_connection(experiment_id, write=True) as conn:
+                conn.execute(sql, params)
+                old = conn.execute(
+                    "SELECT name FROM attachments WHERE id GLOB ?", (prefix + "*",)
+                ).fetchall()
+                conn.execute("DELETE FROM attachments WHERE id GLOB ?", (prefix + "*",))
+                conn.executemany(
+                    "INSERT INTO attachments (id, name, file_path, size) VALUES (?, ?, ?, ?)",
+                    [
+                        (prefix + uid, name, name, size)
+                        for uid, name, size in attachments
+                    ],
+                )
+                conn.commit()
+            cleanup.pop_all()
+        for (name,) in old:
+            if re.fullmatch(r"_media/evals/[a-f0-9-]{36}\.[a-z0-9]+", name):
+                (folder / Path(name).name).unlink(missing_ok=True)
 
     def link_eval_sample_to_trace(
         self,
@@ -1282,8 +1796,8 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
 
             if prefix:
                 cursor.execute(
-                    "SELECT name, size FROM attachments WHERE name LIKE ? ORDER BY name",
-                    (prefix + "%",),
+                    "SELECT name, size FROM attachments WHERE substr(name, 1, ?) = ? ORDER BY name",
+                    (len(prefix), prefix),
                 )
             else:
                 cursor.execute("SELECT name, size FROM attachments ORDER BY name")
@@ -1450,6 +1964,174 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
             "or a valid dynamic metric / static param key."
         )
 
+    def record_heartbeat(self, experiment_id: str) -> None:
+        with self._get_meta_connection(write=True) as conn:
+            conn.execute(
+                "UPDATE experiments SET alive_ms = ? WHERE id = ? AND status = 'active'",
+                (_utc_now_ms(), experiment_id),
+            )
+            conn.commit()
+
+    def get_run_status(self, experiment_id: str) -> RunStatus | None:  # noqa: C901
+        with self._get_meta_connection() as conn:
+            row = conn.execute(
+                "SELECT status, created_at, alive_ms FROM experiments WHERE id = ?",
+                (experiment_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        status, created, alive = row
+        now = _utc_now_ms()
+        active = status == "active"
+        # Older writers never sent a heartbeat.
+        running = active and (alive is None or now - alive < 120_000)
+        result = RunStatus(status, running)
+        if active and not running:
+            return result
+
+        # Use a separate read snapshot. The sampler must neither flush pending
+        # writes nor hold the writer's connection lock while measuring a run.
+        path = self._get_experiment_db_path(experiment_id)
+        with contextlib.closing(
+            sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True)
+        ) as db:
+            db.execute("BEGIN")
+            schema = read_experiment_schema(db)
+            self._check_readable(experiment_id, schema)
+            if running:
+                if schema.has_metric_points:
+                    result.last_step = db.execute("""
+                        SELECT max((SELECT max(step) FROM metric_points WHERE metric_id=k.id))
+                        FROM metric_keys k WHERE key NOT GLOB 'system/*'
+                    """).fetchone()[0]
+                else:
+                    result.last_step = db.execute(
+                        "SELECT max(step) FROM dynamic_metrics WHERE typeof(step)='integer' AND key NOT GLOB 'system/*'"
+                    ).fetchone()[0]
+                if schema.revision >= 5:
+                    for kind, table in (
+                        ("media", "media_items"),
+                        ("distribution", "distribution_points"),
+                    ):
+                        last = db.execute(
+                            f"SELECT max((SELECT max(step) FROM {table} WHERE {kind}_id=k.id)) FROM {kind}_keys k"
+                        ).fetchone()[0]
+                        if last is not None and (
+                            result.last_step is None or last > result.last_step
+                        ):
+                            result.last_step = last
+                if now - int(created.timestamp() * 1000) < 600_000:
+                    return result
+
+            # Include committed pages still in the WAL exactly once.
+            pages = db.execute("PRAGMA page_count").fetchone()[0]
+            database = pages * db.execute("PRAGMA page_size").fetchone()[0]
+            if not active:
+                if schema.revision >= 5:
+                    database += db.execute(
+                        """SELECT (SELECT coalesce(sum(size), 0) FROM media_items) +
+                                  (SELECT coalesce(sum(size), 0) FROM attachments
+                                   WHERE name GLOB '_media/evals/*')"""
+                    ).fetchone()[0]
+                result.logged_size = _format_size(database)
+                return result
+
+            # Pages contain rows of different ages. Estimate only the rows in
+            # this window, using payload lengths plus fixed fields and indexes.
+            cutoff = now - 600_000
+            media = recent = distribution_bytes = 0
+            layers: set[str] = set()
+            if schema.revision >= 5:
+                media, recent = db.execute(
+                    """SELECT coalesce(sum(size), 0),
+                              coalesce(sum(32 + length(item) + length(file_path)), 0)
+                       FROM media_items WHERE logged_ms BETWEEN ? AND ?""",
+                    (cutoff, now),
+                ).fetchone()
+                media += db.execute(
+                    """SELECT coalesce(sum(size), 0) FROM attachments
+                       WHERE name GLOB '_media/evals/*'
+                       AND created_at BETWEEN datetime(?, 'unixepoch') AND datetime(?, 'unixepoch')""",
+                    (cutoff / 1000, now / 1000),
+                ).fetchone()[0]
+            if (database + media) * 144 <= 5_000_000_000:
+                return result
+
+            if schema.revision >= 5:
+                for key, first, last, count, size, start in db.execute(
+                    """
+                    SELECT k.key, min(p.step), max(p.step), count(*),
+                           sum(60 + length(CAST(p.counts AS BLOB))),
+                           (SELECT min(step) FROM distribution_points
+                            WHERE distribution_id = k.id)
+                    FROM distribution_points p JOIN distribution_keys k ON k.id=p.distribution_id
+                    WHERE p.logged_ms BETWEEN ? AND ?
+                    GROUP BY p.distribution_id
+                    """,
+                    (cutoff, now),
+                ):
+                    recent += size
+                    if (
+                        count > 1
+                        and count == last - first + 1
+                        and key.startswith(("weights/", "gradients/"))
+                    ):
+                        layers.add(key.split("/", 1)[1])
+                        # Estimate the total using this layer's mean histogram size.
+                        distribution_bytes += size * (last - start + 1) // count
+
+            if schema.has_metric_points:
+                recent += db.execute(
+                    "SELECT 48 * count(*) FROM metric_points WHERE logged_ms BETWEEN ? AND ?",
+                    (cutoff, now),
+                ).fetchone()[0]
+            sources = [
+                (
+                    "spans",
+                    "created_at",
+                    128,
+                    "name attributes events links status_message",
+                ),
+                ("evals", "updated_at", 96, "inputs outputs refs scores metadata"),
+                ("attachments", "created_at", 96, "name file_path"),
+                (
+                    "eval_traces_bridge",
+                    "created_at",
+                    64,
+                    "id eval_dataset_id eval_id trace_id",
+                ),
+                ("eval_annotations", "created_at", 80, "value rationale"),
+                ("span_annotations", "created_at", 80, "value rationale"),
+            ]
+            if not schema.has_metric_points:
+                sources.append(("dynamic_metrics", "logged_at", 48, "key"))
+            tables = {
+                r[0]
+                for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            }
+            for table, stamp, fixed, columns in sources:
+                if table not in tables:
+                    continue
+                size_sql = str(fixed) + "".join(
+                    f" + coalesce(length(CAST({column} AS BLOB)),0)"
+                    for column in columns.split()
+                )
+                recent += db.execute(
+                    f"""SELECT coalesce(sum({size_sql}), 0) FROM {table}
+                        WHERE {stamp} BETWEEN datetime(?, 'unixepoch') AND datetime(?, 'unixepoch')""",
+                    (cutoff / 1000, now / 1000),
+                ).fetchone()[0]
+
+            per_day = (media + min(database, recent)) * 144
+            if per_day > 5_000_000_000:
+                result.per_day = _format_size(per_day)
+                if layers:
+                    result.layers = len(layers)
+                    result.distribution_size = _format_size(
+                        min(database, distribution_bytes)
+                    )
+            return result
+
     def get_experiment(self, experiment_id: str) -> Experiment | None:
         """
         Fetches an experiment's details from the database by the given experiment ID.
@@ -1527,7 +2209,30 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
         with self._get_meta_connection(write=True) as conn:
             cursor = conn.cursor()
             cursor.execute("DELETE FROM experiments WHERE id = ?", (experiment_id,))
+            if cursor.rowcount:
+                # Keep only confirmed deletions, in the same transaction. The
+                # tracker can move away from the path recorded in a notebook.
+                cursor.execute(
+                    "CREATE TABLE IF NOT EXISTS deleted_experiments (id TEXT PRIMARY KEY)"
+                )
+                cursor.execute(
+                    "INSERT OR IGNORE INTO deleted_experiments VALUES (?)",
+                    (experiment_id,),
+                )
             conn.commit()
+
+    def was_experiment_deleted(self, experiment_id: str) -> bool:
+        with self._get_meta_connection() as conn:
+            if not conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE name = 'deleted_experiments'"
+            ).fetchone():
+                return False
+            return (
+                conn.execute(
+                    "SELECT 1 FROM deleted_experiments WHERE id = ?", (experiment_id,)
+                ).fetchone()
+                is not None
+            )
 
     def update_experiment(
         self,
@@ -1618,6 +2323,34 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
                 metadata=json.loads(row[9]) if row[9] else {},
                 upload_status=row[10] or "unknown",
             )
+
+    def get_layout(
+        self, scope: Literal["experiment", "group"], scope_id: str
+    ) -> dict[str, Any] | None:
+        table = "experiments" if scope == "experiment" else "experiment_groups"
+        with self._get_meta_connection() as conn:
+            row = conn.execute(
+                f"SELECT layout FROM {table} WHERE id = ?", (scope_id,)
+            ).fetchone()
+        if row is None:
+            raise ValueError(f"{scope.capitalize()} {scope_id} not found")
+        return json.loads(row[0]) if row[0] is not None else None
+
+    def set_layout(
+        self,
+        scope: Literal["experiment", "group"],
+        scope_id: str,
+        layout: dict[str, Any] | None,
+    ) -> None:
+        table = "experiments" if scope == "experiment" else "experiment_groups"
+        value = json.dumps(layout, allow_nan=False) if layout is not None else None
+        with self._get_meta_connection(write=True) as conn:
+            cursor = conn.execute(
+                f"UPDATE {table} SET layout = ? WHERE id = ?", (value, scope_id)
+            )
+            if cursor.rowcount == 0:
+                raise ValueError(f"{scope.capitalize()} {scope_id} not found")
+            conn.commit()
 
     def get_experiment_metadata(self, experiment_id: str) -> dict[str, Any]:
         with self._get_meta_connection() as conn:
@@ -2880,6 +3613,35 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
             conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
         return DiskFile(db_path)
 
+    def _snapshot_info(self, experiment_id: str) -> dict[str, str]:
+        # Resolve both layouts in one read, preserving an explicit empty override.
+        with self._get_meta_connection() as conn:
+            row = conn.execute(
+                """
+                SELECT e.layout, g.id, g.name, g.layout, e.created_at, p.name
+                FROM experiments e LEFT JOIN experiment_groups g ON e.group_id = g.id
+                LEFT JOIN experiments p ON p.id = e.rerun_of
+                WHERE e.id = ?
+                """,
+                (experiment_id,),
+            ).fetchone()
+        if row is None:
+            raise ValueError(f"Experiment {experiment_id} not found")
+        own, group_id, group_name, group_layout, created_at, parent_name = row
+        info = {"layout": own or group_layout or "{}"}
+        if parent_name:
+            info["rerun_of_name"] = parent_name
+        if created_at is not None:
+            info["start_ms"] = str(int(created_at.timestamp() * 1000))
+        if group_id is not None:
+            info.update(
+                group_id=group_id,
+                group_name=group_name or "",
+                group_layout=group_layout or "{}",
+                group_layout_ms=str(time.time_ns() // 1_000_000),
+            )
+        return info
+
     @contextlib.contextmanager
     def snapshot_experiment(self, experiment_id: str) -> Generator[ExperimentSnapshot]:
         """
@@ -2908,7 +3670,8 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
         with self._open_experiment(experiment_id):
             pass
         db_path = self._get_experiment_db_path(experiment_id)
-        with snapshot_database(self.pool, experiment_id, db_path) as snapshot:
+        info = self._snapshot_info(experiment_id)
+        with snapshot_database(self.pool, experiment_id, db_path, info) as snapshot:
             yield snapshot
 
     def export_attachments(
@@ -5088,6 +5851,18 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
             row = conn.execute("PRAGMA user_version").fetchone()
             return row[0] if row else 0
 
+    def get_metric_panel_keys(self, experiment_id: str) -> list[str]:
+        with self._open_experiment(experiment_id) as (conn, schema):
+            if schema.has_metric_points:
+                rows = conn.execute("SELECT key FROM metric_keys ORDER BY id")
+            else:
+                rows = conn.execute("""
+                    SELECT key FROM dynamic_metrics
+                    WHERE typeof(key) = 'text' AND typeof(step) = 'integer'
+                    GROUP BY key ORDER BY min(rowid)
+                """)
+            return [row[0] for row in rows]
+
     def get_metric_catalog(self, experiment_id: str) -> MetricCatalog:
         """
         Summarises every metric of an experiment without reading its points: first
@@ -5106,6 +5881,25 @@ class SQLiteBackend(Backend, SQLitePaginationMixin):
         self._ensure_experiment_initialized(experiment_id)
         with self._open_experiment(experiment_id) as (conn, schema):
             return fetch_metric_catalog(conn, schema)
+
+    def get_first_metric_time_ms(self, experiment_id: str) -> int | None:
+        with self._open_experiment(experiment_id) as (conn, schema):
+            return first_metric_time_ms(conn, schema)
+
+    def get_timed_metric_buckets(
+        self,
+        experiment_id: str,
+        key: str,
+        level: int,
+        start_step: int | None = None,
+        end_step: int | None = None,
+    ) -> tuple[MetricBuckets, MetricTimes]:
+        logged_ms: MetricTimes = []
+        with self._open_experiment(experiment_id) as (conn, schema):
+            buckets = fetch_metric_buckets(
+                conn, schema, key, level, start_step, end_step, logged_ms=logged_ms
+            )
+        return buckets, logged_ms
 
     def get_metric_buckets(
         self,

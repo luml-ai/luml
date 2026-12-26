@@ -312,3 +312,127 @@ async def test_publish_uploads_the_dataset_and_preserves_the_source(
     )
     assert dataset.read_bytes() == b"new version"
     assert not Path(client.artifacts.upload.call_args.kwargs["file_path"]).exists()
+
+
+@pytest.mark.parametrize("invalid", [None, {"layers": [{}]}, {"layers": "text"}])
+async def test_invalid_summary_preserves_model_preview(
+    api: Api, tmp_path: Path, invalid: object
+) -> None:
+    path = tmp_path / "model.luml"
+    PyfuncBuilder(SKlearnPyFunc, model_name="Weather").save(str(path))
+    _append_json(
+        path,
+        "meta-extra.json",
+        [
+            {
+                "id": "entry",
+                "producer": "luml.ai",
+                "producer_version": "1",
+                "producer_tags": ["luml.ai::weights_summary:v1"],
+                "payload": {},
+            }
+        ],
+    )
+    if invalid is not None:
+        _append_json(path, "meta_artifacts/entry/weights_summary.json", invalid)
+    result = await api.methods["file.inspect"]({"path": str(path)})
+    assert result["kind"] == "model"
+    assert "weights_summary" not in result
+
+
+async def test_inspect_reads_only_latest_tagged_model_previews(
+    api: Api, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "model.luml"
+    PyfuncBuilder(SKlearnPyFunc, model_name="Weather").save(str(path))
+    tag = "luml.ai::weights_summary:v1"
+    graph_tag = "luml.ai::model_graph:v1"
+    entry = {"producer": "luml.ai", "producer_version": "1", "payload": {}}
+    _append_json(
+        path,
+        "meta-extra.json",
+        [
+            dict(entry, id="old", producer_tags=[tag, graph_tag]),
+            dict(entry, id="graph", producer_tags=["other", graph_tag]),
+            dict(entry, id="current", producer_tags=["other", tag]),
+            dict(entry, id="decoy", producer_tags=["other"]),
+            dict(entry, id="../unsafe", producer_tags=[tag, graph_tag]),
+        ],
+    )
+    summary = {
+        "layers": [
+            {
+                "name": "bias",
+                "shape": [1],
+                "parameters": 1,
+                "mean": 0.5,
+                "std": 0,
+                "min": 0.5,
+                "max": 0.5,
+                "counts": [1],
+            }
+        ]
+    }
+    graph = {
+        "modules": {"": "Model", "encoder": "Block", "encoder.layer": "Linear"},
+        "nodes": [
+            {"id": "x", "type": "input"},
+            {"id": "layer", "type": "Linear", "module": "encoder.layer"},
+            {"id": "add", "type": "add", "scope": "encoder"},
+            {"id": "output", "type": "output"},
+        ],
+        "edges": [
+            {"from": "x", "to": "layer", "shape": [1, 2]},
+            {"from": "layer", "to": "add"},
+            {"from": "add", "to": "output", "shape": []},
+        ],
+    }
+    for name in ("old", "current", "graph", "decoy"):
+        _append_json(path, f"meta_artifacts/{name}/weights_summary.json", summary)
+        _append_json(path, f"meta_artifacts/{name}/model_graph.json", graph)
+    reads = _record_member_reads(monkeypatch)
+    result = await api.methods["file.inspect"]({"path": str(path)})
+    assert result["weights_summary"] == summary
+    assert result["model_graph"] == graph
+    assert {name for name in reads if "/" in name} == {
+        "meta_artifacts/current/weights_summary.json",
+        "meta_artifacts/graph/model_graph.json",
+    }
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        None,
+        {"nodes": [{}], "edges": []},
+        {"nodes": [{"id": "x", "type": "input"}] * 2, "edges": []},
+        {
+            "nodes": [{"id": "x", "type": "input"}],
+            "edges": [{"from": "x", "to": "missing"}],
+        },
+        {
+            "nodes": [{"id": "x", "type": "input"}, {"id": "y", "type": "output"}],
+            "edges": [{"from": "x", "to": "y", "shape": [-1]}],
+        },
+    ],
+)
+async def test_invalid_graph_preserves_weights_summary(
+    api: Api, tmp_path: Path, invalid: object
+) -> None:
+    path = tmp_path / "model.luml"
+    PyfuncBuilder(SKlearnPyFunc, model_name="Weather").save(str(path))
+    entry = {"producer": "luml.ai", "producer_version": "1", "payload": {}}
+    _append_json(
+        path,
+        "meta-extra.json",
+        [
+            dict(entry, id="graph", producer_tags=["luml.ai::model_graph:v1"]),
+            dict(entry, id="weights", producer_tags=["luml.ai::weights_summary:v1"]),
+        ],
+    )
+    if invalid is not None:
+        _append_json(path, "meta_artifacts/graph/model_graph.json", invalid)
+    _append_json(path, "meta_artifacts/weights/weights_summary.json", {"layers": []})
+    result = await api.methods["file.inspect"]({"path": str(path)})
+    assert result["weights_summary"] == {"layers": []}
+    assert "model_graph" not in result

@@ -17,7 +17,9 @@ from luml.experiments.tracker import ExperimentTracker
 
 @pytest.fixture
 def tracker(tmp_path: Path) -> ExperimentTracker:
-    return ExperimentTracker(f"sqlite://{tmp_path / 'experiments'}")
+    return ExperimentTracker(
+        f"sqlite://{tmp_path / 'experiments'}", system_metrics=False
+    )
 
 
 @pytest.fixture

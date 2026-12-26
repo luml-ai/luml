@@ -48,8 +48,9 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 from rich.text import Text
 from textual import work
 from textual.binding import Binding
-from textual.containers import Container, Vertical
+from textual.containers import Container, Vertical, VerticalScroll
 from textual.widgets import (
+    Checkbox,
     Input,
     Label,
     ListItem,
@@ -68,6 +69,7 @@ from lumlflow.schemas.luml import (
     UploadArtifactForm,
     UploadFileForm,
     UploadModelForm,
+    UploadPreview,
     UploadType,
 )
 from lumlflow.tui._facade import resolve_facade
@@ -76,6 +78,7 @@ from lumlflow.tui.data import DataFacade, Result
 from lumlflow.tui.keymap import Scope
 from lumlflow.tui.screens.base import BaseScreen
 from lumlflow.tui.widgets import BreadcrumbSegment
+from lumlflow.tui.widgets.attachments_panel import _format_size
 from lumlflow.tui.widgets.path_suggester import PathSuggester
 
 if TYPE_CHECKING:
@@ -147,6 +150,7 @@ class _PublishContext:
     collection: Collection | None = None
     upload_type: UploadType = UploadType.AUTO
     embed_experiment: bool = False
+    include_ancestors: bool = False
     artifact_name: str | None = None
     artifact_description: str | None = None
     artifact_tags: list[str] = field(default_factory=list)
@@ -206,6 +210,16 @@ class CloudPublishScreen(BaseScreen):
     CloudPublishScreen .pick-list {
         height: 1fr;
         border: solid $panel;
+    }
+    CloudPublishScreen #publish-upload-type-list {
+        min-height: 5;
+    }
+    CloudPublishScreen #publish-history {
+        height: auto;
+        display: none;
+    }
+    CloudPublishScreen #publish-ancestors {
+        width: 1fr;
     }
     CloudPublishScreen #publish-embed-row {
         height: auto;
@@ -276,6 +290,7 @@ class CloudPublishScreen(BaseScreen):
         )
         self._breadcrumb_prefix = breadcrumb_prefix
         self._step: _Step = "auth"
+        self._preview_request = 0
         self._job_id_factory = job_id_factory
         # Cached fetched lists (only what the current step needs).
         self._orgs: list[Organization] = []
@@ -303,7 +318,7 @@ class CloudPublishScreen(BaseScreen):
                 # The main pane is rebuilt every time the step changes,
                 # so we don't compose anything here — `_render_step()`
                 # mounts widgets directly.
-                yield Container(id="publish-step-container")
+                yield VerticalScroll(id="publish-step-container")
 
     def on_mount(self) -> None:
         # Decide which step we land on by asking the auth handler whether
@@ -449,7 +464,7 @@ class CloudPublishScreen(BaseScreen):
         """
 
         try:
-            container = self.query_one("#publish-step-container", Container)
+            container = self.query_one("#publish-step-container", VerticalScroll)
         except Exception:
             return
         # Cancel any progress poller when leaving the progress step.
@@ -465,7 +480,7 @@ class CloudPublishScreen(BaseScreen):
         self._body_ready = False
         self.call_later(self._swap_step_children, container)
 
-    async def _swap_step_children(self, container: Container) -> None:
+    async def _swap_step_children(self, container: VerticalScroll) -> None:
         """Await removal of the old body, then mount the new one."""
 
         await container.remove_children()
@@ -476,6 +491,8 @@ class CloudPublishScreen(BaseScreen):
         # so the fresh picker is never silently empty.
         self._body_ready = True
         await self._apply_cached_step_data()
+        if self._step == "upload" and not self._is_manual:
+            self._refresh_preview()
         # Focus the most useful widget on the new step.
         self.call_after_refresh(self._focus_default_widget)
 
@@ -794,6 +811,89 @@ class CloudPublishScreen(BaseScreen):
         # Index 1 is type=model — the only type where embedding is a
         # user decision rather than derived (`auto`) or moot.
         row.display = event.list_view.index == 1
+        self._refresh_preview()
+
+    def on_radio_set_changed(self, event: RadioSet.Changed) -> None:
+        if event.radio_set.id == "publish-embed-radio":
+            self._refresh_preview()
+
+    def _refresh_preview(self) -> None:
+        if self._step != "upload" or not self._body_ready or self._is_manual:
+            return
+        self._preview_request += 1
+        self.query_one("#publish-history").display = False
+        self.query_one("#publish-ancestors", Checkbox).value = False
+        kind = UploadType.MODEL
+        if not self._is_model:
+            index = self.query_one("#publish-upload-type-list", ListView).index or 0
+            kind = (UploadType.AUTO, UploadType.MODEL, UploadType.EXPERIMENT)[index]
+        embed = self.query_one("#publish-embed-radio", RadioSet).pressed_index == 1
+        if kind != UploadType.MODEL or embed:
+            self._fetch_preview(self._preview_request, kind, embed)
+
+    @work(thread=True, group="publish-preview", exclusive=True)
+    def _fetch_preview(self, request: int, kind: UploadType, embed: bool) -> None:
+        facade, ctx = self.facade, self._ctx
+        if not facade or not ctx.experiment_id or not ctx.organization or not ctx.orbit:
+            return
+        result = facade.preview_upload(
+            ctx.experiment_id,
+            ctx.organization.id,
+            ctx.orbit.id,
+            kind,
+            embed,
+            ctx.model_id,
+        )
+        post_worker_result(self, self._show_preview, request, result)
+
+    def _show_preview(self, request: int, result: Result[UploadPreview | None]) -> None:
+        if (
+            request != self._preview_request
+            or self._step != "upload"
+            or not self._body_ready
+        ):
+            return
+        if not result.ok:
+            if result.error:
+                self._set_error(result.error.message)
+            return
+        preview = result.unwrap()
+        if not preview:
+            return
+        self.query_one("#publish-history").display = True
+        self.query_one("#publish-ancestors", Checkbox).disabled = (
+            len(preview.items) == 1
+        )
+        reason = self.query_one("#publish-missing", Static)
+        reason.display = bool(preview.missing)
+        reason.update(
+            f"{preview.missing} is not in this tracker and cannot be uploaded."
+        )
+        lines = [
+            f"{item.name} · "
+            + ("Already uploaded" if item.uploaded else _format_size(item.size))
+            for item in preview.items
+        ]
+        lines.append(
+            f"Estimated total · {_format_size(sum(i.size for i in preview.items))}"
+        )
+        self.query_one("#publish-sizes", Static).update("\n".join(lines))
+        self.query_one("#publish-sizes").display = False
+
+    def on_checkbox_changed(self, event: Checkbox.Changed) -> None:
+        if event.checkbox.id == "publish-ancestors":
+            self.query_one("#publish-sizes").display = event.value
+
+    @staticmethod
+    def _history_row() -> Vertical:
+        return Vertical(
+            Checkbox(
+                "Also upload the experiments it was re-run from", id="publish-ancestors"
+            ),
+            Static("", markup=False, id="publish-missing"),
+            Static("", markup=False, id="publish-sizes"),
+            id="publish-history",
+        )
 
     # ----- ListView selection handler shared by org/orbit/collection -----
 
@@ -864,6 +964,7 @@ class CloudPublishScreen(BaseScreen):
                 self._build_embed_radio(),
                 id="publish-embed-row",
             ),
+            self._history_row(),
             Label("Artifact name (optional)", classes="field-label"),
             Input(
                 value=self._ctx.experiment_name,
@@ -908,6 +1009,7 @@ class CloudPublishScreen(BaseScreen):
                 classes="field-label",
             ),
             self._build_embed_radio(),
+            self._history_row(),
             Label("Artifact name (optional)", classes="field-label"),
             Input(
                 value=self._ctx.model_name or "",
@@ -978,6 +1080,8 @@ class CloudPublishScreen(BaseScreen):
 
         if self._is_manual:
             return self._read_manual_upload_form()
+        toggle = self.query_one("#publish-ancestors", Checkbox)
+        self._ctx.include_ancestors = toggle.value and not toggle.disabled
         if self._is_model:
             return self._read_model_upload_form()
         try:
@@ -1100,6 +1204,7 @@ class CloudPublishScreen(BaseScreen):
                 model_id=ctx.model_id,
                 experiment_id=ctx.experiment_id,
                 embed_experiment=ctx.embed_experiment,
+                include_ancestors=ctx.include_ancestors,
                 organization_id=ctx.organization.id,
                 orbit_id=ctx.orbit.id,
                 collection_id=ctx.collection.id,
@@ -1111,6 +1216,7 @@ class CloudPublishScreen(BaseScreen):
             form = UploadArtifactForm(
                 upload_type=ctx.upload_type,
                 embed_experiment=ctx.embed_experiment,
+                include_ancestors=ctx.include_ancestors,
                 experiment_id=ctx.experiment_id,
                 organization_id=ctx.organization.id,
                 orbit_id=ctx.orbit.id,
@@ -1245,6 +1351,8 @@ class CloudPublishScreen(BaseScreen):
         # advances on a clear primary action.
         if event.key == "enter":
             focused = self.focused
+            if isinstance(focused, Checkbox):
+                return
             if isinstance(focused, Input):
                 # Auth step routes via on_input_submitted; upload step
                 # treats any Input.Submitted as "start the upload".

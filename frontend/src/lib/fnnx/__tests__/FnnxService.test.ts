@@ -1,3 +1,4 @@
+import { ModelDownloader, type DownloadUrlSource } from '@/lib/bucket-service'
 import { describe, it, expect, vi } from 'vitest'
 
 vi.mock('@fnnx-ai/web', () => ({ Model: class {} }))
@@ -140,5 +141,105 @@ describe('FnnxService experiment snapshot members', () => {
         `${prefix(version)}/attachments.index.json`,
       )
     }
+  })
+})
+
+describe('reading a tagged model summary', () => {
+  const layer = {
+    name: 'weight',
+    shape: [2],
+    parameters: 2,
+    mean: 0,
+    std: 1,
+    min: -1,
+    max: 1,
+    counts: [1, 1],
+  }
+  const summary = { layers: [layer] }
+  const tag = 'luml.ai::weights_summary:v1'
+  const path = 'meta_artifacts/selected/weights_summary.json'
+  const index: FileIndex = {
+    'meta.json': [0, 10],
+    'meta-z.json': [10, 10],
+    'meta-a.json': [20, 10],
+    [path]: [30, 10],
+    'meta_artifacts/other/weights_summary.json': [40, 10],
+    'model.pt': [50, 50],
+  }
+  async function read(files: Record<string, unknown>, fileIndex = index) {
+    const downloader = new ModelDownloader({} as DownloadUrlSource)
+    const calls: string[] = []
+    vi.spyOn(downloader, 'getFileFromBucket').mockImplementation(async (_, name) => {
+      calls.push(name)
+      return files[name]
+    })
+    const result = await FnnxService.readWeightsSummary(
+      downloader,
+      fileIndex,
+      100,
+      new AbortController().signal,
+    )
+    return { calls, result }
+  }
+
+  it('reads only metadata and the last tagged summary, even with opaque IDs', async () => {
+    const { calls, result } = await read({
+      'meta.json': [{ id: 'old', producer_tags: [tag] }],
+      'meta-z.json': [
+        { id: 'old', producer_tags: [tag] },
+        { id: 'selected', producer_tags: ['extra', tag] },
+        { id: 'other', producer_tags: ['extra'] },
+        { id: '../model', producer_tags: [tag] },
+      ],
+      [path]: summary,
+    })
+    expect(result).toEqual(summary)
+    expect(calls).toEqual(['meta-z.json', path])
+  })
+
+  it('selects graph and summary tags independently without reading the model', async () => {
+    const graphPath = 'meta_artifacts/opaque/model_graph.json'
+    const graphIndex: FileIndex = { ...index, [graphPath]: [40, 10] }
+    const graph = {
+      nodes: [
+        { id: 'x', type: 'input' },
+        { id: 'y', type: 'Linear', module: '' },
+      ],
+      edges: [{ from: 'x', to: 'y', shape: [2, 1] }],
+      modules: { '': 'Linear' },
+    }
+    const graphTag = 'luml.ai::model_graph:v1'
+    const files = {
+      'meta-z.json': [{ id: 'selected', producer_tags: [tag] }],
+      'meta.json': [{ id: 'opaque', producer_tags: [graphTag] }],
+      [graphPath]: graph,
+      [path]: summary,
+    }
+    const { calls, result } = await read(files, graphIndex)
+    expect(result).toEqual({ ...summary, graph })
+    expect(calls).not.toContain('model.pt')
+    expect((await read({ ...files, 'meta.json': [] }, graphIndex)).calls).not.toContain(graphPath)
+    expect((await read(files, { ...graphIndex, [graphPath]: [99, 2] })).calls).not.toContain(
+      graphPath,
+    )
+    for (const damaged of [
+      null,
+      { ...graph, nodes: [graph.nodes[0], graph.nodes[0]] },
+      { ...graph, edges: [{ from: 'missing', to: 'x' }] },
+      { ...graph, edges: [{ from: 'x', to: 'y', shape: [-1] }] },
+      { ...graph, modules: { x: 1 } },
+    ]) {
+      expect((await read({ ...files, [graphPath]: damaged }, graphIndex)).result).toEqual(summary)
+    }
+  })
+
+  it('ignores a file without a tag and rejects invalid members and ranges', async () => {
+    expect((await read({ [path]: summary })).calls).not.toContain(path)
+    const files = { 'meta.json': [{ id: 'selected', producer_tags: [tag] }], [path]: summary }
+    expect((await read(files)).result).toEqual(summary)
+    expect((await read(files, { ...index, [path]: [98, 10] })).calls).not.toContain(path)
+    expect(
+      (await read({ ...files, [path]: { layers: [{ ...layer, counts: [-1] }] } })).result,
+    ).toBeUndefined()
   })
 })

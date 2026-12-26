@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Any, Literal
@@ -19,6 +20,8 @@ from luml.schemas.collections import Collection
 from luml.schemas.deployment import Deployment, DeploymentBase, DeploymentStatus
 from luml.schemas.storage import AzureUploadDetails, S3UploadDetails
 from luml.schemas.track_base import TrackBase
+
+WEIGHTS_SUMMARY_PATTERN = r"^meta_artifacts/[^/]+/weights_summary\.json$"
 
 ArtifactNamesField = Annotated[
     str,
@@ -204,7 +207,14 @@ class ArtifactUpdateIn(BaseModel):
     ) = None
 
 
+class ExperimentOrigin(BaseModel):
+    id: str
+    rerun_of: str | None = None
+    model_id: str | None = None
+
+
 class ArtifactIn(BaseModel):
+    experiment_origin: ExperimentOrigin | None = None
     file_name: ArtifactNamesField
     name: str | None = None
     description: str | None = None
@@ -263,8 +273,16 @@ class Artifact(ArtifactBase):
     manifest: LumlArtifactManifest | Manifest
     file_index: dict[str, tuple[int, int]]
 
+    @computed_field
+    @property
+    def has_weights_summary(self) -> bool:
+        return self.type == ArtifactType.MODEL and any(
+            re.fullmatch(WEIGHTS_SUMMARY_PATTERN, name) for name in self.file_index
+        )
+
 
 class ArtifactListed(Artifact):
+    experiment_origin: ExperimentOrigin | None = None
     deployments: list[DeploymentBase] = []
     collection_name: str = Field(  # ty: ignore[incompatible-mutable-override]
         validation_alias=AliasPath("collection", "name")
@@ -275,6 +293,7 @@ class ArtifactListedBase(ArtifactBase):
     deployments: list[DeploymentBase] = []
     collection_name: str = Field(validation_alias=AliasPath("collection", "name"))
     has_experiment_snapshot: bool
+    has_weights_summary: bool = False
 
     @computed_field(json_schema_extra={"deprecated": True})
     @property
