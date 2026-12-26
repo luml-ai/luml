@@ -7,6 +7,7 @@ from starlette.types import Receive, Scope, Send
 from uvicorn.config import LOGGING_CONFIG
 from uvicorn.logging import AccessFormatter
 from uvicorn.protocols.utils import get_client_addr, get_path_with_query_string
+from websockets.exceptions import InvalidStatus
 
 from luml_relay.access_log import AccessLogRedactionFilter, install_access_log_redaction
 from luml_relay.frames import RelayLimits
@@ -197,12 +198,15 @@ class TestAccessLog:
                 relay_port, view_token, "/ws/echo?token=flow-session-token"
             ) as websocket:
                 greeting = await websocket.recv()
+            with pytest.raises(InvalidStatus):
+                await viewer_websocket(relay_port, None, "/ws/echo?token=flow-session-token")
 
         assert (launched.status_code, answered.status_code, greeting) == (303, 200, "hello")
         assert '- - "WebSocket /connect" [accepted]' in request_log
         assert '- - "GET /.luml-relay/launch HTTP/1.1" 303' in request_log
         assert '- - "GET /api/runs HTTP/1.1" 200' in request_log
         assert '- - "WebSocket /ws/echo" [accepted]' in request_log
+        assert '- - "WebSocket /ws/echo" 401' in request_log
         logged = "\n".join(request_log)
         for leaked in ("127.0.0.1", "?", launch_token, "flow-session-token"):
             assert leaked not in logged
