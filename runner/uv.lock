@@ -322,6 +322,13 @@ function = [
     { name = "pandas", specifier = ">=2.0.0,<3.0.0" },
     { name = "scikit-learn", specifier = ">=1.8.0" },
 ]
+keras = [
+    { name = "jax", specifier = ">=0.7.0,<1" },
+    { name = "keras", specifier = ">=3.16.0,<4" },
+    { name = "scipy", specifier = ">=1.17.0" },
+    { name = "tensorflow", specifier = ">=2.20.0,<3" },
+    { name = "torch", specifier = ">=2.5.1" },
+]
 onnx = [
     { name = "onnx", specifier = ">=1.18.0,<2.0.0" },
     { name = "onnxruntime", specifier = ">=1.30.0,<1.31.0" },

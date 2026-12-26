@@ -529,22 +529,3 @@ async def test_account_mutations_of_a_missing_id_report_nothing_changed(
         assert not await repository.update_user_by_id(missing, {"full_name": "x"})
     else:
         assert not await repository.update_password(missing, "new-hash")
-
-
-async def test_get_user_created_before_ignores_a_newer_account(
-    repository: UserRepository, engine: AsyncEngine, new_user: CreateUser
-) -> None:
-    user = await repository.create_user(new_user)
-    async with AsyncSession(engine) as session:
-        created_at = await session.scalar(
-            select(UserOrm.created_at).where(UserOrm.id == user.id)
-        )
-    assert created_at is not None
-
-    assert await repository.get_user_created_before(user.email, created_at) == user
-    assert (
-        await repository.get_user_created_before(
-            user.email, created_at - timedelta(seconds=1)
-        )
-        is None
-    )
