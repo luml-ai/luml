@@ -4,14 +4,13 @@ from unittest.mock import patch
 
 import httpx2
 import pytest
-import respx
-from respx import MockResponse
+from httpx2_respx import MockResponse, MockRouter, Route
 
 from clients.agent_client import AgentClient, ArtifactResolutionError
 from handlers.file_handler import ArtifactAccessExpired
 from handlers.model_handler import ModelHandler
 
-pytestmark = pytest.mark.httpx2(assert_all_called=False)
+pytestmark = pytest.mark.respx(assert_all_called=False)
 
 AGENT_URL = "http://satellite-agent:8000"
 DEPLOYMENT_ID = "01a014fd-1ebc-7021-b0f5-fe92f2fdaf9b"
@@ -24,8 +23,8 @@ def _agent() -> AgentClient:
     return AgentClient(base_url=AGENT_URL, deployment_id=DEPLOYMENT_ID, token=TOKEN)
 
 
-def _artifact_route(httpx2_mock: respx.MockRouter, **kwargs) -> respx.Route:  # noqa: ANN003 — test helper
-    return httpx2_mock.get(f"{AGENT_URL}/satellites/deployments/{DEPLOYMENT_ID}/artifact").mock(
+def _artifact_route(respx_mock: MockRouter, **kwargs) -> Route:  # noqa: ANN003 — test helper
+    return respx_mock.get(f"{AGENT_URL}/satellites/deployments/{DEPLOYMENT_ID}/artifact").mock(
         **kwargs
     )
 
@@ -58,10 +57,10 @@ def _handler(cache_dir: Path, agent: AgentClient | None = None) -> ModelHandler:
 
 class TestModelArtifactResolution:
     def test_the_url_is_asked_for_at_download_time(
-        self, httpx2_mock: respx.MockRouter, tmp_path: Path
+        self, respx_mock: MockRouter, tmp_path: Path
     ) -> None:
-        route = _artifact_route(httpx2_mock, return_value=_ok_response())
-        httpx2_mock.get(DOWNLOAD_URL).mock(
+        route = _artifact_route(respx_mock, return_value=_ok_response())
+        respx_mock.get(DOWNLOAD_URL).mock(
             return_value=MockResponse(200, content=_make_archive(tmp_path))
         )
         cache = tmp_path / "models"
@@ -75,14 +74,14 @@ class TestModelArtifactResolution:
         assert (Path(extracted) / "manifest.json").exists()
 
     def test_a_cached_model_never_touches_the_network(
-        self, httpx2_mock: respx.MockRouter, tmp_path: Path
+        self, respx_mock: MockRouter, tmp_path: Path
     ) -> None:
         """This is what lets a container come back up while the Agent or Platform is down.
 
         The cache key comes from the environment the Agent pinned at container creation, so the
         lookup happens before anything is asked of anyone.
         """
-        route = _artifact_route(httpx2_mock, return_value=_ok_response())
+        route = _artifact_route(respx_mock, return_value=_ok_response())
         cache = tmp_path / "models"
         (cache / ARTIFACT_ID).mkdir(parents=True)
         (cache / ARTIFACT_ID / "manifest.json").write_text("{}")
@@ -94,11 +93,11 @@ class TestModelArtifactResolution:
         assert not route.called
 
     def test_a_cache_miss_still_asks_the_agent(
-        self, httpx2_mock: respx.MockRouter, tmp_path: Path
+        self, respx_mock: MockRouter, tmp_path: Path
     ) -> None:
         """The pinned id is only a lookup hint; an unpacked model is what makes it a hit."""
-        route = _artifact_route(httpx2_mock, return_value=_ok_response())
-        httpx2_mock.get(DOWNLOAD_URL).mock(
+        route = _artifact_route(respx_mock, return_value=_ok_response())
+        respx_mock.get(DOWNLOAD_URL).mock(
             return_value=MockResponse(200, content=_make_archive(tmp_path))
         )
         cache = tmp_path / "models"
@@ -111,7 +110,7 @@ class TestModelArtifactResolution:
         assert (Path(extracted) / "manifest.json").exists()
 
     def test_a_url_that_expires_mid_download_is_retried_once(
-        self, httpx2_mock: respx.MockRouter, tmp_path: Path
+        self, respx_mock: MockRouter, tmp_path: Path
     ) -> None:
         """A large artifact can outlive the link it started downloading from.
 
@@ -121,14 +120,14 @@ class TestModelArtifactResolution:
         """
         stale_url = "https://s3.example.com/artifacts/iris.luml?X-Amz-Signature=stale"
         agent_route = _artifact_route(
-            httpx2_mock,
+            respx_mock,
             side_effect=[
                 MockResponse(200, json={"url": stale_url, "artifact_id": ARTIFACT_ID}),
                 _ok_response(),  # a fresh link, signed for the retry
             ],
         )
-        httpx2_mock.get(stale_url).mock(return_value=MockResponse(403))
-        fresh_route = httpx2_mock.get(DOWNLOAD_URL).mock(
+        respx_mock.get(stale_url).mock(return_value=MockResponse(403))
+        fresh_route = respx_mock.get(DOWNLOAD_URL).mock(
             return_value=MockResponse(200, content=_make_archive(tmp_path))
         )
         cache = tmp_path / "models"
@@ -141,10 +140,10 @@ class TestModelArtifactResolution:
         assert (Path(extracted) / "manifest.json").exists()
 
     def test_a_second_refusal_is_not_retried_forever(
-        self, httpx2_mock: respx.MockRouter, tmp_path: Path
+        self, respx_mock: MockRouter, tmp_path: Path
     ) -> None:
-        _artifact_route(httpx2_mock, return_value=_ok_response())
-        httpx2_mock.get(DOWNLOAD_URL).mock(return_value=MockResponse(403))
+        _artifact_route(respx_mock, return_value=_ok_response())
+        respx_mock.get(DOWNLOAD_URL).mock(return_value=MockResponse(403))
         cache = tmp_path / "models"
         cache.mkdir()
 
@@ -152,11 +151,11 @@ class TestModelArtifactResolution:
             _handler(cache)._get_or_extract_model()
 
     def test_a_caller_supplied_url_is_used_as_is(
-        self, httpx2_mock: respx.MockRouter, tmp_path: Path
+        self, respx_mock: MockRouter, tmp_path: Path
     ) -> None:
         """Local runs and tests pass a URL directly; there is no Agent to ask."""
-        route = _artifact_route(httpx2_mock, return_value=_ok_response())
-        httpx2_mock.get(DOWNLOAD_URL).mock(
+        route = _artifact_route(respx_mock, return_value=_ok_response())
+        respx_mock.get(DOWNLOAD_URL).mock(
             return_value=MockResponse(200, content=_make_archive(tmp_path))
         )
         cache = tmp_path / "models"
@@ -171,15 +170,15 @@ class TestModelArtifactResolution:
         assert (Path(extracted) / "manifest.json").exists()
 
     def test_an_unreachable_agent_says_so_plainly(
-        self, httpx2_mock: respx.MockRouter, tmp_path: Path
+        self, respx_mock: MockRouter, tmp_path: Path
     ) -> None:
-        _artifact_route(httpx2_mock, side_effect=httpx2.ConnectError("no route to host"))
+        _artifact_route(respx_mock, side_effect=httpx2.ConnectError("no route to host"))
 
         with pytest.raises(ArtifactResolutionError, match="unreachable"):
             _agent().fetch_artifact()
 
-    def test_a_rejected_token_points_at_the_fix(self, httpx2_mock: respx.MockRouter) -> None:
-        _artifact_route(httpx2_mock, return_value=MockResponse(403))
+    def test_a_rejected_token_points_at_the_fix(self, respx_mock: MockRouter) -> None:
+        _artifact_route(respx_mock, return_value=MockResponse(403))
 
         with pytest.raises(ArtifactResolutionError, match="redeploy"):
             _agent().fetch_artifact()
@@ -192,7 +191,7 @@ class TestModelArtifactResolution:
                 client.fetch_artifact()
 
     def test_a_url_from_an_old_agents_environment_is_honoured(
-        self, httpx2_mock: respx.MockRouter, tmp_path: Path
+        self, respx_mock: MockRouter, tmp_path: Path
     ) -> None:
         """An Agent from before the token contract hands over a URL, not a token.
 
@@ -200,8 +199,8 @@ class TestModelArtifactResolution:
         launched by an old Agent: MODEL_ARTIFACT_URL set, MODEL_ARTIFACT_TOKEN absent.
         Ignoring the URL would crash-loop a container that holds everything it needs.
         """
-        route = _artifact_route(httpx2_mock, return_value=_ok_response())
-        httpx2_mock.get(DOWNLOAD_URL).mock(
+        route = _artifact_route(respx_mock, return_value=_ok_response())
+        respx_mock.get(DOWNLOAD_URL).mock(
             return_value=MockResponse(200, content=_make_archive(tmp_path))
         )
         cache = tmp_path / "models"
@@ -230,7 +229,7 @@ class TestModelArtifactResolution:
 
     def test_two_containers_unpacking_the_same_artifact_do_not_corrupt_each_other(
         self,
-        httpx2_mock: respx.MockRouter,
+        respx_mock: MockRouter,
         tmp_path: Path,
     ) -> None:
         """The cache is shared by every model container on the Satellite.
@@ -239,8 +238,8 @@ class TestModelArtifactResolution:
         its own directory, and whoever lands first wins — the archive is immutable, so the loser
         can simply adopt the winner's copy instead of failing or half-overwriting it.
         """
-        _artifact_route(httpx2_mock, return_value=_ok_response())
-        httpx2_mock.get(DOWNLOAD_URL).mock(
+        _artifact_route(respx_mock, return_value=_ok_response())
+        respx_mock.get(DOWNLOAD_URL).mock(
             side_effect=lambda request: MockResponse(200, content=_make_archive(tmp_path))
         )
         cache = tmp_path / "models"
@@ -256,11 +255,11 @@ class TestModelArtifactResolution:
         assert not list(cache.glob(".*partial"))
 
     def test_a_loser_of_the_race_adopts_the_winners_copy(
-        self, httpx2_mock: respx.MockRouter, tmp_path: Path
+        self, respx_mock: MockRouter, tmp_path: Path
     ) -> None:
         """The rename lands on a directory that appeared while this one was unpacking."""
-        _artifact_route(httpx2_mock, return_value=_ok_response())
-        httpx2_mock.get(DOWNLOAD_URL).mock(
+        _artifact_route(respx_mock, return_value=_ok_response())
+        respx_mock.get(DOWNLOAD_URL).mock(
             return_value=MockResponse(200, content=_make_archive(tmp_path))
         )
         cache = tmp_path / "models"
@@ -288,11 +287,11 @@ class TestModelArtifactResolution:
 
 @pytest.mark.parametrize("failure", [False, True])
 def test_download_directories_are_removed(
-    httpx2_mock: respx.MockRouter, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: bool
+    respx_mock: MockRouter, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: bool
 ) -> None:
     monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
-    _artifact_route(httpx2_mock, return_value=_ok_response())
-    httpx2_mock.get(DOWNLOAD_URL).mock(
+    _artifact_route(respx_mock, return_value=_ok_response())
+    respx_mock.get(DOWNLOAD_URL).mock(
         return_value=MockResponse(500 if failure else 200, content=_make_archive(tmp_path))
     )
     cache = tmp_path / "models"
@@ -306,13 +305,13 @@ def test_download_directories_are_removed(
 
 
 def test_download_failure_traceback_does_not_disclose_signed_url(
-    httpx2_mock: respx.MockRouter, tmp_path: Path
+    respx_mock: MockRouter, tmp_path: Path
 ) -> None:
     import traceback
 
     from handlers.file_handler import FileHandler
 
-    httpx2_mock.get(DOWNLOAD_URL).mock(
+    respx_mock.get(DOWNLOAD_URL).mock(
         side_effect=httpx2.ReadError(f"failed fetching {DOWNLOAD_URL}")
     )
     with pytest.raises(ValueError) as caught:
@@ -330,13 +329,13 @@ def test_download_failure_traceback_does_not_disclose_signed_url(
     ],
 )
 def test_download_status_errors_keep_their_reason(
-    httpx2_mock: respx.MockRouter, tmp_path: Path, status: int, message: str
+    respx_mock: MockRouter, tmp_path: Path, status: int, message: str
 ) -> None:
     import traceback
 
     from handlers.file_handler import FileHandler
 
-    httpx2_mock.get(DOWNLOAD_URL).mock(return_value=MockResponse(status))
+    respx_mock.get(DOWNLOAD_URL).mock(return_value=MockResponse(status))
     with pytest.raises(ValueError, match=message) as caught:
         FileHandler().download_file(DOWNLOAD_URL, tmp_path / "model.tar")
     formatted = "".join(traceback.format_exception(caught.value))
