@@ -336,12 +336,12 @@ class UserRepository(RepositoryBase, CrudMixin):
         self,
         update_user: UpdateUser,
         *,
-        discard_terms_acceptances: bool = False,
+        discard_unconfirmed_signup_acceptances: bool = False,
     ) -> bool:
         async with self._get_session() as session:
             changed = False
             query = select(UserOrm).filter(UserOrm.email == update_user.email)
-            if discard_terms_acceptances:
+            if discard_unconfirmed_signup_acceptances:
                 query = query.with_for_update()
             result = await session.execute(query)
 
@@ -349,7 +349,7 @@ class UserRepository(RepositoryBase, CrudMixin):
                 return False
 
             if (
-                discard_terms_acceptances
+                discard_unconfirmed_signup_acceptances
                 and db_user.auth_method == AuthProvider.EMAIL
                 and not db_user.email_verified
             ):

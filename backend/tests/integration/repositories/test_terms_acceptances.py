@@ -227,7 +227,7 @@ class TestTermsAcceptances:
 
         assert await repository.update_user(
             UpdateUser(email=user.email, auth_method=AuthProvider.GOOGLE),
-            discard_terms_acceptances=True,
+            discard_unconfirmed_signup_acceptances=True,
         )
 
         assert [acceptance.user_id for acceptance in await _acceptances(engine)] == [
@@ -257,7 +257,7 @@ class TestTermsAcceptances:
         with pytest.raises(IntegrityError):
             await repository.update_user(
                 UpdateUser(email=user.email, auth_method=None),
-                discard_terms_acceptances=True,
+                discard_unconfirmed_signup_acceptances=True,
             )
 
         assert await repository.has_accepted_terms(user.id, VERSION)
@@ -321,7 +321,7 @@ class TestTermsAcceptances:
             takeover = asyncio.create_task(
                 repository.update_user(
                     UpdateUser(email=user.email, auth_method=AuthProvider.GOOGLE),
-                    discard_terms_acceptances=True,
+                    discard_unconfirmed_signup_acceptances=True,
                 )
             )
             try:
@@ -376,7 +376,7 @@ class TestTermsAcceptances:
             takeover = asyncio.create_task(
                 repository.update_user(
                     UpdateUser(email=user.email, auth_method=AuthProvider.MICROSOFT),
-                    discard_terms_acceptances=True,
+                    discard_unconfirmed_signup_acceptances=True,
                 )
             )
             try:

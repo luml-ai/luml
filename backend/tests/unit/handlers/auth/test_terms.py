@@ -329,7 +329,7 @@ class TestAuthTerms:
             UpdateUser(
                 email=user.email, auth_method=AuthProvider.GOOGLE, photo=PHOTO_URL
             ),
-            discard_terms_acceptances=True,
+            discard_unconfirmed_signup_acceptances=True,
         )
         mocks.user_repository.accept_terms.assert_not_awaited()
 
@@ -361,7 +361,7 @@ class TestAuthTerms:
             await mocks.handler.handle_oauth("code")
 
         update = mocks.user_repository.update_user.await_args
-        assert update.kwargs == {"discard_terms_acceptances": True}
+        assert update.kwargs == {"discard_unconfirmed_signup_acceptances": True}
 
     @pytest.mark.usefixtures("terms")
     async def test_pending_signup_creates_the_account_once_the_terms_are_accepted(
