@@ -185,7 +185,7 @@ class PlatformAdminAuthHandler:
             email = await self._login_code_admin_email(grant)
             method = PlatformAdminAuthMethod.GOOGLE
 
-        logger.info("Platform admin token issued for %s via %s", email, method)
+        logger.info("Platform admin token issued via %s", method)
         token = self._encode(
             {
                 "type": ACCESS_TOKEN_TYPE,
@@ -228,7 +228,7 @@ class PlatformAdminAuthHandler:
             raise AuthError("Google account is outside the allowed domain", 403)
         email = normalize_email(userinfo.email)
         if email != self.config.admin_email:
-            raise AuthError(f"{email} is not a platform admin", 403)
+            raise AuthError("Google account is not the platform admin", 403)
         return email
 
     async def _password_admin_email(self, grant: PasswordGrant) -> str:

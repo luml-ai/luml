@@ -24,6 +24,7 @@ from luml.handlers.platform_admin import (
     PLATFORM_ADMIN_LOGGER,
     configure_platform_admin_logging,
 )
+from luml.infra.access_log import install_access_log_redaction
 from luml.infra.error_handlers import request_validation_error_handler
 from luml.infra.exceptions import ApplicationError
 from luml.infra.middleware import (
@@ -41,6 +42,7 @@ class AppService(FastAPI):
     def __init__(self, *args, **kwargs) -> None:
         kwargs.setdefault("strict_content_type", False)
         super().__init__(*args, **kwargs)
+        install_access_log_redaction()
 
         self.include_router(router=auth_router, prefix="/v1")
         self.include_router(router=users_routers, prefix="/v1")
@@ -81,8 +83,7 @@ class AppService(FastAPI):
         )
         configure_platform_admin_logging()
         platform_admin_logger.info(
-            "Platform admin enabled for %s via %s",
-            platform_admin_config.admin_email,
+            "Platform admin enabled via %s",
             ", ".join(sorted(platform_admin_config.auth_methods)),
         )
 
