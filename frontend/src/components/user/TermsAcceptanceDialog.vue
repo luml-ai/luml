@@ -132,6 +132,10 @@ watch(
   },
   { immediate: true },
 )
+
+watch(visible, (shown) => {
+  if (!shown) error.value = ''
+})
 </script>
 
 <style scoped>

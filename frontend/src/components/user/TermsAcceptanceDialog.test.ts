@@ -195,6 +195,25 @@ describe('TermsAcceptanceDialog', () => {
     expect(buttons(wrapper)).toEqual(['Log out', 'Accept and continue'])
   })
 
+  it('shows no error of an earlier attempt when the prompt opens for the next session', async () => {
+    mocks.acceptTerms.mockRejectedValue({
+      response: { data: { detail: 'The Terms of Service have changed.' } },
+    })
+    const wrapper = mountDialog()
+    await findButton(wrapper, 'Accept and continue').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.message').text()).toBe('The Terms of Service have changed.')
+
+    authStore.isAuth = false
+    await flushPromises()
+    expect(shown(wrapper)).toEqual({ application: true, dialog: false })
+    authStore.isAuth = true
+    await flushPromises()
+
+    expect(shown(wrapper)).toEqual({ application: false, dialog: true })
+    expect(wrapper.find('.message').exists()).toBe(false)
+  })
+
   it('lets the user log out instead of accepting', async () => {
     const wrapper = mountDialog()
 
