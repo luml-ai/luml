@@ -173,6 +173,24 @@ class TestAuthTerms:
         mocks.user_repository.accept_terms.assert_not_awaited()
         mocks.user_repository.create_user.assert_not_awaited()
 
+    @pytest.mark.usefixtures("terms")
+    async def test_repeated_signup_with_a_wrong_password_records_nothing(
+        self,
+        mocks: CollaboratorMocks[AuthHandler],
+        new_user_in: CreateUserIn,
+        user: User,
+    ) -> None:
+        mocks.user_repository.get_user.return_value = user.model_copy(
+            update={"email_verified": False}
+        )
+        new_user_in.password = "different-password"
+        new_user_in.terms_version = VERSION
+
+        await mocks.handler.handle_signup(new_user_in)
+
+        mocks.user_repository.accept_terms.assert_not_awaited()
+        mocks.emails_handler.send_activation_email.assert_not_awaited()
+
     async def test_signup_records_nothing_when_terms_are_not_set_up(
         self,
         mocks: CollaboratorMocks[AuthHandler],
