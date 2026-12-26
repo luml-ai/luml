@@ -7,6 +7,7 @@ import type {
 } from '@/lib/api/deployments/interfaces'
 import { DeploymentStatusEnum } from '@/lib/api/deployments/interfaces'
 import { api } from '@/lib/api'
+import { getRateLimitMessage } from '@/helpers/helpers'
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
@@ -100,6 +101,15 @@ export const useDeploymentsStore = defineStore('deployments', () => {
   ): Promise<DeploymentsBatchResponse> {
     const ids = [...new Set(deploymentIds)]
     const result: DeploymentsBatchResponse = { succeeded: [], failed: [] }
+    const addFailures = (failedIds: string[], reason: string, message: string) =>
+      result.failed.push(
+        ...failedIds.map((id) => ({
+          deployment_id: id,
+          name: deployments.value.find((deployment) => deployment.id === id)?.name ?? null,
+          reason,
+          message,
+        })),
+      )
     for (let offset = 0; offset < ids.length; offset += 100) {
       const batch = ids.slice(offset, offset + 100)
       try {
@@ -115,14 +125,16 @@ export const useDeploymentsStore = defineStore('deployments', () => {
                   ? { ...deployment, status: DeploymentStatusEnum.deletion_pending }
                   : deployment,
               )
-      } catch {
-        result.failed.push(
-          ...batch.map((id) => ({
-            deployment_id: id,
-            name: deployments.value.find((deployment) => deployment.id === id)?.name ?? null,
-            reason: 'request_error',
-            message: 'Outcome not confirmed. Refresh the table before retrying.',
-          })),
+      } catch (error) {
+        const waitMessage = getRateLimitMessage(error)
+        if (waitMessage) {
+          addFailures(ids.slice(offset), 'rate_limited', waitMessage)
+          break
+        }
+        addFailures(
+          batch,
+          'request_error',
+          'Outcome not confirmed. Refresh the table before retrying.',
         )
       }
     }
