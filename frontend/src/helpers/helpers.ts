@@ -219,19 +219,26 @@ export const getErrorDetail = (detail: unknown): string | undefined => {
   return typeof message === 'string' && message ? message : undefined
 }
 
-const getRetryTime = (retryAfter: unknown) => {
-  const value = String(retryAfter ?? '').trim()
-  if (!/^\d+$/.test(value)) return 'later'
-  const seconds = Number(value)
+const getRateLimitResponse = (error: unknown) => {
+  const response = (error as ApiError | null | undefined)?.response
+  return response?.status === 429 ? response : undefined
+}
+
+export const getRetryAfterSeconds = (error: unknown) => {
+  const value = String(getRateLimitResponse(error)?.headers?.['retry-after'] ?? '').trim()
+  return /^\d+$/.test(value) ? Number(value) : undefined
+}
+
+const getRetryTime = (seconds: number | undefined) => {
+  if (seconds === undefined) return 'later'
   if (seconds < 60) return `in ${seconds} second${seconds === 1 ? '' : 's'}`
   const minutes = Math.ceil(seconds / 60)
   return `in ${minutes} minute${minutes === 1 ? '' : 's'}`
 }
 
 export const getRateLimitMessage = (error: unknown) => {
-  const response = (error as ApiError | null | undefined)?.response
-  if (response?.status !== 429) return undefined
-  return `Too many requests. Try again ${getRetryTime(response.headers?.['retry-after'])}.`
+  if (!getRateLimitResponse(error)) return undefined
+  return `Too many requests. Try again ${getRetryTime(getRetryAfterSeconds(error))}.`
 }
 
 export const getErrorMessage = (error: unknown, message = 'Something went wrong') => {

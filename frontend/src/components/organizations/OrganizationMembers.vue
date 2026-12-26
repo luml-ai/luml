@@ -113,7 +113,8 @@ import { PermissionEnum } from '@/lib/api/api.interfaces'
 import type { CreateAgentPayload } from '@/lib/api/agents'
 import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
 import type { BucketSecret } from '@/lib/api/bucket-secrets/interfaces'
-import { getErrorMessage } from '@/helpers/helpers'
+import { getErrorMessage, getRateLimitMessage } from '@/helpers/helpers'
+import { startPolling } from '@/helpers/polling'
 import { simpleErrorToast } from '@/lib/primevue/data/toasts'
 import OrganizationAgentsTable from './OrganizationAgentsTable.vue'
 import AddAgentDialog from './AddAgentDialog.vue'
@@ -168,10 +169,8 @@ watch(
   [() => organization.value?.id, canList, canCreate],
   ([id, list, add], _, onCleanup) => {
     let current = true
-    let timer: ReturnType<typeof setTimeout>
     onCleanup(() => {
       current = false
-      clearTimeout(timer)
     })
     agents.value = null
     buckets.value = []
@@ -197,12 +196,14 @@ watch(
         )
           pairing.value = null
       } catch (error) {
-        if (current) listError.value = getErrorMessage(error, 'Could not load agents')
-      } finally {
-        if (current) timer = setTimeout(refreshAgents, 10_000)
+        if (!current) return
+        listError.value = getErrorMessage(error, 'Could not load agents')
+        const waitMessage = getRateLimitMessage(error)
+        if (waitMessage && agents.value) toast.add(simpleErrorToast(waitMessage))
+        throw error
       }
     }
-    void refreshAgents()
+    onCleanup(startPolling(refreshAgents, 10_000))
     if (!add) return
     api.bucketSecrets
       .getBucketSecretsList(id)

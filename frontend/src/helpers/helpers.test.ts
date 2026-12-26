@@ -5,6 +5,7 @@ import {
   getErrorDetail,
   getErrorMessage,
   getRateLimitMessage,
+  getRetryAfterSeconds,
   getSizeText,
 } from './helpers'
 
@@ -160,6 +161,39 @@ describe('getRateLimitMessage', () => {
     ['nothing', undefined],
   ])('leaves the text of the caller for %s', (_, error) => {
     expect(getRateLimitMessage(error) ?? 'Failed to load tracks').toBe('Failed to load tracks')
+  })
+})
+
+describe('getRetryAfterSeconds', () => {
+  const tooManyRequests = (headers: Record<string, unknown>) => ({
+    message: 'Request failed with status code 429',
+    response: { status: 429, headers, data: { detail: 'Too many requests' } },
+  })
+
+  it('reads the wait of a 429 in seconds', () => {
+    expect(getRetryAfterSeconds(tooManyRequests({ 'retry-after': '30' }))).toBe(30)
+    expect(getRetryAfterSeconds(tooManyRequests({ 'retry-after': ' 2400 ' }))).toBe(2400)
+  })
+
+  it.each([
+    ['missing', {}],
+    ['empty', { 'retry-after': '' }],
+    ['an HTTP date', { 'retry-after': 'Wed, 21 Oct 2026 07:28:00 GMT' }],
+    ['negative', { 'retry-after': '-30' }],
+    ['fractional', { 'retry-after': '1.5' }],
+  ])('knows no wait when Retry-After is %s', (_, headers) => {
+    expect(getRetryAfterSeconds(tooManyRequests(headers))).toBeUndefined()
+  })
+
+  it.each([
+    [
+      'a server error with Retry-After',
+      { response: { status: 503, headers: { 'retry-after': '30' } } },
+    ],
+    ['a network error', { message: 'Network Error' }],
+    ['nothing', undefined],
+  ])('knows no wait for %s', (_, error) => {
+    expect(getRetryAfterSeconds(error)).toBeUndefined()
   })
 })
 
