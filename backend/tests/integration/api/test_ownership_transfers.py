@@ -208,7 +208,7 @@ async def test_a_member_gets_three_transfer_requests_an_hour_across_organization
     assert (
         refused.headers["X-RateLimit-Limit"],
         refused.headers["X-RateLimit-Remaining"],
-    ) == ("20", "19")
+    ) == ("20", "20")
     assert await pending_transfer(client, other.id) is None
     assert another.status_code == 200
     assert email_handler.send_ownership_transfer_email.await_count == 4
@@ -249,5 +249,5 @@ async def test_refused_ownership_transfer_requests_count_for_no_one(
             response.headers["X-RateLimit-Remaining"],
         )
         for response in responses
-    ] == [("20", remaining) for remaining in ("19", "18", "17", "16")]
+    ] == [("20", remaining) for remaining in ("19", "18", "17", "17")]
     assert email_handler.send_ownership_transfer_email.await_count == 3

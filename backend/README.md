@@ -229,13 +229,17 @@ defaults. A change takes effect after a restart.
 A request over an enforced limit receives HTTP 429 with a `Retry-After` header in
 seconds and `Too many authentication attempts` on sign-up, sign-in, password
 reset, email change and the platform admin token, `Too many requests` on the
-other routes. Refused requests count too. A window starts at the first request.
+other routes. A refused request counts towards none of the limits it was checked
+against, so a request refused by one limit uses up no other. A window starts at
+the first request it counts.
 On sign-in only failed attempts count towards the IP limit, also when they arrive
 at the same time, but once an IP is over it, every sign-in from it is refused
 until the window resets. An IPv6 client is counted as its /64 network. The
 Google and Microsoft sign-in callbacks, the platform admin's included, work the
 same way: only failed callbacks count, and a callback from an IP over the limit
-is refused before the provider is called.
+is refused before the provider is called. An attempt that ends with 503 or 504,
+because no database connection was free or a statement took too long, counts as
+no failure.
 
 Every failed check of an account's password counts towards
 `password_failures_per_email`, wherever the password is checked: sign-in, the

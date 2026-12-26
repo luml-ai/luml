@@ -19,8 +19,12 @@ def counting_in_memory() -> Callable[[list[str], list[int]], list[int]]:
     hits: Counter[str] = Counter()
 
     def count(keys: list[str], args: list[int]) -> list[int]:
-        hits.update(keys)
-        return [value for key in keys for value in (hits[key], 60_000)]
+        counts = [hits[key] + 1 for key in keys]
+        if not any(
+            0 < value < count for count, value in zip(counts, args[1::2], strict=True)
+        ):
+            hits.update(keys)
+        return [value for count in counts for value in (count, 60_000)]
 
     return count
 

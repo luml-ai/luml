@@ -29,7 +29,7 @@ LUML limits how often some requests can be sent: sign-in and the other requests 
 | Ownership transfer request | organization | 20 per hour |
 | Ownership transfer request | recipient, across all organizations | 3 per hour |
 
-A window starts with the first request it counts and ends an hour or a minute later. Requests refused within the window do not extend it.
+A window starts with the first request it counts and ends an hour or a minute later. A refused request counts towards no limit, so it neither extends the window nor uses up another limit counted with it.
 
 ### Shared networks
 

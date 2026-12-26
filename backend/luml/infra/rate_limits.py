@@ -16,6 +16,10 @@ from fastapi import HTTPException, Request, status
 from redis.asyncio import Redis
 from redis.commands.core import AsyncScript
 from redis.exceptions import RedisError
+from sqlalchemy.exc import (
+    DBAPIError,
+    TimeoutError as PoolTimeoutError,
+)
 from starlette.datastructures import MutableHeaders
 from starlette.requests import HTTPConnection
 from starlette.responses import JSONResponse
@@ -110,15 +114,29 @@ class RateLimiter:
     redis_wait_checks = 4
     loop_lag_seconds = 0.01
     count_script = """
+local counts = {}
+local refused = false
+for index, key in ipairs(KEYS) do
+    counts[index] = tonumber(redis.call('GET', key) or '0') + 1
+    local value = tonumber(ARGV[index * 2])
+    if value > 0 and counts[index] > value then
+        refused = true
+    end
+end
 local results = {}
 for index, key in ipairs(KEYS) do
-    local count = redis.call('INCR', key)
+    local window = tonumber(ARGV[index * 2 - 1])
+    if not refused then
+        redis.call('INCR', key)
+    end
     local ttl = redis.call('PTTL', key)
     if ttl < 0 then
-        redis.call('EXPIRE', key, ARGV[index])
-        ttl = ARGV[index] * 1000
+        ttl = window * 1000
+        if not refused then
+            redis.call('EXPIRE', key, window)
+        end
     end
-    results[#results + 1] = count
+    results[#results + 1] = counts[index]
     results[#results + 1] = ttl
 end
 return results
@@ -126,7 +144,9 @@ return results
     release_script = """
 for _, key in ipairs(KEYS) do
     if tonumber(redis.call('GET', key) or '0') > 0 then
-        redis.call('DECR', key)
+        if redis.call('DECR', key) == 0 then
+            redis.call('DEL', key)
+        end
     end
 end
 return 0
@@ -146,8 +166,13 @@ return redis.call('DEL', unpack(KEYS))
         self, counts: Sequence[Count], *, detail: str = "Too many requests"
     ) -> AsyncGenerator[None]:
         counted = await self.hit(counts, detail=detail)
-        yield
         failures = [self._key(count) for count in counts if count.failures_only]
+        try:
+            yield
+        except (PoolTimeoutError, DBAPIError):
+            if counted and failures:
+                await self._run(self._release, failures, [])
+            raise
         if counted and failures:
             await self._run(self._release, failures, [])
 
@@ -157,26 +182,42 @@ return redis.call('DEL', unpack(KEYS))
         limits: list[RateLimit] = [
             getattr(config.RATE_LIMITS, count.limit) for count in counts
         ]
+        values = [
+            max(limit.value, count.minimum_value)
+            for count, limit in zip(counts, limits, strict=True)
+        ]
         results = await self._run(
             self._count,
             [self._key(count) for count in counts],
-            [limit.window_seconds for limit in limits],
+            [
+                argument
+                for limit, value in zip(limits, values, strict=True)
+                for argument in (
+                    limit.window_seconds,
+                    value if limit.mode == "enforced" else 0,
+                )
+            ],
         )
         if results is None:
             return False
+        answers = list(zip(results[::2], results[1::2], strict=True))
+        refused = any(
+            limit.mode == "enforced" and hits > value
+            for limit, value, (hits, _) in zip(limits, values, answers, strict=True)
+        )
         statuses = caller_rate_limits.get()
         retry_after = 0
-        for count, limit, hits, ttl in zip(
-            counts, limits, results[::2], results[1::2], strict=True
+        for count, limit, value, (hits, ttl) in zip(
+            counts, limits, values, answers, strict=True
         ):
-            value = max(limit.value, count.minimum_value)
             if limit.mode == "log-only":
-                self._warn_when_doubled(count, value, hits)
+                if not refused:
+                    self._warn_when_doubled(count, value, hits)
                 continue
             reset = max(math.ceil(ttl / 1000), 1)
             if count.caller_id is not None and statuses is not None:
-                remaining = max(value - hits, 0)
-                statuses.append(RateLimitStatus(value, remaining, reset))
+                used = hits - 1 if refused else hits
+                statuses.append(RateLimitStatus(value, max(value - used, 0), reset))
             if hits > value:
                 retry_after = max(retry_after, reset)
         if retry_after:

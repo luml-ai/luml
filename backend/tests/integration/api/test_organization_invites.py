@@ -368,7 +368,7 @@ class TestOrganizationInviteLimits:
                 response.headers["X-RateLimit-Remaining"],
             )
             for response in [*sent, refused]
-        ] == [("30", "29"), ("30", "29"), ("30", "28"), ("30", "28")]
+        ] == [("30", "29"), ("30", "29"), ("30", "28"), ("30", "29")]
 
     async def test_refused_invitations_count_for_neither_organization_nor_address(
         self,
@@ -414,7 +414,7 @@ class TestOrganizationInviteLimits:
                 response.headers["X-RateLimit-Remaining"],
             )
             for response in responses
-        ] == [("20", remaining) for remaining in ("19", "18", "17", "16")]
+        ] == [("20", remaining) for remaining in ("19", "18", "17", "17")]
         assert email_handler.send_organization_invite_email.await_count == 3
 
     async def test_an_organization_sends_as_many_invitations_an_hour_as_it_has_members(

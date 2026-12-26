@@ -21,6 +21,10 @@ from luml.schemas.satellite import SatelliteCreate
 from luml.service import AppService
 from luml.settings import RateLimit, RateLimits, config
 from redis.asyncio import Redis
+from sqlalchemy.exc import (
+    DBAPIError,
+    TimeoutError as PoolTimeoutError,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.support.auth import API_KEY_USER, SIGNED_IN_USER, Principal
@@ -106,7 +110,7 @@ class TestRateLimiter:
             0 < int((error.headers or {})["Retry-After"]) <= 60 for error in refused
         )
 
-    async def test_counters_are_independent_and_refused_attempts_count(
+    async def test_counters_are_independent(
         self, rate_limiter: RateLimiter, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         set_limits(
@@ -129,6 +133,110 @@ class TestRateLimiter:
         assert not await admitted(rate_limiter, ip("one"), email("three"))
         assert not await admitted(rate_limiter, ip("one"))
         assert await admitted(rate_limiter, Count("signup_per_ip", "ip:one"))
+
+    async def test_a_request_refused_by_one_limit_counts_towards_none_of_them(
+        self, rate_limiter: RateLimiter, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        set_limits(
+            monkeypatch,
+            invitation_per_organization=RateLimit(
+                value=1, window_seconds=3600, mode="enforced"
+            ),
+            invitation_per_invitee=RateLimit(
+                value=1, window_seconds=3600, mode="enforced"
+            ),
+        )
+
+        def organization(name: str) -> Count:
+            return Count("invitation_per_organization", f"organization:{name}")
+
+        def invitee(name: str) -> Count:
+            return Count("invitation_per_invitee", f"email:{name}")
+
+        assert await admitted(rate_limiter, organization("one"), invitee("ann"))
+        for name in ("bob", "eve"):
+            assert not await admitted(rate_limiter, organization("one"), invitee(name))
+        assert not await admitted(rate_limiter, organization("two"), invitee("ann"))
+
+        assert await admitted(rate_limiter, organization("two"), invitee("bob"))
+        assert await admitted(rate_limiter, organization("three"), invitee("eve"))
+
+    async def test_sign_ins_refused_per_minute_use_up_no_failed_password_checks(
+        self, rate_limiter: RateLimiter, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        set_limits(
+            monkeypatch,
+            signin_per_email=RateLimit(value=1, window_seconds=60, mode="enforced"),
+            password_failures_per_email=RateLimit(
+                value=2, window_seconds=3600, mode="enforced"
+            ),
+        )
+        minute = Count.per_email("signin_per_email", "user@example.com")
+        failures = Count.per_email(
+            "password_failures_per_email", "user@example.com", failures_only=True
+        )
+        assert await admitted(rate_limiter, minute, failures, fail=True)
+        for _ in range(5):
+            assert not await admitted(rate_limiter, minute, failures, fail=True)
+
+        await rate_limiter.clear([minute])
+
+        assert await admitted(rate_limiter, minute, failures, fail=True)
+
+    async def test_a_released_count_leaves_no_counter_so_a_failure_gets_a_full_window(
+        self,
+        rate_limiter: RateLimiter,
+        redis_client: Redis,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        set_limits(
+            monkeypatch,
+            signin_failures_per_ip=RateLimit(
+                value=5, window_seconds=2, mode="enforced"
+            ),
+        )
+        count = Count("signin_failures_per_ip", "ip:one", failures_only=True)
+
+        assert await admitted(rate_limiter, count)
+        assert await stored_keys(redis_client) == []
+        await asyncio.sleep(1.1)
+        assert await admitted(rate_limiter, count, fail=True)
+
+        (key,) = await stored_keys(redis_client)
+        assert await redis_client.get(key) == b"1"
+        assert 1500 < await redis_client.pttl(key) <= 2000
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            pytest.param(PoolTimeoutError("no free connection"), id="pool"),
+            pytest.param(
+                DBAPIError("SELECT 1", None, Exception("canceling statement")),
+                id="statement",
+            ),
+        ],
+    )
+    async def test_an_attempt_ended_by_a_database_error_counts_as_no_failure(
+        self,
+        rate_limiter: RateLimiter,
+        monkeypatch: pytest.MonkeyPatch,
+        error: Exception,
+    ) -> None:
+        set_limits(
+            monkeypatch,
+            signin_failures_per_ip=RateLimit(
+                value=1, window_seconds=60, mode="enforced"
+            ),
+        )
+        count = Count("signin_failures_per_ip", "ip:one", failures_only=True)
+
+        for _ in range(3):
+            with pytest.raises(type(error)):
+                async with rate_limiter.attempt([count]):
+                    raise error
+
+        assert await admitted(rate_limiter, count, fail=True)
+        assert not await admitted(rate_limiter, count)
 
     async def test_counters_reset_with_their_window(
         self,
@@ -355,8 +463,8 @@ class TestRateLimiter:
 
         assert [(status.value, status.remaining) for status in statuses] == [
             (2, 1),
-            (2, 0),
-            (2, 0),
+            (2, 1),
+            (2, 1),
         ]
         assert all(0 < status.reset <= 3600 for status in statuses)
 
