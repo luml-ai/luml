@@ -48,7 +48,7 @@ export const useAuthStore = defineStore('auth', () => {
     isAuth.value = false
   }
 
-  const logout = async () => {
+  const logout = async ({ force = false } = {}) => {
     if (isLoggingOut.value) {
       return
     }
@@ -57,7 +57,7 @@ export const useAuthStore = defineStore('auth', () => {
       await api.logout()
     } catch (e) {
       const waitMessage = getRateLimitMessage(e)
-      if (waitMessage) {
+      if (waitMessage && !force) {
         isLoggingOut.value = false
         return waitMessage
       }
@@ -97,7 +97,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   if (typeof window !== 'undefined') {
     const handleAuthLogout = () => {
-      logout()
+      logout({ force: true })
     }
     window.addEventListener('auth:logout', handleAuthLogout)
   }
