@@ -215,6 +215,17 @@ test.describe('Terms acceptance of a signed-in user', () => {
     await expect(page.getByRole('button', { name: 'Log in' })).toHaveCount(0)
   })
 
+  test('offers no organization menu on the sign-in page while the profile cannot be loaded', async ({
+    page,
+    apiMocks,
+  }) => {
+    await apiMocks.get('**/v1/auth/terms', TERMS)
+    await signInWithProfileUnavailable(page, apiMocks)
+
+    await expect(page.locator('#header a.logo')).toBeVisible()
+    await expect(page.locator('#header .logo-group')).toHaveCount(0)
+  })
+
   test('logs out when the profile cannot be loaded after sign-in', async ({ page, apiMocks }) => {
     await apiMocks.get('**/v1/auth/terms', TERMS)
     await signInWithProfileUnavailable(page, apiMocks)
@@ -234,6 +245,7 @@ test.describe('Terms acceptance of a signed-in user', () => {
     await apiMocks.get('**/v1/auth/terms', { body: 'null' })
     await signInWithProfileUnavailable(page, apiMocks)
 
+    await expect(page.locator('#header .logo-group')).toBeVisible()
     await page.locator('#header a.logo').click()
 
     await expect(page.getByRole('heading', { name: HOME_HEADING })).toBeVisible()

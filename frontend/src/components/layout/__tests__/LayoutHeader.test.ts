@@ -19,6 +19,10 @@ const organization = reactive({
   currentOrganization: { id: 'example', name: 'Example' } as { id: string; name?: string } | null,
 })
 const session = reactive({ isAuth: true, userId: 'previous-owner' as string | undefined })
+const terms = reactive({
+  terms: null as { version: string } | null,
+  status: 'loaded' as 'idle' | 'loading' | 'loaded' | 'failed',
+})
 vi.mock('vue-router', () => ({ useRoute: () => route }))
 vi.mock('@/lib/api', () => ({ api: { readOwnershipTransferNotices: mocks.read } }))
 vi.mock('@/stores/auth', () => ({
@@ -33,8 +37,12 @@ vi.mock('@/stores/user', () => ({
     get getUserId() {
       return session.userId
     },
+    get isUserLoaded() {
+      return !!session.userId
+    },
   }),
 }))
+vi.mock('@/stores/terms', () => ({ useTermsStore: () => terms }))
 vi.mock('@/stores/organization', () => ({
   useOrganizationStore: () => ({
     get currentOrganization() {
@@ -56,6 +64,8 @@ beforeEach(() => {
   organization.currentOrganization = { id: 'example', name: 'Example' }
   session.isAuth = true
   session.userId = 'previous-owner'
+  terms.terms = null
+  terms.status = 'loaded'
 })
 
 const acceptedNotice = {
@@ -217,5 +227,40 @@ it('shows no organization on a page that locks the organization to a visitor who
   expect(wrapper.find('.locked-organization').exists()).toBe(false)
   expect(wrapper.findComponent(OrganizationManagePopover).exists()).toBe(false)
   expect(wrapper.findComponent(OrbitManagePopover).exists()).toBe(false)
+  wrapper.unmount()
+})
+
+it.each<{ name: string; status: 'loading' | 'loaded' | 'failed'; version: string | null }>([
+  { name: 'the Terms are set up', status: 'loaded', version: '2026-12-06' },
+  { name: 'the Terms are still loading', status: 'loading', version: null },
+  { name: 'the Terms cannot be loaded', status: 'failed', version: null },
+])(
+  'shows no switchers to a signed-in user without a profile when $name',
+  async ({ status, version }) => {
+    session.userId = undefined
+    organization.currentOrganization = null
+    terms.status = status
+    terms.terms = version ? { version } : null
+    const wrapper = mountHeader()
+    await flushPromises()
+    expect(wrapper.find('.logo-group').exists()).toBe(false)
+    expect(wrapper.findComponent(OrganizationManagePopover).exists()).toBe(false)
+    expect(wrapper.findComponent(OrbitManagePopover).exists()).toBe(false)
+
+    session.userId = 'previous-owner'
+    await flushPromises()
+    expect(wrapper.findComponent(OrganizationManagePopover).exists()).toBe(true)
+    expect(wrapper.findComponent(OrbitManagePopover).exists()).toBe(true)
+    wrapper.unmount()
+  },
+)
+
+it('keeps the switchers for a signed-in user without a profile when the Terms are not set up', async () => {
+  session.userId = undefined
+  organization.currentOrganization = null
+  const wrapper = mountHeader()
+  await flushPromises()
+  expect(wrapper.findComponent(OrganizationManagePopover).exists()).toBe(true)
+  expect(wrapper.findComponent(OrbitManagePopover).exists()).toBe(true)
   wrapper.unmount()
 })
