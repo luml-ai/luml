@@ -48,6 +48,13 @@ UNLOCKED_DIR_STALE_SECONDS = 24 * 3600
 _SPACE_ERRNOS = {errno.ENOSPC, errno.EFBIG, getattr(errno, "EDQUOT", errno.ENOSPC)}
 # A copy, the migrated copy and the compacted result can exist at the same time.
 _COPIES_AT_ONCE = 3
+# They bound what a running experiment reads of its last ten minutes. A published copy
+# is read by key and step, so there they would only add to its size.
+WRITER_ONLY_INDEXES = (
+    "metric_points_logged",
+    "distribution_points_logged",
+    "media_items_logged",
+)
 _held_work_dir_locks: set[int] = set()
 
 
@@ -222,7 +229,11 @@ def _build_snapshot(
     schema = _read_schema(pool, work_dir, copy)
     # Existing generation 2 databases retain their original revision.
     if schema.has_metric_points:
-        return _snapshot(copy, work_dir, schema)
+        if schema.revision > KNOWN_EXPERIMENT_REVISION or not (
+            _drop_writer_only_indexes(pool, work_dir, copy)
+        ):
+            return _snapshot(copy, work_dir, schema)
+        return _compacted(pool, work_dir, copy)
 
     migrated = work_dir / "migrated.db"
     shutil.copyfile(copy, migrated)
@@ -238,9 +249,18 @@ def _build_snapshot(
         )
         return _snapshot(copy, work_dir, schema, fallback_reason=str(error))
     copy.unlink()
+    _drop_writer_only_indexes(pool, work_dir, migrated)
+    return _compacted(pool, work_dir, migrated)
+
+
+def _compacted(
+    pool: "ConnectionPool", work_dir: Path, source: Path
+) -> ExperimentSnapshot:
+    """Compacts `source` once more, which gives back the pages a migration or a
+    dropped index left free."""
     compacted = work_dir / "exp.db"
-    _vacuum_into(pool, work_dir, migrated, compacted)
-    migrated.unlink()
+    _vacuum_into(pool, work_dir, source, compacted)
+    source.unlink()
     return _snapshot(compacted, work_dir, _read_schema(pool, work_dir, compacted))
 
 
@@ -286,6 +306,24 @@ def _vacuum_into(
         conn.execute("ATTACH DATABASE ? AS source", (_read_only_uri(source),))
         conn.execute(f"PRAGMA source.page_size = {SNAPSHOT_PAGE_SIZE}")
         conn.execute("VACUUM source INTO ?", (str(target),))
+
+
+def _drop_writer_only_indexes(
+    pool: "ConnectionPool", work_dir: Path, path: Path
+) -> bool:
+    with _helper_connection(pool, work_dir) as conn:
+        conn.execute("ATTACH DATABASE ? AS snapshot", (str(path),))
+        present = [
+            name
+            for (name,) in conn.execute(
+                "SELECT name FROM snapshot.sqlite_master WHERE type = 'index'"
+            )
+            if name in WRITER_ONLY_INDEXES
+        ]
+        for name in present:
+            conn.execute(f"DROP INDEX snapshot.{name}")
+        conn.execute("DETACH DATABASE snapshot")
+    return bool(present)
 
 
 def _read_schema(

@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from luml import ExperimentReference
+from luml.experiments.backends._snapshot import WRITER_ONLY_INDEXES
 from luml.experiments.backends.data_types import MetricBucket
 from luml.experiments.backends.sqlite import SQLiteBackend
 from luml.experiments.tracker import ExperimentTracker
@@ -297,7 +298,15 @@ def test_a_fresh_export_has_the_frozen_format(tmp_path: Path) -> None:
     frozen["schema_sql"] = {
         name: sql for name, sql in frozen["schema_sql"].items() if name not in omitted
     }
-    assert facts == {key: frozen[key] for key in facts}
+    published = {
+        **frozen,
+        "schema_sql": {
+            name: sql
+            for name, sql in frozen["schema_sql"].items()
+            if name not in WRITER_ONLY_INDEXES
+        },
+    }
+    assert facts == {key: published[key] for key in facts}
     live_db = tmp_path / "store" / exp_id / "exp.db"
     assert _schema_facts(live_db)["schema_sql"] == {
         name: sql

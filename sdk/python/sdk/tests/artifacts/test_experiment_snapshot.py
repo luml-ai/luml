@@ -25,7 +25,10 @@ from luml.artifacts._base import DiskFile
 from luml.artifacts.model import ModelReference
 from luml.experiments.backends import _snapshot
 from luml.experiments.backends._exceptions import ExportSpaceError
-from luml.experiments.backends._snapshot import WORK_DIR_PREFIX
+from luml.experiments.backends._snapshot import (
+    WORK_DIR_PREFIX,
+    WRITER_ONLY_INDEXES,
+)
 from luml.experiments.backends._snapshot_summaries import SUMMARY_TABLES
 from luml.experiments.backends.migration_runner import ExperimentMigrationRunner
 from luml.experiments.tracker import ExperimentTracker
@@ -143,6 +146,12 @@ def _objects_of(path: Path) -> list[tuple[str, str, str | None]]:
     return [obj for obj in objects if not obj[1].startswith(SUMMARY_PREFIX)]
 
 
+def _published(
+    objects: list[tuple[str, str, str | None]],
+) -> list[tuple[str, str, str | None]]:
+    return [obj for obj in objects if obj[1] not in WRITER_ONLY_INDEXES]
+
+
 def _summary_tables_of(path: Path) -> list[str]:
     conn = connect_read_only(path)
     try:
@@ -237,7 +246,7 @@ def test_standalone_artifact_is_generation_2_and_round_trips(
     assert extract_snapshot_db(artifact, snapshot) == "exp.db"
     assert_publishable_db(snapshot)
     _check_invariants(snapshot)
-    assert _objects_of(snapshot) == before["schema"]
+    assert _objects_of(snapshot) == _published(before["schema"])
     assert _rows_of(snapshot) == before["rows"]
     assert _summary_tables_of(snapshot) == sorted(exported_summary_tables())
     assert _summary_tables_of(_db_path(store)) == []
@@ -276,6 +285,30 @@ def test_embedded_snapshot_is_generation_2_and_round_trips(
     assert _rows_of(snapshot) == before["rows"]
     assert live_database_state(_db_path(store)) == before
     assert _work_dirs(store) == []
+
+
+def _index_names(path: Path) -> set[str]:
+    conn = connect_read_only(path)
+    try:
+        return {name for kind, name, _ in schema_objects(conn) if kind == "index"}
+    finally:
+        conn.close()
+
+
+def test_snapshot_leaves_out_the_indexes_only_a_running_experiment_reads(
+    tracker: ExperimentTracker, store: Path, tmp_path: Path
+) -> None:
+    artifact = tmp_path / "exp.tar"
+
+    tracker.export(str(artifact), experiment_id=EXP_ID)
+
+    snapshot = tmp_path / "snapshot.db"
+    extract_snapshot_db(artifact, snapshot)
+    assert set(WRITER_ONLY_INDEXES) <= _index_names(_db_path(store))
+    assert _index_names(snapshot).isdisjoint(WRITER_ONLY_INDEXES)
+    conn = connect_read_only(snapshot)
+    assert conn.execute("PRAGMA freelist_count").fetchone() == (0,)
+    conn.close()
 
 
 def test_snapshot_keeps_each_metric_contiguous(store: Path, tmp_path: Path) -> None:
@@ -413,7 +446,7 @@ def test_revision_2_store_is_migrated_in_the_copy_only(
     assert _rows_without_migration_times(snapshot) == _rows_without_migration_times(
         expected
     )
-    assert _objects_of(snapshot) == _objects_of(expected)
+    assert _objects_of(snapshot) == _published(_objects_of(expected))
     assert _summary_tables_of(snapshot) == sorted(exported_summary_tables())
     assert live_database_state(db_path) == before
     assert before["user_version"] == 2
@@ -758,6 +791,7 @@ def _fail_on_call(
         (_snapshot, "_read_schema", 1),
         (_snapshot.shutil, "copyfile", 1),
         (_snapshot, "_migrate", 1),
+        (_snapshot, "_drop_writer_only_indexes", 1),
         (_snapshot, "_vacuum_into", 2),
         (_snapshot, "_read_schema", 2),
         (ExperimentTracker, "export_attachments", 1),
@@ -769,6 +803,7 @@ def _fail_on_call(
         "read-copy-revision",
         "duplicate-copy",
         "migrate",
+        "drop-indexes",
         "compact",
         "read-revision",
         "attachments",
@@ -905,7 +940,7 @@ def test_a_live_export_whose_pid_is_not_visible_keeps_its_work_dir(
 
     assert sorted(path.name for path in work_dir.iterdir()) == [
         ".lock",
-        "copy.db",
+        "exp.db",
         "helper.db",
     ]
     exporter.stdin.write("\n")
