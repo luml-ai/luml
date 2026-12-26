@@ -22,6 +22,7 @@ from luml.infra import observability
 from luml.infra.auth_rate_limits import AuthRateLimiter
 from luml.infra.observability import (
     MAX_STATEMENT_LENGTH,
+    ExportProblemHandler,
     SanitizedSpanExporter,
     configure_observability,
     reduce_stacktrace,
@@ -370,6 +371,30 @@ def test_http_client_debug_logging_is_not_reported_as_an_export_problem(
     assert any(record.name.startswith("urllib3") for record in caplog.records)
     assert capsys.readouterr().err.count("telemetry export problem") == 1
     engine.dispose()
+
+
+def test_failed_stderr_write_prints_nothing_from_the_export_record(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    class ClosedStream:
+        def write(self, text: str) -> int:
+            raise OSError
+
+        def flush(self) -> None:
+            pass
+
+    ExportProblemHandler(ClosedStream()).handle(
+        logging.LogRecord(
+            "opentelemetry.exporter.otlp.proto.http.trace_exporter",
+            logging.ERROR,
+            __file__,
+            1,
+            "Failed to export %s batch code: %s, reason: %s",
+            ("spans", 401, "collector-private-value"),
+            None,
+        )
+    )
+    assert capsys.readouterr().err == ""
 
 
 @pytest.fixture

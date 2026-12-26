@@ -375,6 +375,9 @@ class ExportProblemHandler(logging.StreamHandler):
         if record.levelno >= logging.WARNING:
             super().emit(record)
 
+    def handleError(self, record: logging.LogRecord) -> None:  # noqa: N802
+        pass
+
     def format(self, record: logging.LogRecord) -> str:
         args = record.args if isinstance(record.args, tuple) else ()
         status = next(
