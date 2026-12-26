@@ -4,6 +4,8 @@ from collections import deque
 import pytest
 
 from luml_satellite.authorization import AuthorizationVerdict, PlatformAuthorizer
+from luml_satellite.testing import FakeClock, FakePlatform
+from luml_satellite.wire import PlatformClient
 
 
 class AuthorizationPlatform:
@@ -82,6 +84,43 @@ async def test_platform_authorizer_reports_unavailable_without_caching_it() -> N
     assert await authorizer.authorize("key") is AuthorizationVerdict.UNAVAILABLE
     assert await authorizer.authorize("key") is AuthorizationVerdict.ALLOWED
     assert platform.calls == ["key", "key"]
+
+
+@pytest.mark.asyncio
+async def test_platform_authorizer_answers_at_once_while_access_checks_are_rate_limited() -> None:
+    platform = FakePlatform(allowed_api_keys={"cached-key", "first-key", "second-key"})
+    platform.script_responses(
+        "POST",
+        "/satellites/v1/deployments/inference-access",
+        None,
+        (429, {"detail": "Too many requests"}, {"Retry-After": "30"}),
+    )
+    clock = FakeClock()
+    async with PlatformClient(
+        "http://platform", platform.token, transport=platform.transport, clock=clock.monotonic
+    ) as client:
+        authorizer = PlatformAuthorizer(client, clock=clock.monotonic)
+        cached = await authorizer.authorize("cached-key")
+        refused = await authorizer.authorize("first-key")
+        clock.now = 29.0
+        held = [
+            await authorizer.authorize(api_key)
+            for api_key in ("first-key", "second-key", "cached-key")
+        ]
+        checks_sent_while_held = len(platform.requests)
+        clock.now = 30.0
+        after = [await authorizer.authorize(api_key) for api_key in ("first-key", "second-key")]
+
+    assert cached is AuthorizationVerdict.ALLOWED
+    assert refused is AuthorizationVerdict.UNAVAILABLE
+    assert held == [
+        AuthorizationVerdict.UNAVAILABLE,
+        AuthorizationVerdict.UNAVAILABLE,
+        AuthorizationVerdict.ALLOWED,
+    ]
+    assert checks_sent_while_held == 2
+    assert after == [AuthorizationVerdict.ALLOWED, AuthorizationVerdict.ALLOWED]
+    assert len(platform.requests) == 4
 
 
 @pytest.mark.asyncio

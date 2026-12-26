@@ -227,6 +227,6 @@ A hand-written page in the Guides tab of the docs lists the enforced limits, exp
   Every authenticated request, session refresh, sign-out and account activation counts towards its user's, agent's, satellite's or relay's log-only limit, satellite and relay checks count only for keys and tokens the platform knows, unknown keys are answered without a lookup, and session tokens are validated before any database read.
 - [x] feat: retry rate-limited requests in luml-api and document rate limits
   The client retries and raises RateLimitError, and the docs have the rate limits page.
-- [ ] feat: wait for Retry-After in the satellite agent and luml-relay
+- [x] feat: wait for Retry-After in the satellite agent and luml-relay
 - [ ] feat: show the wait time for rate-limited requests in the web app
 - [ ] feat: add a statement timeout, pool settings and a request body limit

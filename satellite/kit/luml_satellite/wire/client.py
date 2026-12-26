@@ -1,5 +1,8 @@
 import json
 import logging
+import math
+import time
+from collections.abc import Callable
 from types import TracebackType
 from typing import Any, Self
 from uuid import UUID
@@ -22,6 +25,7 @@ from luml_satellite.wire.errors import (
     LegacyAddressRequired,
     PlatformError,
     PlatformRefusal,
+    RateLimited,
 )
 from luml_satellite.wire.monitoring import MonitoringIntrospection
 from luml_satellite.wire.pairing import KitInfo, PairedSatellite, PairingRequest, SatelliteContract
@@ -41,6 +45,7 @@ class PlatformClient:
         *,
         transport: httpx2.AsyncBaseTransport | None = None,
         logger: logging.Logger | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self._timeout = timeout_s
@@ -50,6 +55,8 @@ class PlatformClient:
         }
         self._transport = transport
         self._logger = logger or logging.getLogger("luml_satellite")
+        self._clock = clock
+        self._held_until: dict[str, float] = {}
         self._session: httpx2.AsyncClient | None = None
 
     async def __aenter__(self) -> Self:
@@ -169,6 +176,7 @@ class PlatformClient:
             "POST",
             "/satellites/v1/deployments/inference-access",
             json_body={"api_key": api_key},
+            access_check=True,
         )
         return bool(_dict(response.json(), "inference authorization").get("authorized", False))
 
@@ -177,6 +185,7 @@ class PlatformClient:
             "POST",
             "/satellites/v1/monitoring/introspect",
             json_body={"token": token, "supports_work_sessions": True},
+            access_check=True,
         )
         return MonitoringIntrospection.model_validate(response.json())
 
@@ -229,9 +238,16 @@ class PlatformClient:
         *,
         params: dict[str, str] | None = None,
         json_body: object | None = None,
+        access_check: bool = False,
     ) -> httpx2.Response:
         if self._session is None:
             raise RuntimeError("PlatformClient must be used as an async context manager")
+        kind = "access checks" if access_check else "other requests"
+        held = self._held_until.get(kind, 0.0) - self._clock()
+        if held > 0:
+            raise RateLimited(
+                f"platform rate limit holds {kind} for another {held:.1f}s", retry_after=held
+            )
         try:
             if json_body is None:
                 response = await self._session.request(method, path, params=params)
@@ -244,6 +260,17 @@ class PlatformClient:
 
         detail = _response_detail(response)
         message = f"platform returned {response.status_code}: {_format_detail(detail)}"
+        if response.status_code == 429:
+            retry_after = _retry_after(response)
+            if retry_after:
+                now = self._clock()
+                held_until = self._held_until.get(kind, 0.0)
+                if held_until <= now:
+                    self._logger.warning(
+                        "platform rate limited %s; holding them for %gs", kind, retry_after
+                    )
+                self._held_until[kind] = max(held_until, now + retry_after)
+            raise RateLimited(message, retry_after=retry_after, status_code=429, detail=detail)
         if response.status_code in _AUTHENTICATION_STATUSES:
             raise AuthenticationFailure(message, status_code=response.status_code, detail=detail)
         if response.status_code in _REFUSAL_STATUSES:
@@ -271,6 +298,14 @@ def _response_detail(response: httpx2.Response) -> object:
     if isinstance(data, dict) and "detail" in data:
         return data["detail"]
     return data
+
+
+def _retry_after(response: httpx2.Response) -> float | None:
+    try:
+        seconds = float(response.headers.get("Retry-After", ""))
+    except ValueError:
+        return None
+    return seconds if 0 <= seconds < math.inf else None
 
 
 def _detail_mentions_field(detail: object, field: str) -> bool:
