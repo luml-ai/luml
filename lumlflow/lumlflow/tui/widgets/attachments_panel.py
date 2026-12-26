@@ -149,10 +149,16 @@ def _format_size(size: int | None) -> str:
     return f"{size / (1024 * 1024 * 1024):.2f} GiB"
 
 
+# A MimeTypes of its own reads only the built-in table. The module-level
+# functions also read the Windows registry, which can map `.csv` to
+# `application/vnd.ms-excel` when Office is installed.
+_MIME_TYPES = mimetypes.MimeTypes()
+
+
 def _guess_mime(file_path: str) -> str:
     """Return a best-effort MIME type for a file path."""
 
-    mt, _ = mimetypes.guess_type(file_path)
+    mt, _ = _MIME_TYPES.guess_type(file_path)
     return mt or "application/octet-stream"
 
 
