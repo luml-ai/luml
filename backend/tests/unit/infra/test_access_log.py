@@ -18,12 +18,6 @@ from uvicorn.logging import AccessFormatter
 from uvicorn.protocols.utils import get_client_addr, get_path_with_query_string
 
 
-def _free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
-
-
 def _record(logger: str, message: object, *arguments: object) -> logging.LogRecord:
     return logging.LogRecord(
         logger, logging.INFO, __file__, 0, message, arguments, None
@@ -172,29 +166,30 @@ class TestAccessLog:
     def test_the_served_app_logs_no_client_address_and_no_query(
         self, application: list[str]
     ) -> None:
-        port = _free_port()
         environment = {
             name: value
             for name, value in os.environ.items()
             if not name.startswith("UVICORN_")
         }
-        server = subprocess.Popen(
-            [
-                sys.executable,
-                "-m",
-                "uvicorn",
-                *application,
-                "--host",
-                "127.0.0.1",
-                "--port",
-                str(port),
-            ],
-            cwd=self.backend_dir,
-            env={**environment, "PYTEST_VERSION": "1", "LOGFIRE_TOKEN": ""},
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-        )
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+            server = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-m",
+                    "uvicorn",
+                    *application,
+                    "--fd",
+                    str(listener.fileno()),
+                ],
+                cwd=self.backend_dir,
+                env={**environment, "PYTEST_VERSION": "1", "LOGFIRE_TOKEN": ""},
+                pass_fds=[listener.fileno()],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
         try:
             deadline = time.monotonic() + 60
             while True:
