@@ -236,11 +236,14 @@ class AuthHandler:
         return user
 
     async def _delete_expired_records(self) -> None:
-        try:
-            await self.__invites_repository.delete_expired_invites()
-            await self.__user_repository.delete_expired_signups()
-        except Exception:
-            logger.exception("Expired invitations and sign-ups could not be deleted")
+        for records, delete_expired in (
+            ("invitations", self.__invites_repository.delete_expired_invites),
+            ("sign-ups", self.__user_repository.delete_expired_signups),
+        ):
+            try:
+                await delete_expired()
+            except Exception:
+                logger.exception("Expired %s could not be deleted", records)
 
     async def handle_signup(self, create_user_in: CreateUserIn) -> dict[str, str]:
         await self._delete_expired_records()

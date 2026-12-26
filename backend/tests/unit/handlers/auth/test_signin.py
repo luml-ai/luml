@@ -396,6 +396,8 @@ class TestAuthSignIn:
 
         assert actual == SignInResponse(token=tokens, user_id=user.id)
         assert "could not be deleted" in caplog.text
+        mocks.invites_repository.delete_expired_invites.assert_awaited_once_with()
+        mocks.user_repository.delete_expired_signups.assert_awaited_once_with()
 
     async def test_handle_signin_deletes_nothing_when_authentication_fails(
         self,
