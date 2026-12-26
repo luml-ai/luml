@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -351,7 +352,9 @@ def test_rejected_export_is_reported_on_stderr_without_the_token(
     with traced("rejected export"):
         pass
     reported = capsys.readouterr().err
-    assert f"telemetry export problem, {problem}" in reported
+    assert re.fullmatch(
+        rf"ERROR [\w.]+: telemetry export problem, {problem}\n", reported
+    )
     assert "private" not in reported
     assert captured_telemetry.get_finished_spans() == ()
     engine.dispose()
