@@ -44,7 +44,11 @@ function mountSidebar(entries: SidebarEntry[] = []) {
   return mount(LayoutSidebar, {
     global: {
       provide: { [sidebarRegistryKey as symbol]: entries },
-      directives: { tooltip: () => undefined },
+      directives: {
+        tooltip: (el: HTMLElement, { value }: { value: string | null }) => {
+          if (value) el.dataset.tooltip = value
+        },
+      },
       stubs: {
         RouterLink: {
           props: ['to'],
@@ -159,6 +163,17 @@ describe('LayoutSidebar extension entries', () => {
 
     const item = wrapper.findAll('.menu-link.disabled').map((link) => link.text())
     expect(item).toEqual(['Board'])
+  })
+
+  it.each([
+    [true, 'Open an orbit first'],
+    [false, 'Sign in to use Board'],
+  ] as const)('explains a disabled orbit entry when signed in is %s', (isAuth, tooltip) => {
+    authStore.isAuth = isAuth
+    orbitsStore.currentOrbitId = null
+    const wrapper = mountSidebar([orbitEntry])
+
+    expect(wrapper.get('.menu-link.disabled').attributes('data-tooltip')).toBe(tooltip)
   })
 
   it('links a plain entry by route name', () => {
