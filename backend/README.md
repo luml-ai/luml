@@ -156,8 +156,9 @@ spans. Redis and SendGrid have no automatic instrumentation: the authentication
 rate limit, email sending and password hashing are covered by spans written in
 the code with `traced(...)`. Requests to `/health` and its subpaths are
 excluded. Application `luml` logs are captured at INFO and above, including the
-platform admin logger; other loggers at WARNING and above. Uvicorn's loggers do
-not reach the root logger, so its access and error lines are not exported.
+platform admin logger; other loggers at their own level, WARNING and above by
+default. Uvicorn's loggers do not reach the root logger, so its access and
+error lines are not exported.
 
 Every record passes an allowlist before OTLP export. The filter is structural,
 not pattern based, and Logfire's own pattern scrubbing is off:
