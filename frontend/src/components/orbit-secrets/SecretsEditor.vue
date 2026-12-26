@@ -51,7 +51,7 @@
 </template>
 
 <script setup lang="ts">
-import { getErrorMessage } from '@/helpers/helpers'
+import { getErrorMessage, getRateLimitMessage } from '@/helpers/helpers'
 import { computed, nextTick, ref, watch } from 'vue'
 import { InputText, AutoComplete, Password, useToast, useConfirm } from 'primevue'
 import { Form, type FormSubmitEvent } from '@primevue/forms'
@@ -146,8 +146,10 @@ watch(
         tags: fullSecret.tags ? [...fullSecret.tags] : [],
       }
       loadedSecretId.value = secretId
-    } catch {
-      if (current) toast.add(simpleErrorToast('Failed to load secret details'))
+    } catch (e) {
+      if (current) {
+        toast.add(simpleErrorToast(getRateLimitMessage(e) ?? 'Failed to load secret details'))
+      }
     }
   },
   { immediate: true, flush: 'sync' },

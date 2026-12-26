@@ -85,6 +85,7 @@
 <script setup lang="ts">
 import { computed, ref, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useToast } from 'primevue'
 import { ChartSpline, Folders, Rocket, Satellite } from '@lucide/vue'
 import { useAuthStore } from '@/stores/auth'
 import { useOrganizationStore } from '@/stores/organization'
@@ -93,6 +94,8 @@ import OrbitCreator from '@/components/orbits/creator/OrbitCreator.vue'
 import UiPageLoader from '@/components/ui/UiPageLoader.vue'
 import { PermissionEnum, type Orbit } from '@/lib/api/api.interfaces'
 import { TAB_TO_ROUTE } from '@/constants/orbit-navigation'
+import { getRateLimitMessage } from '@/helpers/helpers'
+import { simpleErrorToast } from '@/lib/primevue/data/toasts'
 import {
   LOCAL_FLOW_COMMANDS,
   RELAYED_FLOWS_DOCS_URL,
@@ -101,6 +104,7 @@ import {
 
 const route = useRoute()
 const router = useRouter()
+const toast = useToast()
 const authStore = useAuthStore()
 const organizationStore = useOrganizationStore()
 const orbitsStore = useOrbitsStore()
@@ -127,7 +131,9 @@ watch(
     if (!orbitsStore.orbitsList.length) {
       try {
         await orbitsStore.loadOrbitsList(orgId)
-      } catch {
+      } catch (error) {
+        const waitMessage = getRateLimitMessage(error)
+        if (waitMessage) toast.add(simpleErrorToast(waitMessage))
         isLoading.value = false
         return
       }

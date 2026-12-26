@@ -34,6 +34,8 @@ _LEGACY_ARTIFACT_PATH = re.compile(r"^/satellites/v1/model_artifacts/([^/]+)$")
 _ARTIFACT_CONTENT_PATH = re.compile(r"^/__fake__/artifacts/([^/]+)$")
 _FAKE_STATE_PATH = "/__fake__/state"
 
+type ScriptedResponse = tuple[int, object] | tuple[int, object, Mapping[str, str]] | None
+
 
 @dataclass(frozen=True)
 class RecordedRequest:
@@ -86,9 +88,7 @@ class FakePlatform:
     contract_error: tuple[int, object] | None = None
     refused_deployment_transitions: set[tuple[str, str]] = field(default_factory=set)
     refused_task_transitions: set[tuple[str, str]] = field(default_factory=set)
-    scripted_responses: dict[tuple[str, str], list[tuple[int, object] | None]] = field(
-        default_factory=dict
-    )
+    scripted_responses: dict[tuple[str, str], list[ScriptedResponse]] = field(default_factory=dict)
     contract_openapi: dict[str, Any] = field(default_factory=lambda: default_contract_openapi())
 
     @property
@@ -130,7 +130,7 @@ class FakePlatform:
         self,
         method: str,
         path: str,
-        *responses: tuple[int, object] | None,
+        *responses: ScriptedResponse,
     ) -> None:
         self.scripted_responses.setdefault((method.upper(), path), []).extend(responses)
 
@@ -189,8 +189,7 @@ class FakePlatform:
         if scripted:
             response = scripted.pop(0)
             if response is not None:
-                status_code, response_body = response
-                return _json_response(status_code, response_body)
+                return _json_response(*response)
 
         if method == "POST" and path == "/satellites/v1/pair":
             return self._pair(body)
@@ -571,8 +570,16 @@ def _decode_json(body: bytes) -> object:
         return None
 
 
-def _json_response(status_code: int, value: object) -> _Response:
-    return _Response(status_code, json.dumps(value, default=str).encode())
+def _json_response(
+    status_code: int, value: object, headers: Mapping[str, str] | None = None
+) -> _Response:
+    return _Response(
+        status_code,
+        json.dumps(value, default=str).encode(),
+        headers=tuple(
+            (name.lower().encode(), header.encode()) for name, header in (headers or {}).items()
+        ),
+    )
 
 
 def _validation_error(field_name: str) -> _Response:

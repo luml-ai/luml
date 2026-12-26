@@ -3,7 +3,7 @@ from typing import Any
 import httpx2
 import pytest
 
-from luml_satellite.testing import FakePlatform
+from luml_satellite.testing import FakeClock, FakePlatform
 from luml_satellite.wire import (
     AuthenticationFailure,
     DeploymentStatus,
@@ -14,6 +14,7 @@ from luml_satellite.wire import (
     PlatformClient,
     PlatformError,
     PlatformRefusal,
+    RateLimited,
     SatelliteTaskStatus,
 )
 from tests.helpers import (
@@ -218,6 +219,105 @@ async def test_other_http_and_transport_errors_map_to_platform_error() -> None:
     ) as client:
         with pytest.raises(PlatformError, match="unreachable"):
             await client.list_deployments()
+
+
+@pytest.mark.asyncio
+async def test_a_rate_limited_poll_holds_back_other_requests_but_not_access_checks() -> None:
+    platform = seeded_platform()
+    platform.script_responses(
+        "GET",
+        "/satellites/v1/tasks",
+        (429, {"detail": "Too many requests"}, {"Retry-After": "30"}),
+    )
+    clock = FakeClock()
+    async with PlatformClient(
+        "http://platform", "test-token", transport=platform.transport, clock=clock.monotonic
+    ) as client:
+        with pytest.raises(RateLimited) as refused:
+            await client.list_tasks(SatelliteTaskStatus.PENDING)
+        clock.now = 29.5
+        with pytest.raises(RateLimited) as held:
+            await client.get_orbit_secrets()
+        allowed = await client.authorize_inference_access("allowed-key")
+        introspection = await client.introspect_monitoring_token("monitoring-token")
+        clock.now = 30.0
+        tasks = await client.list_tasks(SatelliteTaskStatus.PENDING)
+
+    assert not isinstance(refused.value, PlatformRefusal)
+    assert refused.value.status_code == 429
+    assert refused.value.detail == "Too many requests"
+    assert refused.value.retry_after == 30.0
+    assert held.value.retry_after == 0.5
+    assert allowed is True
+    assert introspection.active is True
+    assert [task["id"] for task in tasks] == [TASK_ID]
+    assert [request.path for request in platform.requests] == [
+        "/satellites/v1/tasks",
+        "/satellites/v1/deployments/inference-access",
+        "/satellites/v1/monitoring/introspect",
+        "/satellites/v1/tasks",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_rate_limited_access_check_holds_back_only_access_checks() -> None:
+    platform = seeded_platform()
+    platform.script_responses(
+        "POST",
+        "/satellites/v1/deployments/inference-access",
+        (429, {"detail": "Too many requests"}, {"Retry-After": "30"}),
+    )
+    clock = FakeClock()
+    async with PlatformClient(
+        "http://platform", "test-token", transport=platform.transport, clock=clock.monotonic
+    ) as client:
+        with pytest.raises(RateLimited):
+            await client.authorize_inference_access("allowed-key")
+        clock.now = 29.5
+        with pytest.raises(RateLimited) as held:
+            await client.introspect_monitoring_token("monitoring-token")
+        tasks = await client.list_tasks(SatelliteTaskStatus.PENDING)
+        clock.now = 30.0
+        allowed = await client.authorize_inference_access("allowed-key")
+
+    assert held.value.retry_after == 0.5
+    assert [task["id"] for task in tasks] == [TASK_ID]
+    assert allowed is True
+    assert [request.path for request in platform.requests] == [
+        "/satellites/v1/deployments/inference-access",
+        "/satellites/v1/tasks",
+        "/satellites/v1/deployments/inference-access",
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("headers", "retry_after"),
+    [
+        ({}, None),
+        ({"Retry-After": "soon"}, None),
+        ({"Retry-After": "-1"}, None),
+        ({"Retry-After": "inf"}, None),
+        ({"Retry-After": "nan"}, None),
+        ({"Retry-After": "0"}, 0.0),
+    ],
+)
+async def test_a_rate_limit_without_a_wait_holds_nothing_back(
+    headers: dict[str, str], retry_after: float | None
+) -> None:
+    platform = seeded_platform()
+    platform.script_responses(
+        "GET", "/satellites/v1/deployments", (429, {"detail": "Too many requests"}, headers)
+    )
+    async with PlatformClient(
+        "http://platform", "test-token", transport=platform.transport, clock=lambda: 0.0
+    ) as client:
+        with pytest.raises(RateLimited) as refused:
+            await client.list_deployments()
+        deployments = await client.list_deployments()
+
+    assert refused.value.retry_after == retry_after
+    assert deployments[0]["id"] == DEPLOYMENT_ID
 
 
 @pytest.mark.asyncio

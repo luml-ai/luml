@@ -1,3 +1,7 @@
+import hmac
+import time
+from collections import OrderedDict
+from collections.abc import Awaitable, Callable
 from uuid import UUID
 
 from starlette.authentication import AuthCredentials, AuthenticationBackend
@@ -19,6 +23,28 @@ from luml.settings import config
 type AuthPrincipal = AuthUser | AuthSatellite | AuthRelay | AuthAgent
 
 
+class UnknownKeys:
+    size = 10_000
+    seconds = 60.0
+
+    def __init__(self) -> None:
+        self._expiries: OrderedDict[bytes, float] = OrderedDict()
+
+    async def lookup[T](
+        self, key: str, find: Callable[[str], Awaitable[T | None]]
+    ) -> T | None:
+        digest = hmac.digest(config.AUTH_SECRET_KEY.encode(), key.encode(), "sha256")
+        if self._expiries.get(digest, 0.0) > time.monotonic():
+            return None
+        found = await find(key)
+        if found is None:
+            self._expiries[digest] = time.monotonic() + self.seconds
+            self._expiries.move_to_end(digest)
+            if len(self._expiries) > self.size:
+                self._expiries.popitem(last=False)
+        return found
+
+
 class JWTAuthenticationBackend(AuthenticationBackend):
     def __init__(self) -> None:
         self.auth_handler = AuthHandler(
@@ -29,11 +55,14 @@ class JWTAuthenticationBackend(AuthenticationBackend):
         self.relay_handler = RelayHandler()
         self.agent_handler = AgentHandler()
         self.agent_work = AgentWorkRepository(engine)
+        self.unknown_keys = UnknownKeys()
 
     async def _authenticate_with_api_key(
         self, token: str
     ) -> tuple[AuthCredentials, AuthPrincipal] | None:
-        user = await self.api_key_handler.authenticate_api_key(token)
+        user = await self.unknown_keys.lookup(
+            token, self.api_key_handler.authenticate_api_key
+        )
         if user and not user.disabled:
             auth_user = AuthUser(
                 user_id=user.id,
@@ -47,7 +76,9 @@ class JWTAuthenticationBackend(AuthenticationBackend):
     async def _authenticate_with_satellite_key(
         self, token: str
     ) -> tuple[AuthCredentials, AuthPrincipal] | None:
-        sat = await self.satellite_handler.authenticate_api_key(token)
+        sat = await self.unknown_keys.lookup(
+            token, self.satellite_handler.authenticate_api_key
+        )
         if sat is None:
             return None
         work = None
@@ -69,7 +100,9 @@ class JWTAuthenticationBackend(AuthenticationBackend):
     async def _authenticate_with_relay_token(
         self, token: str
     ) -> tuple[AuthCredentials, AuthPrincipal] | None:
-        relay = await self.relay_handler.authenticate_token(token)
+        relay = await self.unknown_keys.lookup(
+            token, self.relay_handler.authenticate_token
+        )
         if relay:
             return AuthCredentials(["authenticated", "relay"]), AuthRelay(relay.id)
         return None
@@ -77,10 +110,10 @@ class JWTAuthenticationBackend(AuthenticationBackend):
     async def _authenticate_with_jwt_token(
         self, token: str
     ) -> tuple[AuthCredentials, AuthPrincipal] | None:
-        if await self.auth_handler.is_token_blacklisted(token):
-            return None
         try:
             user_id, fingerprint = self.auth_handler._verify_token(token)
+            if await self.auth_handler.is_token_blacklisted(token):
+                return None
             user = await self.auth_handler.handle_get_current_user(user_id, fingerprint)
             auth_user = AuthUser(
                 user_id=user.id,
@@ -112,14 +145,18 @@ class JWTAuthenticationBackend(AuthenticationBackend):
 
         if token:
             if token.startswith("pair_"):
-                agent = await self.agent_handler.authenticate(token)
+                agent = await self.unknown_keys.lookup(
+                    token, self.agent_handler.authenticate
+                )
                 return (
                     (AuthCredentials(["authenticated", "agent"]), agent)
                     if agent
                     else None
                 )
             if token.startswith(WORK_TOKEN_PREFIX):
-                agent = await self.agent_handler.authenticate_work_token(token)
+                agent = await self.unknown_keys.lookup(
+                    token, self.agent_handler.authenticate_work_token
+                )
                 return (
                     (AuthCredentials(["authenticated", "agent_work"]), agent)
                     if agent

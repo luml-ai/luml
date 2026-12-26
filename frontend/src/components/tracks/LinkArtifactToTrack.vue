@@ -55,7 +55,7 @@ import { useRoute } from 'vue-router'
 import { useTracksStore } from '@/stores/tracks'
 import { useOrganizationStore } from '@/stores/organization'
 import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
-import { getErrorMessage } from '@/helpers/helpers'
+import { getErrorMessage, getRateLimitMessage } from '@/helpers/helpers'
 import { useArtifactLinksStore } from '@/stores/artifact-links/artifact-links'
 import z from 'zod'
 import TracksSelect from './TracksSelect.vue'
@@ -136,8 +136,8 @@ async function getTrackStages(trackId: string) {
   try {
     stagesLoading.value = true
     await tracksStore.listStages(trackId)
-  } catch {
-    toast.add(simpleErrorToast('Failed to load stages'))
+  } catch (e) {
+    toast.add(simpleErrorToast(getRateLimitMessage(e) ?? 'Failed to load stages'))
   } finally {
     stagesLoading.value = false
   }

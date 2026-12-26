@@ -65,6 +65,7 @@ import {
 import { Copy, Trash2 } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { getRateLimitMessage } from '@/helpers/helpers'
 import { deleteAPIKeyConfirmOptions } from '@/lib/primevue/data/confirm'
 import { useUserStore } from '@/stores/user'
 
@@ -100,8 +101,8 @@ async function generate() {
     loading.value = true
     apiKey.value = await userStore.createApiKey()
     toast.add(simpleSuccessToast('A new API key has been generated successfully.'))
-  } catch {
-    toast.add(simpleErrorToast('Failed to generate API Key'))
+  } catch (e) {
+    toast.add(simpleErrorToast(getRateLimitMessage(e) ?? 'Failed to generate API Key'))
   } finally {
     loading.value = false
   }
@@ -123,8 +124,8 @@ async function remove() {
     await userStore.deleteApiKey()
     apiKey.value = null
     toast.add(simpleSuccessToast('API key was deleted.'))
-  } catch {
-    toast.add(simpleErrorToast('Failed to delete API key'))
+  } catch (e) {
+    toast.add(simpleErrorToast(getRateLimitMessage(e) ?? 'Failed to delete API key'))
   } finally {
     loading.value = false
   }

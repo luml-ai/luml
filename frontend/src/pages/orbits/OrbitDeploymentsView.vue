@@ -107,7 +107,7 @@ import { PermissionEnum } from '@/lib/api/api.interfaces'
 import { useAuthStore } from '@/stores/auth'
 import { Skeleton, useToast } from 'primevue'
 import { simpleErrorToast } from '@/lib/primevue/data/toasts'
-import { getErrorMessage } from '@/helpers/helpers'
+import { getErrorMessage, getRateLimitMessage } from '@/helpers/helpers'
 import { Rocket, Lock, Plus } from '@lucide/vue'
 import UiCardAdd from '@/components/ui/UiCardAdd.vue'
 import DeploymentsCreateModal from '@/components/deployments/create/DeploymentsCreateModal.vue'
@@ -179,8 +179,8 @@ async function loadSecrets() {
   try {
     secretsLoading.value = true
     await secretsStore.loadSecrets(organizationId, orbitId)
-  } catch {
-    toast.add(simpleErrorToast('Failed to load secrets'))
+  } catch (e) {
+    toast.add(simpleErrorToast(getRateLimitMessage(e) ?? 'Failed to load secrets'))
   } finally {
     secretsLoading.value = false
   }

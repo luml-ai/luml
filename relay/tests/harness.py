@@ -213,6 +213,7 @@ class Outage(StrEnum):
     UNREACHABLE = "unreachable"
     FAILING = "failing"
     SILENT = "silent"
+    RATE_LIMITED = "rate limited"
 
 
 @dataclass
@@ -243,6 +244,7 @@ class FakeRelayApi:
     tokens: dict[str, StoredToken] = field(default_factory=dict)
     ended_sessions: set[str] = field(default_factory=set)
     outage: Outage | None = None
+    retry_after: str = "30"
     validated: list[str] = field(default_factory=list)
     launches: list[str] = field(default_factory=list)
     grant_checks: list[str] = field(default_factory=list)
@@ -396,6 +398,13 @@ class _FakeLumlTransport(httpx2.AsyncBaseTransport):
             return httpx2.Response(500, json={"detail": "Internal Server Error"})
         if self._luml.outage is Outage.SILENT:
             await asyncio.Event().wait()
+        if self._luml.outage is Outage.RATE_LIMITED:
+            retry_after = self._luml.retry_after
+            return httpx2.Response(
+                429,
+                headers={"retry-after": retry_after} if retry_after else {},
+                json={"detail": "Too many requests"},
+            )
         return await self._app.handle_async_request(request)
 
 
@@ -407,9 +416,18 @@ class FakeClock:
         return self.now
 
 
-def create_api(luml: FakeRelayApi, max_in_flight: int = MAX_REQUESTS_IN_FLIGHT) -> RelayApi:
+def create_api(
+    luml: FakeRelayApi,
+    max_in_flight: int = MAX_REQUESTS_IN_FLIGHT,
+    clock: Callable[[], float] = time.monotonic,
+) -> RelayApi:
     return RelayApi(
-        LUML_URL, RELAY_TOKEN, luml.transport(), timeout=0.5, max_in_flight=max_in_flight
+        LUML_URL,
+        RELAY_TOKEN,
+        luml.transport(),
+        timeout=0.5,
+        max_in_flight=max_in_flight,
+        clock=clock,
     )
 
 
@@ -420,7 +438,9 @@ def create_verifier(
     max_entries: int = MAX_CACHE_ENTRIES,
     max_in_flight: int = MAX_REQUESTS_IN_FLIGHT,
 ) -> LumlTokenVerifier:
-    return LumlTokenVerifier(create_api(luml, max_in_flight), cache_window, clock, max_entries)
+    return LumlTokenVerifier(
+        create_api(luml, max_in_flight, clock), cache_window, clock, max_entries
+    )
 
 
 def create_relay(

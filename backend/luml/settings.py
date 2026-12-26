@@ -4,8 +4,102 @@ from typing import Annotated, Literal, Self
 
 import httpx2
 from packaging.version import Version
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    NonNegativeInt,
+    PositiveInt,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class RateLimit(BaseModel):
+    value: PositiveInt
+    window_seconds: PositiveInt
+    mode: Literal["enforced", "log-only"]
+
+
+class RateLimits(BaseModel):
+    signup_per_ip: RateLimit = RateLimit(value=20, window_seconds=3600, mode="enforced")
+    signup_per_email: RateLimit = RateLimit(
+        value=5, window_seconds=3600, mode="enforced"
+    )
+    signin_failures_per_ip: RateLimit = RateLimit(
+        value=60, window_seconds=60, mode="enforced"
+    )
+    signin_per_email: RateLimit = RateLimit(value=5, window_seconds=60, mode="enforced")
+    password_failures_per_email: RateLimit = RateLimit(
+        value=20, window_seconds=3600, mode="enforced"
+    )
+    google_signin_failures_per_ip: RateLimit = RateLimit(
+        value=60, window_seconds=60, mode="enforced"
+    )
+    microsoft_signin_failures_per_ip: RateLimit = RateLimit(
+        value=60, window_seconds=60, mode="enforced"
+    )
+    password_reset_request_per_ip: RateLimit = RateLimit(
+        value=20, window_seconds=3600, mode="enforced"
+    )
+    password_reset_request_per_email: RateLimit = RateLimit(
+        value=5, window_seconds=3600, mode="enforced"
+    )
+    password_reset_per_ip: RateLimit = RateLimit(
+        value=60, window_seconds=60, mode="enforced"
+    )
+    password_reset_per_email: RateLimit = RateLimit(
+        value=5, window_seconds=60, mode="enforced"
+    )
+    email_change_request_per_user: RateLimit = RateLimit(
+        value=5, window_seconds=3600, mode="enforced"
+    )
+    email_change_confirmation_per_ip: RateLimit = RateLimit(
+        value=60, window_seconds=60, mode="enforced"
+    )
+    platform_admin_token_per_ip: RateLimit = RateLimit(
+        value=60, window_seconds=60, mode="enforced"
+    )
+    platform_admin_token_per_email: RateLimit = RateLimit(
+        value=5, window_seconds=60, mode="enforced"
+    )
+    platform_admin_google_signin_failures_per_ip: RateLimit = RateLimit(
+        value=60, window_seconds=60, mode="enforced"
+    )
+    password_change_per_user: RateLimit = RateLimit(
+        value=5, window_seconds=60, mode="enforced"
+    )
+    invitation_per_organization: RateLimit = RateLimit(
+        value=20, window_seconds=3600, mode="enforced"
+    )
+    invitation_per_invitee: RateLimit = RateLimit(
+        value=3, window_seconds=3600, mode="enforced"
+    )
+    ownership_transfer_request_per_organization: RateLimit = RateLimit(
+        value=20, window_seconds=3600, mode="enforced"
+    )
+    ownership_transfer_request_per_recipient: RateLimit = RateLimit(
+        value=3, window_seconds=3600, mode="enforced"
+    )
+    browser_session_requests_per_user: RateLimit = RateLimit(
+        value=600, window_seconds=60, mode="log-only"
+    )
+    api_key_requests_per_user: RateLimit = RateLimit(
+        value=600, window_seconds=60, mode="log-only"
+    )
+    agent_requests_per_agent: RateLimit = RateLimit(
+        value=600, window_seconds=60, mode="log-only"
+    )
+    satellite_access_checks_per_satellite: RateLimit = RateLimit(
+        value=600, window_seconds=60, mode="log-only"
+    )
+    satellite_requests_per_satellite: RateLimit = RateLimit(
+        value=120, window_seconds=60, mode="log-only"
+    )
+    relay_requests_per_relay: RateLimit = RateLimit(
+        value=300, window_seconds=60, mode="log-only"
+    )
 
 
 class Settings(BaseSettings):
@@ -14,8 +108,17 @@ class Settings(BaseSettings):
     AUTH_COOKIE_SAMESITE: Literal["lax", "strict", "none"] = "lax"
 
     POSTGRESQL_DSN: str
+    POSTGRESQL_STATEMENT_TIMEOUT_SECONDS: Annotated[
+        float, Field(gt=0.0, le=2_147_483.0)
+    ] = 30.0
+    POSTGRESQL_POOL_SIZE: PositiveInt = 5
+    POSTGRESQL_MAX_OVERFLOW: NonNegativeInt = 10
+    POSTGRESQL_POOL_TIMEOUT_SECONDS: Annotated[float, Field(gt=0.0, lt=10.0)] = 5.0
+    MAX_REQUEST_BODY_BYTES: PositiveInt = 10 * 1024 * 1024
     REDIS_URL: str
     CLIENT_IP_HEADER: str | None = None
+    RATE_LIMITS: RateLimits = RateLimits()
+    RATE_LIMIT_REDIS_TIMEOUT_SECONDS: Annotated[float, Field(gt=0.0)] = 0.2
 
     GOOGLE_CLIENT_ID: str
     GOOGLE_CLIENT_SECRET: str
@@ -114,6 +217,8 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(
         env_file=".env.test" if "PYTEST_VERSION" in os.environ else ".env",
+        env_nested_delimiter="__",
+        nested_model_default_partial_update=True,
         extra="ignore",
         hide_input_in_errors=True,
     )

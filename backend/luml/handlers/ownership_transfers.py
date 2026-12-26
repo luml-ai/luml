@@ -3,6 +3,7 @@ from uuid import UUID
 
 from luml.handlers.emails import EmailHandler
 from luml.infra.db import engine
+from luml.infra.rate_limits import Count, limit_requests
 from luml.repositories.ownership_transfers import OwnershipTransferRepository
 from luml.schemas.organization import OwnershipTransfer
 
@@ -14,7 +15,19 @@ class OwnershipTransferHandler:
     async def create(
         self, organization_id: UUID, user_id: UUID, member_id: UUID
     ) -> OwnershipTransfer:
-        request = await self.repository.create(organization_id, user_id, member_id)
+        async def admit(recipient_id: UUID) -> None:
+            await limit_requests(
+                Count.per_organization(
+                    "ownership_transfer_request_per_organization", organization_id
+                ),
+                Count(
+                    "ownership_transfer_request_per_recipient", f"user:{recipient_id}"
+                ),
+            )
+
+        request = await self.repository.create(
+            organization_id, user_id, member_id, admit
+        )
         try:
             await self.email_handler.send_ownership_transfer_email(
                 request, result=False

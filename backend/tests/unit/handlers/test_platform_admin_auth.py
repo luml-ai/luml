@@ -11,6 +11,7 @@ from luml.handlers.platform_admin_auth import (
     PlatformAdminAuthHandler,
     PlatformAdminConfig,
     PlatformAdminConfigError,
+    PlatformAdminLoginError,
     code_challenge_for,
 )
 from luml.infra.exceptions import AuthError
@@ -361,27 +362,42 @@ class TestPlatformAdminAuthHandler:
             PORT, code_challenge_for(CODE_VERIFIER)
         )
 
-        redirect = await mocks.handler.google_callback_redirect(
-            "google-code", _query(login_url)["state"], None
-        )
+        with pytest.raises(PlatformAdminLoginError) as failure:
+            await mocks.handler.google_callback_redirect(
+                "google-code", _query(login_url)["state"], None
+            )
 
-        assert _query(redirect) == {"error": "access_denied"}
+        assert failure.value.redirect.startswith(f"http://127.0.0.1:{PORT}/callback?")
+        assert _query(failure.value.redirect) == {"error": "access_denied"}
         mocks.google_provider.exchange_code_for_token.assert_awaited_once_with(
             ANY, "google-code", redirect_uri=REDIRECT_URI
         )
 
+    @pytest.mark.parametrize(
+        ("error", "forwarded"),
+        [("access_denied", "access_denied"), (None, "missing_code")],
+        ids=["google-error", "missing-code"],
+    )
     async def test_google_callback_forwards_google_error_to_loopback(
-        self, mocks: CollaboratorMocks[PlatformAdminAuthHandler]
+        self,
+        mocks: CollaboratorMocks[PlatformAdminAuthHandler],
+        error: str | None,
+        forwarded: str,
     ) -> None:
         login_url = mocks.handler.google_login_url(
             PORT, code_challenge_for(CODE_VERIFIER)
         )
 
-        redirect = await mocks.handler.google_callback_redirect(
-            None, _query(login_url)["state"], "access_denied"
-        )
+        with pytest.raises(PlatformAdminLoginError) as failure:
+            await mocks.handler.google_callback_redirect(
+                None, _query(login_url)["state"], error
+            )
 
-        assert redirect == f"http://127.0.0.1:{PORT}/callback?error=access_denied"
+        assert (
+            failure.value.redirect
+            == f"http://127.0.0.1:{PORT}/callback?error={forwarded}"
+        )
+        mocks.google_provider.exchange_code_for_token.assert_not_awaited()
 
     async def test_google_callback_raises_when_state_forged(
         self, mocks: CollaboratorMocks[PlatformAdminAuthHandler]

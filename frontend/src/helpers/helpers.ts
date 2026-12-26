@@ -182,6 +182,7 @@ export interface ApiError {
   details?: string
   response?: {
     status?: number
+    headers?: Record<string, unknown>
     detail?: { message?: string }
     data?: {
       detail?: unknown
@@ -218,9 +219,32 @@ export const getErrorDetail = (detail: unknown): string | undefined => {
   return typeof message === 'string' && message ? message : undefined
 }
 
+const getRateLimitResponse = (error: unknown) => {
+  const response = (error as ApiError | null | undefined)?.response
+  return response?.status === 429 ? response : undefined
+}
+
+export const getRetryAfterSeconds = (error: unknown) => {
+  const value = String(getRateLimitResponse(error)?.headers?.['retry-after'] ?? '').trim()
+  return /^\d+$/.test(value) ? Number(value) : undefined
+}
+
+const getRetryTime = (seconds: number | undefined) => {
+  if (seconds === undefined) return 'later'
+  if (seconds < 60) return `in ${seconds} second${seconds === 1 ? '' : 's'}`
+  const minutes = Math.ceil(seconds / 60)
+  return `in ${minutes} minute${minutes === 1 ? '' : 's'}`
+}
+
+export const getRateLimitMessage = (error: unknown) => {
+  if (!getRateLimitResponse(error)) return undefined
+  return `Too many requests. Try again ${getRetryTime(getRetryAfterSeconds(error))}.`
+}
+
 export const getErrorMessage = (error: unknown, message = 'Something went wrong') => {
   const err = error as ApiError
   return (
+    getRateLimitMessage(error) ||
     getErrorDetail(err?.response?.detail) ||
     getErrorDetail(err?.response?.data?.detail) ||
     err?.message ||

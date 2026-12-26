@@ -1,7 +1,12 @@
+import asyncio
+import contextvars
 import hashlib
 import hmac
 import logging
 import secrets
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from time import time
 from typing import Any
 from uuid import UUID, uuid4
@@ -27,6 +32,12 @@ from luml.infra.exceptions import (
     RefreshTokenReusedError,
 )
 from luml.infra.observability import traced
+from luml.infra.rate_limits import (
+    Count,
+    clear_counts,
+    limit_attempts,
+    limit_auth_attempts,
+)
 from luml.repositories.base import violates
 from luml.repositories.token_blacklist import TokenBlackListRepository
 from luml.repositories.users import UserRepository
@@ -55,6 +66,9 @@ class AuthHandler:
     __token_black_list_repository = TokenBlackListRepository(engine)
     __emails_handler = EmailHandler()
     _password_hasher: PasswordHasher = PasswordHasher()
+    _password_executor = ThreadPoolExecutor(
+        max_workers=1, thread_name_prefix="password-hash"
+    )
     email_confirmation_token_expire = 86400
     password_reset_token_expire = 3600
     email_change_token_expire = 86400
@@ -89,6 +103,14 @@ class AuthHandler:
     def _get_password_hash(cls, password: str) -> str:
         with traced("password hash"):
             return cls._password_hasher.hash(password)
+
+    async def _off_loop[**P, T](
+        self, function: Callable[P, T], *args: P.args, **kwargs: P.kwargs
+    ) -> T:
+        call = partial(contextvars.copy_context().run, function, *args, **kwargs)
+        return await asyncio.get_running_loop().run_in_executor(
+            self._password_executor, call
+        )
 
     @staticmethod
     def _get_email_confirmation_link(token: str) -> str:
@@ -194,7 +216,9 @@ class AuthHandler:
             raise AuthError("Invalid auth method", 400)
         if user.hashed_password is None:
             raise AuthError("Password is invalid", 400)
-        if not self._verify_password(password, user.hashed_password):
+        if not await self._off_loop(
+            self._verify_password, password, user.hashed_password
+        ):
             raise AuthError("Invalid email or password", 401)
         if not user.email_verified:
             raise AuthError("Email not verified", 400)
@@ -207,14 +231,18 @@ class AuthHandler:
                 existing_user.email_verified
                 or existing_user.auth_method != AuthProvider.EMAIL
                 or existing_user.hashed_password is None
-                or not self._verify_password(
-                    create_user_in.password, existing_user.hashed_password
+                or not await self._off_loop(
+                    self._verify_password,
+                    create_user_in.password,
+                    existing_user.hashed_password,
                 )
             ):
                 return {"detail": "Please confirm your email address"}
             user = existing_user
         else:
-            hashed_password = self._get_password_hash(create_user_in.password)
+            hashed_password = await self._off_loop(
+                self._get_password_hash, create_user_in.password
+            )
 
             create_user = CreateUser(
                 email=create_user_in.email,
@@ -282,10 +310,19 @@ class AuthHandler:
             raise AuthError("User not found", 404)
         if user.auth_method != AuthProvider.EMAIL or user.hashed_password is None:
             raise AuthError("Invalid auth method", 400)
-        if not self._verify_password(passwords.current_password, user.hashed_password):
-            raise AuthError("Invalid current password", 400)
+        async with limit_attempts(
+            Count.per_email(
+                "password_failures_per_email", user.email, failures_only=True
+            )
+        ):
+            if not await self._off_loop(
+                self._verify_password, passwords.current_password, user.hashed_password
+            ):
+                raise AuthError("Invalid current password", 400)
 
-        hashed_password = self._get_password_hash(passwords.new_password)
+        hashed_password = await self._off_loop(
+            self._get_password_hash, passwords.new_password
+        )
         if not await self.__user_repository.update_password(user_id, hashed_password):
             raise AuthError("User not found", 404)
         return self._create_tokens(
@@ -300,8 +337,15 @@ class AuthHandler:
             raise AuthError("User not found", 404)
         if user.auth_method != AuthProvider.EMAIL or user.hashed_password is None:
             raise AuthError("Email is managed by your sign-in provider", 400)
-        if not self._verify_password(request.current_password, user.hashed_password):
-            raise AuthError("Invalid current password", 400)
+        async with limit_auth_attempts(
+            Count.per_email(
+                "password_failures_per_email", user.email, failures_only=True
+            )
+        ):
+            if not await self._off_loop(
+                self._verify_password, request.current_password, user.hashed_password
+            ):
+                raise AuthError("Invalid current password", 400)
         if user.email.lower() == request.new_email:
             raise AuthError("New email must differ from the current address", 400)
         if not await self.__user_repository.email_exists(request.new_email):
@@ -571,10 +615,14 @@ class AuthHandler:
             raise AuthError("Invalid token", 400)
         if not await self.__user_repository.update_password(
             service_user.id,
-            self._get_password_hash(new_password),
+            await self._off_loop(self._get_password_hash, new_password),
             reset_token=(token, int(payload["exp"])),
         ):
             raise AuthError("Token has been revoked", 400)
+        await clear_counts(
+            Count.per_email("password_failures_per_email", service_user.email),
+            Count.per_email("signin_per_email", service_user.email),
+        )
 
     async def is_token_blacklisted(self, token: str) -> bool:
         return await self.__token_black_list_repository.is_token_blacklisted(token)

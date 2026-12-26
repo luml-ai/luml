@@ -143,6 +143,38 @@ it('clears the profile if membership is revoked during a refresh', async () => {
   expect(screen.queryByRole('heading', { name: agent.name })).toBeNull()
 })
 
+it('shows the wait after a refused refresh and asks nothing until Retry-After has passed', async () => {
+  vi.useFakeTimers()
+  const get = vi
+    .spyOn(api.agents, 'get')
+    .mockResolvedValueOnce(agent)
+    .mockRejectedValueOnce({
+      isAxiosError: true,
+      message: 'Request failed with status code 429',
+      response: {
+        status: 429,
+        headers: { 'retry-after': '30' },
+        data: { detail: 'Too many requests' },
+      },
+    })
+    .mockResolvedValue(agent)
+  renderProfile()
+  await flushPromises()
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(screen.getByRole('alert').textContent).toBe('Too many requests. Try again in 30 seconds.')
+  expect(screen.getByRole('heading', { name: agent.name })).toBeTruthy()
+  expect(get).toHaveBeenCalledTimes(2)
+  expect(api.getOrganizations).toHaveBeenCalledTimes(2)
+
+  await vi.advanceTimersByTimeAsync(29_999)
+  expect(get).toHaveBeenCalledTimes(2)
+  expect(api.getOrganizations).toHaveBeenCalledTimes(2)
+
+  await vi.advanceTimersByTimeAsync(1)
+  expect(get).toHaveBeenCalledTimes(3)
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
 it('shows a read-only Overview after an admin is demoted while viewing the profile', async () => {
   vi.useFakeTimers()
   vi.mocked(api.getOrganizations).mockResolvedValue([

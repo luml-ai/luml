@@ -1,6 +1,19 @@
 import axios, { AxiosError, type AxiosAdapter, type InternalAxiosRequestConfig } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { getErrorMessage } from '@/helpers/helpers'
 import { ApiClass } from '../api'
+
+function tooManyRequests(config: InternalAxiosRequestConfig) {
+  return Promise.reject(
+    new AxiosError('Too Many Requests', 'ERR_BAD_REQUEST', config, undefined, {
+      config,
+      status: 429,
+      statusText: 'Too Many Requests',
+      headers: { 'retry-after': '30' },
+      data: { detail: 'Too many requests' },
+    }),
+  )
+}
 
 function unauthorized(
   config: InternalAxiosRequestConfig,
@@ -73,7 +86,7 @@ describe('session request interception', () => {
     expect(console.error).not.toHaveBeenCalled()
   })
 
-  it.each([400, 401, 500])('ends a failed session refresh quietly (%s)', async (status) => {
+  it.each([400, 401, 429, 500])('ends a failed session refresh quietly (%s)', async (status) => {
     respond = (config) =>
       config.url === '/v1/auth/refresh'
         ? unauthorized(config, 'Invalid refresh token', status)
@@ -213,5 +226,56 @@ describe('session request interception', () => {
 
     expect(requests).toEqual(['GET /v1/users/me/organizations', 'POST /v1/auth/refresh'])
     expect(logout).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the session and shows the wait when concurrent requests share a rate limited refresh', async () => {
+    let finishRefresh!: () => void
+    const refreshing = new Promise<void>((resolve) => {
+      finishRefresh = resolve
+    })
+    respond = async (config) => {
+      if (config.url !== '/v1/auth/refresh') return unauthorized(config)
+      await refreshing
+      return tooManyRequests(config)
+    }
+    const settled = Promise.allSettled([api.getOrganizations(), api.getInvitations()])
+    await vi.waitFor(() => expect(requests).toHaveLength(3))
+    finishRefresh()
+
+    const results = await settled
+    expect(results.map((result) => result.status)).toEqual(['rejected', 'rejected'])
+    for (const result of results) {
+      expect(getErrorMessage((result as PromiseRejectedResult).reason)).toBe(
+        'Too many requests. Try again in 30 seconds.',
+      )
+    }
+    expect(requests.filter((request) => request === 'POST /v1/auth/refresh')).toHaveLength(1)
+    expect(logout).not.toHaveBeenCalled()
+    expect(console.error).not.toHaveBeenCalled()
+
+    requests.length = 0
+    respond = async (config) => {
+      if (requests.length === 1) return unauthorized(config)
+      return { config, status: 200, statusText: 'OK', headers: {}, data: [] }
+    }
+
+    await expect(api.getOrganizations()).resolves.toEqual([])
+
+    expect(requests).toEqual([
+      'GET /v1/users/me/organizations',
+      'POST /v1/auth/refresh',
+      'GET /v1/users/me/organizations',
+    ])
+    expect(logout).not.toHaveBeenCalled()
+  })
+
+  it('passes a rate limited request on without refreshing or sending it again', async () => {
+    respond = tooManyRequests
+
+    const error = await api.getOrganizations().catch((reason: unknown) => reason)
+
+    expect(getErrorMessage(error)).toBe('Too many requests. Try again in 30 seconds.')
+    expect(requests).toEqual(['GET /v1/users/me/organizations'])
+    expect(logout).not.toHaveBeenCalled()
   })
 })

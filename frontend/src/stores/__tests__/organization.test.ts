@@ -1,5 +1,5 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   Orbit,
   OrbitDetails,
@@ -544,6 +544,75 @@ describe('organization switching', () => {
     expect(orbits.orbitsList).toEqual([firstOrbit])
     expect(LocalStorageService.get('currentOrganizationId')).toBe(firstOrganization.id)
     expect(LocalStorageService.get('currentOrbitId')).toBe(firstOrbit.id)
+  })
+})
+
+describe('organization details refused with 429', () => {
+  const tooManyRequests = {
+    message: 'Request failed with status code 429',
+    response: {
+      status: 429,
+      headers: { 'retry-after': '30' },
+      data: { detail: 'Too many requests' },
+    },
+  }
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
+    vi.resetAllMocks()
+    apiMocks.getOrganizationOrbits.mockResolvedValue([])
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+  })
+
+  afterEach(() => vi.restoreAllMocks())
+
+  function setup() {
+    const store = useOrganizationStore()
+    store.availableOrganizations = [firstOrganization, secondOrganization]
+    return store
+  }
+
+  it('gives the wait after switching and drops it with the next switch', async () => {
+    const store = setup()
+    apiMocks.getOrganization
+      .mockRejectedValueOnce(tooManyRequests)
+      .mockImplementation(async (id: string) => ({ id }))
+
+    await store.switchOrganization(firstOrganization.id)
+
+    expect(store.currentOrganization).toEqual(firstOrganization)
+    expect(store.organizationDetails).toBeNull()
+    expect(store.loading).toBe(false)
+    expect(store.detailsWaitMessage).toBe('Too many requests. Try again in 30 seconds.')
+
+    await store.switchOrganization(secondOrganization.id)
+
+    expect(store.organizationDetails?.id).toBe(secondOrganization.id)
+    expect(store.detailsWaitMessage).toBeNull()
+  })
+
+  it('gives no wait when the details fail for another reason', async () => {
+    const store = setup()
+    apiMocks.getOrganization.mockRejectedValue({
+      message: 'Request failed with status code 403',
+      response: { status: 403, headers: {}, data: { detail: 'Forbidden' } },
+    })
+
+    await store.switchOrganization(firstOrganization.id)
+
+    expect(store.organizationDetails).toBeNull()
+    expect(store.detailsWaitMessage).toBeNull()
+  })
+
+  it('drops the wait when the organization is reset', async () => {
+    const store = setup()
+    apiMocks.getOrganization.mockRejectedValue(tooManyRequests)
+    await store.switchOrganization(firstOrganization.id)
+
+    store.reset()
+
+    expect(store.detailsWaitMessage).toBeNull()
   })
 })
 

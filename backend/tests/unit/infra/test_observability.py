@@ -11,6 +11,7 @@ from collections.abc import Generator
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import cast
 from unittest.mock import AsyncMock, Mock, patch
+from uuid import uuid7
 
 import httpx2
 import pytest
@@ -19,7 +20,6 @@ from fastapi.testclient import TestClient
 from luml.handlers.auth import AuthHandler
 from luml.handlers.emails import EmailHandler
 from luml.infra import observability
-from luml.infra.auth_rate_limits import AuthRateLimiter
 from luml.infra.observability import (
     MAX_STATEMENT_LENGTH,
     SanitizedSpanExporter,
@@ -27,7 +27,8 @@ from luml.infra.observability import (
     reduce_stacktrace,
     traced,
 )
-from luml.settings import Settings, config
+from luml.infra.rate_limits import Count, RateLimiter
+from luml.settings import RateLimit, Settings, config
 from opentelemetry import propagate, trace
 from opentelemetry.context import Context
 from opentelemetry.instrumentation.httpx import (
@@ -1117,32 +1118,33 @@ def configured_tracing(
     engine.dispose()
 
 
-def rate_limiter(consume: AsyncMock) -> AuthRateLimiter:
-    return AuthRateLimiter(Mock(register_script=Mock(return_value=consume)))
+def rate_limiter(script: AsyncMock) -> RateLimiter:
+    return RateLimiter(Mock(register_script=Mock(return_value=script)))
 
 
-async def test_rate_limit_is_one_child_span_per_consume(
+async def test_rate_limit_is_one_child_span_per_check(
     configured_tracing: InMemorySpanExporter,
 ) -> None:
-    consume = AsyncMock(return_value=[1, 60])
+    script = AsyncMock(return_value=[1, 60_000, 1, 60_000])
     with traced("parent"):
-        assert await rate_limiter(consume).consume({"a": 5, "b": 5}) == 0
-    assert consume.await_count == 2
+        async with rate_limiter(script).attempt(
+            [Count("signin_per_email", "email:a"), Count("signup_per_ip", "ip:b")]
+        ):
+            pass
+    assert script.await_count == 1
     (span,) = child_of(configured_tracing, "parent")
-    assert span.name == "auth rate limit"
+    assert span.name == "rate limit"
     assert only_name_attributes(span)
 
 
-async def test_rate_limit_errors_propagate_and_mark_the_span(
+async def test_rate_limit_errors_mark_the_span_and_are_exported_as_an_error_log(
     configured_tracing: InMemorySpanExporter,
 ) -> None:
-    failure = RedisError("secret redis detail")
-    limiter = rate_limiter(AsyncMock(side_effect=failure))
-    with pytest.raises(RedisError) as raised:
-        await limiter.consume({"a": 5})
-    assert raised.value is failure
-    (span,) = configured_tracing.get_finished_spans()
-    assert span.name == "auth rate limit"
+    limiter = rate_limiter(AsyncMock(side_effect=RedisError("secret redis detail")))
+    async with limiter.attempt([Count("signin_per_email", "email:a")]):
+        pass
+    spans = configured_tracing.get_finished_spans()
+    (span,) = [span for span in spans if span.name == "rate limit"]
     assert span.status.status_code == StatusCode.ERROR
     (event,) = span.events
     attributes = event.attributes or {}
@@ -1151,7 +1153,65 @@ async def test_rate_limit_errors_propagate_and_mark_the_span(
     assert str(attributes["exception.stacktrace"]).endswith(
         "\nredis.exceptions.RedisError"
     )
-    assert "secret" not in span.to_json()
+    (log,) = [span for span in spans if span.name == "application log"]
+    assert (log.attributes or {})["logfire.msg"] == "Rate limiter is unavailable"
+    assert (log.attributes or {})["logfire.level_num"] == 17
+    assert "secret" not in json.dumps([json.loads(span.to_json()) for span in spans])
+
+
+async def test_log_only_rate_limit_warnings_export_the_limit_count_and_caller(
+    configured_tracing: InMemorySpanExporter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        config,
+        "RATE_LIMITS",
+        config.RATE_LIMITS.model_copy(
+            update={
+                "email_change_request_per_user": RateLimit(
+                    value=1, window_seconds=60, mode="log-only"
+                ),
+                "signin_per_email": RateLimit(
+                    value=1, window_seconds=60, mode="log-only"
+                ),
+            }
+        ),
+    )
+    user_id = uuid7()
+    limiter = rate_limiter(AsyncMock(return_value=[2, 60_000, 2, 60_000]))
+    async with limiter.attempt(
+        [
+            Count.per_user("email_change_request_per_user", user_id),
+            Count.per_email("signin_per_email", "person@example.com"),
+        ]
+    ):
+        pass
+    spans = configured_tracing.get_finished_spans()
+    logs = [
+        {
+            key: value
+            for key, value in (span.attributes or {}).items()
+            if key in {"logfire.msg", "logfire.level_num"}
+            or key.startswith("rate_limit.")
+        }
+        for span in spans
+        if span.name == "application log"
+    ]
+    assert logs == [
+        {
+            "logfire.msg": "Log-only rate limit exceeded",
+            "logfire.level_num": 13,
+            "rate_limit.name": "email_change_request_per_user",
+            "rate_limit.count": 2,
+            "rate_limit.caller_id": str(user_id),
+        },
+        {
+            "logfire.msg": "Log-only rate limit exceeded",
+            "logfire.level_num": 13,
+            "rate_limit.name": "signin_per_email",
+            "rate_limit.count": 2,
+        },
+    ]
+    assert "person" not in json.dumps([json.loads(span.to_json()) for span in spans])
 
 
 async def test_email_send_span_covers_the_threaded_send(

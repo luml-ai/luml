@@ -77,7 +77,7 @@ import { useOrbitsStore } from '@/stores/orbits'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import { useArtifactsStore } from '@/stores/artifacts'
 import { useArtifactsTags } from '@/hooks/useArtifactsTags'
-import { getErrorMessage } from '@/helpers/helpers'
+import { getErrorMessage, getRateLimitMessage } from '@/helpers/helpers'
 import type { FooterActions, FooterButton } from '@/components/ui/dialogs/UiDialogRight.vue'
 import UiDialogRight from '@/components/ui/dialogs/UiDialogRight.vue'
 import ForceDeleteConfirmDialog from '@/components/ui/dialogs/ForceDeleteConfirmDialog.vue'
@@ -164,8 +164,8 @@ async function saveChanges() {
     emit('updateArtifact', result)
     toast.add(simpleSuccessToast('Artifact successfully updated'))
     visible.value = false
-  } catch {
-    toast.add(simpleErrorToast('Failed to update artifact'))
+  } catch (e) {
+    toast.add(simpleErrorToast(getRateLimitMessage(e) ?? 'Failed to update artifact'))
   } finally {
     loading.value = false
   }

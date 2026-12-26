@@ -3,6 +3,7 @@ import random
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
 
+from luml_satellite.wire import RateLimited
 from luml_satellite.workload import Clock, SystemClock
 
 from .manager import Convergence
@@ -58,6 +59,8 @@ class Reconciliation:
                     self.backoff_base * (2**exponent),
                 )
                 delay = max(0.0, min(ceiling, self.jitter(ceiling)))
+                if isinstance(error, RateLimited) and error.retry_after is not None:
+                    delay = max(delay, error.retry_after)
                 self.logger.warning(
                     "could not %s during reconciliation; retrying in %.3fs: %s",
                     description,

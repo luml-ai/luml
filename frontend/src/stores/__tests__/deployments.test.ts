@@ -143,4 +143,35 @@ describe('deployment batch actions', () => {
     expect(result.failed.map(({ deployment_id }) => deployment_id)).toEqual(ids.slice(100, 200))
     expect(result.failed.every(({ message }) => message.includes('not confirmed'))).toBe(true)
   })
+
+  it('gives the wait for a refused batch and sends none of the remaining batches', async () => {
+    const store = useDeploymentsStore()
+    const ids = Array.from({ length: 301 }, (_, index) => `dep-${index}`)
+    store.setDeployments([makeDeployment({ id: 'dep-150', name: 'Refused one' })])
+    mockApi.deployments.batchAction
+      .mockResolvedValueOnce({ succeeded: ids.slice(0, 100), failed: [] })
+      .mockRejectedValueOnce({
+        message: 'Request failed with status code 429',
+        response: {
+          status: 429,
+          headers: { 'retry-after': '30' },
+          data: { detail: 'Too many requests' },
+        },
+      })
+
+    const result = await store.batchAction(ORG, ORBIT, ids, 'undeploy')
+
+    expect(mockApi.deployments.batchAction).toHaveBeenCalledTimes(2)
+    expect(result.succeeded).toEqual(ids.slice(0, 100))
+    expect(result.failed.map(({ deployment_id }) => deployment_id)).toEqual(ids.slice(100))
+    expect(
+      result.failed.every(
+        ({ message }) => message === 'Too many requests. Try again in 30 seconds.',
+      ),
+    ).toBe(true)
+    expect(result.failed.find(({ deployment_id }) => deployment_id === 'dep-150')?.name).toBe(
+      'Refused one',
+    )
+    expect(store.deployments[0].status).toBe(DeploymentStatusEnum.active)
+  })
 })

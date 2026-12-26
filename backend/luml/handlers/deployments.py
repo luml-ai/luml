@@ -18,6 +18,7 @@ from luml.infra.exceptions import (
     InvalidStatusTransitionError,
     NotFoundError,
 )
+from luml.infra.rate_limits import Count, limit_requests
 from luml.repositories.agent_work import AgentWorkRepository
 from luml.repositories.artifacts import ArtifactRepository
 from luml.repositories.base import is_foreign_key_violation
@@ -689,7 +690,12 @@ class DeploymentHandler:
             raise NotFoundError("Deployment not found")
         return updated
 
-    async def verify_user_inference_access(self, orbit_id: UUID, api_key: str) -> bool:
+    async def verify_user_inference_access(
+        self, satellite_id: UUID, orbit_id: UUID, api_key: str
+    ) -> bool:
+        access_check = Count.per_satellite(
+            "satellite_access_checks_per_satellite", satellite_id
+        )
         if api_key.startswith(WORK_TOKEN_PREFIX):
             agent = await AgentHandler().authenticate_work_token(api_key)
             if agent is None or agent.work_id is None:
@@ -700,7 +706,10 @@ class DeploymentHandler:
                 )
             except InsufficientPermissionsError:
                 return False
-            return work.permits(Resource.DEPLOYMENT, Action.READ)
+            if not work.permits(Resource.DEPLOYMENT, Action.READ):
+                return False
+            await limit_requests(access_check)
+            return True
         user = await self.__api_key_handler.authenticate_api_key(api_key)
         if not user or user.disabled:
             return False
@@ -717,6 +726,7 @@ class DeploymentHandler:
             )
         except (NotFoundError, InsufficientPermissionsError):
             return False
+        await limit_requests(access_check)
         return True
 
     async def update_worker_deployment_status(

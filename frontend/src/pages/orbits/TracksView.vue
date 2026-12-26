@@ -38,6 +38,7 @@ import { useRoute } from 'vue-router'
 import { useDebounceFn } from '@vueuse/core'
 import { Skeleton, useToast } from 'primevue'
 import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { getRateLimitMessage } from '@/helpers/helpers'
 import TracksToolbar from '@/components/tracks/TracksToolbar.vue'
 import TracksCreator from '@/components/tracks/TracksCreator.vue'
 import TrackEditor from '@/components/tracks/TrackEditor.vue'
@@ -81,8 +82,8 @@ async function getFirstPage() {
     reset()
     setRequestInfo({ organizationId: organizationId.value, orbitId: orbitId.value })
     await getInitialPage()
-  } catch {
-    toast.add(simpleErrorToast('Failed to load tracks'))
+  } catch (e) {
+    toast.add(simpleErrorToast(getRateLimitMessage(e) ?? 'Failed to load tracks'))
   } finally {
     initialLoading.value = false
   }

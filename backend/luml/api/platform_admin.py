@@ -9,10 +9,11 @@ from luml.handlers.platform_admin import PlatformAdminHandler
 from luml.handlers.platform_admin_auth import (
     PlatformAdminAuthHandler,
     PlatformAdminConfig,
+    PlatformAdminLoginError,
 )
-from luml.infra.auth_rate_limits import limit_auth_attempts
 from luml.infra.endpoint_responses import endpoint_responses
 from luml.infra.exceptions import AuthError
+from luml.infra.rate_limits import Count, limit_attempts, limit_auth_attempts
 from luml.schemas.platform_admin import (
     CODE_CHALLENGE_PATTERN,
     OrganizationLimitsUpdate,
@@ -81,13 +82,25 @@ async def google_login(
 
 @platform_admin_auth_router.get("/google/callback")
 async def google_callback(
+    request: Request,
     state: Annotated[str, Query(max_length=4096)],
     code: Annotated[str | None, Query(max_length=4096)] = None,
     error: Annotated[str | None, Query(max_length=256)] = None,
 ) -> RedirectResponse:
-    return RedirectResponse(
-        await platform_admin_auth_handler.google_callback_redirect(code, state, error)
-    )
+    try:
+        async with limit_attempts(
+            Count.per_ip(
+                "platform_admin_google_signin_failures_per_ip",
+                request,
+                failures_only=True,
+            )
+        ):
+            redirect = await platform_admin_auth_handler.google_callback_redirect(
+                code, state, error
+            )
+    except PlatformAdminLoginError as failure:
+        redirect = failure.redirect
+    return RedirectResponse(redirect)
 
 
 @platform_admin_auth_router.post("/token")
@@ -95,7 +108,14 @@ async def issue_token(
     request: Request, grant: PlatformAdminTokenRequest
 ) -> PlatformAdminToken:
     if isinstance(grant, PasswordGrant):
-        await limit_auth_attempts(request, grant.email)
+        async with limit_auth_attempts(
+            Count.per_ip("platform_admin_token_per_ip", request),
+            Count.per_email("platform_admin_token_per_email", grant.email),
+            Count.per_email(
+                "password_failures_per_email", grant.email, failures_only=True
+            ),
+        ):
+            return await platform_admin_auth_handler.issue_token(grant)
     return await platform_admin_auth_handler.issue_token(grant)
 
 

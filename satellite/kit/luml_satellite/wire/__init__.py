@@ -28,6 +28,7 @@ from luml_satellite.wire.errors import (
     PlatformError,
     PlatformRefusal,
     PlatformRefusalError,
+    RateLimited,
 )
 from luml_satellite.wire.monitoring import (
     MONITORING_READ_SCOPE,
@@ -77,6 +78,7 @@ __all__ = [
     "PlatformError",
     "PlatformRefusal",
     "PlatformRefusalError",
+    "RateLimited",
     "SatelliteContract",
     "SatelliteQueueTask",
     "SatelliteTaskStatus",

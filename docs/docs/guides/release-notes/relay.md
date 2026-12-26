@@ -15,7 +15,12 @@ description: "What changed in each version of luml-relay"
 
 ### Changed
 
-- The `luml` extra requires `luml-api` 0.7.
+- After a 429 from LUML, the relay sends LUML nothing until `Retry-After` has
+  passed. Until then it answers token and grant checks from its cached
+  verdicts, as it does while LUML is unavailable.
+- The `luml` extra requires `luml-api` 0.7, which retries the agent's requests
+  to LUML: a request refused with 429 is sent again, and a GET also after a
+  502, a 503 or a failed connection.
 - The relay requires `uvicorn` 0.53 or later.
 
 ## 0.1.1

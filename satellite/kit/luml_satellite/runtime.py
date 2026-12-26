@@ -21,7 +21,12 @@ from luml_satellite.declaration import (
     pair_satellite,
 )
 from luml_satellite.tokens import TokenDeriver
-from luml_satellite.wire import AuthenticationFailure, PairedSatellite, PlatformClient
+from luml_satellite.wire import (
+    AuthenticationFailure,
+    PairedSatellite,
+    PlatformClient,
+    RateLimited,
+)
 from luml_satellite.workload import (
     ArtifactResolver,
     Clock,
@@ -230,7 +235,7 @@ class SatelliteRuntime:
                     self._log_loop_failure(error, failures)
                     if self._stopped:
                         break
-                    await self.clock.sleep(self._backoff_delay(failures))
+                    await self.clock.sleep(self._backoff_delay(failures, error))
                     continue
 
                 failures = 0
@@ -254,7 +259,7 @@ class SatelliteRuntime:
                     self.logger.warning(_AUTHENTICATION_MESSAGE)
                 else:
                     self.logger.warning("satellite pairing failed: %s", error)
-                await self.clock.sleep(self._backoff_delay(failures))
+                await self.clock.sleep(self._backoff_delay(failures, error))
 
     def _openapi_document(self) -> dict[str, object] | None:
         if self._pairing_document is not None:
@@ -263,13 +268,16 @@ class SatelliteRuntime:
             return dict(self._public_application.openapi())
         return None
 
-    def _backoff_delay(self, failures: int) -> float:
+    def _backoff_delay(self, failures: int, error: Exception) -> float:
         exponent = min(max(failures - 1, 0), 62)
         ceiling = min(
             self.configuration.POLL_BACKOFF_MAX_SEC,
             self.configuration.POLL_INTERVAL_SEC * (2**exponent),
         )
-        return float(max(0.0, min(ceiling, self.jitter(ceiling))))
+        delay = float(max(0.0, min(ceiling, self.jitter(ceiling))))
+        if isinstance(error, RateLimited) and error.retry_after is not None:
+            return max(delay, error.retry_after)
+        return delay
 
     def _log_loop_failure(self, error: Exception, failures: int) -> None:
         if isinstance(error, AuthenticationFailure):

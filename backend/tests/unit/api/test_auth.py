@@ -1,18 +1,64 @@
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, call, patch
+from uuid import UUID
 
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
+from luml.handlers.auth import AuthHandler
 from luml.infra.exceptions import AuthError, RefreshTokenReusedError
+from luml.infra.rate_limits import Count
 from luml.schemas.auth import Token
 from luml.schemas.user import AuthProvider, ChangePasswordIn, CurrentUserOut
+from luml.settings import RateLimit, config
 
-from tests.support.auth import ANONYMOUS, API_KEY_USER, CALLER_EMAIL
-from tests.support.ids import USER_ID
+from tests.support.auth import ANONYMOUS, API_KEY_USER, CALLER_EMAIL, SIGNED_IN_USER
+from tests.support.ids import OTHER_USER_ID, USER_ID
+from tests.support.rate_limits import set_limits
 
 UPDATE_PROFILE_PATH = "/v1/auth/users/me"
 
 
+def issued_token(
+    token_type: str,
+    user_id: UUID = USER_ID,
+    secret_key: str = config.AUTH_SECRET_KEY,
+) -> str:
+    return AuthHandler(secret_key=secret_key)._create_token(
+        {"sub": str(user_id), "type": token_type}, expires_delta=3600
+    )
+
+
+def send_token(client: TestClient, path: str, token: str) -> httpx2.Response:
+    if path == "/v1/auth/confirm-email":
+        return client.get(
+            path, params={"confirmation_token": token}, follow_redirects=False
+        )
+    client.cookies.set("refresh_token", token)
+    return client.post(path, headers={"Origin": "https://app.luml.ai"})
+
+
 class TestAuth:
+    token_routes = [
+        pytest.param(
+            "/v1/auth/refresh",
+            "refresh",
+            (
+                "handle_refresh_token",
+                Token(access_token="new", refresh_token="new", token_type="bearer"),
+            ),
+            id="refresh",
+        ),
+        pytest.param(
+            "/v1/auth/logout", "refresh", ("handle_logout", None), id="logout"
+        ),
+        pytest.param(
+            "/v1/auth/confirm-email",
+            "email_confirmation",
+            ("handle_email_confirmation", None),
+            id="confirm-email",
+        ),
+    ]
+
     @pytest.mark.parametrize("field", ["disabled", "auth_method", "password"])
     @patch("luml.api.auth.auth_handler.update_user", new_callable=AsyncMock)
     def test_update_profile_rejects_protected_fields(
@@ -48,9 +94,13 @@ class TestAuth:
         assert response.status_code == 200
         mock_update_user.assert_awaited_once()
 
+    @patch("luml.api.auth.limit_requests", new_callable=AsyncMock)
     @patch("luml.api.auth.auth_handler.handle_change_password", new_callable=AsyncMock)
     def test_change_password(
-        self, mock_change_password: AsyncMock, client: TestClient
+        self,
+        mock_change_password: AsyncMock,
+        mock_limit_requests: AsyncMock,
+        client: TestClient,
     ) -> None:
         mock_change_password.return_value = Token(
             access_token="fresh-access",
@@ -75,6 +125,9 @@ class TestAuth:
             ChangePasswordIn(
                 current_password="current-password", new_password="new-password"
             ),
+        )
+        mock_limit_requests.assert_awaited_once_with(
+            Count.per_user("password_change_per_user", USER_ID)
         )
 
     @patch("luml.api.auth.auth_handler.handle_change_password", new_callable=AsyncMock)
@@ -108,6 +161,123 @@ class TestAuth:
         assert response.status_code == 200
         assert response.json()["auth_method"] == "EMAIL"
         mock_get_current_user.assert_awaited_once_with(USER_ID)
+
+    @pytest.mark.parametrize(("path", "token_type", "handler"), token_routes)
+    @pytest.mark.parametrize(
+        ("principal", "token_user", "counts"),
+        [
+            pytest.param(
+                ANONYMOUS,
+                USER_ID,
+                [("browser_session_requests_per_user", USER_ID)],
+                id="signed-out",
+            ),
+            pytest.param(
+                SIGNED_IN_USER,
+                USER_ID,
+                [("browser_session_requests_per_user", USER_ID)],
+                id="own-session",
+            ),
+            pytest.param(
+                SIGNED_IN_USER,
+                OTHER_USER_ID,
+                [
+                    ("browser_session_requests_per_user", USER_ID),
+                    ("browser_session_requests_per_user", OTHER_USER_ID),
+                ],
+                id="other-session",
+            ),
+            pytest.param(
+                API_KEY_USER,
+                USER_ID,
+                [
+                    ("api_key_requests_per_user", USER_ID),
+                    ("browser_session_requests_per_user", USER_ID),
+                ],
+                id="api-key",
+            ),
+        ],
+        indirect=["principal"],
+    )
+    def test_token_routes_count_once_towards_the_session_limit_of_the_tokens_user(
+        self,
+        client: TestClient,
+        monkeypatch: pytest.MonkeyPatch,
+        path: str,
+        token_type: str,
+        handler: tuple[str, Token | None],
+        token_user: UUID,
+        counts: list[tuple[str, UUID]],
+    ) -> None:
+        counted = AsyncMock()
+        monkeypatch.setattr("luml.api.auth.limit_requests", counted)
+        monkeypatch.setattr("luml.infra.rate_limits.limit_requests", counted)
+
+        with patch(
+            f"luml.api.auth.auth_handler.{handler[0]}",
+            new_callable=AsyncMock,
+            return_value=handler[1],
+        ):
+            response = send_token(client, path, issued_token(token_type, token_user))
+
+        assert response.status_code < 400
+        assert counted.await_args_list == [
+            call(Count.per_user(limit, user_id)) for limit, user_id in counts
+        ]
+
+    @pytest.mark.parametrize(("path", "token_type", "handler"), token_routes)
+    @pytest.mark.parametrize("principal", [ANONYMOUS], indirect=True)
+    def test_token_routes_count_nothing_for_tokens_the_platform_did_not_issue(
+        self,
+        client: TestClient,
+        monkeypatch: pytest.MonkeyPatch,
+        path: str,
+        token_type: str,
+        handler: tuple[str, Token | None],
+    ) -> None:
+        counted = AsyncMock()
+        monkeypatch.setattr("luml.api.auth.limit_requests", counted)
+        tokens = [
+            issued_token(token_type, secret_key="another-secret-key-" * 2),
+            issued_token("access"),
+            "made-up",
+        ]
+
+        with patch(
+            f"luml.api.auth.auth_handler.{handler[0]}",
+            new_callable=AsyncMock,
+            side_effect=AuthError("Invalid token", 400),
+        ):
+            codes = [send_token(client, path, token).status_code for token in tokens]
+
+        assert codes == [400] * 3
+        counted.assert_not_awaited()
+
+    @pytest.mark.parametrize("principal", [ANONYMOUS], indirect=True)
+    def test_a_refused_refresh_keeps_the_session(
+        self,
+        client: TestClient,
+        rate_limit_script: AsyncMock,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        set_limits(
+            monkeypatch,
+            browser_session_requests_per_user=RateLimit(
+                value=600, window_seconds=60, mode="enforced"
+            ),
+        )
+        rate_limit_script.side_effect = lambda keys, args: [601, 30_000]
+
+        with patch(
+            "luml.api.auth.auth_handler.handle_refresh_token", new_callable=AsyncMock
+        ) as refresh:
+            response = send_token(client, "/v1/auth/refresh", issued_token("refresh"))
+
+        assert response.status_code == 429
+        assert response.json() == {"detail": "Too many requests"}
+        assert response.headers["Retry-After"] == "30"
+        assert response.headers.get_list("set-cookie") == []
+        refresh.assert_not_awaited()
 
 
 @pytest.mark.parametrize("path", ["/v1/auth/refresh", "/v1/auth/logout"])
@@ -276,7 +446,8 @@ def test_account_routes_act_on_the_authenticated_user_id(
         patch(
             f"luml.api.auth.auth_handler.{handler}", new_callable=AsyncMock
         ) as mocked,
-        patch("luml.api.auth.limit_auth_attempts", new_callable=AsyncMock),
+        patch("luml.api.auth.limit_auth_attempts"),
+        patch("luml.api.auth.limit_requests"),
     ):
         if handler == "handle_change_password":
             mocked.return_value = Token(
