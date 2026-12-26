@@ -249,7 +249,8 @@ password change and an email change only a wrong current password counts. Once
 an email is over the limit, every password check for it is refused until the
 window resets, also a correct one. Sign-in with Google or Microsoft, existing
 sessions and API keys keep working, and a password reset through the emailed
-link clears the count.
+link clears the count and the email's `signin_per_email` count, so the owner can
+sign in with the new password at once.
 
 Every password change counts towards `password_change_per_user`, whether the
 current password is right or not. An invitation or an ownership transfer request

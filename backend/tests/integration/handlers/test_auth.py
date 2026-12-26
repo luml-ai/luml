@@ -10,7 +10,7 @@ from luml.repositories.token_blacklist import TokenBlackListRepository
 from luml.repositories.users import UserRepository
 from luml.schemas.user import CreateUser, User
 from luml.service import AppService
-from luml.settings import config
+from luml.settings import RateLimit, config
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from tests.support.rate_limits import UNLIMITED, set_limits
@@ -361,6 +361,62 @@ class TestPasswordSecurity:
 
         assert response.status_code == 200
         await signin(client, new_user.email, NEW_PASSWORD)
+
+    async def test_a_password_reset_lets_the_owner_in_after_five_sign_ins_a_minute(
+        self, client: AsyncClient, new_user: CreateUser
+    ) -> None:
+        for _ in range(5):
+            response = await client.post(
+                "/v1/auth/signin",
+                json={"email": new_user.email, "password": "incorrect-password"},
+            )
+            assert response.status_code == 401
+        response = await client.post(
+            "/v1/auth/signin", json={"email": new_user.email, "password": PASSWORD}
+        )
+        assert response.status_code == 429
+
+        response = await client.post(
+            "/v1/auth/reset-password",
+            json={
+                "reset_token": AuthHandler(
+                    secret_key=config.AUTH_SECRET_KEY
+                )._generate_password_reset_token(stored(new_user)),
+                "new_password": NEW_PASSWORD,
+            },
+        )
+
+        assert response.status_code == 200
+        await signin(client, new_user.email, NEW_PASSWORD)
+
+    async def test_password_changes_with_the_right_current_password_are_no_failures(
+        self,
+        client: AsyncClient,
+        new_user: CreateUser,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        set_limits(
+            monkeypatch,
+            password_change_per_user=UNLIMITED,
+            password_failures_per_email=RateLimit(
+                value=1, window_seconds=3600, mode="enforced"
+            ),
+        )
+        await signin(client, new_user.email, PASSWORD)
+        passwords = [PASSWORD, NEW_PASSWORD, PASSWORD, NEW_PASSWORD]
+
+        for current, new in zip(passwords, passwords[1:], strict=False):
+            response = await client.post(
+                "/v1/auth/change-password",
+                json={"current_password": current, "new_password": new},
+            )
+            assert response.status_code == 200
+        wrong = await client.post(
+            "/v1/auth/signin",
+            json={"email": new_user.email, "password": "incorrect-password"},
+        )
+
+        assert wrong.status_code == 401
 
     async def test_failed_password_write_does_not_consume_reset_token(
         self, client: AsyncClient, new_user: CreateUser

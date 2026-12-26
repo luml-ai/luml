@@ -620,7 +620,8 @@ class AuthHandler:
         ):
             raise AuthError("Token has been revoked", 400)
         await clear_counts(
-            Count.per_email("password_failures_per_email", service_user.email)
+            Count.per_email("password_failures_per_email", service_user.email),
+            Count.per_email("signin_per_email", service_user.email),
         )
 
     async def is_token_blacklisted(self, token: str) -> bool:
