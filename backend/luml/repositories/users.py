@@ -121,6 +121,7 @@ async def _organization_has_belts(session: AsyncSession, organization_id: UUID) 
 
 class UserRepository(RepositoryBase, CrudMixin):
     unconfirmed_signup_lifetime = timedelta(days=30)
+    expired_signups_batch = 1000
 
     async def create_user(
         self,
@@ -324,6 +325,7 @@ class UserRepository(RepositoryBase, CrudMixin):
                         .where(membership.user_id == UserOrm.id, organization_in_use)
                         .exists(),
                     )
+                    .limit(self.expired_signups_batch)
                     .with_for_update(skip_locked=True)
                 )
             ).all()

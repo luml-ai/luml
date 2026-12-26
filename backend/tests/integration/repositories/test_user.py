@@ -316,6 +316,38 @@ class TestUserRepository:
                 == organizations_before
             )
 
+    async def test_delete_expired_signups_deletes_a_bounded_batch_per_run(
+        self,
+        repository: UserRepository,
+        engine: AsyncEngine,
+        new_user: CreateUser,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(UserRepository, "expired_signups_batch", 2)
+        long_ago = datetime.now(UTC) - UserRepository.unconfirmed_signup_lifetime
+        for _ in range(3):
+            expired = await repository.create_user(
+                new_user.model_copy(
+                    update={"email": f"expired_{uuid.uuid4().hex}@example.com"}
+                )
+            )
+            await set_signed_up_at(engine, expired.id, long_ago)
+
+        remaining = []
+        for _ in range(2):
+            await repository.delete_expired_signups()
+            async with AsyncSession(engine) as session:
+                remaining.append(
+                    (
+                        await session.scalar(select(func.count()).select_from(UserOrm)),
+                        await session.scalar(
+                            select(func.count()).select_from(OrganizationOrm)
+                        ),
+                    )
+                )
+
+        assert remaining == [(1, 1), (0, 0)]
+
     async def test_get_user_returns_user(
         self, repository: UserRepository, seeded_user: UserFixtureData
     ) -> None:
