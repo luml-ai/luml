@@ -1,3 +1,7 @@
+import io
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator
+from typing import Any
+
 import httpx2
 import pytest
 from respx import MockResponse, MockRouter
@@ -18,6 +22,16 @@ WRITES = ["POST", "PATCH", "PUT", "DELETE"]
 def rate_limited(retry_after: str | None = None) -> MockResponse:
     headers = {} if retry_after is None else {"Retry-After": retry_after}
     return MockResponse(429, headers=headers, json={"detail": "Too many requests"})
+
+
+def chunks() -> Iterator[bytes]:
+    yield b"model "
+    yield b"weights"
+
+
+async def async_chunks() -> AsyncIterator[bytes]:
+    yield b"model "
+    yield b"weights"
 
 
 @pytest.mark.httpx2(base_url=TEST_BASE_URL)
@@ -281,6 +295,21 @@ class TestBaseClient:
         )
         assert retry_waits != longest
 
+    def test_wait_stays_at_eight_seconds_after_more_than_a_thousand_retries(
+        self, httpx2_mock: MockRouter, retry_waits: list[float]
+    ) -> None:
+        route = httpx2_mock.get(PATH).mock(return_value=MockResponse(503))
+
+        with (
+            SyncBaseClient(TEST_BASE_URL, max_retries=1100) as client,
+            pytest.raises(InternalServerError),
+        ):
+            client.get(PATH)
+
+        assert route.call_count == 1101
+        assert len(retry_waits) == 1100
+        assert all(6.0 < wait <= 8.0 for wait in retry_waits[4:])
+
     @pytest.mark.parametrize("retry_after", ["soon", "-5", ""])
     def test_unreadable_retry_after_waits_as_without_one(
         self, retry_after: str, httpx2_mock: MockRouter, retry_waits: list[float]
@@ -328,6 +357,64 @@ class TestBaseClient:
         assert limited.call_count == 1
         assert unavailable.call_count == 2
         assert retry_waits == []
+
+    @pytest.mark.parametrize(("method", "status"), [("GET", 503), ("POST", 429)])
+    @pytest.mark.parametrize(
+        "stream",
+        [
+            chunks,
+            lambda: iter([b"model ", b"weights"]),
+            lambda: io.BytesIO(b"model weights"),
+        ],
+        ids=["generator", "iterator", "file"],
+    )
+    def test_request_with_a_streamed_body_is_not_sent_again(
+        self,
+        stream: Callable[[], Iterable[bytes]],
+        method: str,
+        status: int,
+        httpx2_mock: MockRouter,
+        retry_waits: list[float],
+    ) -> None:
+        route = httpx2_mock.request(method, PATH).mock(
+            side_effect=[MockResponse(status), MockResponse(200, json={"id": "1"})]
+        )
+
+        with (
+            SyncBaseClient(TEST_BASE_URL) as client,
+            pytest.raises(APIStatusError) as error,
+        ):
+            client.request(method, PATH, content=stream())
+
+        assert error.value.status_code == status
+        assert route.call_count == 1
+        assert route.calls.last.request.content == b"model weights"
+        assert retry_waits == []
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            {"content": b"weights"},
+            {"content": "weights"},
+            {"json": {"name": "weights"}},
+            {"data": {"name": "weights"}},
+            {"files": {"file": io.BytesIO(b"weights")}},
+        ],
+        ids=["bytes", "str", "json", "form", "files"],
+    )
+    def test_request_with_a_body_in_memory_is_sent_again_with_its_body(
+        self, body: dict[str, Any], httpx2_mock: MockRouter, retry_waits: list[float]
+    ) -> None:
+        route = httpx2_mock.post(PATH).mock(
+            side_effect=[rate_limited("1"), MockResponse(200, json={"id": "1"})]
+        )
+
+        with SyncBaseClient(TEST_BASE_URL) as client:
+            assert client.post(PATH, **body) == {"id": "1"}
+
+        assert route.call_count == 2
+        assert all(b"weights" in call.request.content for call in route.calls)
+        assert retry_waits == [1.0]
 
     async def test_async_rate_limited_request_is_sent_again_after_retry_after(
         self, httpx2_mock: MockRouter, retry_waits: list[float]
@@ -402,3 +489,38 @@ class TestBaseClient:
         assert get.call_count == 2
         assert post.call_count == 1
         assert len(retry_waits) == 1
+
+    @pytest.mark.parametrize(("method", "status"), [("GET", 503), ("POST", 429)])
+    async def test_async_request_with_a_streamed_body_is_not_sent_again(
+        self,
+        method: str,
+        status: int,
+        httpx2_mock: MockRouter,
+        retry_waits: list[float],
+    ) -> None:
+        route = httpx2_mock.request(method, PATH).mock(
+            side_effect=[MockResponse(status), MockResponse(200, json={"id": "1"})]
+        )
+
+        async with AsyncBaseClient(TEST_BASE_URL) as client:
+            with pytest.raises(APIStatusError) as error:
+                await client.request(method, PATH, content=async_chunks())
+
+        assert error.value.status_code == status
+        assert route.call_count == 1
+        assert route.calls.last.request.content == b"model weights"
+        assert retry_waits == []
+
+    async def test_async_request_with_a_body_in_memory_is_sent_again_with_its_body(
+        self, httpx2_mock: MockRouter, retry_waits: list[float]
+    ) -> None:
+        route = httpx2_mock.post(PATH).mock(
+            side_effect=[rate_limited("1"), MockResponse(200, json={"id": "1"})]
+        )
+
+        async with AsyncBaseClient(TEST_BASE_URL) as client:
+            assert await client.post(PATH, content=b"weights") == {"id": "1"}
+
+        assert route.call_count == 2
+        assert all(call.request.content == b"weights" for call in route.calls)
+        assert retry_waits == [1.0]

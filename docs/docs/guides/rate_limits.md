@@ -83,7 +83,7 @@ The Python API client `luml-api`, which the SDK, Flow and the MLflow integration
 - After a 502, a 503 or a failed connection, for GET only. A write may already have been applied, so it is not sent again after these.
 - Without `Retry-After`, the wait grows exponentially from 0.5 to 8 seconds, with jitter.
 
-A 500, a 504 and a timeout of the client are not retried.
+A 500, a 504 and a timeout of the client are not retried. Neither is a request whose `content` is a stream, such as a generator, an iterator or a file, because the first send uses up the stream.
 
 `max_retries` sets how many times a request is sent again, 2 by default. 0 turns retries off. `AsyncLumlClient` takes the same argument:
 

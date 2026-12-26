@@ -42,6 +42,8 @@ description: "What changed in each version of luml-api"
   raises at once when it is longer; without `Retry-After` the wait grows from
   0.5 to 8 seconds. A 500, a 504 and a timeout are not retried, and neither is
   a write after a server error, because it may already have been applied.
+- A request whose `content` is a stream, such as a generator, an iterator or
+  a file, is not sent again, because the first send uses up the stream.
 
 ## 0.6.0
 
