@@ -1,5 +1,3 @@
-from datetime import UTC
-from time import time
 from unittest.mock import ANY, Mock, patch
 from uuid import uuid4
 
@@ -220,64 +218,24 @@ class TestAuthTokens:
 
         assert error.value.status_code == 400
 
-    async def test_legacy_refresh_token_is_exchanged_for_id_tokens(
-        self, mocks: CollaboratorMocks[AuthHandler], user: User
+    @pytest.mark.parametrize("with_fingerprint", [True, False])
+    async def test_handle_refresh_token_rejects_an_email_subject(
+        self,
+        mocks: CollaboratorMocks[AuthHandler],
+        user: User,
+        with_fingerprint: bool,
     ) -> None:
-        expires = int(time()) + 600
-        legacy = mocks.handler._create_token(
-            {
-                "sub": user.email,
-                "type": "refresh",
-                "pwh": mocks.handler._legacy_password_fingerprint(user.hashed_password),
-                "jti": str(uuid4()),
-            },
-            600,
-        )
-        mocks.user_repository.get_user_created_before.return_value = user
+        payload = {"sub": user.email, "type": "refresh", "jti": str(uuid4())}
+        if with_fingerprint:
+            payload["pwh"] = "fingerprint"
+        token = mocks.handler._create_token(payload, 600)
 
-        tokens = await mocks.handler.handle_refresh_token(legacy)
+        with pytest.raises(AuthError, match="Token has been revoked") as error:
+            await mocks.handler.handle_refresh_token(token)
 
-        email, moment = mocks.user_repository.get_user_created_before.await_args.args
-        assert email == user.email
-        assert (
-            abs(
-                moment.timestamp()
-                - (
-                    expires
-                    - mocks.handler.refresh_token_expire
-                    + AuthHandler.legacy_token_clock_skew
-                )
-            )
-            <= 2
-        )
-        assert moment.tzinfo == UTC
-        assert mocks.handler._verify_token(tokens.access_token) == (
-            user.id,
-            mocks.handler._credentials_fingerprint(user),
-        )
-        mocks.token_black_list_repository.add_token.assert_awaited_once_with(
-            legacy, ANY
-        )
-
-    @pytest.mark.parametrize("case", ["stale-password", "account-created-later"])
-    async def test_legacy_refresh_token_is_rejected_when_it_cannot_be_trusted(
-        self, mocks: CollaboratorMocks[AuthHandler], user: User, case: str
-    ) -> None:
-        legacy = mocks.handler._create_token(
-            {
-                "sub": user.email,
-                "type": "refresh",
-                "pwh": mocks.handler._legacy_password_fingerprint("previous-hash"),
-            },
-            600,
-        )
-        mocks.user_repository.get_user_created_before.return_value = (
-            user if case == "stale-password" else None
-        )
-
-        with pytest.raises(AuthError, match="Token has been revoked"):
-            await mocks.handler.handle_refresh_token(legacy)
-
+        assert error.value.status_code == 400
+        mocks.user_repository.get_user_by_id.assert_not_awaited()
+        mocks.user_repository.get_user.assert_not_awaited()
         mocks.token_black_list_repository.add_token.assert_not_awaited()
 
     async def test_handle_logout_blacklists_access_and_refresh_tokens(
