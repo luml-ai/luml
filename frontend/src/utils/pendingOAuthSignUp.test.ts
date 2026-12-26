@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   clearPendingOAuthSignUp,
   getPendingOAuthSignUp,
@@ -16,6 +16,10 @@ describe('pending OAuth sign-up', () => {
   beforeEach(() => {
     sessionStorage.clear()
     localStorage.clear()
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
   })
 
   it('keeps the provider, the token and the email for the current tab only', () => {
@@ -46,6 +50,15 @@ describe('pending OAuth sign-up', () => {
   ])('ignores %s in the storage', (_, stored) => {
     sessionStorage.setItem(STORAGE_KEY, stored)
 
+    expect(getPendingOAuthSignUp()).toBeNull()
+  })
+
+  it('has nothing to clear or return when the browser denies the storage', () => {
+    vi.spyOn(globalThis, 'sessionStorage', 'get').mockImplementation(() => {
+      throw new DOMException('Access is denied for this document.', 'SecurityError')
+    })
+
+    expect(() => clearPendingOAuthSignUp()).not.toThrow()
     expect(getPendingOAuthSignUp()).toBeNull()
   })
 })

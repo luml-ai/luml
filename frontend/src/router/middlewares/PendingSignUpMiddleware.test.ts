@@ -1,5 +1,5 @@
 import type { NavigationGuardNext, RouteLocationNormalized } from 'vue-router'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getPendingOAuthSignUp, storePendingOAuthSignUp } from '@/utils/pendingOAuthSignUp'
 import { pendingSignUpMiddleware } from './PendingSignUpMiddleware'
 
@@ -24,6 +24,10 @@ describe('pendingSignUpMiddleware', () => {
   beforeEach(() => {
     sessionStorage.clear()
     storePendingOAuthSignUp('google', PENDING)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
   })
 
   it.each(['sign-in', 'sign-up', 'home', 'invitations', '404'])(
@@ -54,6 +58,16 @@ describe('pendingSignUpMiddleware', () => {
     const next = navigate(undefined, 'sign-up-terms')
 
     expect(getPendingOAuthSignUp()).toEqual(STORED)
+    expect(next).toHaveBeenCalledExactlyOnceWith()
+  })
+
+  it('lets the navigation continue when the browser denies the storage', () => {
+    vi.spyOn(globalThis, 'sessionStorage', 'get').mockImplementation(() => {
+      throw new DOMException('Access is denied for this document.', 'SecurityError')
+    })
+
+    const next = navigate(undefined, 'home')
+
     expect(next).toHaveBeenCalledExactlyOnceWith()
   })
 })

@@ -34,5 +34,9 @@ export function getPendingOAuthSignUp(): IPendingOAuthSignUp | null {
 }
 
 export function clearPendingOAuthSignUp() {
-  sessionStorage.removeItem(STORAGE_KEY)
+  try {
+    sessionStorage.removeItem(STORAGE_KEY)
+  } catch {
+    return
+  }
 }
