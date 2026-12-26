@@ -185,14 +185,17 @@ To export one more attribute, add it to `SanitizedSpanExporter.ATTRIBUTE_NAMES`
 in `luml/infra/observability.py`.
 
 A trace with an error-level record, a trace slower than
-`LOGFIRE_SLOW_TRACE_SECONDS` and a trace with a WARNING log are exported as
-soon as that is known, the rest at `LOGFIRE_SAMPLE_RATE`. A background task
-runs after its request is decided, so its records are always exported, on
-their own if the request was dropped. No more than
-`LOGFIRE_MAX_RECORDS_PER_MINUTE` records leave the process in one fixed
-60-second window, so a burst across two windows can be twice that; the excess
-is dropped record by record, also from an exported trace, without a log line.
-With the default rate one request in twenty is exported, so set
+`LOGFIRE_SLOW_TRACE_SECONDS` and a trace with a WARNING log are always
+exported, the rest at `LOGFIRE_SAMPLE_RATE`. A trace is checked when one of its
+spans or logs starts or ends, so a slow trace is picked at the next such event
+after the threshold, not at the threshold itself. Picked records leave once
+they have ended, in batches a few seconds apart, so a running trace shows up in
+Logfire with a delay. A background task runs after its request is decided, so
+its records are always exported, on their own if the request was dropped. No
+more than `LOGFIRE_MAX_RECORDS_PER_MINUTE` records leave the process in one
+fixed 60-second window, so a burst across two windows can be twice that; the
+excess is dropped record by record, also from an exported trace, without a log
+line. With the default rate one request in twenty is exported, so set
 `LOGFIRE_SAMPLE_RATE=1.0` to check an environment.
 
 While Logfire is enabled, the root logger has the Logfire handler. Python then
