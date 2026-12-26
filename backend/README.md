@@ -140,7 +140,7 @@ Provide configuration through environment variables or the backend `.env`:
 | `LOGFIRE_BASE_URL` | `https://logfire-us.pydantic.dev` or `https://logfire-eu.pydantic.dev`; must match the token's project region | US |
 | `LOGFIRE_SAMPLE_RATE` | Share of ordinary traces that is exported, from 0 to 1 | `0.05` |
 | `LOGFIRE_SLOW_TRACE_SECONDS` | A trace that takes longer is always exported | `1.0` |
-| `LOGFIRE_MAX_RECORDS_PER_MINUTE` | Most records exported in one minute; the rest is dropped | `1000` |
+| `LOGFIRE_MAX_RECORDS_PER_MINUTE` | Most records exported in one fixed 60-second window; the rest is dropped | `1000` |
 
 The service name is `luml-backend`. Use separate project tokens per environment,
 or filter a shared project by its environment metadata. Keep tokens out of source
@@ -189,9 +189,11 @@ A trace with an error-level record, a trace slower than
 soon as that is known, the rest at `LOGFIRE_SAMPLE_RATE`. A background task
 runs after its request is decided, so its records are always exported, on
 their own if the request was dropped. No more than
-`LOGFIRE_MAX_RECORDS_PER_MINUTE` records leave the process in one minute, and
-the excess is dropped without a log line. With the default rate one request in
-twenty is exported, so set `LOGFIRE_SAMPLE_RATE=1.0` to check an environment.
+`LOGFIRE_MAX_RECORDS_PER_MINUTE` records leave the process in one fixed
+60-second window, so a burst across two windows can be twice that; the excess
+is dropped record by record, also from an exported trace, without a log line.
+With the default rate one request in twenty is exported, so set
+`LOGFIRE_SAMPLE_RATE=1.0` to check an environment.
 
 While Logfire is enabled, the root logger has the Logfire handler. Python then
 no longer prints WARNING and above from loggers without a handler of their own
