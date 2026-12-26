@@ -358,6 +358,39 @@ class TestTermsAcceptances:
         await acceptance
         assert await _acceptances(engine) == []
 
+    @pytest.mark.parametrize(
+        "changes", [{"email_verified": True}, {"auth_method": AuthProvider.GOOGLE}]
+    )
+    async def test_takeover_keeps_the_acceptances_of_an_account_that_changed_meanwhile(
+        self,
+        repository: UserRepository,
+        engine: AsyncEngine,
+        new_user: CreateUser,
+        changes: dict[str, object],
+    ) -> None:
+        user = await repository.create_user(new_user, accepted_terms_version=VERSION)
+        async with AsyncSession(engine) as session, session.begin():
+            await session.execute(
+                update(UserOrm).where(UserOrm.id == user.id).values(**changes)
+            )
+            takeover = asyncio.create_task(
+                repository.update_user(
+                    UpdateUser(email=user.email, auth_method=AuthProvider.MICROSOFT),
+                    discard_terms_acceptances=True,
+                )
+            )
+            try:
+                await _wait_for_lock_waiter(session)
+            except BaseException:
+                takeover.cancel()
+                raise
+
+        assert await takeover
+        assert await repository.has_accepted_terms(user.id, VERSION)
+        converted = await repository.get_user_by_id(user.id)
+        assert converted is not None
+        assert converted.auth_method == AuthProvider.MICROSOFT
+
     async def test_purge_of_expired_acceptances_can_use_the_deletion_date_index(
         self, engine: AsyncEngine
     ) -> None:

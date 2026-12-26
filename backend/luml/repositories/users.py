@@ -360,7 +360,11 @@ class UserRepository(RepositoryBase, CrudMixin):
             if not (db_user := result.scalars().first()):
                 return False
 
-            if discard_terms_acceptances:
+            if (
+                discard_terms_acceptances
+                and db_user.auth_method == AuthProvider.EMAIL
+                and not db_user.email_verified
+            ):
                 await session.execute(
                     delete(TermsAcceptanceOrm).where(
                         TermsAcceptanceOrm.user_id == db_user.id
