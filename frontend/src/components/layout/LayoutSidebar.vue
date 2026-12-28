@@ -185,13 +185,14 @@ function extensionItem(entry: SidebarEntry): SidebarItem {
   const orgId = organizationsStore.currentOrganization?.id
   const orbitId = orbitsStore.currentOrbitId
   const noOrbit = !!entry.orbit && !(orgId && orbitId)
+  const blocked = authStore.isAuth ? 'Open an orbit first' : `Sign in to use ${entry.label}`
   return {
     id: entry.id,
     label: entry.label,
     icon: entry.icon,
     route: entry.route,
     disabled: noOrbit,
-    tooltipMessage: noOrbit ? 'Open an orbit first' : null,
+    tooltipMessage: noOrbit ? blocked : null,
     analyticsOption: entry.id,
     to: entry.orbit
       ? noOrbit
