@@ -21,7 +21,13 @@ from luml.handlers.auth import AuthHandler
 from luml.infra.auth_rate_limits import limit_auth_attempts
 from luml.infra.dependencies import UserAuthentication
 from luml.infra.exceptions import AuthError, RefreshTokenReusedError
-from luml.schemas.auth import ForgotPasswordIn, Token
+from luml.schemas.auth import (
+    ForgotPasswordIn,
+    OAuthSignupIn,
+    OAuthSignupPending,
+    Token,
+)
+from luml.schemas.terms import TermsAcceptIn, TermsOut
 from luml.schemas.user import (
     ChangeEmailIn,
     ChangePasswordIn,
@@ -127,13 +133,15 @@ async def google_login() -> RedirectResponse:
     return response
 
 
-@auth_router.get("/google/callback", response_model=SignInAPIResponse)
+@auth_router.get(
+    "/google/callback", response_model=SignInAPIResponse | OAuthSignupPending
+)
 async def google_callback(
     request: Request,
     response: Response,
     state: Annotated[str | None, Query(max_length=4096)] = None,
     code: Annotated[str | None, Query(max_length=4096)] = None,
-) -> SignInAPIResponse:
+) -> SignInAPIResponse | OAuthSignupPending:
     google_auth_handler.validate_oauth_state(
         state, request.cookies.get("__Host-oauth_google_state")
     )
@@ -144,6 +152,19 @@ async def google_callback(
         secure=True,
         samesite=config.AUTH_COOKIE_SAMESITE,
         path="/",
+    )
+    if isinstance(signin_response, OAuthSignupPending):
+        return signin_response
+    set_auth_cookies(response, signin_response.token)
+    return SignInAPIResponse(
+        detail="Successfully authenticated with Google", user_id=signin_response.user_id
+    )
+
+
+@auth_router.post("/google/callback/signup", response_model=SignInAPIResponse)
+async def google_signup(response: Response, data: OAuthSignupIn) -> SignInAPIResponse:
+    signin_response = await google_auth_handler.handle_oauth_signup(
+        data.signup_token, data.terms_version
     )
     set_auth_cookies(response, signin_response.token)
     return SignInAPIResponse(
@@ -173,6 +194,21 @@ async def refresh(
     return {"detail": "Tokens refreshed successfully"}
 
 
+@auth_router.get("/terms", response_model=TermsOut | None)
+async def get_terms() -> TermsOut | None:
+    return auth_handler.terms()
+
+
+@auth_router.post("/terms/accept", response_model=DetailResponse)
+async def accept_terms(
+    request: Request,
+    data: TermsAcceptIn,
+    _: Annotated[None, Depends(is_user_authenticated)],
+) -> dict[str, str]:
+    await auth_handler.handle_accept_terms(request.user.id, data.version)
+    return {"detail": "Terms of Service accepted"}
+
+
 @auth_router.post("/forgot-password", response_model=DetailResponse)
 async def forgot_password(request: Request, data: ForgotPasswordIn) -> dict[str, str]:
     await limit_auth_attempts(request, data.email)
@@ -187,7 +223,7 @@ async def get_current_user_info(request: Request) -> CurrentUserOut:
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Session refresh required"
         )
     is_user_authenticated(request)
-    return await auth_handler.handle_get_current_user(request.user.id)
+    return await auth_handler.handle_get_profile(request.user.id)
 
 
 @auth_router.delete("/users/me", response_model=DetailResponse)
@@ -311,7 +347,7 @@ async def microsoft_callback(
     response: Response,
     state: Annotated[str | None, Query(max_length=4096)] = None,
     code: Annotated[str | None, Query(max_length=4096)] = None,
-) -> SignInAPIResponse:
+) -> SignInAPIResponse | OAuthSignupPending:
     microsoft_auth_handler.validate_oauth_state(
         state, request.cookies.get("__Host-oauth_microsoft_state")
     )
@@ -323,8 +359,24 @@ async def microsoft_callback(
         samesite=config.AUTH_COOKIE_SAMESITE,
         path="/",
     )
+    if isinstance(signin_response, OAuthSignupPending):
+        return signin_response
     set_auth_cookies(response, signin_response.token)
 
+    return SignInAPIResponse(
+        detail="Successfully authenticated with Microsoft",
+        user_id=signin_response.user_id,
+    )
+
+
+@auth_router.post("/microsoft/callback/signup")
+async def microsoft_signup(
+    response: Response, data: OAuthSignupIn
+) -> SignInAPIResponse:
+    signin_response = await microsoft_auth_handler.handle_oauth_signup(
+        data.signup_token, data.terms_version
+    )
+    set_auth_cookies(response, signin_response.token)
     return SignInAPIResponse(
         detail="Successfully authenticated with Microsoft",
         user_id=signin_response.user_id,

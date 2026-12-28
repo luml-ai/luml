@@ -41,12 +41,14 @@
 </template>
 
 <script setup lang="ts">
+import type { TOAuthProvider } from '@/lib/api/api.interfaces'
 import type { IAuthorizationService, TAuthorizationWrapperProps } from './interfaces'
 import GoogleIcon from '@/assets/img/authorization-services/google.svg'
 import MicrosoftIcon from '@/assets/img/authorization-services/microsoft.svg'
 // import GitHubIcon from '@/assets/img/authorization-services/github.svg'
 import { useAuthStore } from '@/stores/auth'
 import { useUserStore } from '@/stores/user'
+import { useTermsStore } from '@/stores/terms'
 import { onBeforeMount, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getErrorMessage } from '@/helpers/helpers'
@@ -55,9 +57,11 @@ import {
   getStoredAuthRedirect,
   storeAuthRedirect,
 } from '@/utils/authRedirect'
+import { storePendingOAuthSignUp } from '@/utils/pendingOAuthSignUp'
 
 const authStore = useAuthStore()
 const userStore = useUserStore()
+const termsStore = useTermsStore()
 const router = useRouter()
 const route = useRoute()
 
@@ -65,7 +69,7 @@ defineProps<TAuthorizationWrapperProps>()
 
 const servicesError = ref('')
 
-function startSsoLogin(provider: 'google' | 'microsoft') {
+function startSsoLogin(provider: TOAuthProvider) {
   storeAuthRedirect(route.query.redirect)
   window.location.href = `${import.meta.env.VITE_API_URL}/v1/auth/${provider}/login`
 }
@@ -73,13 +77,13 @@ function startSsoLogin(provider: 'google' | 'microsoft') {
 const services: IAuthorizationService[] = [
   {
     id: 'google',
-    label: 'Sign in with Google',
+    label: 'Continue with Google',
     icon: GoogleIcon,
     action: () => startSsoLogin('google'),
   },
   {
     id: 'microsoft',
-    label: 'Sign in with Microsoft',
+    label: 'Continue with Microsoft',
     icon: MicrosoftIcon,
     action: () => startSsoLogin('microsoft'),
   },
@@ -92,17 +96,24 @@ const services: IAuthorizationService[] = [
 ]
 
 onBeforeMount(async () => {
+  termsStore.loadTerms()
   const urlParams = new URLSearchParams(window.location.search)
   const code = urlParams.get('code')
   const state = urlParams.get('state')
   const provider = state?.split('.')[0]
   if (!code || !state) return
   try {
+    let pendingSignUp
     if (provider === 'google') {
-      await authStore.loginWithGoogle(code, state)
+      pendingSignUp = await authStore.loginWithGoogle(code, state)
     } else if (provider === 'microsoft') {
-      await authStore.loginWithMicrosoft(code, state)
+      pendingSignUp = await authStore.loginWithMicrosoft(code, state)
     } else {
+      return
+    }
+    if (pendingSignUp) {
+      storePendingOAuthSignUp(provider, pendingSignUp)
+      router.replace({ name: 'sign-up-terms' })
       return
     }
     await userStore.loadUser()

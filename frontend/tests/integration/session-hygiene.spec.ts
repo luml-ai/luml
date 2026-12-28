@@ -1,6 +1,13 @@
 import { test, expect } from './fixtures/test'
 import { ORG_ID, ORBIT_ID, TRACK_ID } from './fixtures/data'
 
+const TERMS = {
+  version: '2026-12-01',
+  terms_url: 'https://example.com/terms',
+  privacy_policy_url: 'https://example.com/privacy',
+}
+const TERMS_REQUEST = 'GET /v1/auth/terms'
+
 for (const target of [
   '/sign-in',
   `/organization/${ORG_ID}/orbit/${ORBIT_ID}/tracks/${TRACK_ID}?tab=details#selected`,
@@ -10,7 +17,12 @@ for (const target of [
     const errors: string[] = []
     await page.route('**/v1/**', async (route) => {
       const request = route.request()
-      requests.push(`${request.method()} ${new URL(request.url()).pathname}`)
+      const path = new URL(request.url()).pathname
+      requests.push(`${request.method()} ${path}`)
+      if (path === '/v1/auth/terms') {
+        await route.fulfill({ json: TERMS })
+        return
+      }
       await route.fulfill({ status: 401, json: { detail: 'Not authenticated' } })
     })
     page.on('console', (message) => {
@@ -23,7 +35,9 @@ for (const target of [
     const current = new URL(page.url())
     expect(current.pathname).toBe('/sign-in')
     expect(current.searchParams.get('redirect')).toBe(target === '/sign-in' ? null : target)
-    expect(requests).toEqual(['GET /v1/auth/users/me'])
+    await expect(page.getByRole('link', { name: 'Terms of Service' })).toBeVisible()
+    expect(requests.filter((r) => r !== TERMS_REQUEST)).toEqual(['GET /v1/auth/users/me'])
+    expect(requests.filter((r) => r === TERMS_REQUEST)).toHaveLength(1)
     expect(errors).toEqual([])
   })
 }

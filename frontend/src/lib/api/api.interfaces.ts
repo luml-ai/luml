@@ -10,6 +10,13 @@ export interface IPostSignupRequest {
   email: string
   password: string
   full_name?: string
+  terms_version?: string
+}
+
+export interface ITerms {
+  version: string
+  terms_url: string
+  privacy_policy_url: string
 }
 
 export interface IPostSignupResponse {
@@ -61,6 +68,7 @@ export interface IGetUserResponse {
   auth_method: 'EMAIL' | 'GOOGLE' | 'MICROSOFT'
   photo: string
   id: string
+  terms_acceptance_required?: boolean
   has_api_key: boolean
 }
 
@@ -92,6 +100,19 @@ export interface IGetGoogleLoginRequest {
 export interface IGetMicrosoftLoginRequest {
   code: string
   state: string
+}
+
+export type TOAuthProvider = 'google' | 'microsoft'
+
+export interface IOAuthSignUpPending {
+  detail: string
+  signup_token: string
+  email: string
+}
+
+export interface IPostOAuthSignUpRequest {
+  signup_token: string
+  terms_version: string
 }
 
 export interface IResetPasswordRequest {

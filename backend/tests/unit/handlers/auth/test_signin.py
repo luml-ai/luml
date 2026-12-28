@@ -160,7 +160,9 @@ class TestAuthSignIn:
         assert actual == {"detail": "Please confirm your email address"}
         get_password_hash.assert_called_once_with(new_user_in.password)
         mocks.user_repository.get_user.assert_awaited_once_with(new_user.email)
-        mocks.user_repository.create_user.assert_awaited_once_with(create_user=new_user)
+        mocks.user_repository.create_user.assert_awaited_once_with(
+            create_user=new_user, accepted_terms_version=None
+        )
         assert [name for name, _, _ in calls.mock_calls] == [
             "create_user",
             "send_activation_email",
@@ -190,7 +192,9 @@ class TestAuthSignIn:
         with pytest.raises(EmailDeliveryError):
             await mocks.handler.handle_signup(new_user_in)
 
-        mocks.user_repository.create_user.assert_awaited_once_with(create_user=new_user)
+        mocks.user_repository.create_user.assert_awaited_once_with(
+            create_user=new_user, accepted_terms_version=None
+        )
         mocks.user_repository.delete_signup.assert_awaited_once_with(user.id)
 
     async def test_handle_signup_does_not_send_email_when_commit_fails(

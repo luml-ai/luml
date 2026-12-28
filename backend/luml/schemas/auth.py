@@ -1,6 +1,6 @@
 import uuid
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
 class Token(BaseModel):
@@ -20,6 +20,19 @@ class UserInfo(BaseModel):
 class OAuthLogin(BaseModel):
     token: Token
     user_id: uuid.UUID
+
+
+class OAuthSignupPending(BaseModel):
+    detail: str = "Accept the Terms of Service to create your account"
+    signup_token: str
+    email: EmailStr
+
+
+class OAuthSignupIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    signup_token: str = Field(min_length=1, max_length=8192)
+    terms_version: str = Field(min_length=1, max_length=64)
 
 
 class ForgotPasswordIn(BaseModel):

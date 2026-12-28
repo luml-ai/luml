@@ -78,6 +78,14 @@ const router = createRouter({
       },
     },
     {
+      path: '/sign-up/terms',
+      name: 'sign-up-terms',
+      component: () => import('../pages/SignUpTermsPage.vue'),
+      meta: {
+        layout: AppLayoutsEnum.clear,
+      },
+    },
+    {
       path: '/sign-in',
       name: 'sign-in',
       component: () => import('../pages/SignInPage.vue'),

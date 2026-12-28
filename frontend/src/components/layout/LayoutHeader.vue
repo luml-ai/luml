@@ -5,7 +5,7 @@
       <img src="@/assets/img/Logo_Full_dark_mode.svg" alt="LUML" class="logo-img logo-dark" />
     </router-link>
     <div
-      v-if="authStore.isAuth"
+      v-if="authStore.isAuth && isTermsAcceptanceKnown"
       class="logo-group"
       :class="{
         'logo-group-mobile': isBurgerOpen,
@@ -66,7 +66,7 @@
 </template>
 
 <script setup lang="ts">
-import { watch } from 'vue'
+import { computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useToast } from 'primevue'
 import { api } from '@/lib/api'
@@ -75,6 +75,7 @@ import { simpleSuccessToast } from '@/lib/primevue/data/toasts'
 import UserToolbar from '../user/UserToolbar.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useUserStore } from '@/stores/user'
+import { useTermsStore } from '@/stores/terms'
 import { X, Menu, Users } from '@lucide/vue'
 import OrganizationManagePopover from '../organizations/OrganizationManagePopover.vue'
 import OrbitManagePopover from '../orbits/OrbitManagePopover.vue'
@@ -98,7 +99,13 @@ const route = useRoute()
 const authStore = useAuthStore()
 const organizationStore = useOrganizationStore()
 const userStore = useUserStore()
+const termsStore = useTermsStore()
 const toast = useToast()
+
+const isTermsAcceptanceKnown = computed(
+  () => userStore.isUserLoaded || (termsStore.status === 'loaded' && !termsStore.terms),
+)
+
 watch(
   () => organizationStore.currentOrganization?.id,
   async (id) => {

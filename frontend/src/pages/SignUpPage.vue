@@ -88,6 +88,12 @@
             </d-message>
           </div>
         </div>
+        <terms-checkbox
+          v-if="termsStore.terms"
+          v-model="termsAccepted"
+          :terms="termsStore.terms"
+          :invalid="termsAcceptanceMissing"
+        />
         <d-button type="submit" label="Sign up" rounded />
         <d-message v-if="formResponseError" severity="error" size="small" variant="simple">
           {{ formResponseError }}
@@ -103,12 +109,14 @@
 
 <script setup lang="ts">
 import AuthorizationWrapper from '@/components/authorization/AuthorizationWrapper.vue'
+import TermsCheckbox from '@/components/authorization/TermsCheckbox.vue'
 import MainImage from '@/assets/img/form-bg.webp'
 
 import { computed, ref, watch } from 'vue'
 import type { FormSubmitEvent } from '@primevue/forms'
 
 import { useAuthStore } from '@/stores/auth'
+import { useTermsStore } from '@/stores/terms'
 import type { IPostSignupRequest } from '@/lib/api/api.interfaces'
 import { useRoute, useRouter } from 'vue-router'
 import { signUpInitialValues } from '@/utils/forms/initialValues'
@@ -118,6 +126,7 @@ import { getErrorMessage } from '@/helpers/helpers'
 import { getSafeAuthRedirect, storeAuthRedirect } from '@/utils/authRedirect'
 
 const authStore = useAuthStore()
+const termsStore = useTermsStore()
 const router = useRouter()
 const route = useRoute()
 
@@ -130,6 +139,8 @@ const usernameRef = ref<HTMLInputElement | null>(null)
 const emailRef = ref<HTMLInputElement | null>(null)
 
 const formResponseError = ref('')
+const termsAccepted = ref(false)
+const termsAcceptanceMissing = ref(false)
 const redirect = computed(() => getSafeAuthRedirect(route.query.redirect))
 const signInRoute = computed(() => ({
   name: 'sign-in',
@@ -144,7 +155,8 @@ const { getCurrentInputIcon, onIconClick } = useInputIcon(
 )
 
 const onFormSubmit = async ({ valid, values }: FormSubmitEvent) => {
-  if (!valid) return
+  termsAcceptanceMissing.value = !!termsStore.terms && !termsAccepted.value
+  if (!valid || termsAcceptanceMissing.value) return
 
   const data: IPostSignupRequest = {
     email: initialValues.value.email,
@@ -152,6 +164,7 @@ const onFormSubmit = async ({ valid, values }: FormSubmitEvent) => {
   }
 
   if (values.username) data.full_name = initialValues.value.username
+  if (termsStore.terms) data.terms_version = termsStore.terms.version
 
   try {
     await authStore.signUp(data)
@@ -168,6 +181,10 @@ const onFormSubmit = async ({ valid, values }: FormSubmitEvent) => {
       const firstError = errorDetails[0] as { msg: string } | undefined
       formResponseError.value = firstError?.msg || ''
     } else formResponseError.value = 'Form is invalid'
+
+    const acceptedVersion = termsStore.terms?.version
+    await termsStore.reloadTerms()
+    if (termsStore.terms?.version !== acceptedVersion) termsAccepted.value = false
   }
 }
 
@@ -177,6 +194,17 @@ watch(
     formResponseError.value = ''
   },
   { deep: true },
+)
+
+watch(termsAccepted, () => {
+  termsAcceptanceMissing.value = false
+})
+
+watch(
+  () => termsStore.terms?.version,
+  () => {
+    termsAccepted.value = false
+  },
 )
 </script>
 

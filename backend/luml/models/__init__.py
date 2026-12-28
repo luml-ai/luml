@@ -26,6 +26,7 @@ from luml.models.organization import (
 from luml.models.ownership_transfer import OwnershipTransferOrm
 from luml.models.relay import RelayOrm
 from luml.models.satellite import SatelliteOrm, SatelliteQueueOrm
+from luml.models.terms_acceptance import TermsAcceptanceOrm
 from luml.models.token_black_list import TokenBlackListOrm
 from luml.models.tracks import TrackArtifactOrm, TrackOrm, TrackStageOrm
 from luml.models.user import UserOrm
@@ -61,6 +62,7 @@ __all__ = [
     "FlowOrm",
     "RelayOrm",
     "OrbitSecretOrm",
+    "TermsAcceptanceOrm",
     "BucketSecretOrm",
     "ArtifactOrm",
     "BeltOrm",

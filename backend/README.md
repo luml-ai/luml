@@ -179,6 +179,43 @@ model servers and the SDK is unchanged. No App Platform specs are tracked here.
 References: [Logfire API](https://pydantic.dev/docs/logfire/api/logfire/),
 [OTLP connection settings](https://pydantic.dev/docs/logfire/guides/alternative-clients/).
 
+## Terms of Service acceptance
+
+Off by default. Set `TERMS_VERSION`, `TERMS_URL` and `PRIVACY_POLICY_URL`
+together to turn it on; setting only some of them stops the application at
+startup.
+
+- The sign-up page shows an unticked "I accept the Terms of Service" checkbox
+  and a link to the Privacy Policy. The sign-in page links to both documents.
+- An account is created only with the accepted current version.
+  `POST /v1/auth/signup` without `terms_version` answers 400, with another
+  version 409, and creates nothing.
+- Google and Microsoft sign-in of a person without an account creates nothing
+  either. The callback answers with a `signup_token`, valid for 15 minutes, and
+  the web app shows the same checkbox. `POST /v1/auth/google/callback/signup`
+  or `POST /v1/auth/microsoft/callback/signup` with the token and the accepted
+  version then creates the account and its organization and signs the person
+  in. Existing accounts sign in as before.
+- An account created this way gets a row in `terms_acceptances`: the user, the
+  version, the time and the method `signup`.
+- A signed-in user without a row for the current `TERMS_VERSION` is asked to
+  accept before using the web app. Accepting adds a row with the method
+  `prompt`. This covers accounts created before the feature was turned on and
+  every later version. API keys keep working in the meantime.
+- The invitations list says that work in an organization is covered by that
+  organization's agreement, with a link to the Terms.
+
+`TERMS_VERSION` is a label of your choice, at most 64 characters, for example
+the "Last updated" date of the published Terms. Change it on the day a new version takes effect and
+users must accept it: every user is then asked at the next visit, and the rows
+for earlier versions are kept.
+
+Rows are kept for the lifetime of the account and for 90 days after the account
+is deleted. Deleting an account stamps its rows with the time of deletion; rows
+stamped more than 90 days ago are removed the next time an acceptance is
+recorded or an account is deleted. After the deletion a row still holds the
+user id, but no email or name.
+
 ## Authentication rate limits
 
 Sign-in, sign-up, forgot-password, reset-password, and the platform-admin password
