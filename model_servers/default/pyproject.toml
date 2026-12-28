@@ -19,14 +19,13 @@ dependencies = [
 [dependency-groups]
 dev = [
     "ty==0.0.104",
+    "httpx2-respx>=1.2.1,<2.0.0",
     "pytest>=9.0.3,<10.0.0",
     "pytest-asyncio>=1.3.0,<2.0.0",
-    "pytest-httpx2>=1.0.0,<2.0.0",
     "ruff>=0.14.5,<1.0.0",
 ]
 
 [tool.pytest.ini_options]
-markers = ["httpx2: configure the HTTPX2 mock router"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 pythonpath = ["."]
