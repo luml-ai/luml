@@ -15,6 +15,7 @@ from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, R
 from starlette.types import Message, Receive, Scope, Send
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
+from luml_relay.access_log import install_access_log_redaction
 from luml_relay.agent import ReconnectPolicy
 from luml_relay.cookies import COOKIE_NAME, ViewerCookie, ViewerCookies
 from luml_relay.frames import (
@@ -134,6 +135,7 @@ class Relay:
         self._report_refused = False
         # Slots of new agents that passed the cap check but are not registered yet.
         self._reserved_agent_slots = 0
+        install_access_log_redaction()
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "lifespan":

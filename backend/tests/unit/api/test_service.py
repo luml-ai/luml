@@ -1,5 +1,11 @@
+import logging
+
+import pytest
 from fastapi.testclient import TestClient
+from luml.handlers.platform_admin import PLATFORM_ADMIN_LOGGER
+from luml.handlers.platform_admin_auth import PlatformAdminConfig
 from luml.service import AppService
+from luml.settings import config
 
 
 class TestService:
@@ -55,3 +61,28 @@ class TestService:
         )
 
         assert response.status_code == 422
+
+    def test_platform_admin_start_is_logged_without_the_admin_email(
+        self, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        enabled = PlatformAdminConfig.from_settings(
+            config.model_copy(
+                update={
+                    "PLATFORM_ADMIN_EMAIL": "admin@luml.ai",
+                    "PLATFORM_ADMIN_AUTH_METHODS": "GOOGLE,EMAIL",
+                    "PLATFORM_ADMIN_GOOGLE_REDIRECT_URI": (
+                        "https://api.example.com/v1/platform-admin/auth/google/callback"
+                    ),
+                }
+            )
+        )
+        monkeypatch.setattr("luml.service.platform_admin_config", enabled)
+        monkeypatch.setattr(
+            "luml.service.configure_platform_admin_logging", lambda: None
+        )
+        monkeypatch.setattr(logging.getLogger(PLATFORM_ADMIN_LOGGER), "disabled", False)
+
+        with caplog.at_level(logging.INFO, logger=PLATFORM_ADMIN_LOGGER):
+            AppService()
+
+        assert caplog.messages == ["Platform admin enabled via EMAIL, GOOGLE"]

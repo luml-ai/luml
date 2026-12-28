@@ -65,12 +65,10 @@ class TestPlatformAdminHandler:
             ADMIN, ORGANIZATION_ID, OrganizationLimitsUpdate(orbits_limit=9)
         )
 
-        assert len(audit_log.records) == 1
-        message = audit_log.records[0].getMessage()
-        assert "action=organization.limits.update" in message
-        assert f"target={ORGANIZATION_ID}" in message
-        assert "admin=admin@luml.ai" in message
-        assert "'orbits_limit': 9" in message
+        assert [record.getMessage() for record in audit_log.records] == [
+            f"platform_admin action=organization.limits.update "
+            f"target={ORGANIZATION_ID} via=GOOGLE changes={{'orbits_limit': 9}}"
+        ]
 
     async def test_update_organization_limits_skips_audit_line_when_not_found(
         self,
@@ -85,6 +83,20 @@ class TestPlatformAdminHandler:
             )
 
         assert audit_log.records == []
+
+    async def test_update_user_writes_audit_line(
+        self,
+        mocks: CollaboratorMocks[PlatformAdminHandler],
+        audit_log: pytest.LogCaptureFixture,
+    ) -> None:
+        await mocks.handler.update_user(
+            ADMIN, USER_ID, PlatformAdminUserUpdate(disabled=True)
+        )
+
+        assert [record.getMessage() for record in audit_log.records] == [
+            f"platform_admin action=user.update target={USER_ID} "
+            "via=GOOGLE changes={'disabled': True}"
+        ]
 
     async def test_update_user_raises_not_found_when_user_unknown(
         self, mocks: CollaboratorMocks[PlatformAdminHandler]

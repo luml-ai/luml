@@ -1,3 +1,5 @@
+import logging
+from collections.abc import Iterator
 from time import time
 from unittest.mock import ANY, Mock
 from urllib.parse import parse_qs, urlparse
@@ -12,6 +14,7 @@ from luml.handlers.platform_admin_auth import (
     PlatformAdminConfig,
     PlatformAdminConfigError,
     code_challenge_for,
+    logger as auth_logger,
 )
 from luml.infra.exceptions import AuthError
 from luml.schemas.auth import UserInfo
@@ -60,6 +63,15 @@ def mocks() -> CollaboratorMocks[PlatformAdminAuthHandler]:
     mocks.auth_handler = auth_handler
     mocks.google_provider = google_provider
     return mocks
+
+
+@pytest.fixture
+def auth_log(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[pytest.LogCaptureFixture]:
+    monkeypatch.setattr(auth_logger, "disabled", False)
+    with caplog.at_level(logging.INFO, logger=auth_logger.name):
+        yield caplog
 
 
 def _db_user(disabled: bool = False) -> User:
@@ -153,6 +165,19 @@ class TestPlatformAdminAuthHandler:
         mocks.auth_handler._authenticate_user.assert_awaited_once_with(
             ADMIN_EMAIL, "pw"
         )
+
+    async def test_tokens_issue_is_logged_without_the_admin_email(
+        self,
+        mocks: CollaboratorMocks[PlatformAdminAuthHandler],
+        auth_log: pytest.LogCaptureFixture,
+    ) -> None:
+        mocks.auth_handler._authenticate_user.return_value = _db_user()
+
+        await mocks.handler.issue_token(
+            PasswordGrant(grant_type="password", email=ADMIN_EMAIL, password="pw")
+        )
+
+        assert auth_log.messages == ["Platform admin token issued via EMAIL"]
 
     def test_tokens_authenticate_rejects_user_access_token(
         self, mocks: CollaboratorMocks[PlatformAdminAuthHandler]
@@ -369,6 +394,30 @@ class TestPlatformAdminAuthHandler:
         mocks.google_provider.exchange_code_for_token.assert_awaited_once_with(
             ANY, "google-code", redirect_uri=REDIRECT_URI
         )
+
+    async def test_google_callback_logs_a_rejected_account_without_its_email(
+        self,
+        mocks: CollaboratorMocks[PlatformAdminAuthHandler],
+        auth_log: pytest.LogCaptureFixture,
+    ) -> None:
+        mocks.google_provider.get_user_info.return_value = UserInfo(
+            email="intruder@luml.ai",
+            full_name="Intruder",
+            email_verified=True,
+            hosted_domain="luml.ai",
+        )
+        login_url = mocks.handler.google_login_url(
+            PORT, code_challenge_for(CODE_VERIFIER)
+        )
+
+        await mocks.handler.google_callback_redirect(
+            "google-code", _query(login_url)["state"], None
+        )
+
+        assert auth_log.messages == [
+            "Platform admin Google login rejected: "
+            "Google account is not the platform admin"
+        ]
 
     async def test_google_callback_forwards_google_error_to_loopback(
         self, mocks: CollaboratorMocks[PlatformAdminAuthHandler]
