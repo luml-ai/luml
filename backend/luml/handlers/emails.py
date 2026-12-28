@@ -7,7 +7,13 @@ from typing import ClassVar
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from pydantic import EmailStr
 from sendgrid import SendGridAPIClient
-from sendgrid.helpers.mail import From, Mail
+from sendgrid.helpers.mail import (
+    ClickTracking,
+    From,
+    Mail,
+    OpenTracking,
+    TrackingSettings,
+)
 
 from luml.infra.observability import traced
 from luml.schemas.organization import OwnershipTransfer
@@ -49,6 +55,10 @@ class EmailHandler:
             subject=subject,
             plain_text_content=text,
             html_content=html,
+        )
+        message.tracking_settings = TrackingSettings(
+            click_tracking=ClickTracking(enable=False, enable_text=False),
+            open_tracking=OpenTracking(enable=False),
         )
         with traced("email send"):
             await asyncio.to_thread(self._email_client.send, message)

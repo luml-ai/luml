@@ -295,3 +295,40 @@ async def test_failing_note_source_is_skipped(
     body = await _send_transfer_request(monkeypatch)
 
     assert "Prepare a card." in body["text/plain"]
+
+
+class TestEmailHandler:
+    tracking_off = {
+        "click_tracking": {"enable": False, "enable_text": False},
+        "open_tracking": {"enable": False},
+    }
+
+    async def test_send_turns_off_click_and_open_tracking(
+        self,
+        email_case: EmailCase,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        method_name, args, _, _ = email_case
+        handler = EmailHandler()
+        client = Mock()
+        monkeypatch.setattr(handler, "_email_client", client)
+
+        await getattr(handler, method_name)(*args)
+
+        message = client.send.call_args.args[0].get()
+        assert message["tracking_settings"] == self.tracking_off
+
+    @pytest.mark.parametrize("result", [False, True], ids=["request", "result"])
+    async def test_ownership_transfer_emails_turn_off_click_and_open_tracking(
+        self,
+        result: bool,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        handler = EmailHandler()
+        client = Mock()
+        monkeypatch.setattr(handler, "_email_client", client)
+
+        await handler.send_ownership_transfer_email(_transfer_request(), result=result)
+
+        message = client.send.call_args.args[0].get()
+        assert message["tracking_settings"] == self.tracking_off
