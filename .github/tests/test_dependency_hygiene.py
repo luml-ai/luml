@@ -5,6 +5,7 @@ import json
 import re
 import shlex
 import subprocess
+import tempfile
 import tomllib
 import unittest
 from pathlib import Path
@@ -17,6 +18,25 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def project_file(relative):
     return tomllib.loads((ROOT / relative).read_text())
+
+
+def dependency(relative, name):
+    requirements = project_file(relative)["project"]["dependencies"]
+    return next(
+        name + requirement[len(found) :]
+        for requirement in requirements
+        for found in re.findall(r"^[A-Za-z0-9_.-]+", requirement)
+        if re.sub(r"[-_.]+", "-", found).lower() == name
+    )
+
+
+def uv_image_tags(dockerfile):
+    return [
+        tag or "latest"
+        for line in dockerfile.splitlines()
+        if not line.lstrip().startswith("#")
+        for tag in re.findall(r"ghcr\.io/astral-sh/uv(?:[:@](\S+))?", line)
+    ]
 
 
 class DependencyHygieneTests(unittest.TestCase):
@@ -59,6 +79,34 @@ class DependencyHygieneTests(unittest.TestCase):
                         with self.subTest(job=name, command=line):
                             self.assertIn("--frozen", words[2:])
         self.assertTrue(commands)
+
+    def test_lumlflow_examples_require_the_luml_sdk_range_of_lumlflow(self):
+        expected = dependency("lumlflow/pyproject.toml", "luml-sdk")
+        examples = sorted((ROOT / "lumlflow/examples").glob("*/pyproject.toml"))
+        self.assertTrue(examples)
+        for path in examples:
+            with self.subTest(example=path.parent.name):
+                self.assertEqual(
+                    dependency(path.relative_to(ROOT), "luml-sdk"), expected
+                )
+
+    def test_luml_mlflow_requires_the_luml_ranges_of_lumlflow(self):
+        for name in ("luml-sdk", "luml-api"):
+            with self.subTest(package=name):
+                self.assertEqual(
+                    dependency("extras/python/luml-mlflow/pyproject.toml", name),
+                    dependency("lumlflow/pyproject.toml", name),
+                )
+
+    def test_dependency_is_found_under_either_spelling_of_its_name(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manifest = Path(directory) / "pyproject.toml"
+            manifest.write_text(
+                '[project]\ndependencies = ["luml_api>=0.7.0rc0,<0.8.0"]\n'
+            )
+            self.assertEqual(
+                dependency(manifest, "luml-api"), "luml-api>=0.7.0rc0,<0.8.0"
+            )
 
     def test_development_ports_only_publish_on_loopback(self):
         for relative in ("backend/docker-compose.yml", "dev/docker-compose.yml"):
@@ -169,6 +217,28 @@ class DependencyHygieneTests(unittest.TestCase):
         self.assertRegex(dockerfile, r"COPY [^\n]*pyproject\.toml[^\n]*uv\.lock")
         self.assertRegex(dockerfile, r"RUN uv sync --frozen --no-dev")
         self.assertNotIn("pip install", dockerfile)
+
+    def test_dockerfiles_use_one_uv_image_tag(self):
+        dockerfiles = subprocess.run(
+            ["git", "ls-files", "*Dockerfile*"],
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.split()
+        tags = {}
+        for relative in dockerfiles:
+            for tag in uv_image_tags((ROOT / relative).read_text()):
+                tags.setdefault(tag, []).append(relative)
+        self.assertEqual(len(tags), 1, tags)
+
+    def test_uv_image_tags_cover_untagged_references_and_skip_comments(self):
+        dockerfile = (
+            "# FROM ghcr.io/astral-sh/uv:0.9.5 AS uv\n"
+            "FROM ghcr.io/astral-sh/uv AS uv\n"
+            "COPY --from=ghcr.io/astral-sh/uv:0.12.23 /uv /uvx /bin/\n"
+        )
+        self.assertEqual(uv_image_tags(dockerfile), ["latest", "0.12.23"])
 
 
 if __name__ == "__main__":
