@@ -1603,3 +1603,15 @@ def _visible_paths(
     for name, child in getattr(command, "commands", {}).items():
         if not child.hidden:
             yield from _visible_paths(child, (*path, name))
+
+
+def test_graph_depth_zero_shows_only_the_centre(cli: Invoke, workspace: Path):
+    cli("init", "churn")
+    flow = workspace / "churn.flow"
+    write_cell(flow, "score", SCORE_CELL)
+    write_cell(flow, "report", REPORT_CELL)
+
+    near = cli("graph", "--around", "report", "--depth", "0", "--json")
+
+    slugs = {node["slug"] for node in json.loads(near.output)["nodes"]}
+    assert slugs == {"report"}
