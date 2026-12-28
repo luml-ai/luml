@@ -4,6 +4,7 @@ import re
 import shlex
 import stat
 import sys
+from collections.abc import Collection
 from contextlib import suppress
 from pathlib import Path
 from typing import Self
@@ -84,9 +85,14 @@ class Redactor:
             self.logins[path] = version
 
     @classmethod
-    def from_session(cls, folder: Path) -> Self:
+    def from_session(cls, folder: Path, *, withheld: Collection[str] = ()) -> Self:
+        """Fails on a missing value, except for names the harness withholds."""
         names = json.loads((folder / "secret-names.json").read_text())
-        secrets = {name: os.environ[name] for name in names}
+        secrets = {
+            name: os.environ[name]
+            for name in names
+            if name in os.environ or name not in withheld
+        }
         masks = cls(secrets)
         if login := secrets.get("CODEX_AUTH_JSON"):
             masks.track_login(folder, login)

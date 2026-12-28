@@ -1,6 +1,7 @@
 import asyncio
 import fcntl
 import json
+import subprocess
 from pathlib import Path
 from typing import IO
 from uuid import uuid4
@@ -316,3 +317,28 @@ def test_model_and_effort_are_command_line_flags(
     assert options == expected
     settings = json.loads((folder / "home/.claude/settings.json").read_text())
     assert "model" not in settings
+
+
+def test_hook_runs_without_the_login_claude_code_withholds(folder: Path) -> None:
+    (folder / "secret-names.json").write_text('["PRIVATE", "CLAUDE_CODE_OAUTH_TOKEN"]')
+    hook = Hook(hook_event_name="UserPromptSubmit", prompt="Train the model")
+    done = subprocess.run(  # noqa: S603
+        [*claude.MODULE, "hook", str(folder)],
+        input=hook.model_dump_json().encode(),
+        env={"PRIVATE": "hidden"},
+        capture_output=True,
+        timeout=30,
+        check=True,
+    )
+    assert json.loads(done.stdout) == {}
+    assert not (folder / "failure").exists()
+    assert (folder / "events").read_text() == "Train the model\n"
+
+
+def test_missing_agent_secret_still_stops_the_hook(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (folder / "secret-names.json").write_text('["PRIVATE", "CLAUDE_CODE_OAUTH_TOKEN"]')
+    monkeypatch.delenv("PRIVATE", raising=False)
+    with pytest.raises(KeyError):
+        Redactor.from_session(folder, withheld=claude.WITHHELD)

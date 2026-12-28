@@ -41,6 +41,9 @@ ENVIRONMENT = {
 }
 TITLE = "Claude Code"
 LOGINS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")
+# Claude Code removes this login from the environment of its hooks and tools.
+# The client still masks it in the log and the terminal.
+WITHHELD = ("CLAUDE_CODE_OAUTH_TOKEN",)
 
 
 def has_transcript(folder: Path) -> bool:
@@ -291,7 +294,7 @@ if __name__ == "__main__":
         prompt = wait_for(folder / "prompt")
         os.execv(sys.argv[3], [*sys.argv[3:], "--", prompt])
     try:
-        masks = Redactor.from_session(folder)
+        masks = Redactor.from_session(folder, withheld=WITHHELD)
         if action == "filter":
             # Claude can return a background task while this command still writes.
             regular = stat.S_ISREG(os.fstat(sys.stdout.fileno()).st_mode)
