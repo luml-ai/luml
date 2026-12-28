@@ -12,6 +12,38 @@ vi.mock('@/store/experiments', () => ({ useExperimentsStore: vi.fn() }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('../ExperimentModelsListColumn.vue', () => ({ default: { template: '<span />' } }))
 
+it('shows zero in the metric cell and tooltip, reserving the dash for missing values', () => {
+  const metrics = ['score', 'loss', 'missing']
+  vi.mocked(useExperimentsStore).mockReturnValue({
+    experiments: [],
+    visibleColumns: metrics,
+    setTableColumns: vi.fn(),
+    setVisibleColumns: vi.fn(),
+    setQueryParams: vi.fn(),
+    reset: vi.fn(),
+  } as unknown as ReturnType<typeof useExperimentsStore>)
+  const tooltips: (string | null)[] = []
+  const wrapper = shallowMount(ExperimentTable, {
+    props: { groupsIds: [], dynamicMetrics: metrics },
+    global: {
+      directives: {
+        tooltip: { mounted: (_, binding) => tooltips.push(binding.value) },
+      },
+      stubs: {
+        DataTable: { template: '<div><slot /></div>' },
+        Column: {
+          inheritAttrs: false,
+          template: '<slot name="body" :data="{ dynamic_params: { score: 0, loss: 0.2 } }" />',
+        },
+      },
+    },
+  })
+
+  expect(wrapper.findAll('span').map((cell) => cell.text())).toEqual(['0', '0.2', '-'])
+  expect(tooltips).toEqual(['0', '0.2', null])
+  wrapper.unmount()
+})
+
 describe('ExperimentTable loading', () => {
   beforeEach(() => vi.clearAllMocks())
 

@@ -111,13 +111,13 @@
         <template #body="slotProps">
           <span
             v-tooltip.top="
-              slotProps.data.dynamic_params?.[metric]
+              slotProps.data.dynamic_params?.[metric] != null
                 ? String(slotProps.data.dynamic_params?.[metric])
                 : null
             "
             class="line-clamp-1 overflow-hidden text-ellipsis"
           >
-            {{ slotProps.data.dynamic_params?.[metric] || '-' }}
+            {{ slotProps.data.dynamic_params?.[metric] ?? '-' }}
           </span>
         </template>
       </Column>
