@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -22,6 +23,7 @@ from luml.infra import observability
 from luml.infra.auth_rate_limits import AuthRateLimiter
 from luml.infra.observability import (
     MAX_STATEMENT_LENGTH,
+    ExportProblemHandler,
     SanitizedSpanExporter,
     configure_observability,
     reduce_stacktrace,
@@ -30,6 +32,7 @@ from luml.infra.observability import (
 from luml.settings import Settings, config
 from opentelemetry import propagate, trace
 from opentelemetry.context import Context
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.instrumentation.httpx import (
     HTTPX2ClientInstrumentor,
     HTTPXClientInstrumentor,
@@ -295,6 +298,109 @@ def test_export_failure_does_not_fail_a_request(
     ):
         assert TestClient(app).get("/openapi.json").status_code == 200
     engine.dispose()
+
+
+@pytest.fixture
+def rejecting_collector(monkeypatch: pytest.MonkeyPatch) -> Generator[str]:
+    for name in ("NO_PROXY", "no_proxy"):
+        monkeypatch.setenv(name, "127.0.0.1")
+
+    class RequestHandler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:  # noqa: N802
+            self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            self.send_response(401)
+            self.end_headers()
+
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), RequestHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{server.server_port}"
+    server.shutdown()
+    server.server_close()
+    thread.join()
+
+
+@pytest.mark.parametrize(
+    ("token", "problem"),
+    [
+        ("pylf_v1_eu_privatetoken", "HTTP 401"),
+        (" pylf_v1_eu_privatetoken", "HTTP 401"),
+        ("pylf_v1_eu_privatetoken\n", "HTTP 401"),
+        ("pylf_v1_eu_private\ntoken", "InvalidHeader"),
+    ],
+)
+def test_rejected_export_is_reported_on_stderr_without_the_token(
+    captured_telemetry: InMemorySpanExporter,
+    rejecting_collector: str,
+    capsys: pytest.CaptureFixture[str],
+    token: str,
+    problem: str,
+) -> None:
+    engine = create_engine("sqlite://")
+    with patch("luml.infra.observability.OTLPSpanExporter", OTLPSpanExporter):
+        configure_observability(
+            FastAPI(),
+            engine,
+            enabled_settings(
+                LOGFIRE_TOKEN=SecretStr(token),
+                LOGFIRE_BASE_URL=rejecting_collector,
+            ),
+        )
+    with traced("rejected export"):
+        pass
+    reported = capsys.readouterr().err
+    assert re.fullmatch(
+        rf"ERROR [\w.]+: telemetry export problem, {problem}\n", reported
+    )
+    assert "private" not in reported
+    assert captured_telemetry.get_finished_spans() == ()
+    engine.dispose()
+
+
+def test_http_client_debug_logging_is_not_reported_as_an_export_problem(
+    captured_telemetry: InMemorySpanExporter,
+    rejecting_collector: str,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG, logger="urllib3")
+    engine = create_engine("sqlite://")
+    with patch("luml.infra.observability.OTLPSpanExporter", OTLPSpanExporter):
+        configure_observability(
+            FastAPI(), engine, enabled_settings(LOGFIRE_BASE_URL=rejecting_collector)
+        )
+    with traced("rejected export"):
+        pass
+    assert any(record.name.startswith("urllib3") for record in caplog.records)
+    assert capsys.readouterr().err.count("telemetry export problem") == 1
+    engine.dispose()
+
+
+def test_failed_stderr_write_prints_nothing_from_the_export_record(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    class ClosedStream:
+        def write(self, text: str) -> int:
+            raise OSError
+
+        def flush(self) -> None:
+            pass
+
+    ExportProblemHandler(ClosedStream()).handle(
+        logging.LogRecord(
+            "opentelemetry.exporter.otlp.proto.http.trace_exporter",
+            logging.ERROR,
+            __file__,
+            1,
+            "Failed to export %s batch code: %s, reason: %s",
+            ("spans", 401, "collector-private-value"),
+            None,
+        )
+    )
+    assert capsys.readouterr().err == ""
 
 
 @pytest.fixture

@@ -77,6 +77,18 @@ class Settings(BaseSettings):
             raise ValueError("The Prisma client version must fit in 64 characters")
         return normalized
 
+    @field_validator("LOGFIRE_TOKEN")
+    @classmethod
+    def normalize_logfire_token(cls, token: SecretStr | None) -> SecretStr | None:
+        value = token.get_secret_value().strip() if token else ""
+        if not value:
+            return None
+        if not value.isascii() or not value.isprintable() or " " in value:
+            raise ValueError(
+                "The Logfire token must contain only visible ASCII characters"
+            )
+        return SecretStr(value)
+
     @model_validator(mode="after")
     def validate_agent_gateway(self) -> Self:
         if self.AGENT_GATEWAY_URL is None and self.AGENT_GATEWAY_SECRET is None:
