@@ -155,7 +155,7 @@ headTags: [],
             },
             {
               label: 'Contact',
-              href: 'mailto:hi@dataforce.solutions',
+              href: 'mailto:hi@luml.ai',
             },
           ],
         },
