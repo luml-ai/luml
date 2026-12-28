@@ -4,7 +4,8 @@ from collections.abc import AsyncGenerator, Generator
 
 import asyncpg
 import pytest
-from luml.infra.auth_rate_limits import KEY_PREFIX, AuthRateLimiter
+from luml.infra.rate_limits import RateLimiter
+from luml.infra.redis import create_redis_client
 from luml.repositories.artifacts import ArtifactRepository
 from luml.repositories.bucket_secrets import BucketSecretRepository
 from luml.repositories.collections import CollectionRepository
@@ -155,9 +156,9 @@ async def engine(
 
 @pytest.fixture
 async def redis_client() -> AsyncGenerator[Redis]:
-    client = Redis.from_url(config.REDIS_URL)
+    client = create_redis_client(config.REDIS_URL)
     try:
-        async for key in client.scan_iter(f"{KEY_PREFIX}*"):
+        async for key in client.scan_iter(f"{RateLimiter.key_prefix}*"):
             await client.delete(key)
         yield client
     finally:
@@ -165,11 +166,9 @@ async def redis_client() -> AsyncGenerator[Redis]:
 
 
 @pytest.fixture(autouse=True)
-def auth_rate_limiter(
-    redis_client: Redis, monkeypatch: pytest.MonkeyPatch
-) -> AuthRateLimiter:
-    limiter = AuthRateLimiter(redis_client)
-    monkeypatch.setattr("luml.infra.auth_rate_limits.limiter", limiter)
+def rate_limiter(redis_client: Redis, monkeypatch: pytest.MonkeyPatch) -> RateLimiter:
+    limiter = RateLimiter(redis_client)
+    monkeypatch.setattr("luml.infra.rate_limits.rate_limiter", limiter)
     return limiter
 
 

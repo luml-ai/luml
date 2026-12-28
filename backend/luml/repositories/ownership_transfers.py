@@ -1,3 +1,4 @@
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import UUID
@@ -19,7 +20,11 @@ class OwnershipTransferRepository(RepositoryBase):
     notice_lifetime = timedelta(days=7)
 
     async def create(
-        self, organization_id: UUID, sender_id: UUID, member_id: UUID
+        self,
+        organization_id: UUID,
+        sender_id: UUID,
+        member_id: UUID,
+        admit: Callable[[UUID], Awaitable[None]] | None = None,
     ) -> OwnershipTransfer:
         async with self._get_session() as session, session.begin():
             organization = await session.scalar(
@@ -73,6 +78,8 @@ class OwnershipTransferRepository(RepositoryBase):
                 raise ApplicationError(
                     "A transfer is already pending. Please cancel it first.", 409
                 )
+            if admit is not None:
+                await admit(recipient.user_id)
             request = OwnershipTransferOrm(
                 organization_id=organization_id,
                 sender_id=sender_id,

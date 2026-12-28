@@ -1,6 +1,6 @@
 <template>
   <section aria-label="Ownership transfer requests">
-    <p v-if="error">Could not load ownership requests. <Button label="Retry" @click="load" /></p>
+    <p v-if="error">{{ error }} <Button label="Retry" @click="load" /></p>
     <article v-for="request in requests" :key="request.id" class="request">
       <h4>Ownership of {{ request.organization_name }}</h4>
       <p>

@@ -69,7 +69,7 @@ import OrganizationTransferOwnership from '@/components/organizations/Organizati
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import UiPageLoader from '@/components/ui/UiPageLoader.vue'
 import ExtensionOutlet from '@/extensions/ExtensionOutlet.vue'
-import type { ApiError } from '@/helpers/helpers'
+import { getRateLimitMessage, type ApiError } from '@/helpers/helpers'
 
 const route = useRoute()
 const router = useRouter()
@@ -130,7 +130,11 @@ async function init() {
     }
   } catch (e: unknown) {
     const errorDetails = (e as ApiError)?.details
-    toast.add(simpleErrorToast(errorDetails || 'Unable to retrieve organization data'))
+    toast.add(
+      simpleErrorToast(
+        getRateLimitMessage(e) ?? (errorDetails || 'Unable to retrieve organization data'),
+      ),
+    )
   }
 }
 

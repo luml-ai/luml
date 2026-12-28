@@ -59,6 +59,7 @@ import { computed, onBeforeMount, ref, watch } from 'vue'
 import { ARTIFACT_TYPE_OPTIONS } from '../orbits/tabs/registry/collection/artifacts-table/models-table.data'
 import { useArtifactsList } from '@/hooks/useArtifactsList'
 import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { getRateLimitMessage } from '@/helpers/helpers'
 import CollectionSelect from '../orbits/tabs/registry/CollectionSelect.vue'
 import ArtifactsList from '../orbits/tabs/registry/collection/artifact/ArtifactsList.vue'
 
@@ -109,7 +110,7 @@ async function loadFirstPage() {
   } catch (e: unknown) {
     const error = e as AxiosError
     if (error.code === 'ERR_CANCELED') return
-    toast.add(simpleErrorToast('Failed to reset list'))
+    toast.add(simpleErrorToast(getRateLimitMessage(e) ?? 'Failed to reset list'))
   }
 }
 

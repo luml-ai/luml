@@ -1,5 +1,7 @@
 from typing import Annotated
+from uuid import UUID
 
+import jwt
 from fastapi import (
     APIRouter,
     BackgroundTasks,
@@ -11,6 +13,7 @@ from fastapi import (
     Response,
     status,
 )
+from jwt.exceptions import InvalidTokenError
 from starlette.responses import JSONResponse, RedirectResponse
 
 from luml.clients.oauth_providers import (
@@ -18,9 +21,15 @@ from luml.clients.oauth_providers import (
     OAuthMicrosoftProvider,
 )
 from luml.handlers.auth import AuthHandler
-from luml.infra.auth_rate_limits import limit_auth_attempts
 from luml.infra.dependencies import UserAuthentication
 from luml.infra.exceptions import AuthError, RefreshTokenReusedError
+from luml.infra.rate_limits import (
+    Count,
+    limit_attempts,
+    limit_auth_attempts,
+    limit_requests,
+    sender_count,
+)
 from luml.schemas.auth import ForgotPasswordIn, Token
 from luml.schemas.user import (
     ChangeEmailIn,
@@ -93,18 +102,46 @@ def delete_auth_cookies(response: Response) -> None:
         )
 
 
+def token_subject(token: str, token_type: str) -> str | None:
+    try:
+        payload = jwt.decode(token, config.AUTH_SECRET_KEY, algorithms=["HS256"])
+    except InvalidTokenError:
+        return None
+    subject = payload.get("sub")
+    if payload.get("type") != token_type or not isinstance(subject, str):
+        return None
+    return subject
+
+
+async def limit_token_requests(request: Request, token: str, token_type: str) -> None:
+    try:
+        user_id = UUID(token_subject(token, token_type) or "")
+    except ValueError:
+        return
+    count = Count.per_user("browser_session_requests_per_user", user_id)
+    if sender_count(request) != count:
+        await limit_requests(count)
+
+
 @auth_router.post("/signup", response_model=DetailResponse)
 async def signup(request: Request, create_user: CreateUserIn) -> dict[str, str]:
-    await limit_auth_attempts(request, create_user.email)
-    return await auth_handler.handle_signup(create_user)
+    async with limit_auth_attempts(
+        Count.per_ip("signup_per_ip", request),
+        Count.per_email("signup_per_email", create_user.email),
+    ):
+        return await auth_handler.handle_signup(create_user)
 
 
 @auth_router.post("/signin", response_model=SignInAPIResponse)
 async def signin(
     request: Request, user: SignInUser, response: Response
 ) -> SignInAPIResponse:
-    await limit_auth_attempts(request, user.email)
-    signin_response = await auth_handler.handle_signin(user)
+    async with limit_auth_attempts(
+        Count.per_ip("signin_failures_per_ip", request, failures_only=True),
+        Count.per_email("signin_per_email", user.email),
+        Count.per_email("password_failures_per_email", user.email, failures_only=True),
+    ):
+        signin_response = await auth_handler.handle_signin(user)
     set_auth_cookies(response, signin_response.token)
     return SignInAPIResponse(
         detail="Successfully signed in", user_id=signin_response.user_id
@@ -134,10 +171,13 @@ async def google_callback(
     state: Annotated[str | None, Query(max_length=4096)] = None,
     code: Annotated[str | None, Query(max_length=4096)] = None,
 ) -> SignInAPIResponse:
-    google_auth_handler.validate_oauth_state(
-        state, request.cookies.get("__Host-oauth_google_state")
-    )
-    signin_response = await google_auth_handler.handle_oauth(code)
+    async with limit_attempts(
+        Count.per_ip("google_signin_failures_per_ip", request, failures_only=True)
+    ):
+        google_auth_handler.validate_oauth_state(
+            state, request.cookies.get("__Host-oauth_google_state")
+        )
+        signin_response = await google_auth_handler.handle_oauth(code)
     response.delete_cookie(
         "__Host-oauth_google_state",
         httponly=True,
@@ -158,6 +198,7 @@ async def refresh(
     refresh_token = request.cookies.get("refresh_token")
     if not refresh_token:
         raise HTTPException(status_code=401, detail="Refresh token not found")
+    await limit_token_requests(request, refresh_token, "refresh")
 
     try:
         tokens = await auth_handler.handle_refresh_token(refresh_token)
@@ -175,8 +216,11 @@ async def refresh(
 
 @auth_router.post("/forgot-password", response_model=DetailResponse)
 async def forgot_password(request: Request, data: ForgotPasswordIn) -> dict[str, str]:
-    await limit_auth_attempts(request, data.email)
-    await auth_handler.send_password_reset_email(data.email)
+    async with limit_auth_attempts(
+        Count.per_ip("password_reset_request_per_ip", request),
+        Count.per_email("password_reset_request_per_email", data.email),
+    ):
+        await auth_handler.send_password_reset_email(data.email)
     return {"detail": "Password reset email has been sent"}
 
 
@@ -206,6 +250,7 @@ async def change_password(
     passwords: ChangePasswordIn,
     _: Annotated[None, Depends(is_user_authenticated)],
 ) -> dict[str, str]:
+    await limit_requests(Count.per_user("password_change_per_user", request.user.id))
     tokens = await auth_handler.handle_change_password(request.user.id, passwords)
     set_auth_cookies(response, tokens)
     return {"detail": "Password changed successfully"}
@@ -217,8 +262,10 @@ async def change_email(
     data: ChangeEmailIn,
     _: Annotated[None, Depends(is_user_authenticated)],
 ) -> dict[str, str]:
-    await limit_auth_attempts(request, request.user.email)
-    return await auth_handler.handle_change_email(request.user.id, data)
+    async with limit_auth_attempts(
+        Count.per_user("email_change_request_per_user", request.user.id)
+    ):
+        return await auth_handler.handle_change_email(request.user.id, data)
 
 
 @auth_router.get("/change-email/confirm")
@@ -227,14 +274,16 @@ async def confirm_email_change(
     token: Annotated[str, Query(min_length=1, max_length=4096)],
     background_tasks: BackgroundTasks,
 ) -> RedirectResponse:
-    await limit_auth_attempts(request)
-    try:
-        change = await auth_handler.handle_confirm_email_change(token)
-    except AuthError as error:
-        outcome = (
-            "in-use" if error.status_code == status.HTTP_409_CONFLICT else "invalid"
-        )
-        return RedirectResponse(f"{config.APP_URL}/email-changed?status={outcome}")
+    async with limit_auth_attempts(
+        Count.per_ip("email_change_confirmation_per_ip", request)
+    ):
+        try:
+            change = await auth_handler.handle_confirm_email_change(token)
+        except AuthError as error:
+            outcome = (
+                "in-use" if error.status_code == status.HTTP_409_CONFLICT else "invalid"
+            )
+            return RedirectResponse(f"{config.APP_URL}/email-changed?status={outcome}")
     if change is not None:
         background_tasks.add_task(auth_handler.send_email_changed_notice, change)
     response = RedirectResponse(f"{config.APP_URL}/email-changed?status=changed")
@@ -262,6 +311,7 @@ async def logout(request: Request, response: Response) -> dict[str, str]:
 
     if not refresh_token:
         raise HTTPException(status_code=401, detail="Refresh token not found")
+    await limit_token_requests(request, refresh_token, "refresh")
 
     await auth_handler.handle_logout(access_token, refresh_token)
 
@@ -272,8 +322,10 @@ async def logout(request: Request, response: Response) -> dict[str, str]:
 
 @auth_router.get("/confirm-email")
 async def confirm_email(
+    request: Request,
     confirmation_token: str,
 ) -> RedirectResponse:
+    await limit_token_requests(request, confirmation_token, "email_confirmation")
     await auth_handler.handle_email_confirmation(confirmation_token)
     return RedirectResponse(f"{config.APP_URL}/email-confirmed")
 
@@ -284,8 +336,11 @@ async def reset_password(
     reset_token: Annotated[str, Body()],
     new_password: Annotated[str, Body(min_length=8, max_length=128)],
 ) -> dict[str, str]:
-    await limit_auth_attempts(request, reset_token=reset_token)
-    await auth_handler.handle_reset_password(reset_token, new_password)
+    counts = [Count.per_ip("password_reset_per_ip", request)]
+    if (subject := token_subject(reset_token, "password_reset")) is not None:
+        counts.append(Count.per_email("password_reset_per_email", subject))
+    async with limit_auth_attempts(*counts):
+        await auth_handler.handle_reset_password(reset_token, new_password)
     return {"detail": "Password reset successfully"}
 
 
@@ -312,10 +367,13 @@ async def microsoft_callback(
     state: Annotated[str | None, Query(max_length=4096)] = None,
     code: Annotated[str | None, Query(max_length=4096)] = None,
 ) -> SignInAPIResponse:
-    microsoft_auth_handler.validate_oauth_state(
-        state, request.cookies.get("__Host-oauth_microsoft_state")
-    )
-    signin_response = await microsoft_auth_handler.handle_oauth(code)
+    async with limit_attempts(
+        Count.per_ip("microsoft_signin_failures_per_ip", request, failures_only=True)
+    ):
+        microsoft_auth_handler.validate_oauth_state(
+            state, request.cookies.get("__Host-oauth_microsoft_state")
+        )
+        signin_response = await microsoft_auth_handler.handle_oauth(code)
     response.delete_cookie(
         "__Host-oauth_microsoft_state",
         httponly=True,

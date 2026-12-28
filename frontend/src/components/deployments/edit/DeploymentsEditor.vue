@@ -190,7 +190,7 @@ import { FnnxService } from '@/lib/fnnx/FnnxService'
 import { useDeploymentsStore } from '@/stores/deployments'
 import { useSatellitesStore } from '@/stores/satellites'
 import { editorDialogPt } from '../deployments.const'
-import { getErrorMessage } from '@/helpers/helpers'
+import { getErrorMessage, getRateLimitMessage } from '@/helpers/helpers'
 import DeploymentsFormBasicsSettings from '../form/DeploymentsFormBasicsSettings.vue'
 import DeploymentsDelete from '@/components/orbits/delete/DeploymentsDelete.vue'
 import SecretsSelect from '../form/SecretsSelect.vue'
@@ -295,8 +295,8 @@ async function saveChanges({ valid }: FormSubmitEvent) {
     await deploymentsStore.update(organizationId.value, props.data.orbit_id, props.data.id, payload)
     toast.add(simpleSuccessToast('Deployment changes saved successfully.'))
     visible.value = false
-  } catch {
-    toast.add(simpleErrorToast('Failed to update deployment'))
+  } catch (e) {
+    toast.add(simpleErrorToast(getRateLimitMessage(e) ?? 'Failed to update deployment'))
   } finally {
     loading.value = false
   }

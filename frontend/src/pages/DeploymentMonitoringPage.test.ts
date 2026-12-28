@@ -14,6 +14,7 @@ const LAUNCH_URL = `${SATELLITE_ORIGIN}/monitoring/launch?token=header.payload.s
 const store = reactive({
   status: 'loading' as string,
   reason: null as MonitoringIneligibilityReason | null,
+  waitMessage: null as string | null,
   launchUrl: null as string | null,
   satelliteOrigin: null as string | null,
   launch: vi.fn(),
@@ -65,6 +66,7 @@ describe('DeploymentMonitoringPage', () => {
     vi.clearAllMocks()
     store.status = 'loading'
     store.reason = null
+    store.waitMessage = null
     store.launchUrl = null
     store.satelliteOrigin = null
   })
@@ -150,7 +152,26 @@ describe('DeploymentMonitoringPage', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-testid="monitoring-unavailable"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="monitoring-unavailable"] h2').text()).toBe(
+      'Monitoring is unreachable',
+    )
     expect(wrapper.find('[data-testid="monitoring-iframe"]').exists()).toBe(false)
+
+    store.launch.mockClear()
+    await wrapper.find('[data-testid="monitoring-retry"]').trigger('click')
+    expect(store.launch).toHaveBeenCalledWith(ORG, ORBIT, DEPLOYMENT)
+  })
+
+  it('shows the wait instead of an outage when the launch is refused with 429', async () => {
+    store.status = 'unavailable'
+    store.waitMessage = 'Too many requests. Try again in 30 seconds.'
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const panel = wrapper.get('[data-testid="monitoring-unavailable"]')
+    expect(panel.get('h2').text()).toBe('Monitoring was not launched')
+    expect(panel.get('p').text()).toBe('Too many requests. Try again in 30 seconds.')
+    expect(panel.text()).not.toContain('could not be launched')
 
     store.launch.mockClear()
     await wrapper.find('[data-testid="monitoring-retry"]').trigger('click')

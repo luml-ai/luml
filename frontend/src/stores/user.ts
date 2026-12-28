@@ -42,7 +42,7 @@ export const useUserStore = defineStore('user', () => {
   const deleteAccount = async () => {
     await api.deleteUser()
 
-    authStore.logout()
+    authStore.logout({ force: true })
   }
 
   const resetUser = () => {

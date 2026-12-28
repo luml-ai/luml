@@ -38,6 +38,7 @@ import { useTracksStore } from '@/stores/tracks'
 import { useRoute } from 'vue-router'
 import { computed, onBeforeMount, ref } from 'vue'
 import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { getRateLimitMessage } from '@/helpers/helpers'
 import TrackBreadCrumbs from '@/components/tracks/TrackBreadcrumbs.vue'
 import LinkArtifactCreator from '@/components/tracks/LinkArtifactCreator.vue'
 import UiPageLoader from '@/components/ui/UiPageLoader.vue'
@@ -66,8 +67,8 @@ async function init() {
     loading.value = true
     const trackId = String(route.params.trackId)
     await tracksStore.setCurrentTrack(trackId)
-  } catch {
-    toast.add(simpleErrorToast('Failed to load track data'))
+  } catch (e) {
+    toast.add(simpleErrorToast(getRateLimitMessage(e) ?? 'Failed to load track data'))
   } finally {
     loading.value = false
   }

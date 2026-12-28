@@ -15,6 +15,7 @@ LumlAPIError                        base of every SDK error below
 │   │   │   └── SatelliteOutOfSyncError   a Satellite lacks a route it promised
 │   │   ├── ConflictError                 409
 │   │   ├── UnprocessableEntityError      422
+│   │   ├── RateLimitError                429, after the client's retries
 │   │   └── InternalServerError           5xx, or a success body that is not JSON
 │   └── APIResponseValidationError        reserved, not raised today
 ├── ConfigurationError              no default organization, orbit or collection
@@ -53,8 +54,14 @@ get a subclass of their own; any other 4xx arrives as a plain `APIStatusError`.
   deletion that is already pending.
 - **422** `UnprocessableEntityError`: values rejected by validation, for example
   a lineage depth below 1 or an artifact of another orbit added to a track.
+- **429** `RateLimitError`: a rate limit of the Platform refused the request,
+  and the client's retries have run out, or `Retry-After` asks for more than
+  60 seconds.
 - **5xx** `InternalServerError`: the Platform failed, or answered success with a
   body that is not JSON.
+
+The client retries a 429, and a 502, a 503 or a failed connection of a GET,
+before it raises; `max_retries` of the client sets how many times.
 
 ### Catching errors
 
@@ -440,8 +447,8 @@ class APIResponseValidationError(APIError):
 class APIStatusError(APIError):
     """The Platform answered with a 4xx or 5xx status.
 
-    The codes 400, 401, 403, 404, 409, 422 and 5xx raise the subclass listed
-    in the module overview; any other code raises this class itself. The
+    The codes 400, 401, 403, 404, 409, 422, 429 and 5xx raise the subclass
+    listed in the module overview; any other code raises this class itself. The
     message names the method, the URL, the status and the Platform's `detail`.
 
     Attributes:
@@ -542,6 +549,16 @@ class UnprocessableEntityError(APIStatusError):
     orbit added to a track."""
 
     status_code: Literal[422] = 422  # ty: ignore[incompatible-mutable-override]
+
+
+class RateLimitError(APIStatusError):
+    """HTTP 429: a rate limit of the Platform refused the request.
+
+    Raised once the client's retries have run out, or at once when
+    `Retry-After` asks for a wait longer than 60 seconds. The wait in seconds
+    is in `response.headers["Retry-After"]`."""
+
+    status_code: Literal[429] = 429  # ty: ignore[incompatible-mutable-override]
 
 
 class InternalServerError(APIStatusError):

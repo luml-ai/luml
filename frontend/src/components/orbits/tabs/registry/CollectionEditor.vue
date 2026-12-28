@@ -44,7 +44,7 @@
 </template>
 
 <script setup lang="ts">
-import { getErrorMessage } from '@/helpers/helpers'
+import { getErrorMessage, getRateLimitMessage } from '@/helpers/helpers'
 import type { OrbitCollection } from '@/lib/api/orbit-collections/interfaces'
 import { computed, ref, watch } from 'vue'
 import {
@@ -154,8 +154,8 @@ async function deleteCollection() {
     await collectionsStore.deleteCollection(props.data.id)
     toast.add(simpleSuccessToast(`Collection “${props.data.name}” was removed from the Registry.`))
     visible.value = false
-  } catch {
-    toast.add(simpleErrorToast('Failed to delete collection'))
+  } catch (e) {
+    toast.add(simpleErrorToast(getRateLimitMessage(e) ?? 'Failed to delete collection'))
   } finally {
     loading.value = false
   }

@@ -6,6 +6,7 @@ import pytest
 import pytest_asyncio
 from respx import MockResponse
 
+from luml_api import _base_client
 from luml_api._client import AsyncLumlClient, LumlClient
 from luml_api._types import (
     Artifact,
@@ -18,6 +19,18 @@ from luml_api._types import (
 
 TEST_BASE_URL = "http://127.0.0.1:8000"
 TEST_API_KEY = "test-api-key"
+
+
+@pytest.fixture
+def retry_waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    waits: list[float] = []
+
+    async def wait(seconds: float) -> None:
+        waits.append(seconds)
+
+    monkeypatch.setattr(_base_client.time, "sleep", waits.append)
+    monkeypatch.setattr(_base_client.asyncio, "sleep", wait)
+    return waits
 
 
 @pytest.fixture

@@ -1,11 +1,14 @@
 from uuid import UUID
 
 from luml.models import AuthRelay, AuthSatellite, AuthUser
+from luml.models.auth import AuthAgent
 from starlette.authentication import AuthCredentials
 
 from tests.support.ids import RELAY_ID, USER_ID
 
-type Principal = tuple[AuthCredentials, AuthUser | AuthSatellite | AuthRelay] | None
+type Principal = (
+    tuple[AuthCredentials, AuthUser | AuthSatellite | AuthRelay | AuthAgent] | None
+)
 
 CALLER_EMAIL = "caller@example.com"
 
@@ -31,3 +34,11 @@ def satellite(satellite_id: UUID, orbit_id: UUID) -> Principal:
 
 def relay(relay_id: UUID = RELAY_ID) -> Principal:
     return AuthCredentials(["authenticated", "relay"]), AuthRelay(relay_id)
+
+
+def agent(agent_id: UUID, work_id: UUID | None = None) -> Principal:
+    scope = "agent" if work_id is None else "agent_work"
+    return (
+        AuthCredentials(["authenticated", scope]),
+        AuthAgent(agent_id, "key-hash", work_id),
+    )

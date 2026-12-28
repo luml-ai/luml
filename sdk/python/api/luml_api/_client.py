@@ -221,6 +221,8 @@ class AsyncLumlClient(LumlClientBase, AsyncBaseClient):
         self,
         base_url: str | None = None,
         api_key: str | None = None,
+        *,
+        max_retries: int = 2,
     ) -> None:
         """
         Async client for interacting with the Luml platform API.
@@ -231,6 +233,12 @@ class AsyncLumlClient(LumlClientBase, AsyncBaseClient):
                 Can also be set in env with name LUML_BASE_URL
             api_key: Your Luml API key for authentication.
                 Can also be set in env with name LUML_API_KEY
+            max_retries: How many times a request is sent again when the
+                platform did not process it: a 429 for every method, and a
+                502, a 503 or a failed connection for a GET. The client waits
+                for `Retry-After` when it is 60 seconds or less and raises at
+                once when it is longer; without it the wait grows from 0.5 to
+                8 seconds. Defaults to 2; 0 turns retries off.
 
         Attributes:
             organizations: Interface for managing experiments.
@@ -285,7 +293,7 @@ class AsyncLumlClient(LumlClientBase, AsyncBaseClient):
         """
 
         LumlClientBase.__init__(self, base_url=base_url, api_key=api_key)
-        AsyncBaseClient.__init__(self, base_url=self._base_url)
+        AsyncBaseClient.__init__(self, base_url=self._base_url, max_retries=max_retries)
 
     async def setup_config(
         self,
@@ -534,6 +542,7 @@ class LumlClient(LumlClientBase, SyncBaseClient):
         collection: str | None = None,
         *,
         scope_to_orbit: bool = False,
+        max_retries: int = 2,
     ) -> None:
         """
         Client for interacting with the Luml platform API.
@@ -552,6 +561,12 @@ class LumlClient(LumlClientBase, SyncBaseClient):
                 Can be set by organization ID or name.
             scope_to_orbit: Use explicit IDs without account discovery and
                 restrict requests to this orbit. Always on for Prisma work tokens.
+            max_retries: How many times a request is sent again when the
+                platform did not process it: a 429 for every method, and a
+                502, a 503 or a failed connection for a GET. The client waits
+                for `Retry-After` when it is 60 seconds or less and raises at
+                once when it is longer; without it the wait grows from 0.5 to
+                8 seconds. Defaults to 2; 0 turns retries off.
 
         Attributes:
             organizations: Interface for managing experiments.
@@ -609,7 +624,7 @@ class LumlClient(LumlClientBase, SyncBaseClient):
         """
 
         LumlClientBase.__init__(self, base_url=base_url, api_key=api_key)
-        SyncBaseClient.__init__(self, base_url=self._base_url)
+        SyncBaseClient.__init__(self, base_url=self._base_url, max_retries=max_retries)
 
         try:
             if scope_to_orbit or self._api_key.startswith("work_"):

@@ -1,6 +1,9 @@
 import asyncio
+import contextvars
 import logging
 from collections.abc import Awaitable, Callable
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from typing import ClassVar
 
@@ -21,6 +24,7 @@ TransferRequestNotes = Callable[[OwnershipTransfer], Awaitable[list[str]]]
 class EmailHandler:
     transfer_request_notes: ClassVar[list[TransferRequestNotes]] = []
     _email_client = SendGridAPIClient(config.SENDGRID_API_KEY)
+    _send_executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="email-send")
     _templates_dir = Path(__file__).resolve().parent.parent / "templates" / "emails"
     _html_templates = Environment(
         loader=FileSystemLoader(_templates_dir),
@@ -50,8 +54,9 @@ class EmailHandler:
             plain_text_content=text,
             html_content=html,
         )
+        send = partial(contextvars.copy_context().run, self._email_client.send, message)
         with traced("email send"):
-            await asyncio.to_thread(self._email_client.send, message)
+            await asyncio.get_running_loop().run_in_executor(self._send_executor, send)
 
     async def send_activation_email(
         self, email: EmailStr, activation_link: str, name: str | None

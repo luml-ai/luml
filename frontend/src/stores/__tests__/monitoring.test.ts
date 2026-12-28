@@ -36,6 +36,15 @@ const token: MonitoringLaunchToken = {
   expires_at: 1_800_000_000,
 }
 
+const tooManyRequests = {
+  message: 'Request failed with status code 429',
+  response: {
+    status: 429,
+    headers: { 'retry-after': '30' },
+    data: { detail: 'Too many requests' },
+  },
+}
+
 const legacyToken: MonitoringLaunchToken = {
   token: 'header.payload.sig',
   satellite_base_url: 'https://sat.example.com',
@@ -181,7 +190,42 @@ describe('monitoring store', () => {
       await store.launch(ORG, ORBIT, DEPLOYMENT)
 
       expect(store.status).toBe('unavailable')
+      expect(store.waitMessage).toBeNull()
       expect(mockApi.monitoring.mintLaunchToken).not.toHaveBeenCalled()
+    })
+
+    it('gives the wait when the eligibility check is refused with 429', async () => {
+      mockApi.monitoring.getEligibility.mockRejectedValueOnce(tooManyRequests)
+
+      await store.launch(ORG, ORBIT, DEPLOYMENT)
+
+      expect(store.status).toBe('unavailable')
+      expect(store.waitMessage).toBe('Too many requests. Try again in 30 seconds.')
+      expect(mockApi.monitoring.mintLaunchToken).not.toHaveBeenCalled()
+    })
+
+    it('gives the wait when minting the token is refused with 429', async () => {
+      mockApi.monitoring.getEligibility.mockResolvedValueOnce(eligible)
+      mockApi.monitoring.mintLaunchToken.mockRejectedValueOnce(tooManyRequests)
+
+      await store.launch(ORG, ORBIT, DEPLOYMENT)
+
+      expect(store.status).toBe('unavailable')
+      expect(store.waitMessage).toBe('Too many requests. Try again in 30 seconds.')
+      expect(store.launchUrl).toBeNull()
+    })
+
+    it('drops the wait when monitoring is launched again', async () => {
+      mockApi.monitoring.getEligibility
+        .mockRejectedValueOnce(tooManyRequests)
+        .mockResolvedValueOnce(eligible)
+      mockApi.monitoring.mintLaunchToken.mockResolvedValueOnce(token)
+      await store.launch(ORG, ORBIT, DEPLOYMENT)
+
+      await store.launch(ORG, ORBIT, DEPLOYMENT)
+
+      expect(store.status).toBe('active')
+      expect(store.waitMessage).toBeNull()
     })
   })
 
@@ -229,5 +273,14 @@ describe('monitoring store', () => {
     expect(store.launchToken).toBeNull()
     expect(store.reason).toBeNull()
     expect(store.launchUrl).toBeNull()
+  })
+
+  it('reset drops the wait of a refused launch', async () => {
+    mockApi.monitoring.getEligibility.mockRejectedValueOnce(tooManyRequests)
+    await store.launch(ORG, ORBIT, DEPLOYMENT)
+
+    store.reset()
+
+    expect(store.waitMessage).toBeNull()
   })
 })

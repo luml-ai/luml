@@ -1,10 +1,13 @@
 import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from unittest.mock import AsyncMock, call
 
 import pytest
+from fastapi import HTTPException
 from luml.handlers.relay_worker import RelayWorkerHandler
 from luml.infra.exceptions import NotFoundError
+from luml.infra.rate_limits import Count
 from luml.schemas.live_session import (
     LiveSession,
     LiveSessionToken,
@@ -19,7 +22,7 @@ from luml.schemas.relay import (
     SessionTokenVerdict,
     ViewerGrantVerdict,
 )
-from luml.settings import config
+from luml.settings import RateLimit, config
 
 from tests.support.ids import (
     LIVE_SESSION_ID,
@@ -30,6 +33,7 @@ from tests.support.ids import (
     USER_ID,
 )
 from tests.support.mocks import CollaboratorMocks, mock_collaborators
+from tests.support.rate_limits import counting_in_memory, set_limits
 
 TOKEN = "opaque-token"
 
@@ -354,6 +358,121 @@ class TestRelayWorkerHandler:
         }
         assert f"Relay {RELAY_ID}: grant is inactive" in caplog.text
         mocks.session_repo.record_viewer_activity.assert_not_awaited()
+
+    async def test_an_active_token_and_grant_count_for_the_relay(
+        self,
+        mocks: CollaboratorMocks[RelayWorkerHandler],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        counted = AsyncMock()
+        monkeypatch.setattr(f"{MODULE}.limit_requests", counted)
+        mocks.token_repo.get_token_with_session.return_value = (_token(), _session())
+        mocks.token_repo.get_grant_with_session.return_value = (_grant(), _session())
+
+        token = await mocks.handler.validate_token(
+            RELAY_ID, SessionTokenValidateIn(token=TOKEN)
+        )
+        grant = await mocks.handler.check_grant(RELAY_ID, TOKEN_ID)
+
+        assert (token.active, grant.active) == (True, True)
+        relay_request = call(Count.per_relay("relay_requests_per_relay", RELAY_ID))
+        assert counted.await_args_list == [relay_request] * 2
+
+    @pytest.mark.parametrize("launch", [False, True], ids=["header", "launch"])
+    @pytest.mark.parametrize(
+        "found", INACTIVE_TOKENS.values(), ids=list(INACTIVE_TOKENS.keys())
+    )
+    async def test_an_inactive_token_counts_nothing_for_the_relay(
+        self,
+        mocks: CollaboratorMocks[RelayWorkerHandler],
+        monkeypatch: pytest.MonkeyPatch,
+        found: tuple[LiveSessionToken, LiveSession] | None,
+        launch: bool,
+    ) -> None:
+        counted = AsyncMock()
+        monkeypatch.setattr(f"{MODULE}.limit_requests", counted)
+        mocks.token_repo.get_token_with_session.return_value = found
+
+        verdict = await mocks.handler.validate_token(
+            RELAY_ID, SessionTokenValidateIn(token=TOKEN, launch=launch)
+        )
+
+        assert verdict.active is False
+        counted.assert_not_awaited()
+
+    @pytest.mark.parametrize(
+        "found", INACTIVE_GRANTS.values(), ids=list(INACTIVE_GRANTS.keys())
+    )
+    async def test_an_inactive_grant_counts_nothing_for_the_relay(
+        self,
+        mocks: CollaboratorMocks[RelayWorkerHandler],
+        monkeypatch: pytest.MonkeyPatch,
+        found: tuple[LiveSessionToken, LiveSession] | None,
+    ) -> None:
+        counted = AsyncMock()
+        monkeypatch.setattr(f"{MODULE}.limit_requests", counted)
+        mocks.token_repo.get_grant_with_session.return_value = found
+
+        verdict = await mocks.handler.check_grant(RELAY_ID, TOKEN_ID)
+
+        assert verdict.active is False
+        counted.assert_not_awaited()
+
+    async def test_a_launch_over_an_enforced_relay_limit_leaves_the_view_token_unused(
+        self,
+        mocks: CollaboratorMocks[RelayWorkerHandler],
+        rate_limit_script: AsyncMock,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        set_limits(
+            monkeypatch,
+            relay_requests_per_relay=RateLimit(
+                value=300, window_seconds=60, mode="enforced"
+            ),
+        )
+        rate_limit_script.side_effect = lambda keys, args: [301, 30_000]
+        mocks.token_repo.get_token_with_session.return_value = (_token(), _session())
+
+        with pytest.raises(HTTPException) as refused:
+            await mocks.handler.validate_token(
+                RELAY_ID, SessionTokenValidateIn(token=TOKEN, launch=True)
+            )
+
+        assert refused.value.status_code == 429
+        mocks.token_repo.launch_view_token.assert_not_awaited()
+        mocks.session_repo.record_viewer_activity.assert_not_awaited()
+
+    async def test_made_up_tokens_never_use_up_the_checks_of_real_viewers(
+        self,
+        mocks: CollaboratorMocks[RelayWorkerHandler],
+        rate_limit_script: AsyncMock,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        set_limits(
+            monkeypatch,
+            relay_requests_per_relay=RateLimit(
+                value=300, window_seconds=60, mode="enforced"
+            ),
+        )
+        rate_limit_script.side_effect = counting_in_memory()
+        mocks.token_repo.get_token_with_session.return_value = None
+
+        flood = [
+            await mocks.handler.validate_token(
+                RELAY_ID, SessionTokenValidateIn(token=f"made-up-{index}")
+            )
+            for index in range(10_000)
+        ]
+        mocks.token_repo.get_token_with_session.return_value = (_token(), _session())
+        viewers = [
+            await mocks.handler.validate_token(
+                RELAY_ID, SessionTokenValidateIn(token=TOKEN)
+            )
+            for _ in range(300)
+        ]
+
+        assert not any(verdict.active for verdict in flood)
+        assert all(verdict.active for verdict in viewers)
 
     async def test_report_records_the_connected_agents_and_capabilities(
         self, mocks: CollaboratorMocks[RelayWorkerHandler]

@@ -1,3 +1,4 @@
+from collections.abc import Awaitable, Callable
 from uuid import UUID
 
 from pydantic import EmailStr
@@ -22,15 +23,19 @@ from luml.schemas.organization import (
 
 class InviteRepository(RepositoryBase, CrudMixin):
     async def create_organization_invite(
-        self, invite: CreateOrganizationInvite
+        self,
+        invite: CreateOrganizationInvite,
+        admit: Callable[[int], Awaitable[None]] | None = None,
     ) -> OrganizationInviteSimple:
         async with self._get_session() as session:
-            await reserve_organization_slot(
+            members_limit = await reserve_organization_slot(
                 session,
                 invite.organization_id,
                 OrganizationResource.MEMBERS,
                 include_pending_invites=True,
             )
+            if admit is not None:
+                await admit(members_limit)
             try:
                 db_invite = await self.create_model(
                     session, OrganizationInviteOrm, invite

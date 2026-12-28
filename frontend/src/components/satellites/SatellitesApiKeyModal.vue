@@ -50,6 +50,7 @@ import type { DialogPassThroughOptions } from 'primevue'
 import { Dialog, InputText, InputGroup, InputGroupAddon, Button, useToast } from 'primevue'
 import { Copy, CopyCheck } from '@lucide/vue'
 import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { getRateLimitMessage } from '@/helpers/helpers'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useOrbitsStore } from '@/stores/orbits'
 import { useOrganizationStore } from '@/stores/organization'
@@ -144,8 +145,10 @@ async function generate() {
     if (requestId !== generationId) return
     currentApiKey.value = key
     toast.add(simpleSuccessToast('A new API key has been generated successfully.'))
-  } catch {
-    if (requestId === generationId) toast.add(simpleErrorToast('Failed to generate API Key'))
+  } catch (e) {
+    if (requestId === generationId) {
+      toast.add(simpleErrorToast(getRateLimitMessage(e) ?? 'Failed to generate API Key'))
+    }
   } finally {
     if (requestId === generationId) loading.value = false
   }

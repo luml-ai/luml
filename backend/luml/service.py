@@ -29,7 +29,13 @@ from luml.infra.exceptions import ApplicationError
 from luml.infra.middleware import (
     CookieCSRFMiddleware,
     CrossOriginBlockMiddleware,
+    DatabaseErrorMiddleware,
+    RequestBodyLimitMiddleware,
     SecurityHeadersMiddleware,
+)
+from luml.infra.rate_limits import (
+    RateLimitHeadersMiddleware,
+    SenderRateLimitMiddleware,
 )
 from luml.infra.security import JWTAuthenticationBackend
 from luml.settings import config
@@ -56,11 +62,17 @@ class AppService(FastAPI):
         self.include_router(router=bucket_secret_urls_router, prefix="/v1")
         if platform_admin_config.enabled:
             self.include_router(router=platform_admin_routers, prefix="/v1")
+        self.add_middleware(SenderRateLimitMiddleware)
         self.include_authentication()
+        self.add_middleware(DatabaseErrorMiddleware)
+        self.add_middleware(
+            RequestBodyLimitMiddleware, max_bytes=config.MAX_REQUEST_BODY_BYTES
+        )
         self.include_error_handlers()
         self.openapi()
 
         self.add_middleware(SecurityHeadersMiddleware)
+        self.add_middleware(RateLimitHeadersMiddleware)
 
         allowed_origins = [origin.strip() for origin in config.CORS_ORIGINS.split(",")]
         self.add_middleware(CookieCSRFMiddleware, allowed_origins=allowed_origins)
@@ -70,6 +82,12 @@ class AppService(FastAPI):
             allow_credentials=True,
             allow_methods=["*"],
             allow_headers=["*"],
+            expose_headers=[
+                "Retry-After",
+                "X-RateLimit-Limit",
+                "X-RateLimit-Remaining",
+                "X-RateLimit-Reset",
+            ],
         )
 
         if platform_admin_config.enabled:

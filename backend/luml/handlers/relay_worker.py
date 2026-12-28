@@ -4,6 +4,7 @@ from uuid import UUID
 
 from luml.infra.db import engine
 from luml.infra.exceptions import NotFoundError
+from luml.infra.rate_limits import Count, limit_requests
 from luml.repositories.agent_work import AgentWorkRepository
 from luml.repositories.live_session_tokens import LiveSessionTokenRepository
 from luml.repositories.live_sessions import LiveSessionRepository
@@ -111,18 +112,19 @@ class RelayWorkerHandler:
             reason = "already launched"
         elif data.launch and token.kind != SessionTokenKind.VIEW:
             reason = "only view tokens launch"
-        if reason is None and data.launch:
-            launched = await self.__token_repo.launch_view_token(
-                token.id, datetime.now(UTC) + LIVE_SESSION_GRANT_LIFETIME
-            )
-            if launched is None:
-                reason = "launched concurrently"
-            else:
-                token = launched
         if reason is not None:
             _log_inactive(relay_id, "token", reason)
             return SessionTokenVerdict(active=False)
 
+        await limit_requests(Count.per_relay("relay_requests_per_relay", relay_id))
+        if data.launch:
+            launched = await self.__token_repo.launch_view_token(
+                token.id, datetime.now(UTC) + LIVE_SESSION_GRANT_LIFETIME
+            )
+            if launched is None:
+                _log_inactive(relay_id, "token", "launched concurrently")
+                return SessionTokenVerdict(active=False)
+            token = launched
         if token.kind == SessionTokenKind.VIEW:
             await self.__session_repo.record_viewer_activity(token.session_id)
         return SessionTokenVerdict(
@@ -155,6 +157,7 @@ class RelayWorkerHandler:
             _log_inactive(relay_id, "grant", reason)
             return ViewerGrantVerdict(active=False)
 
+        await limit_requests(Count.per_relay("relay_requests_per_relay", relay_id))
         await self.__session_repo.record_viewer_activity(grant.session_id)
         return ViewerGrantVerdict(
             active=True,

@@ -29,6 +29,7 @@ import { Dialog, InputText, InputGroup, InputGroupAddon, Button, useToast } from
 import type { DialogPassThroughOptions } from 'primevue'
 import { Copy } from '@lucide/vue'
 import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { getRateLimitMessage } from '@/helpers/helpers'
 import type { OrbitSecret } from '@/lib/api/orbit-secrets/interfaces'
 import { useSecretsStore } from '@/stores/orbit-secrets'
 import { useOrbitsStore } from '@/stores/orbits'
@@ -81,10 +82,12 @@ watch(
       loading.value = true
       const fullSecret = await secretsStore.getSecretById(orbit.organization_id, orbit.id, secretId)
       if (active) secretValue.value = fullSecret?.value || ''
-    } catch {
+    } catch (e) {
       if (active) {
         secretValue.value = ''
-        toast.add(simpleErrorToast('You don’t have access to view this key.'))
+        toast.add(
+          simpleErrorToast(getRateLimitMessage(e) ?? 'You don’t have access to view this key.'),
+        )
       }
     } finally {
       if (active) loading.value = false

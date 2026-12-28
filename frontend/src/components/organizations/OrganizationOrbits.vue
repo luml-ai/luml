@@ -90,6 +90,7 @@ import { PermissionEnum, type OrbitDetails } from '@/lib/api/api.interfaces'
 import { computed, ref } from 'vue'
 import { useOrbitsStore } from '@/stores/orbits'
 import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { getRateLimitMessage } from '@/helpers/helpers'
 import OrganizationOrbitSettings from './OrganizationOrbitSettings.vue'
 import { OrganizationRoleEnum } from './organization.interfaces'
 import OrbitCreator from '../orbits/creator/OrbitCreator.vue'
@@ -118,8 +119,8 @@ async function openEditor(orbitId: string) {
     loadingOrbitId.value = orbitId
     editedOrbit.value = await orbitsStore.getOrbitDetails(organizationId, orbitId)
     editorVisible.value = true
-  } catch {
-    toast.add(simpleErrorToast('Failed to load orbit details'))
+  } catch (e) {
+    toast.add(simpleErrorToast(getRateLimitMessage(e) ?? 'Failed to load orbit details'))
   } finally {
     loadingOrbitId.value = null
   }

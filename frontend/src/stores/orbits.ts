@@ -11,6 +11,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { useOrganizationStore } from './organization'
 import { LocalStorageService } from '@/utils/services/LocalStorageService'
+import { getRateLimitMessage } from '@/helpers/helpers'
 
 export const useOrbitsStore = defineStore('orbit', () => {
   const organizationStore = useOrganizationStore()
@@ -19,6 +20,7 @@ export const useOrbitsStore = defineStore('orbit', () => {
   const currentOrbitId = ref<string | null>(null)
   const currentOrbitDetails = ref<OrbitDetails | null>(null)
   const isLoadingOrbitDetails = ref(false)
+  const detailsWaitMessage = ref<string | null>(null)
   let orbitsListRequestId = 0
   let orbitDetailsRequestId = 0
 
@@ -41,6 +43,7 @@ export const useOrbitsStore = defineStore('orbit', () => {
     currentOrbitId.value = id
     currentOrbitDetails.value = null
     isLoadingOrbitDetails.value = false
+    detailsWaitMessage.value = null
 
     if (!id) {
       isLoadingOrbitDetails.value = false
@@ -56,6 +59,7 @@ export const useOrbitsStore = defineStore('orbit', () => {
   async function loadOrbitDetails(orgId: string, orbitId: string) {
     const requestId = ++orbitDetailsRequestId
     isLoadingOrbitDetails.value = true
+    detailsWaitMessage.value = null
 
     try {
       const details = await getOrbitDetails(orgId, orbitId)
@@ -65,6 +69,7 @@ export const useOrbitsStore = defineStore('orbit', () => {
       console.error('Failed to load orbit details', e)
       if (requestId !== orbitDetailsRequestId || currentOrbitId.value !== orbitId) return
       currentOrbitDetails.value = null
+      detailsWaitMessage.value = getRateLimitMessage(e) ?? null
     } finally {
       if (requestId === orbitDetailsRequestId && currentOrbitId.value === orbitId) {
         isLoadingOrbitDetails.value = false
@@ -179,6 +184,7 @@ export const useOrbitsStore = defineStore('orbit', () => {
     currentOrbitId.value = null
     currentOrbitDetails.value = null
     isLoadingOrbitDetails.value = false
+    detailsWaitMessage.value = null
   }
 
   return {
@@ -187,6 +193,7 @@ export const useOrbitsStore = defineStore('orbit', () => {
     currentOrbitId,
     currentOrbitDetails,
     isLoadingOrbitDetails,
+    detailsWaitMessage,
     hasCurrentOrbit,
     getCurrentOrbitPermissions,
     setCurrentOrbitId,

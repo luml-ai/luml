@@ -282,6 +282,7 @@ import { useOrganizationStore } from '@/stores/organization'
 import { useOrbitsStore } from '@/stores/orbits'
 import { OrbitRoleEnum } from '@/components/orbits/orbits.interfaces'
 import { getErrorMessage } from '@/helpers/helpers'
+import { startPolling } from '@/helpers/polling'
 import AgentAvatar from '@/components/agents/AgentAvatar.vue'
 import AgentStatus from '@/components/agents/AgentStatus.vue'
 import AgentLevel from '@/components/agents/AgentLevel.vue'
@@ -409,10 +410,8 @@ watch(
   [() => props.organizationId, () => props.agentId],
   async ([organizationId, agentId], _, onCleanup) => {
     let current = true
-    let timer: ReturnType<typeof setTimeout>
     onCleanup(() => {
       current = false
-      clearTimeout(timer)
     })
     agent.value = null
     tab.value = 'overview'
@@ -431,7 +430,7 @@ watch(
       if (current) error.value = getErrorMessage(cause, 'Could not load organization')
       return
     }
-    async function refresh(refreshPermissions = true): Promise<void> {
+    async function refresh(refreshPermissions: boolean): Promise<void> {
       const previous = agent.value
       try {
         const [result] = await Promise.all([
@@ -449,11 +448,10 @@ watch(
             closeDialog()
           }
         }
-      } finally {
-        if (current) timer = setTimeout(refresh, 10_000)
+        throw cause
       }
     }
-    if (current) await refresh(false)
+    if (current) onCleanup(startPolling((first) => refresh(!first), 10_000))
   },
   { immediate: true },
 )

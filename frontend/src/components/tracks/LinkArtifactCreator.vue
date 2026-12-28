@@ -60,7 +60,7 @@ import { Search } from '@lucide/vue'
 import { useArtifactsList } from '@/hooks/useArtifactsList'
 import { useRoute } from 'vue-router'
 import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
-import { getErrorMessage } from '@/helpers/helpers'
+import { getErrorMessage, getRateLimitMessage } from '@/helpers/helpers'
 import { useTracksStore } from '@/stores/tracks'
 import CollectionSelect from '@/components/orbits/tabs/registry/CollectionSelect.vue'
 import ArtifactsList from '@/components/orbits/tabs/registry/collection/artifact/ArtifactsList.vue'
@@ -142,8 +142,8 @@ function selectArtifact(id: string) {
 async function resetList() {
   try {
     await getInitialPage()
-  } catch {
-    toast.add(simpleErrorToast('Failed to reset list'))
+  } catch (e) {
+    toast.add(simpleErrorToast(getRateLimitMessage(e) ?? 'Failed to reset list'))
   }
 }
 

@@ -1,5 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Orbit, OrbitPermissions, OrganizationDetails } from '@/lib/api/api.interfaces'
 import { useOrganizationStore } from '../organization'
 import { useOrbitsStore } from '../orbits'
@@ -7,6 +8,7 @@ import { useOrbitsStore } from '../orbits'
 const apiMocks = vi.hoisted(() => ({
   getOrganizationOrbits: vi.fn(),
   updateOrbit: vi.fn(),
+  getOrbitDetails: vi.fn(),
 }))
 
 vi.mock('@/lib/api', () => ({ api: apiMocks }))
@@ -60,5 +62,71 @@ describe('updating an orbit', () => {
     await orbitsStore.updateOrbit(ORGANIZATION_ID, { id: savedOrbit.id, name: savedOrbit.name })
 
     expect(orbitsStore.orbitsList[0].permissions).toEqual(narrowed)
+  })
+})
+
+describe('loading the orbit details', () => {
+  const tooManyRequests = {
+    message: 'Request failed with status code 429',
+    response: {
+      status: 429,
+      headers: { 'retry-after': '30' },
+      data: { detail: 'Too many requests' },
+    },
+  }
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+
+  afterEach(() => vi.restoreAllMocks())
+
+  it('gives the wait when the details of the selected orbit are refused with 429', async () => {
+    apiMocks.getOrbitDetails.mockRejectedValue(tooManyRequests)
+    const orbitsStore = useOrbitsStore()
+
+    orbitsStore.setCurrentOrbitId(savedOrbit.id, ORGANIZATION_ID)
+    await flushPromises()
+
+    expect(apiMocks.getOrbitDetails).toHaveBeenCalledExactlyOnceWith(ORGANIZATION_ID, savedOrbit.id)
+    expect(orbitsStore.currentOrbitDetails).toBeNull()
+    expect(orbitsStore.detailsWaitMessage).toBe('Too many requests. Try again in 30 seconds.')
+  })
+
+  it('gives no wait for another failure and drops the wait with the next orbit', async () => {
+    apiMocks.getOrbitDetails
+      .mockRejectedValueOnce(tooManyRequests)
+      .mockRejectedValueOnce(new Error('Orbit unavailable'))
+    const orbitsStore = useOrbitsStore()
+    orbitsStore.setCurrentOrbitId(savedOrbit.id, ORGANIZATION_ID)
+    await flushPromises()
+
+    orbitsStore.setCurrentOrbitId(otherOrbit.id, ORGANIZATION_ID)
+    expect(orbitsStore.detailsWaitMessage).toBeNull()
+    await flushPromises()
+
+    expect(orbitsStore.detailsWaitMessage).toBeNull()
+  })
+
+  it('gives no wait for an orbit that is no longer selected', async () => {
+    let refuse!: (error: unknown) => void
+    apiMocks.getOrbitDetails
+      .mockReturnValueOnce(
+        new Promise((_resolve, reject) => {
+          refuse = reject
+        }),
+      )
+      .mockResolvedValueOnce({ id: otherOrbit.id, permissions })
+    const orbitsStore = useOrbitsStore()
+    orbitsStore.setCurrentOrbitId(savedOrbit.id, ORGANIZATION_ID)
+    orbitsStore.setCurrentOrbitId(otherOrbit.id, ORGANIZATION_ID)
+
+    refuse(tooManyRequests)
+    await flushPromises()
+
+    expect(orbitsStore.currentOrbitDetails).toEqual({ id: otherOrbit.id, permissions })
+    expect(orbitsStore.detailsWaitMessage).toBeNull()
   })
 })

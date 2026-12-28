@@ -12,12 +12,14 @@ import { api } from '@/lib/api'
 import { ref } from 'vue'
 import { LocalStorageService } from '@/utils/services/LocalStorageService'
 import { computed } from 'vue'
+import { getRateLimitMessage } from '@/helpers/helpers'
 import { useOrbitsStore } from './orbits'
 
 export const useOrganizationStore = defineStore('organization', () => {
   const availableOrganizations = ref<Organization[]>([])
   const availableOrganizationsRequest = ref<Promise<void> | null>(null)
   const organizationDetails = ref<OrganizationDetails | null>(null)
+  const detailsWaitMessage = ref<string | null>(null)
   const currentOrganizationId = ref<string | null>(null)
   const loading = ref(false)
   const readOnlyReasons = ref(new Map<string, string>())
@@ -114,6 +116,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     setCurrentOrganizationId(id)
     const requestId = organizationRequestId
     organizationDetails.value = null
+    detailsWaitMessage.value = null
     loading.value = true
 
     const orbitsStore = useOrbitsStore()
@@ -139,7 +142,9 @@ export const useOrganizationStore = defineStore('organization', () => {
       try {
         await getOrganizationDetails(id)
       } catch (e) {
-        console.warn('No permission to load organization details', e)
+        const waitMessage = getRateLimitMessage(e)
+        if (waitMessage) detailsWaitMessage.value = waitMessage
+        else console.warn('No permission to load organization details', e)
       }
     } catch (e) {
       if (requestId !== organizationRequestId) return
@@ -201,6 +206,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     organizationRequestId++
     currentOrganizationId.value = null
     organizationDetails.value = null
+    detailsWaitMessage.value = null
     loading.value = false
     LocalStorageService.remove('currentOrganizationId')
     useOrbitsStore().reset()
@@ -278,6 +284,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     currentOrganization,
     loading,
     organizationDetails,
+    detailsWaitMessage,
     usageLimits,
     switchOrganization,
     getAvailableOrganizations,

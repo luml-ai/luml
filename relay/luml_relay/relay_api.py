@@ -1,12 +1,18 @@
 """Client of LUML's relay-facing API, authenticated with the relay's own token."""
 
 import asyncio
+import logging
+import math
 import re
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
 import httpx2
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_BASE_URL = "https://api.luml.ai"
 REQUEST_TIMEOUT_SECONDS = 10.0
@@ -63,8 +69,11 @@ class RelayApi:
         transport: httpx2.AsyncBaseTransport | None = None,
         timeout: float = REQUEST_TIMEOUT_SECONDS,
         max_in_flight: int = MAX_REQUESTS_IN_FLIGHT,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._timeout = timeout
+        self._clock = clock
+        self._held_until = 0.0
         self._slots = asyncio.Semaphore(max_in_flight)
         self._client = httpx2.AsyncClient(
             base_url=base_url.rstrip("/") + _PREFIX,
@@ -158,11 +167,24 @@ class RelayApi:
             # httpx2 bounds each phase of a request; this bounds the whole of it, including
             # the wait for a slot, so a request that cannot get one in time fails too.
             async with asyncio.timeout(self._timeout), self._slots:
+                held = self._held_until - self._clock()
+                if held > 0:
+                    raise LumlUnavailableError(
+                        f"LUML rate limits the relay for another {held:.1f} s"
+                    )
                 response = await self._client.request(method, path, json=body)
         except (httpx2.HTTPError, TimeoutError) as error:
             raise LumlUnavailableError(f"LUML cannot be reached: {error!r}") from error
         if response.status_code in (401, 403):
             raise RelayTokenRefusedError(f"LUML answered {response.status_code}")
+        if response.status_code == 429:
+            retry_after = _retry_after(response)
+            now = self._clock()
+            if retry_after and self._held_until <= now:
+                logger.warning(
+                    "LUML rate limited the relay; it sends LUML nothing for %g s", retry_after
+                )
+            self._held_until = max(self._held_until, now + retry_after)
         if not response.is_success:
             raise LumlUnavailableError(f"LUML answered {response.status_code}")
         return response
@@ -182,3 +204,11 @@ class RelayApi:
 
 def _aware(moment: datetime) -> datetime:
     return moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
+
+
+def _retry_after(response: httpx2.Response) -> float:
+    try:
+        seconds = float(response.headers.get("retry-after", ""))
+    except ValueError:
+        return 0.0
+    return seconds if 0 < seconds < math.inf else 0.0

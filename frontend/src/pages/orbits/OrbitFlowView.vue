@@ -50,7 +50,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { Skeleton, useToast } from 'primevue'
 import { ChartSpline, Plus } from '@lucide/vue'
@@ -58,7 +58,8 @@ import { useFlowsStore } from '@/stores/flows'
 import { isLocalFlowReachable, localFlowKey, useLocalFlowsStore } from '@/stores/local-flows'
 import { useOrbitsStore } from '@/stores/orbits'
 import { simpleErrorToast } from '@/lib/primevue/data/toasts'
-import { getErrorMessage } from '@/helpers/helpers'
+import { getErrorMessage, getRateLimitMessage } from '@/helpers/helpers'
+import { startPolling } from '@/helpers/polling'
 import UiCardAdd from '@/components/ui/UiCardAdd.vue'
 import FlowAddDialog from '@/components/flow/FlowAddDialog.vue'
 import LocalFlowCard from '@/components/flow/LocalFlowCard.vue'
@@ -91,32 +92,31 @@ async function loadRelayedFlows(reportErrors: boolean) {
   try {
     await flowsStore.loadFlows(organizationId.value, orbitId.value)
   } catch (e: unknown) {
-    if (reportErrors) toast.add(simpleErrorToast(getErrorMessage(e, 'Failed to load flows')))
+    const message = reportErrors
+      ? getErrorMessage(e, 'Failed to load flows')
+      : getRateLimitMessage(e)
+    if (message) toast.add(simpleErrorToast(message))
+    throw e
   }
 }
 
-async function refresh() {
-  await Promise.all([loadRelayedFlows(false), checkLocalFlows()])
+async function refresh(first: boolean) {
+  const relayedFlows = loadRelayedFlows(first).finally(() => {
+    loading.value = false
+  })
+  await Promise.all([relayedFlows, checkLocalFlows()])
 }
 
 watch(
   orbitId,
-  async (newId) => {
+  (newId, _, onCleanup) => {
     if (!newId) return
     flowsStore.reset()
     loading.value = true
-    await loadRelayedFlows(true)
-    loading.value = false
-    await checkLocalFlows()
+    onCleanup(startPolling(refresh, REFRESH_INTERVAL_MS))
   },
   { immediate: true },
 )
-
-const refreshInterval = setInterval(refresh, REFRESH_INTERVAL_MS)
-
-onUnmounted(() => {
-  clearInterval(refreshInterval)
-})
 </script>
 
 <style scoped>

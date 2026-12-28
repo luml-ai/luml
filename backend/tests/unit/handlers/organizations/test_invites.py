@@ -1,5 +1,5 @@
 from datetime import datetime
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock
 
 import pytest
 from luml.handlers.organizations import OrganizationHandler
@@ -85,7 +85,8 @@ class TestOrganizationInvites:
                 role=invite_role,
                 organization_id=new_invite.organization_id,
                 invited_by=user_out.id,
-            )
+            ),
+            ANY,
         )
         mocks.permissions_handler.check_permissions.assert_awaited_once_with(
             new_invite.organization_id,

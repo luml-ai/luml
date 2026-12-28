@@ -6,6 +6,7 @@ import {
 } from '@/lib/api/monitoring/interfaces'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
+import { getRateLimitMessage } from '@/helpers/helpers'
 
 /**
  * postMessage type the Satellite-served dashboard SPA emits when its session
@@ -26,6 +27,7 @@ export const useMonitoringStore = defineStore('monitoring', () => {
   const eligibility = ref<MonitoringEligibility | null>(null)
   const launchToken = ref<MonitoringLaunchToken | null>(null)
   const reason = ref<MonitoringIneligibilityReason | null>(null)
+  const waitMessage = ref<string | null>(null)
 
   const launchUrl = computed(() => {
     if (!launchToken.value) return null
@@ -48,6 +50,7 @@ export const useMonitoringStore = defineStore('monitoring', () => {
   async function launch(organizationId: string, orbitId: string, deploymentId: string) {
     status.value = 'loading'
     reason.value = null
+    waitMessage.value = null
     launchToken.value = null
     try {
       const result = await api.monitoring.getEligibility(organizationId, orbitId, deploymentId)
@@ -63,7 +66,8 @@ export const useMonitoringStore = defineStore('monitoring', () => {
         deploymentId,
       )
       status.value = 'active'
-    } catch {
+    } catch (error) {
+      waitMessage.value = getRateLimitMessage(error) ?? null
       status.value = 'unavailable'
     }
   }
@@ -79,6 +83,7 @@ export const useMonitoringStore = defineStore('monitoring', () => {
     eligibility.value = null
     launchToken.value = null
     reason.value = null
+    waitMessage.value = null
   }
 
   return {
@@ -86,6 +91,7 @@ export const useMonitoringStore = defineStore('monitoring', () => {
     eligibility,
     launchToken,
     reason,
+    waitMessage,
     launchUrl,
     satelliteOrigin,
     launch,

@@ -10,8 +10,8 @@ from websockets.typing import Subprotocol
 
 from luml_relay.agent import Agent, AgentRefusedError, FixedToken, LoopbackService
 from luml_relay.frames import SUBPROTOCOL, RelayLimits
-from luml_relay.relay import TRY_AGAIN, Relay
-from luml_relay.relay_api import RelayApi
+from luml_relay.relay import CAPABILITIES, TRY_AGAIN, Relay
+from luml_relay.relay_api import LumlUnavailableError, RelayApi
 from luml_relay.tokens import (
     LumlTokenVerifier,
     TokenCheckUnavailableError,
@@ -29,6 +29,7 @@ from tests.harness import (
     FakeClock,
     FakeRelayApi,
     Outage,
+    create_api,
     create_relay,
     create_verifier,
     relay_url,
@@ -235,6 +236,55 @@ async def test_a_silent_luml_is_given_up_on_after_the_timeout(luml: FakeRelayApi
     async with asyncio.timeout(2):
         with pytest.raises(TokenCheckUnavailableError):
             await verifier.verify(luml.issue(TokenKind.VIEW), TokenKind.VIEW, SESSION)
+
+
+async def test_after_a_429_the_relay_sends_luml_nothing_until_retry_after_has_passed(
+    luml: FakeRelayApi, clock: FakeClock
+) -> None:
+    api = create_api(luml, clock=clock)
+    verifier = LumlTokenVerifier(api, WINDOW, clock)
+    cached = luml.issue(TokenKind.VIEW)
+    await verifier.verify(cached, TokenKind.VIEW, SESSION)
+    clock.now += WINDOW
+    luml.outage = Outage.RATE_LIMITED
+    refused = await verifier.verify(cached, TokenKind.VIEW, SESSION)
+    luml.outage = None
+    unseen = luml.issue(TokenKind.VIEW)
+    clock.now += 29
+
+    held = await verifier.verify(cached, TokenKind.VIEW, SESSION)
+    with pytest.raises(TokenCheckUnavailableError):
+        await verifier.verify(unseen, TokenKind.VIEW, SESSION)
+    with pytest.raises(TokenCheckUnavailableError):
+        await verifier.check_grant("unseen-grant", SESSION)
+    with pytest.raises(TokenCheckUnavailableError):
+        await verifier.launch(unseen, SESSION)
+    with pytest.raises(LumlUnavailableError):
+        await api.report(0, CAPABILITIES)
+    with pytest.raises(LumlUnavailableError):
+        await api.describe()
+    validated_while_held = list(luml.validated)
+    clock.now += 1
+    after = await verifier.verify(unseen, TokenKind.VIEW, SESSION)
+
+    assert refused.user == held.user == after.user == USER
+    assert validated_while_held == [cached]
+    assert (luml.launches, luml.grant_checks, luml.reports, luml.descriptions) == ([], [], [], 0)
+    assert luml.validated == [cached, unseen]
+
+
+@pytest.mark.parametrize("retry_after", ["", "soon", "-1", "inf", "nan", "0"])
+async def test_a_429_without_a_wait_holds_nothing_back(
+    luml: FakeRelayApi, verifier: LumlTokenVerifier, retry_after: str
+) -> None:
+    luml.outage = Outage.RATE_LIMITED
+    luml.retry_after = retry_after
+    with pytest.raises(TokenCheckUnavailableError):
+        await verifier.verify(luml.issue(TokenKind.VIEW), TokenKind.VIEW, SESSION)
+    luml.outage = None
+
+    claims = await verifier.verify(luml.issue(TokenKind.VIEW), TokenKind.VIEW, SESSION)
+    assert claims.user == USER
 
 
 async def test_relay_asks_luml_once_per_window(

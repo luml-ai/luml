@@ -42,6 +42,12 @@ class PlatformAdminConfigError(ValueError):
     pass
 
 
+class PlatformAdminLoginError(Exception):
+    def __init__(self, redirect: str) -> None:
+        super().__init__(redirect)
+        self.redirect = redirect
+
+
 def normalize_email(email: str) -> str:
     return email.strip().lower()
 
@@ -156,13 +162,17 @@ class PlatformAdminAuthHandler:
         loopback = f"http://{LOOPBACK_HOST}:{int(state_payload['port'])}/callback"
 
         if error or not code:
-            return f"{loopback}?{urlencode({'error': error or 'missing_code'})}"
+            raise PlatformAdminLoginError(
+                f"{loopback}?{urlencode({'error': error or 'missing_code'})}"
+            )
 
         try:
             email = await self._verified_google_admin_email(code)
         except AuthError as err:
             logger.warning("Platform admin Google login rejected: %s", err.message)
-            return f"{loopback}?{urlencode({'error': 'access_denied'})}"
+            raise PlatformAdminLoginError(
+                f"{loopback}?{urlencode({'error': 'access_denied'})}"
+            ) from err
 
         login_code = self._encode(
             {

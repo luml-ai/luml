@@ -43,6 +43,7 @@ import { useRoute } from 'vue-router'
 import { Skeleton, useToast } from 'primevue'
 import { useCollectionsStore } from '@/stores/collections'
 import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { getRateLimitMessage } from '@/helpers/helpers'
 import { watch } from 'vue'
 import { useDebounceFn } from '@vueuse/core'
 import CollectionsWelcome from '@/components/orbits/tabs/registry/CollectionsWelcome.vue'
@@ -95,8 +96,8 @@ async function getFirstCollectionsPage() {
     reset()
     setRequestInfo({ organizationId: organizationId.value, orbitId: orbitId.value })
     await getInitialPage()
-  } catch {
-    toast.add(simpleErrorToast('Failed to load collections'))
+  } catch (e) {
+    toast.add(simpleErrorToast(getRateLimitMessage(e) ?? 'Failed to load collections'))
   } finally {
     initialLoading.value = false
   }
@@ -105,8 +106,8 @@ async function getFirstCollectionsPage() {
 async function fetchCollectionsTags() {
   try {
     await collectionsStore.getCollectionsTags()
-  } catch {
-    toast.add(simpleErrorToast('Failed to load collections tags'))
+  } catch (e) {
+    toast.add(simpleErrorToast(getRateLimitMessage(e) ?? 'Failed to load collections tags'))
   }
 }
 

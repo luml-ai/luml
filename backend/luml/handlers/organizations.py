@@ -16,6 +16,7 @@ from luml.infra.exceptions import (
     OrganizationMemberAlreadyExistsError,
     OrganizationMemberNotFoundError,
 )
+from luml.infra.rate_limits import Count, limit_requests
 from luml.repositories.invites import InviteRepository
 from luml.repositories.users import UserRepository
 from luml.schemas.organization import (
@@ -201,12 +202,23 @@ class OrganizationHandler:
         if existing_invite:
             raise OrganizationInviteAlreadyExistsError()
 
+        async def admit(members_limit: int) -> None:
+            await limit_requests(
+                Count.per_organization(
+                    "invitation_per_organization",
+                    organization_id,
+                    minimum_value=members_limit,
+                ),
+                Count.per_email("invitation_per_invitee", invite_.email),
+            )
+
         db_created_invite = await self.__invites_repository.create_organization_invite(
             CreateOrganizationInvite(
                 **invite_.model_dump(),
                 organization_id=organization_id,
                 invited_by=user_id,
-            )
+            ),
+            admit,
         )
         invite = await self.__invites_repository.get_invite(db_created_invite.id)
 

@@ -1,5 +1,6 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import PrimeVue from 'primevue/config'
 import OrganizationCreateInvite from './OrganizationCreateInvite.vue'
 
 const organization = vi.hoisted(() => ({
@@ -7,12 +8,13 @@ const organization = vi.hoisted(() => ({
   currentOrganization: { id: 'organization-1' },
   organizationDetails: { members_limit: 3, members: [{}] as object[], invites: [] as object[] },
 }))
+const { createInvite, addToast } = vi.hoisted(() => ({ createInvite: vi.fn(), addToast: vi.fn() }))
 
 vi.mock('@/stores/organization', () => ({ useOrganizationStore: () => organization }))
-vi.mock('@/stores/invitations', () => ({ useInvitationsStore: () => ({ createInvite: vi.fn() }) }))
+vi.mock('@/stores/invitations', () => ({ useInvitationsStore: () => ({ createInvite }) }))
 vi.mock('primevue', async (importOriginal) => ({
   ...(await importOriginal<typeof import('primevue')>()),
-  useToast: () => ({ add: vi.fn() }),
+  useToast: () => ({ add: addToast }),
 }))
 
 function fillMemberSlots() {
@@ -42,6 +44,7 @@ function inviteButton() {
 
 describe('OrganizationCreateInvite', () => {
   afterEach(() => {
+    vi.unstubAllGlobals()
     organization.readOnlyReason = null
     organization.organizationDetails.members = [{}]
     organization.organizationDetails.invites = []
@@ -71,5 +74,45 @@ describe('OrganizationCreateInvite', () => {
 
     expect(button.attributes()).not.toHaveProperty('disabled')
     expect(button.attributes('data-tooltip')).toBeUndefined()
+  })
+
+  it('shows the wait time when creating an invitation is rate limited', async () => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }))
+    createInvite.mockRejectedValue({
+      message: 'Request failed with status code 429',
+      response: {
+        status: 429,
+        headers: { 'retry-after': '2400' },
+        data: { detail: 'Too many requests' },
+      },
+    })
+    const wrapper = mount(OrganizationCreateInvite, {
+      props: { isOwner: true },
+      global: {
+        plugins: [PrimeVue],
+        directives: { tooltip: () => {} },
+        stubs: { Dialog: { template: '<div><slot /><slot name="footer" /></div>' } },
+      },
+    })
+
+    await wrapper.get('input[name="email"]').setValue('ann@example.com')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(createInvite).toHaveBeenCalledExactlyOnceWith('organization-1', {
+      email: 'ann@example.com',
+      role: 'member',
+    })
+    expect(addToast).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        severity: 'error',
+        detail: 'Too many requests. Try again in 40 minutes.',
+      }),
+    )
+    wrapper.unmount()
   })
 })

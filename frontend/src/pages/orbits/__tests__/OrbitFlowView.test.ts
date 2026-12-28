@@ -11,6 +11,14 @@ import type { LocalFlow } from '@/utils/services/LocalStorageService.interfaces'
 const ORG = '0199c50e-57ac-7823-b010-d5473e5eead1'
 const ORBIT = '0199c8cf-4d35-783b-9f81-cb3cec788074'
 const LAUNCH_URL = 'https://k3j9x2.sessions.example/_luml/launch?token=t'
+const tooManyRequests = {
+  message: 'Request failed with status code 429',
+  response: {
+    status: 429,
+    headers: { 'retry-after': '30' },
+    data: { detail: 'Too many requests' },
+  },
+}
 
 const flowsApi = vi.hoisted(() => ({ getList: vi.fn(), remove: vi.fn() }))
 const liveSessionsApi = vi.hoisted(() => ({ issueViewToken: vi.fn() }))
@@ -129,7 +137,7 @@ describe('OrbitFlowView', () => {
     setActivePinia(createPinia())
     reachablePorts = new Set()
     vi.stubGlobal('fetch', vi.fn(fetchLumlflow))
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     flowsApi.getList.mockResolvedValue([])
     flowsApi.remove.mockResolvedValue(undefined)
     orbitsStore.currentOrbitDetails = { relay_id: 'relay-1' }
@@ -379,5 +387,41 @@ describe('OrbitFlowView', () => {
     flowsApi.getList.mockClear()
     vi.advanceTimersByTime(10_000)
     expect(flowsApi.getList).not.toHaveBeenCalled()
+  })
+
+  it('shows the wait once after a refused refresh and sends nothing until Retry-After has passed', async () => {
+    const wrapper = await mountView()
+    flowsApi.getList.mockRejectedValueOnce(tooManyRequests).mockResolvedValue([relayedFlow()])
+
+    vi.advanceTimersByTime(10_000)
+    await flushPromises()
+    expect(flowsApi.getList).toHaveBeenCalledTimes(2)
+    expect(toastAdd).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        severity: 'error',
+        detail: 'Too many requests. Try again in 30 seconds.',
+      }),
+    )
+
+    vi.advanceTimersByTime(29_999)
+    await flushPromises()
+    expect(flowsApi.getList).toHaveBeenCalledTimes(2)
+
+    vi.advanceTimersByTime(1)
+    await flushPromises()
+    expect(flowsApi.getList).toHaveBeenCalledTimes(3)
+    expect(relayedCards(wrapper)).toHaveLength(1)
+    expect(toastAdd).toHaveBeenCalledOnce()
+  })
+
+  it('reports no other failure of a background refresh', async () => {
+    await mountView()
+    flowsApi.getList.mockRejectedValueOnce({ message: 'Network Error' })
+
+    vi.advanceTimersByTime(10_000)
+    await flushPromises()
+
+    expect(flowsApi.getList).toHaveBeenCalledTimes(2)
+    expect(toastAdd).not.toHaveBeenCalled()
   })
 })

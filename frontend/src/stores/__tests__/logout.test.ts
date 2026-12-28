@@ -18,6 +18,7 @@ import type { IUser } from '../user.interfaces'
 const api = vi.hoisted(() => ({
   getMe: vi.fn(),
   logout: vi.fn(),
+  deleteUser: vi.fn(),
   getInvitations: vi.fn(),
   getOwnershipTransfers: vi.fn(),
   getOrganizations: vi.fn(),
@@ -38,6 +39,15 @@ vi.mock('vue-router', () => ({
   }),
   useRouter: () => ({ push: vi.fn() }),
 }))
+
+const tooManyRequests = {
+  message: 'Request failed with status code 429',
+  response: {
+    status: 429,
+    headers: { 'retry-after': '30' },
+    data: { detail: 'Too many requests' },
+  },
+}
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -137,6 +147,76 @@ describe('logout state cleanup', () => {
     expect(s.secrets.creatorVisible).toBe(false)
     expect(s.invitations.invitations).toEqual([])
     expect(s.invitations.ownershipTransfers).toEqual([])
+  })
+
+  it('keeps the session and gives the wait when the platform refuses the sign-out with 429', async () => {
+    const s = stores()
+    await s.auth.checkIsLoggedIn()
+    await flushPromises()
+    s.organization.availableOrganizations = [{ id: 'org-1' }] as Organization[]
+    s.organization.setCurrentOrganizationId('org-1')
+    api.logout.mockRejectedValueOnce(tooManyRequests)
+
+    expect(await s.auth.logout()).toBe('Too many requests. Try again in 30 seconds.')
+
+    expect(s.auth.isAuth).toBe(true)
+    expect(s.user.getUserId).toBe('user-1')
+    expect(s.organization.currentOrganization).toEqual({ id: 'org-1' })
+    expect(LocalStorageService.get('currentOrganizationId')).toBe('org-1')
+    expect(console.error).not.toHaveBeenCalled()
+
+    await s.auth.logout()
+
+    expect(api.logout).toHaveBeenCalledTimes(2)
+    expect(s.auth.isAuth).toBe(false)
+    expect(s.user.getUserId).toBeUndefined()
+  })
+
+  it('signs out when a failed session refresh ends the session, even if the sign-out is refused with 429', async () => {
+    const s = stores()
+    await s.auth.checkIsLoggedIn()
+    await flushPromises()
+    s.organization.availableOrganizations = [{ id: 'org-1' }] as Organization[]
+    s.organization.setCurrentOrganizationId('org-1')
+    api.logout.mockRejectedValue(tooManyRequests)
+
+    window.dispatchEvent(new CustomEvent('auth:logout'))
+    await flushPromises()
+
+    expect(api.logout).toHaveBeenCalled()
+    expect(s.auth.isAuth).toBe(false)
+    expect(s.user.getUserId).toBeUndefined()
+    expect(s.organization.currentOrganization).toBeNull()
+    expect(localStorage.getItem('currentOrganizationId')).toBeNull()
+  })
+
+  it('signs out after the account is deleted, even if the sign-out is refused with 429', async () => {
+    const s = stores()
+    await s.auth.checkIsLoggedIn()
+    await flushPromises()
+    api.deleteUser.mockResolvedValue(undefined)
+    api.logout.mockRejectedValue(tooManyRequests)
+
+    await s.user.deleteAccount()
+    await flushPromises()
+
+    expect(api.deleteUser).toHaveBeenCalledOnce()
+    expect(api.logout).toHaveBeenCalled()
+    expect(s.auth.isAuth).toBe(false)
+    expect(s.user.getUserId).toBeUndefined()
+  })
+
+  it('keeps the session when the account deletion is refused', async () => {
+    const s = stores()
+    await s.auth.checkIsLoggedIn()
+    await flushPromises()
+    api.deleteUser.mockRejectedValue(tooManyRequests)
+
+    await expect(s.user.deleteAccount()).rejects.toBe(tooManyRequests)
+
+    expect(api.logout).not.toHaveBeenCalled()
+    expect(s.auth.isAuth).toBe(true)
+    expect(s.user.getUserId).toBe('user-1')
   })
 
   it('resets persisted and store state even without a loaded user', async () => {
