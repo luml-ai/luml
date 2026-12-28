@@ -13,6 +13,11 @@ from starlette.types import Receive, Scope, Send
 
 from lumlflow.flow.errors import FlowError
 
+# A MimeTypes of its own reads only the built-in table. The module-level
+# functions also read the Windows registry, which can map `.csv` to
+# `application/vnd.ms-excel` when Office is installed.
+_MIME_TYPES = mimetypes.MimeTypes()
+
 
 class _FileStream(StreamingResponse):
     """Keep the file and any containing tar open until the response ends."""
@@ -125,7 +130,7 @@ def file_bytes_response(
             "Referrer-Policy": "no-referrer",
             "Cache-Control": "no-store",
         }
-        media_type = mimetypes.guess_type(name)[0] or "application/octet-stream"
+        media_type = _MIME_TYPES.guess_type(name)[0] or "application/octet-stream"
         # HTML, SVG and other active documents opened directly have an
         # opaque origin and cannot run scripts under the daemon's origin.
         if media_type == "text/html" or media_type.endswith(("/xml", "+xml")):
