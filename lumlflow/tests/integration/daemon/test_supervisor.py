@@ -119,6 +119,15 @@ def _wait_until_deregistered(root: Path, timeout: float = 30.0) -> None:
     raise AssertionError("the daemon is still registered")
 
 
+def _wait_until_unlocked(timeout: float = 30.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if not workspace.lock_held():
+            return
+        time.sleep(0.05)
+    raise AssertionError("the daemon still holds the workspace lock")
+
+
 def test_a_verb_that_finds_no_daemon_starts_one(tmp_path: Path, start: Starter):
     root = make_workspace(tmp_path / "project")
 
@@ -577,6 +586,7 @@ def test_shutdown_lets_go_of_the_workspace_with_a_client_still_attached(
 
         live.call("shutdown")
         _wait_until_deregistered(root)
+        _wait_until_unlocked()
         idle.close()
 
     successor = workspace.WorkspaceLock()
