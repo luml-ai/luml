@@ -793,7 +793,7 @@ class TestConcurrencyGuards:
         late_email = f"late-{uuid.uuid4().hex}@example.com"
         members = await users.get_organization_members_count(data.organization.id)
         await _set_limit(engine, data.organization.id, members_limit=members + 2)
-        await invites.create_organization_invite(
+        accepted = await invites.create_organization_invite(
             CreateOrganizationInvite(
                 email=invitee.email,
                 role=OrgRole.MEMBER,
@@ -814,6 +814,7 @@ class TestConcurrencyGuards:
                         organization_id=data.organization.id,
                         role=OrgRole.MEMBER,
                     ),
+                    accepted.id,
                     invitee.email,
                 )
             )

@@ -3,6 +3,7 @@ import uuid
 from uuid import uuid7
 
 import pytest
+from luml.models import OrganizationInviteOrm
 from luml.schemas.artifacts import (
     NDJSON,
     ArtifactCreate,
@@ -45,6 +46,7 @@ def new_invite() -> CreateOrganizationInvite:
 
 @pytest.fixture
 def invite() -> OrganizationInvite:
+    created_at = datetime.datetime.now(datetime.UTC)
     return OrganizationInvite(
         id=uuid7(),
         email="test@example.com",
@@ -57,12 +59,14 @@ def invite() -> OrganizationInvite:
             disabled=False,
             photo=None,
         ),
-        created_at=datetime.datetime.now(),
+        created_at=created_at,
+        expires_at=created_at + OrganizationInviteOrm.lifetime,
     )
 
 
 @pytest.fixture
 def user_invite() -> UserInvite:
+    created_at = datetime.datetime.now(datetime.UTC)
     return UserInvite(
         id=uuid7(),
         email="test@example.com",
@@ -75,7 +79,8 @@ def user_invite() -> UserInvite:
             disabled=False,
             photo=None,
         ),
-        created_at=datetime.datetime.now(),
+        created_at=created_at,
+        expires_at=created_at + OrganizationInviteOrm.lifetime,
         organization=Organization(
             id=uuid7(),
             name="test",

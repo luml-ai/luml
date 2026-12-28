@@ -1,6 +1,7 @@
+from datetime import datetime
 from uuid import UUID, uuid4
 
-from luml.models import OrganizationOrm
+from luml.models import OrganizationInviteOrm, OrganizationOrm, UserOrm
 from luml.repositories.artifacts import ArtifactRepository
 from luml.repositories.collections import CollectionRepository
 from luml.repositories.orbits import OrbitRepository
@@ -28,6 +29,26 @@ async def lift_organization_limits(engine: AsyncEngine, organization_id: UUID) -
             .values(**TEST_ORGANIZATION_LIMITS)
         )
         await session.commit()
+
+
+async def set_invite_sent_at(
+    engine: AsyncEngine, invite_id: UUID, sent_at: datetime
+) -> None:
+    async with AsyncSession(engine) as session, session.begin():
+        await session.execute(
+            update(OrganizationInviteOrm)
+            .where(OrganizationInviteOrm.id == invite_id)
+            .values(created_at=sent_at)
+        )
+
+
+async def set_signed_up_at(
+    engine: AsyncEngine, user_id: UUID, signed_up_at: datetime
+) -> None:
+    async with AsyncSession(engine) as session, session.begin():
+        await session.execute(
+            update(UserOrm).where(UserOrm.id == user_id).values(created_at=signed_up_at)
+        )
 
 
 async def create_artifact(

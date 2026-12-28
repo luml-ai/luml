@@ -1,9 +1,13 @@
+from datetime import UTC, datetime
+
 import pytest
+from luml.models import OrganizationInviteOrm
 from luml.repositories.users import UserRepository
 from luml.schemas.organization import Organization, OrganizationCreateIn
 from luml.schemas.user import CreateUser
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from tests.support.builders import set_invite_sent_at
 from tests.support.seeds import OrganizationWithMembersFixtureData
 
 
@@ -77,3 +81,27 @@ class TestOrganizationRepository:
         for invite in fetched_organization.invites:
             assert invite.invited_by_user is not None
             assert invite.invited_by_user.id == data.user.id
+
+    async def test_get_organization_details_leaves_out_expired_invites(
+        self,
+        repository: UserRepository,
+        seeded_organization_with_members: OrganizationWithMembersFixtureData,
+    ) -> None:
+        data = seeded_organization_with_members
+        expired, *pending = data.invites
+        await set_invite_sent_at(
+            data.engine, expired.id, datetime.now(UTC) - OrganizationInviteOrm.lifetime
+        )
+
+        details = await repository.get_organization_details(
+            data.organization.id, include_usage_limits=True
+        )
+
+        assert details
+        assert {invite.id for invite in details.invites} == {
+            invite.id for invite in pending
+        }
+        members_usage = next(
+            usage for usage in details.usage_limits if usage.name == "members"
+        )
+        assert members_usage.used == len(data.members) + len(pending)

@@ -77,6 +77,7 @@ class OrganizationInvite(BaseModel, BaseOrmConfig):
     invited_by_user: UserOut | None = None
     organization: Organization | None = None
     created_at: datetime
+    expires_at: datetime
 
 
 class OrganizationInviteSimple(BaseModel, BaseOrmConfig):

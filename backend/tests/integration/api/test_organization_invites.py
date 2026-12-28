@@ -1,12 +1,14 @@
 from collections.abc import AsyncGenerator
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock
+from uuid import UUID
 
 import pytest
 from httpx2 import ASGITransport, AsyncClient
 from luml.handlers.organizations import OrganizationHandler
 from luml.handlers.permissions import PermissionsHandler
 from luml.infra.security import JWTAuthenticationBackend
-from luml.models import AuthUser, OrganizationOrm
+from luml.models import AuthUser, OrganizationInviteOrm, OrganizationOrm
 from luml.repositories.invites import InviteRepository
 from luml.repositories.users import UserRepository
 from luml.schemas.organization import (
@@ -20,6 +22,7 @@ from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.authentication import AuthCredentials
 
+from tests.support.builders import set_invite_sent_at
 from tests.support.seeds import OrganizationFixtureData
 
 
@@ -309,3 +312,116 @@ class TestOrganizationInviteLimits:
         assert {invite.id for invite in remaining} == {
             invite.id for invite in pending[1:]
         }
+
+
+class TestOrganizationInviteExpiry:
+    async def test_invite_reports_when_it_expires(
+        self, client: AsyncClient, seeded_organization: OrganizationFixtureData
+    ) -> None:
+        path = f"/v1/organizations/{seeded_organization.organization.id}/invitations"
+
+        created = await client.post(
+            path, json={"email": "invitee@example.com", "role": "member"}
+        )
+
+        assert created.status_code == 200
+        invite = created.json()
+        assert (
+            datetime.fromisoformat(invite["expires_at"])
+            - datetime.fromisoformat(invite["created_at"])
+            == OrganizationInviteOrm.lifetime
+        )
+        listed = (await client.get(path)).json()
+        assert [item["expires_at"] for item in listed] == [invite["expires_at"]]
+
+    @pytest.mark.parametrize("action", ["accept", "reject"])
+    async def test_expired_invite_is_refused_and_deleted(
+        self,
+        client: AsyncClient,
+        authentication: AsyncMock,
+        seeded_organization: OrganizationFixtureData,
+        new_user: CreateUser,
+        action: str,
+    ) -> None:
+        data = seeded_organization
+        users = UserRepository(data.engine)
+        invites = InviteRepository(data.engine)
+        invitee = await users.create_user(
+            new_user.model_copy(update={"email": "invitee@example.com"})
+        )
+        created = await client.post(
+            f"/v1/organizations/{data.organization.id}/invitations",
+            json={"email": invitee.email, "role": "member"},
+        )
+        invite_id = UUID(created.json()["id"])
+        await set_invite_sent_at(
+            data.engine, invite_id, datetime.now(UTC) - OrganizationInviteOrm.lifetime
+        )
+        authentication.return_value = (
+            AuthCredentials(["authenticated", "jwt"]),
+            AuthUser(user_id=invitee.id, email=invitee.email),
+        )
+
+        listed = await client.get("/v1/users/me/invitations")
+        refused = await client.post(f"/v1/users/me/invitations/{invite_id}/{action}")
+        repeated = await client.post(f"/v1/users/me/invitations/{invite_id}/{action}")
+
+        assert listed.json() == []
+        assert refused.status_code == 410
+        assert refused.json() == {
+            "detail": "This invitation has expired. "
+            "Ask an organization owner or admin to send a new one."
+        }
+        assert repeated.status_code == 404
+        assert await invites.get_invite(invite_id) is None
+        assert (
+            await users.get_organization_member(data.organization.id, invitee.id)
+            is None
+        )
+
+    async def test_expired_invite_is_not_listed_and_can_be_sent_again(
+        self, client: AsyncClient, seeded_organization: OrganizationFixtureData
+    ) -> None:
+        data = seeded_organization
+        invites = InviteRepository(data.engine)
+        path = f"/v1/organizations/{data.organization.id}/invitations"
+        first = await client.post(
+            path, json={"email": "invitee@example.com", "role": "member"}
+        )
+        first_id = UUID(first.json()["id"])
+        await set_invite_sent_at(
+            data.engine, first_id, datetime.now(UTC) - OrganizationInviteOrm.lifetime
+        )
+
+        listed = await client.get(path)
+        details = await client.get(f"/v1/organizations/{data.organization.id}")
+        second = await client.post(
+            path, json={"email": "invitee@example.com", "role": "member"}
+        )
+
+        assert listed.json() == []
+        assert details.json()["invites"] == []
+        assert second.status_code == 200
+        assert second.json()["id"] != str(first_id)
+        assert await invites.get_invite(first_id) is None
+        assert [item["id"] for item in (await client.get(path)).json()] == [
+            second.json()["id"]
+        ]
+
+    async def test_expired_invite_can_be_withdrawn(
+        self, client: AsyncClient, seeded_organization: OrganizationFixtureData
+    ) -> None:
+        data = seeded_organization
+        path = f"/v1/organizations/{data.organization.id}/invitations"
+        created = await client.post(
+            path, json={"email": "invitee@example.com", "role": "member"}
+        )
+        invite_id = UUID(created.json()["id"])
+        await set_invite_sent_at(
+            data.engine, invite_id, datetime.now(UTC) - OrganizationInviteOrm.lifetime
+        )
+
+        withdrawn = await client.delete(f"{path}/{invite_id}")
+
+        assert withdrawn.status_code == 204
+        assert await InviteRepository(data.engine).get_invite(invite_id) is None

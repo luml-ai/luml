@@ -21,6 +21,7 @@ from luml.infra.exceptions import (
 )
 from luml.models import AgentOrm, OrganizationOrm
 from luml.repositories import limits
+from luml.repositories.invites import InviteRepository
 from luml.repositories.platform_admin import PlatformAdminRepository
 from luml.repositories.token_blacklist import TokenBlackListRepository
 from luml.repositories.users import UserRepository
@@ -70,6 +71,9 @@ async def client(
         PlatformAdminAuthHandler(admin_config, auth),
     )
     monkeypatch.setattr(AuthHandler, "_AuthHandler__user_repository", users)
+    monkeypatch.setattr(
+        AuthHandler, "_AuthHandler__invites_repository", InviteRepository(data.engine)
+    )
     monkeypatch.setattr(
         AuthHandler,
         "_AuthHandler__token_black_list_repository",

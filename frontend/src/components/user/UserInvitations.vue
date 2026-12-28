@@ -25,15 +25,18 @@
         </div>
       </template>
       <h4 class="sub-title">Organization collaborators have access to specific orbits.</h4>
+      <Message v-if="linkExpired" severity="warn" class="expired-notice">
+        This invitation has expired. Ask an organization owner or admin to send a new one.
+      </Message>
       <InvitationsList />
     </Dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Bell } from '@lucide/vue'
-import { Dialog } from 'primevue'
+import { Dialog, Message } from 'primevue'
 import { useRoute, useRouter } from 'vue-router'
 import { useInvitationsStore } from '@/stores/invitations'
 import InvitationsList from './InvitationsList.vue'
@@ -43,6 +46,12 @@ const route = useRoute()
 const router = useRouter()
 
 const visible = ref(route.name === 'invitations')
+
+const linkExpired = computed(() => {
+  if (route.name !== 'invitations') return false
+  const expires = Number([route.query.expires].flat()[0])
+  return expires > 0 && expires * 1000 <= Date.now()
+})
 
 watch(
   () => route.name,
@@ -82,6 +91,9 @@ watch(visible, (isVisible) => {
 .sub-title {
   color: var(--p-text-muted-color);
   margin-bottom: 28px;
+}
+.expired-notice {
+  margin-bottom: 20px;
 }
 .bell-button :deep(svg) {
   color: var(--p-button-text-contrast-color);

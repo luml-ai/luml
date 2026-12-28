@@ -116,6 +116,28 @@ describe('invitations store', () => {
     expect(store.invitations).toEqual([invitation])
   })
 
+  it.each([
+    ['has expired', 'accept', 410],
+    ['has expired', 'reject', 410],
+    ['no longer exists', 'accept', 404],
+    ['no longer exists', 'reject', 404],
+  ] as const)('removes an invitation that %s when trying to %s it', async (_, action, status) => {
+    const gone = { response: { status } }
+    apiMocks.acceptInvitation.mockRejectedValue(gone)
+    apiMocks.rejectInvitation.mockRejectedValue(gone)
+    const store = useInvitationsStore()
+    store.invitations = [invitation]
+
+    await expect(
+      action === 'accept'
+        ? store.acceptInvitation(invitation.id, invitation.organization_id)
+        : store.rejectInvitation(invitation.id),
+    ).rejects.toBe(gone)
+
+    expect(store.invitations).toEqual([])
+    expect(organizationStore.getAvailableOrganizations).not.toHaveBeenCalled()
+  })
+
   it('removes a declined invitation only after success', async () => {
     apiMocks.rejectInvitation.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error())
     const store = useInvitationsStore()

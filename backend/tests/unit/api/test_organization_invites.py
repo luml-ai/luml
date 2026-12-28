@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -34,6 +34,7 @@ class TestOrganizationInvites:
             role=OrgRole.MEMBER,
             organization_id=ORGANIZATION_ID,
             created_at=datetime.now(UTC),
+            expires_at=datetime.now(UTC) + timedelta(days=30),
         )
 
         response = client.post(

@@ -9,6 +9,7 @@ from uuid import uuid7
 import pytest
 from fastapi import BackgroundTasks
 from luml.handlers.emails import EmailHandler, TransferRequestNotes
+from luml.models import OrganizationInviteOrm
 from luml.schemas.organization import OwnershipTransfer
 
 EmailCase = tuple[str, tuple[str | None, ...], str, tuple[str, ...]]
@@ -48,7 +49,12 @@ EmailCase = tuple[str, tuple[str | None, ...], str, tuple[str, ...]]
             "send_organization_invite_email",
             ("recipient@example.com", "Sender", "Organization", "https://example.com"),
             "You have been invited to join Organization",
-            ("Sender", "Organization", "Review invitation"),
+            (
+                "Sender",
+                "Organization",
+                "Review invitation",
+                f"expires in {OrganizationInviteOrm.lifetime.days} days",
+            ),
         ),
         (
             "send_added_to_orbit_email",

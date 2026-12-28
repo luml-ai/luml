@@ -64,6 +64,17 @@ class OrganizationInviteNotFoundError(ApplicationError):
         super().__init__(message, status.HTTP_404_NOT_FOUND)
 
 
+class OrganizationInviteExpiredError(ApplicationError):
+    def __init__(
+        self,
+        message: str = (
+            "This invitation has expired. "
+            "Ask an organization owner or admin to send a new one."
+        ),
+    ) -> None:
+        super().__init__(message, status.HTTP_410_GONE)
+
+
 class OrganizationInviteAlreadyExistsError(ApplicationError):
     def __init__(self, message: str = "Organization invite already exists") -> None:
         super().__init__(message, status.HTTP_409_CONFLICT)

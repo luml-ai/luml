@@ -1,7 +1,9 @@
 from unittest.mock import AsyncMock, patch
 
+import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from luml.infra.exceptions import OrganizationInviteExpiredError
 from luml.service import AppService
 
 from tests.support.auth import CALLER_EMAIL
@@ -47,3 +49,20 @@ class TestUserInvites:
 
         assert response.status_code == 404
         assert response.json() == {"detail": "Not found"}
+
+    @pytest.mark.parametrize("action", ["accept", "reject"])
+    def test_expired_invitation_is_reported_as_gone(
+        self, client: TestClient, action: str
+    ) -> None:
+        with patch(
+            f"luml.api.user.user_invites.organization_handler.{action}_invite",
+            new_callable=AsyncMock,
+            side_effect=OrganizationInviteExpiredError(),
+        ):
+            response = client.post(f"/v1/users/me/invitations/{INVITE_ID}/{action}")
+
+        assert response.status_code == 410
+        assert response.json() == {
+            "detail": "This invitation has expired. "
+            "Ask an organization owner or admin to send a new one."
+        }

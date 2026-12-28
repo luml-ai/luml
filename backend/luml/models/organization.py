@@ -9,6 +9,7 @@ from sqlalchemy import (
     JSON,
     UUID,
     CheckConstraint,
+    ColumnElement,
     DateTime,
     ForeignKey,
     Integer,
@@ -350,6 +351,8 @@ class OrganizationInviteOrm(TimestampMixin, Base):
         ),
     )
 
+    lifetime = timedelta(days=30)
+
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=False), primary_key=True, default=uuid.uuid7
     )
@@ -375,6 +378,14 @@ class OrganizationInviteOrm(TimestampMixin, Base):
             f"OrganizationInvite(id={self.id!r}, email={self.email!r}, "
             f"role={self.role!r})"
         )
+
+    @property
+    def expires_at(self) -> datetime:
+        return self.created_at + self.lifetime
+
+    @classmethod
+    def expired(cls, now: datetime) -> ColumnElement[bool]:
+        return cls.created_at <= now - cls.lifetime
 
     @classmethod
     def to_invites_list(
