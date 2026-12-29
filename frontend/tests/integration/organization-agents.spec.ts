@@ -520,6 +520,7 @@ test('admin writes, imports, retries and clears the Role from the profile', asyn
   await roleTab.click()
   const editor = page.getByRole('textbox', { name: 'Role' })
   const save = page.getByRole('button', { name: 'Save changes' })
+  const importFile = page.getByRole('button', { name: 'Import file' })
   const file = page.locator('input[type=file]')
   await expect(page.getByRole('alert')).toHaveText(/Role unavailable/)
   await expect(editor).toHaveCount(0)
@@ -541,7 +542,7 @@ test('admin writes, imports, retries and clears the Role from the profile', asyn
   const imported = '# Instructions\n\nKeep the team’s notes.\n'
   const markdown = { name: 'agent.MD', mimeType: 'text/markdown', buffer: Buffer.from(imported) }
   const chooser = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: 'Import file' }).click()
+  await importFile.click()
   await (await chooser).setFiles(markdown)
   const confirm = page.getByRole('dialog', { name: 'Import over your changes?' })
   await confirm.getByRole('button', { name: 'Cancel' }).click()
@@ -555,6 +556,7 @@ test('admin writes, imports, retries and clears the Role from the profile', asyn
   await expect(page.getByText('Try again', { exact: true })).toBeVisible()
   await expect(editor).toHaveValue(imported)
   await save.click()
+  await expect(importFile).toBeEnabled()
   await expect(save).toBeDisabled()
   expect(saved).toBe(imported)
 
@@ -582,6 +584,7 @@ test('admin writes, imports, retries and clears the Role from the profile', asyn
   await file.setInputFiles({ name: 'clear.txt', mimeType: 'text/plain', buffer: Buffer.alloc(0) })
   await expect(editor).toHaveValue('')
   await save.click()
+  await expect(importFile).toBeEnabled()
   await expect(save).toBeDisabled()
   expect(writes).toEqual(['Written in the editor', imported, imported, ''])
 })
