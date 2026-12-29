@@ -1654,7 +1654,7 @@ test.describe('Flow functions on a store', () => {
         .filter({ has: page.getByRole('heading', { name: 'ADD ANNOTATION' }) })
       await addDialog.getByPlaceholder('Enter an annotation name').fill(name)
       await addDialog.getByRole('button', { name: 'Add annotation' }).click()
-      await expect(page.getByText('Annotation added successfully')).toBeVisible()
+      await expect(page.getByText('Annotation added successfully', { exact: true })).toBeVisible()
       await expect(addDialog).toBeHidden()
       await expect(evalDialog).toContainText(`Annotations (${before + 1})`)
       await expect(evalDialog).toContainText(name)

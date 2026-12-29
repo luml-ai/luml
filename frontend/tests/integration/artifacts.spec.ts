@@ -131,9 +131,12 @@ test.describe('Artifacts', () => {
   })
 
   test('enables compare from the snapshot flag of listed artifacts', async ({ page, apiMocks }) => {
-    const items = [makeArtifact(), makeArtifact({ id: ARTIFACT_ID_2, name: 'model-v2' })].map(
-      (artifact) => ({ ...artifact, manifest: {}, file_index: {}, has_experiment_snapshot: true }),
-    )
+    const items = Array.from({ length: 20 }, (_, index) => ({
+      ...makeArtifact({ id: generatedArtifactId(index), name: `model-v${index + 1}` }),
+      manifest: {},
+      file_index: {},
+      has_experiment_snapshot: true,
+    }))
     await apiMocks.get(
       new RegExp(`/v1/organizations/${ORG_ID}/orbits/${ORBIT_ID}/artifacts(\\?|$)`),
       { items, cursor: null },
@@ -142,7 +145,11 @@ test.describe('Artifacts', () => {
     await expect(page.getByText('model-v1', { exact: true })).toBeVisible()
     const compare = page.getByRole('button', { name: 'Compare', exact: true })
     await expect(compare).toBeDisabled()
-    await page.getByRole('checkbox', { name: 'Select all artifacts' }).check()
+    const table = page.getByRole('table', { name: 'Artifacts' })
+    await table.getByRole('checkbox', { name: 'Select model-v1', exact: true }).check()
+    await expect(compare).toBeDisabled()
+    await table.getByRole('list').evaluate((view) => view.scrollTo(0, view.scrollHeight))
+    await table.getByRole('checkbox', { name: 'Select model-v20', exact: true }).check()
     await expect(page.getByText('2 Selected')).toBeVisible()
     await expect(compare).toBeEnabled()
   })

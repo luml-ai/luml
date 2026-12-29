@@ -791,22 +791,16 @@ for (const storageName of Object.keys(data.storages)) {
     test('compares through the collection page selection and its Compare button', async ({
       page,
     }) => {
-      const compared = [artifact('new_a'), artifact('old')]
+      const old = artifact('old')
+      const newA = artifact('new_a')
       await page.goto(collectionUrl(storage))
-      for (const item of compared) {
-        await page
-          .getByRole('row')
-          .filter({ has: page.getByText(item.name, { exact: true }) })
-          .getByRole('checkbox')
-          .click()
-      }
+      const table = page.getByRole('table', { name: 'Artifacts' })
+      await table.getByRole('checkbox', { name: `Select ${old.name}`, exact: true }).check()
+      await table.getByRole('list').evaluate((view) => view.scrollTo(0, view.scrollHeight))
+      await table.getByRole('checkbox', { name: `Select ${newA.name}`, exact: true }).check()
       await page.getByRole('button', { name: 'Compare', exact: true }).click()
       await page.waitForURL(/\/compare\?/)
-      await settledChart(
-        page,
-        'train/loss',
-        compared.map((item) => item.id),
-      )
+      await settledChart(page, 'train/loss', [old.id, newA.id])
       await expectNoNotices(page)
     })
 

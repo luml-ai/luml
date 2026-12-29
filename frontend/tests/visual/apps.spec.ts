@@ -168,6 +168,7 @@ test.describe('Platform', () => {
     await page.getByRole('dialog').getByLabel('Name').fill('Training data')
     await page.getByRole('dialog').getByRole('combobox', { name: 'Type' }).click()
     await expect(page.getByRole('option', { name: 'Dataset' })).toBeVisible()
+    await expect(page.getByRole('option', { name: 'Skill' })).toBeVisible()
     await expect(page).toHaveScreenshot('platform-collection-form.png')
   })
 })
@@ -267,8 +268,10 @@ test.describe('Flow', () => {
 
   async function mockComparison(apiMocks: ApiMocks): Promise<void> {
     for (const model of models) await apiMocks.get(`**/api/experiments/${model.id}`, model)
-    await apiMocks.get('**/experiments/*/metric-catalog', {
+    await apiMocks.get('**/experiments/*/metric-catalog?order=logged', {
       revision: 1,
+      bucket_min_level: null,
+      bucket_max_level: null,
       metrics: [],
       skipped_rows: 0,
     })
@@ -334,6 +337,7 @@ test.describe('Flow', () => {
     const grid = page.getByRole('grid', { name: 'Evals: validation' })
     const name = grid.getByText('rag-v3-rerank', { exact: true }).first()
     await expect(name).toBeVisible()
+    await expect(page.getByText(/The experiment could not be read/)).toHaveCount(0)
     await page.evaluate(() => document.fonts.ready)
     expect(await name.evaluate((cell) => cell.scrollWidth <= cell.clientWidth)).toBe(true)
     const readShades = (): Promise<number[]> =>
