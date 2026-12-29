@@ -11,7 +11,8 @@
 
   const app = createApp({
     setup() {
-      const metrics = ['loss', 'accuracy', 'lr'].map((key) => ({
+      const panel = new URLSearchParams(location.search).get('panel') ?? 'loss'
+      const metrics = [panel, 'accuracy', 'lr'].map((key) => ({
         key,
         first_step: 0,
         last_step: 1,
@@ -20,11 +21,11 @@
       const result = ref('')
       return () => [
         h(PanelMenu, {
-          panel: 'loss',
+          panel,
           layout: automatic,
           editable: true,
           saving: false,
-          allowMetrics: true,
+          addedMetrics: [],
           onToggleMetric: (panel, key) => (result.value = panel + ': ' + key),
           exportChart: async (format) => (result.value = format),
         }),

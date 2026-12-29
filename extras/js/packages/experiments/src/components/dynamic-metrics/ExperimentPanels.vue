@@ -207,7 +207,7 @@
                     :saving="saving"
                     @toggle="toggle"
                     :export-chart="exportChart"
-                    :allow-metrics="!temporary"
+                    :added-metrics="temporary ? undefined : metric.added"
                     @toggle-metric="toggleMetric"
                   />
                 </template>

@@ -1,10 +1,11 @@
 <template>
-  <LuiPopover v-model:open="picker" align="end">
+  <LuiPopover v-model:open="picker" align="end" @escape-key-down="menuButton?.$el.focus()">
     <template #anchor>
       <span class="anchor">
         <LuiMenu :model="panelItems" align="end" :disabled="saving">
           <template #trigger>
             <LuiButton
+              ref="menuButton"
               aria-label="Panel menu"
               severity="secondary"
               variant="text"
@@ -21,7 +22,7 @@
       <label v-for="name in candidates" :key="name" class="picker-row">
         <LuiCheckbox
           :disabled="saving"
-          :model-value="layout.added[panel]?.includes(name) ?? false"
+          :model-value="addedMetrics?.includes(name) ?? false"
           @update:model-value="emit('toggleMetric', panel, name)"
         />
         {{ name }}
@@ -52,7 +53,7 @@ const props = defineProps<{
   layout: PanelLayout
   editable: boolean
   saving: boolean
-  allowMetrics?: boolean
+  addedMetrics?: readonly string[]
   exportChart?: (format: ExportFormat) => Promise<void>
 }>()
 const emit = defineEmits<{
@@ -61,6 +62,7 @@ const emit = defineEmits<{
 }>()
 const toast = useToast()
 const metrics = useDynamicMetricsStore()
+const menuButton = ref<InstanceType<typeof LuiButton>>()
 const picker = ref(false)
 const metricSearch = ref('')
 const candidates = computed(() => {
@@ -86,7 +88,7 @@ const panelItems = computed(() => {
     )
   if (!props.exportChart) return items
   if (items.length) items.push({ separator: true })
-  if (props.allowMetrics)
+  if (props.addedMetrics)
     items.push(
       {
         label: 'Log scale',
@@ -127,6 +129,8 @@ const panelItems = computed(() => {
   align-items: center;
   gap: 8px;
   font-size: 14px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
 }
 .picker {
   display: flex;
@@ -136,9 +140,5 @@ const panelItems = computed(() => {
   max-width: min(420px, 80vw);
   max-height: 50vh;
   overflow: auto;
-}
-.picker-row {
-  cursor: pointer;
-  overflow-wrap: anywhere;
 }
 </style>
