@@ -1,9 +1,9 @@
 import { ref, watch } from 'vue'
-import { useToast } from 'primevue'
+import { useToast } from '@luml/lui'
 import { getErrorMessage } from '@/helpers/helpers'
 import { api } from '@/lib/api'
 import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 
 export function useOrbitAgentOptions(
   organizationId: () => string | undefined,

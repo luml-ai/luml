@@ -39,8 +39,8 @@
 </template>
 
 <script setup lang="ts">
-import { useToast } from 'primevue/usetoast'
-import { trainingErrorToast } from '@/lib/primevue/data/toasts'
+import { useToast } from '@luml/lui'
+import { trainingErrorToast } from '@/constants/toasts'
 
 import type { PromptNode } from '@/components/express-tasks/prompt-fusion/interfaces'
 import { nextTick, onBeforeMount, onBeforeUnmount, onMounted, ref } from 'vue'

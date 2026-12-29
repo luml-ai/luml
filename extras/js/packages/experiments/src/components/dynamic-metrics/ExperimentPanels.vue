@@ -6,18 +6,17 @@
     <h2 v-if="showTitle" class="title">Dynamic Metrics</h2>
     <div class="panels">
       <div class="toolbar">
-        <IconField v-if="metrics.metricsNames.length">
-          <InputIcon><Search :size="12" /></InputIcon>
-          <InputText
-            v-model="query"
-            placeholder="Search panels"
-            size="small"
-            data-testid="metric-filter"
-          />
-        </IconField>
+        <LuiInput
+          v-if="metrics.metricsNames.length"
+          v-model="query"
+          placeholder="Search panels"
+          size="small"
+          data-testid="metric-filter"
+          ><template #prefix><Search :size="12" /></template
+        ></LuiInput>
         <LineChartSettings v-if="metrics.entries.length" :view="view" @change="saveSettings" />
         <div class="toolbar-actions">
-          <Button
+          <LuiButton
             v-if="canShare"
             label="Copy link to this view"
             severity="secondary"
@@ -26,16 +25,16 @@
             @click="copyLink"
           />
           <template v-if="singleCatalog?.checkpoints?.length">
-            <Button
-              :label="`Checkpoints · ${singleCatalog.checkpoints.length}`"
-              severity="secondary"
-              variant="text"
-              size="small"
-              @click="checkpointList?.toggle($event)"
-            >
-              <template #icon><Flag :size="14" /></template>
-            </Button>
-            <Popover ref="checkpointList">
+            <LuiPopover v-model:open="checkpointsOpen">
+              <template #trigger
+                ><LuiButton
+                  :label="`Checkpoints · ${singleCatalog.checkpoints.length}`"
+                  severity="secondary"
+                  variant="text"
+                  size="small"
+                >
+                  <template #icon><Flag :size="14" /></template> </LuiButton
+              ></template>
               <ul class="checkpoint-list">
                 <li
                   v-for="checkpoint in singleCatalog.checkpoints"
@@ -59,14 +58,14 @@
                     <small v-for="run in checkpoint.reruns" :key="run.id">
                       Re-run: <a :href="experimentUrl(run.id, run.group_id)">{{ run.name }}</a>
                     </small>
-                    <Button
+                    <LuiButton
                       v-if="checkpoint.exists !== false"
                       label="Re-run from this checkpoint"
                       variant="link"
                       size="small"
                       @click="
                         () => {
-                          checkpointList?.hide()
+                          checkpointsOpen = false
                           emit('rerun', checkpoint)
                         }
                       "
@@ -75,23 +74,23 @@
                 </li>
                 <li>Flow keeps where each file is, not a copy of it.</li>
               </ul>
-            </Popover>
+            </LuiPopover>
           </template>
           <template v-if="hidden.length">
-            <Button
-              :label="`Hidden · ${hidden.length}`"
-              severity="secondary"
-              variant="text"
-              size="small"
-              @click="hiddenList?.toggle($event)"
-            >
-              <template #icon><EyeOff :size="14" /></template>
-            </Button>
-            <Popover ref="hiddenList">
+            <LuiPopover>
+              <template #trigger
+                ><LuiButton
+                  :label="`Hidden · ${hidden.length}`"
+                  severity="secondary"
+                  variant="text"
+                  size="small"
+                >
+                  <template #icon><EyeOff :size="14" /></template> </LuiButton
+              ></template>
               <ul class="hidden-list">
                 <li v-for="name in hidden" :key="name" class="hidden-row">
                   <span>{{ name }}</span>
-                  <Button
+                  <LuiButton
                     v-if="editable"
                     label="Show"
                     severity="secondary"
@@ -102,24 +101,24 @@
                   />
                 </li>
               </ul>
-            </Popover>
+            </LuiPopover>
           </template>
           <template v-if="layoutItems.length">
-            <Button
-              v-tooltip.top="layoutHint"
-              :label="layoutLabel"
-              :aria-label="layoutHint ? `${layoutLabel}. ${layoutHint}` : undefined"
-              severity="secondary"
-              variant="text"
-              size="small"
-              :disabled="saving"
-              @click="layoutMenu?.toggle($event)"
-            />
-            <Menu ref="layoutMenu" :model="layoutItems" popup>
+            <LuiMenu :model="layoutItems">
+              <template #trigger
+                ><LuiButton
+                  v-tooltip.top="layoutHint"
+                  :label="layoutLabel"
+                  :aria-label="layoutHint ? `${layoutLabel}. ${layoutHint}` : undefined"
+                  severity="secondary"
+                  variant="text"
+                  size="small"
+                  :disabled="saving"
+              /></template>
               <template v-if="layoutHint" #start>
                 <p class="layout-hint">{{ layoutHint }}</p>
               </template>
-            </Menu>
+            </LuiMenu>
           </template>
         </div>
       </div>
@@ -157,16 +156,14 @@
                 @steps="(steps, linked) => updateSteps(metric.key, steps, linked)"
                 @settings="saveSettings({ media: { ...view.media, [metric.key]: $event } })"
               >
-                <Button
+                <PanelMenu
+                  :panel="metric.key"
+                  :layout="layout"
+                  :editable="editable"
+                  :saving="saving"
+                  @toggle="toggle"
                   v-if="editable"
-                  aria-label="Panel menu"
-                  severity="secondary"
-                  variant="text"
-                  :disabled="saving"
-                  @click="openPanelMenu($event, metric.key)"
-                >
-                  <template #icon><EllipsisVertical :size="14" /></template>
-                </Button>
+                />
               </MediaPanel>
               <DistributionPanel
                 v-if="metric.distributions"
@@ -177,15 +174,14 @@
                 :models-info="modelsInfo"
               >
                 <template #actions="{ exportChart }">
-                  <Button
-                    aria-label="Panel menu"
-                    severity="secondary"
-                    variant="text"
-                    :disabled="saving"
-                    @click="openPanelMenu($event, metric.key, exportChart, true)"
-                  >
-                    <template #icon><EllipsisVertical :size="14" /></template>
-                  </Button>
+                  <PanelMenu
+                    :panel="metric.key"
+                    :layout="layout"
+                    :editable="editable"
+                    :saving="saving"
+                    @toggle="toggle"
+                    :export-chart="exportChart"
+                  />
                 </template>
               </DistributionPanel>
               <DynamicMetricsItem
@@ -204,20 +200,21 @@
                 @remove="toggleMetric(metric.key, $event)"
               >
                 <template #actions="{ exportChart }">
-                  <Button
-                    aria-label="Panel menu"
-                    severity="secondary"
-                    variant="text"
-                    :disabled="saving"
-                    @click="openPanelMenu($event, metric.key, exportChart)"
-                  >
-                    <template #icon><EllipsisVertical :size="14" /></template>
-                  </Button>
+                  <PanelMenu
+                    :panel="metric.key"
+                    :layout="layout"
+                    :editable="editable"
+                    :saving="saving"
+                    @toggle="toggle"
+                    :export-chart="exportChart"
+                    :added-metrics="temporary ? undefined : metric.added"
+                    @toggle-metric="toggleMetric"
+                  />
                 </template>
               </DynamicMetricsItem>
             </template>
           </div>
-          <Button
+          <LuiButton
             v-if="section.left"
             class="show-more"
             size="small"
@@ -237,7 +234,7 @@
         <ul class="hidden-found">
           <li v-for="name in hiddenFound" :key="name" class="hidden-row">
             <span>{{ name }}</span>
-            <Button
+            <LuiButton
               v-if="editable"
               label="Show"
               severity="secondary"
@@ -255,35 +252,8 @@
       >
         No panels match the search.
       </p>
-      <Menu ref="panelMenu" :model="panelItems" popup>
-        <template #item="{ item, props: menu }">
-          <a v-bind="menu.action" class="menu-item">
-            {{ item.label }}
-            <Check v-if="item.checked" :size="14" />
-          </a>
-        </template>
-      </Menu>
-      <Popover ref="picker">
-        <div class="picker">
-          <InputText
-            v-model="metricSearch"
-            placeholder="Search metrics"
-            size="small"
-            fluid
-            autofocus
-          />
-          <label v-for="name in candidates" :key="name" class="picker-row">
-            <Checkbox
-              binary
-              :disabled="saving"
-              :model-value="selectedMetrics.includes(name)"
-              @update:model-value="toggleMetric(selected, name)"
-            />
-            {{ name }}
-          </label>
-        </div>
-      </Popover>
-      <Dialog
+
+      <LuiDialog
         v-if="confirmation"
         visible
         modal
@@ -293,15 +263,15 @@
       >
         {{ confirmation.message }}
         <template #footer>
-          <Button
+          <LuiButton
             label="Cancel"
             severity="secondary"
             variant="outlined"
             @click="confirmation = null"
           />
-          <Button :label="confirmation.label" @click="confirmation.accept()" />
+          <LuiButton :label="confirmation.label" @click="confirmation.accept()" />
         </template>
-      </Dialog>
+      </LuiDialog>
     </div>
   </template>
 </template>
@@ -314,36 +284,16 @@ const automaticViews = new Set<string>()
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
-import {
-  Button,
-  Checkbox,
-  Dialog,
-  IconField,
-  InputIcon,
-  InputText,
-  Menu,
-  Popover,
-  useToast,
-} from 'primevue'
-import type { MenuItem } from 'primevue/menuitem'
-import type { ExportFormat } from './dynamic-metrics.interface'
-import {
-  Check,
-  ChevronDown,
-  ChevronRight,
-  EllipsisVertical,
-  EyeOff,
-  Flag,
-  Pin,
-  Search,
-} from '@lucide/vue'
+import { LuiButton, LuiDialog, LuiInput, LuiMenu, LuiPopover, useToast } from '@luml/lui'
+import PanelMenu from './PanelMenu.vue'
+import { ChevronDown, ChevronRight, EyeOff, Flag, Pin, Search } from '@lucide/vue'
 import type { ModelsInfo } from '@/interfaces/interfaces'
 import { useDynamicMetricsStore } from '@/store/dynamic-metrics'
 import { useMediaSteps } from '@/hooks/useMediaSteps'
 import { useEvalsStore } from '@/store/evals'
 import { METRICS_LIMIT } from '@/store/dynamic-metrics/dynamic-metrics.data'
 import { plotlyService } from '@/services/PlotlyService'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast, simpleSuccessToast } from '@/lib/data/toasts'
 import {
   automatic,
   parseLayout,
@@ -380,7 +330,7 @@ const singleCatalog = computed(() => {
   return ids.length === 1 ? metrics.catalogs?.catalogs.get(ids[0]!) : undefined
 })
 const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
-const checkpointList = ref<InstanceType<typeof Popover>>()
+const checkpointsOpen = ref(false)
 const evalsStore = useEvalsStore()
 const bucketStore = computed(() => evalsStore.metricBucketStore)
 const toast = useToast()
@@ -411,10 +361,6 @@ const layout = computed(() => (temporary.value ? automatic : saved.value))
 const { step, linkedSteps, linkable, updateSteps } = useMediaSteps()
 const query = ref('')
 const limits = reactive(new Map<string, number>())
-const hiddenList = ref<InstanceType<typeof Popover>>()
-const layoutMenu = ref<InstanceType<typeof Menu>>()
-const panelMenu = ref<InstanceType<typeof Menu>>()
-const selected = ref('')
 const confirmation = ref<{
   label: string
   header: string
@@ -603,90 +549,17 @@ function toggle(field: 'hidden' | 'wide' | 'pinned' | 'log_scale', panel: string
   change({ ...layout.value, [field]: toggled(layout.value[field], panel) })
 }
 
-const picker = ref<InstanceType<typeof Popover>>()
-const metricSearch = ref('')
-const candidates = computed(() => {
-  const filter = metricSearch.value.trim().toLowerCase()
-  return metrics.entries
-    .map(({ key }) => key)
-    .filter((key) => key !== selected.value && key.toLowerCase().includes(filter))
-})
-
 function additions(panel: string) {
   const { added } = layout.value
   return Array.isArray(added[panel]) ? added[panel] : []
 }
 
-const selectedMetrics = computed(() => additions(selected.value))
 function toggleMetric(panel: string, key: string) {
   const names = toggled(additions(panel), key)
   const added = { ...layout.value.added, [panel]: names }
   if (!names.length) delete added[panel]
   change({ ...layout.value, added })
 }
-
-let anchor: HTMLElement
-const download = shallowRef<(format: ExportFormat) => Promise<void>>()
-const distributionMenu = ref(false)
-function openPanelMenu(
-  event: Event,
-  panel: string,
-  exportChart?: typeof download.value,
-  distribution = false,
-) {
-  distributionMenu.value = distribution
-  anchor = event.currentTarget as HTMLElement
-  download.value = exportChart
-  selected.value = panel
-  panelMenu.value?.toggle(event)
-}
-
-const panelItems = computed(() => {
-  const items: MenuItem[] = []
-  if (editable.value)
-    items.push(
-      {
-        label: layout.value.pinned.includes(selected.value) ? 'Unpin' : 'Pin to top',
-        command: () => toggle('pinned', selected.value),
-      },
-      {
-        label: wide.value.has(selected.value) ? 'Normal width' : 'Full width',
-        command: () => toggle('wide', selected.value),
-      },
-      { label: 'Hide', command: () => toggle('hidden', selected.value) },
-    )
-  if (!download.value) return items
-  if (items.length) items.push({ separator: true })
-  if (!temporary.value && !distributionMenu.value)
-    items.push(
-      {
-        label: 'Log scale',
-        checked: layout.value.log_scale.includes(selected.value),
-        command: () => toggle('log_scale', selected.value),
-      },
-      {
-        label: 'Add metric…',
-        command: ({ originalEvent }) => {
-          metricSearch.value = ''
-          picker.value?.show(originalEvent, anchor)
-        },
-      },
-      { separator: true },
-    )
-  for (const format of ['png', 'svg', 'csv'] as const) {
-    items.push({
-      label: 'Export ' + format.toUpperCase(),
-      command: async () => {
-        try {
-          await download.value?.(format)
-        } catch {
-          toast.add(simpleErrorToast('Failed to export chart'))
-        }
-      },
-    })
-  }
-  return items
-})
 
 function showAutomatic(enabled: boolean) {
   temporary.value = enabled
@@ -895,29 +768,6 @@ const sections = computed(() => {
 .toolbar {
   justify-content: space-between;
   gap: 12px;
-}
-.picker-row,
-.menu-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
-}
-.menu-item {
-  justify-content: space-between;
-}
-.picker {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 216px;
-  max-width: min(420px, 80vw);
-  max-height: 50vh;
-  overflow: auto;
-}
-.picker-row {
-  cursor: pointer;
-  overflow-wrap: anywhere;
 }
 .toolbar-actions {
   gap: 4px;

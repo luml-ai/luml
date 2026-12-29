@@ -1,4 +1,5 @@
 <template>
+  <LuiToast />
   <div v-if="ready && scene.narrow && !profileId" class="narrow"><OrganizationMembers /></div>
   <OrganizationPreviewShell v-else-if="ready" :owner="details.members[0]!.user">
     <AgentProfilePage v-if="profileId" :organization-id="organization.id" :agent-id="profileId" />
@@ -12,11 +13,11 @@
       <OrganizationTabs />
       <template v-if="scene.orbits">
         <OrganizationOrbits class="members" />
-        <ConfirmDialog style="width: 21.75rem" />
+        <LuiConfirmDialog style="width: 21.75rem" />
       </template>
       <OrganizationMembers v-else class="members">
         <template v-if="memberLimitReached" #invite-member>
-          <Button disabled>Invite member <Plus :size="14" /></Button>
+          <LuiButton disabled>Invite member <Plus :size="14" /></LuiButton>
         </template>
       </OrganizationMembers>
     </div>
@@ -27,7 +28,7 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { spyOn } from 'storybook/test'
-import { Button, ConfirmDialog, useToast } from 'primevue'
+import { LuiButton, LuiConfirmDialog, LuiToast } from '@luml/lui'
 import { Plus } from '@lucide/vue'
 import { SIDEBAR_SECTIONS } from '@/constants/constants'
 import AgentProfilePage from '@/pages/organization/AgentProfilePage.vue'
@@ -95,8 +96,6 @@ const roles = new Map(
     props.scene.role ?? (agent.status === 'not_paired' ? '' : role),
   ]),
 )
-const toast = useToast()
-const showToast = toast.add
 const agentMemberships = new Map<string, AgentOrbit[]>()
 for (const agent of agents) {
   if (agent.name === 'Orbie' && agent.status !== 'retired' && props.scene.profile !== 'new') {
@@ -137,9 +136,6 @@ const mocks = [
       (agentMemberships.get(id) ?? []).filter((item) => item.id !== orbitId),
     )
   }),
-  spyOn(toast, 'add').mockImplementation((message) =>
-    showToast(message.group === 'agent-role' ? { ...message, life: undefined } : message),
-  ),
   spyOn(api.agents, 'getMemory').mockImplementation(async () => ({ ...memory })),
   spyOn(api.agents, 'setBackup').mockImplementation(async (_, __, schedule) => {
     memory.schedule = schedule

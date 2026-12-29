@@ -9,10 +9,6 @@ const { getExperiment, getRunStatus, refresh } = vi.hoisted(() => ({
 }))
 vi.mock('@/api/api.service', () => ({ apiService: { getExperiment, getRunStatus } }))
 vi.mock('@/store/theme', () => ({ useThemeStore: () => ({ theme: 'light' }) }))
-vi.mock('primevue', () => ({
-  useToast: () => ({ add: vi.fn() }),
-  Skeleton: { render: () => null },
-}))
 vi.mock('@luml/experiments', () => ({
   useDynamicMetricsStore: () => ({ catalogs: {}, refresh }),
   useAnnotationsStore: () => ({ allowEdit: vi.fn() }),

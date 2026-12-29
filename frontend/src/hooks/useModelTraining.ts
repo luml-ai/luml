@@ -1,3 +1,4 @@
+import { useToast } from '@luml/lui'
 import {
   Tasks,
   WEBWORKER_ROUTES_ENUM,
@@ -11,8 +12,7 @@ import {
 import { DataProcessingWorker } from '@/lib/data-processing/DataProcessingWorker'
 import { tabularDateReplacer } from '@/lib/data-table/csv'
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { useToast } from 'primevue/usetoast'
-import { predictErrorToast, trainingErrorToast } from '@/lib/primevue/data/toasts'
+import { predictErrorToast, trainingErrorToast } from '@/constants/toasts'
 import { downloadFileFromBlob, getMetrics, toPercent } from '@/helpers/helpers'
 
 export const useModelTraining = (service: 'tabular' | 'prompt_optimization') => {

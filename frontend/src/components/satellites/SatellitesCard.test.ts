@@ -39,8 +39,8 @@ function mountCard(data: Satellite) {
         },
       },
       stubs: {
-        Button: { template: '<button><slot name="icon" /></button>' },
-        Menu: true,
+        LuiButton: { template: '<button><slot name="icon" /></button>' },
+        LuiMenu: true,
         UiId: { props: ['id'], template: '<span>{{ id }}</span>' },
         SatellitesEditModal: true,
         SatellitesApiKeyModal: true,

@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
-import PrimeVue from 'primevue/config'
-import { Select } from 'primevue'
+import { createApp } from 'vue'
+import { createPinia } from 'pinia'
+import { stubVirtualViewport } from '../../../../../../tests/virtualViewport'
+import { LuiSelect, LuiServices } from '@luml/lui'
 import { useEvalsStore } from '@/store/evals'
 import { INITIAL_PARAMS } from '@/store/evals/evals.data'
 import { ExperimentSnapshotApiProvider } from '@/providers/ExperimentSnapshotApiProvider'
@@ -12,10 +13,6 @@ import EvalsTable from '../EvalsTable.vue'
 import TracesDialog from '../traces/TracesDialog.vue'
 import EvalField from '../traces/EvalField.vue'
 
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
-  useToast: () => ({ add: vi.fn() }),
-}))
 vi.mock('@/helpers/files', () => ({ downloadFileFromBlob: vi.fn() }))
 
 enableAutoUnmount(afterEach)
@@ -39,10 +36,11 @@ const read = vi.fn(
   async (id: string, { file_path }: { file_path: string }) => new Blob([id + file_path]),
 )
 const global = {
-  plugins: [[PrimeVue, { unstyled: true }]],
+  plugins: [LuiServices],
   directives: { tooltip: () => {} },
   stubs: {
-    Dialog: { props: ['header'], template: '<section>{{header}}<slot/></section>' },
+    TraceDrawer: { template: '<div><slot /></div>' },
+    LuiDialog: { props: ['header'], template: '<section>{{header}}<slot/></section>' },
     TableFilter: true,
     TableEditColumns: true,
     EvalsScoresSingle: true,
@@ -50,7 +48,8 @@ const global = {
 }
 
 beforeEach(async () => {
-  setActivePinia(createPinia())
+  stubVirtualViewport()
+  createApp({}).use(LuiServices).use(createPinia())
   vi.stubGlobal('matchMedia', () => ({
     matches: false,
     addEventListener: vi.fn(),
@@ -161,10 +160,10 @@ it('shows inline media in the dialog and follows the selected input experiment',
   expect(dialog.findAll('audio')).toHaveLength(1)
   expect(dialog.findAll('img')).toHaveLength(2)
   expect(dialog.findAll('video')).toHaveLength(2)
-  expect(dialog.findAll('[aria-label="Download"]')).toHaveLength(5)
-  await dialog.get('[aria-label="Download"]').trigger('click')
+  expect(dialog.findAll('[aria-label^="Download "]')).toHaveLength(5)
+  await dialog.get('[aria-label="Download voice"]').trigger('click')
   expect(downloadFileFromBlob).toHaveBeenCalledWith(expect.any(Blob), 'eval-1_voice.wav')
-  dialog.getComponent(Select).vm.$emit('update:modelValue', 'b')
+  dialog.getComponent(LuiSelect).vm.$emit('update:modelValue', 'b')
   await flushPromises()
   expect(read).toHaveBeenLastCalledWith('b', { file_path: '_media/evals/voice.wav' })
 })
@@ -186,7 +185,7 @@ it('ignores malformed markers and reports missing attachments without leaving a 
     { _media: null },
   ]) {
     await field.setProps({ value })
-    expect(field.find('[aria-label="Download"]').exists()).toBe(false)
+    expect(field.find('[aria-label^="Download "]').exists()).toBe(false)
   }
   expect(read).toHaveBeenCalledTimes(2)
 })

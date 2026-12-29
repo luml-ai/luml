@@ -3,9 +3,9 @@
     <div class="toolbar">
       <h2>{{ title }} ({{ rows.length }})</h2>
       <span v-if="note" class="muted">{{ note }}</span>
-      <Button v-else-if="addLabel" severity="secondary" @click="emit('add')">
+      <LuiButton v-else-if="addLabel" severity="secondary" @click="emit('add')">
         {{ addLabel }} <Plus :size="14" />
-      </Button>
+      </LuiButton>
     </div>
     <div
       class="simple-table"
@@ -35,7 +35,7 @@
 </template>
 
 <script setup lang="ts" generic="Row extends { id: string; name: string; created_at: string }">
-import { Button } from 'primevue'
+import { LuiButton } from '@luml/lui'
 import { Plus } from '@lucide/vue'
 
 defineProps<{

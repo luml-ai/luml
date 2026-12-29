@@ -14,6 +14,7 @@ import {
   USER_FIXTURE,
   ORB_FULL_PERMISSIONS,
   Permission,
+  CollectionType,
   ArtifactStatus,
   DeploymentStatus,
   makeOrganization,
@@ -87,6 +88,39 @@ test.describe('Artifacts', () => {
     await mockArtifactsBaseline(apiMocks)
   })
 
+  test('filters mixed collections, clears selection and sorts metrics on the server', async ({
+    page,
+    apiMocks,
+  }) => {
+    await apiMocks.get(
+      new RegExp(`/collections/${COLLECTION_ID}(\\?|$)`),
+      makeExtendedCollection({ type: CollectionType.mixed }),
+    )
+    let query = new URLSearchParams()
+    await apiMocks.get(
+      new RegExp(`/orbits/${ORBIT_ID}/artifacts(\\?|$)`),
+      (request: { url: () => string }) => {
+        query = new URL(request.url()).searchParams
+        return makeArtifactsListResponse([makeArtifact()])
+      },
+    )
+    await page.goto(collectionPageUrl)
+    const row = page.getByRole('checkbox', { name: 'Select model-v1' })
+    await row.check()
+    await page.getByRole('button', { name: 'Filter by type' }).click()
+    await page.getByRole('checkbox', { name: 'Model', exact: true }).check()
+    await expect.poll(() => query.getAll('types')).toEqual(['model'])
+    await expect(row).not.toBeChecked()
+    await page.keyboard.press('Escape')
+    const metric = page.getByRole('button', { name: 'accuracy', exact: true })
+    for (const order of ['asc', 'desc']) {
+      await metric.click()
+      await expect.poll(() => query.get('order')).toBe(order)
+      expect(query.get('sort_by')).toBe('accuracy')
+      expect(query.getAll('types')).toEqual(['model'])
+    }
+  })
+
   test('shows the saved author of an agent-created artifact', async ({ page, apiMocks }) => {
     await apiMocks.get(
       `**/v1/organizations/${ORG_ID}/orbits/${ORBIT_ID}/collections/${COLLECTION_ID}/artifacts/${ARTIFACT_ID}`,
@@ -97,9 +131,12 @@ test.describe('Artifacts', () => {
   })
 
   test('enables compare from the snapshot flag of listed artifacts', async ({ page, apiMocks }) => {
-    const items = [makeArtifact(), makeArtifact({ id: ARTIFACT_ID_2, name: 'model-v2' })].map(
-      (artifact) => ({ ...artifact, manifest: {}, file_index: {}, has_experiment_snapshot: true }),
-    )
+    const items = Array.from({ length: 20 }, (_, index) => ({
+      ...makeArtifact({ id: generatedArtifactId(index), name: `model-v${index + 1}` }),
+      manifest: {},
+      file_index: {},
+      has_experiment_snapshot: true,
+    }))
     await apiMocks.get(
       new RegExp(`/v1/organizations/${ORG_ID}/orbits/${ORBIT_ID}/artifacts(\\?|$)`),
       { items, cursor: null },
@@ -108,7 +145,11 @@ test.describe('Artifacts', () => {
     await expect(page.getByText('model-v1', { exact: true })).toBeVisible()
     const compare = page.getByRole('button', { name: 'Compare', exact: true })
     await expect(compare).toBeDisabled()
-    await page.locator('.p-datatable-thead input[type="checkbox"]').first().check()
+    const table = page.getByRole('table', { name: 'Artifacts' })
+    await table.getByRole('checkbox', { name: 'Select model-v1', exact: true }).check()
+    await expect(compare).toBeDisabled()
+    await table.getByRole('list').evaluate((view) => view.scrollTo(0, view.scrollHeight))
+    await table.getByRole('checkbox', { name: 'Select model-v20', exact: true }).check()
     await expect(page.getByText('2 Selected')).toBeVisible()
     await expect(compare).toBeEnabled()
   })
@@ -141,21 +182,21 @@ test.describe('Artifacts', () => {
 
     await page.goto(collectionPageUrl)
     await expect(page.getByText('model-0', { exact: true })).toBeVisible()
-    await page.locator('.p-datatable-thead input[type="checkbox"]').first().check()
+    await page.getByRole('checkbox', { name: 'Select all artifacts' }).check()
     await expect(page.getByRole('button', { name: 'Delete', exact: true })).toBeDisabled()
     finishLoading()
     await expect(page.getByText('45 Selected')).toBeVisible()
     expect(cursors).toEqual([null, '20', '40'])
 
-    await page.locator('.p-virtualscroller').evaluate((element) => {
+    await page.locator('.artifacts .rows').evaluate((element) => {
       element.scrollTop = element.scrollHeight
     })
     await expect(page.getByText('model-44', { exact: true })).toBeVisible()
-    const rowCheckboxes = page.locator('.p-datatable-tbody input[type="checkbox"]')
+    const rowCheckboxes = page.locator('[role=cell]').getByRole('checkbox')
     for (const checkbox of await rowCheckboxes.all()) await expect(checkbox).toBeChecked()
     await expect(page.getByText('45 Selected')).toBeVisible()
 
-    await page.locator('.p-datatable-thead input[type="checkbox"]').first().uncheck()
+    await page.getByRole('checkbox', { name: 'Select all artifacts' }).uncheck()
     await expect(page.getByText('0 Selected')).toBeVisible()
     for (const checkbox of await rowCheckboxes.all()) await expect(checkbox).not.toBeChecked()
   })
@@ -201,7 +242,7 @@ test.describe('Artifacts', () => {
       })
 
       await page.goto(collectionPageUrl)
-      await page.locator('.p-datatable-thead input[type="checkbox"]').first().check()
+      await page.getByRole('checkbox', { name: 'Select all artifacts' }).check()
       await page.locator('.toolbar-left button').nth(0).click()
       await page
         .getByRole('alertdialog')
@@ -230,7 +271,7 @@ test.describe('Artifacts', () => {
         `/organization/${ORG_ID}/orbit/${ORBIT_ID}/tracks/${TRACK_ID}`,
       )
       await expect(dialog.getByRole('button', { name: /^force delete$/i })).toHaveCount(0)
-      await expect(page.getByText('Artifact "A" deleted')).toBeVisible()
+      await expect(page.getByText('Artifact "A" deleted', { exact: true })).toBeVisible()
       await expect(page.getByText('A', { exact: true })).toHaveCount(0)
       await expect(page.getByText('B', { exact: true })).toBeVisible()
       await expect(page.getByText('C', { exact: true })).toBeVisible()
@@ -282,7 +323,7 @@ test.describe('Artifacts', () => {
       })
 
       await page.goto(collectionPageUrl)
-      await page.locator('.p-datatable-thead input[type="checkbox"]').first().check()
+      await page.getByRole('checkbox', { name: 'Select all artifacts' }).check()
       await page.locator('.toolbar-left button').nth(0).click()
       await page
         .getByRole('alertdialog')
@@ -290,7 +331,7 @@ test.describe('Artifacts', () => {
         .click()
 
       await expect.poll(() => requestPayload).toEqual({ artifact_ids: ids })
-      await expect(page.getByText('Artifact "A" deleted')).toBeVisible()
+      await expect(page.getByText('Artifact "A" deleted', { exact: true })).toBeVisible()
       const dialog = page
         .getByRole('dialog')
         .filter({ has: page.getByText('Artifact was not deleted', { exact: true }) })
@@ -332,14 +373,14 @@ test.describe('Artifacts', () => {
       })
 
       await page.goto(collectionPageUrl)
-      await page.locator('.p-datatable-thead input[type="checkbox"]').first().check()
+      await page.getByRole('checkbox', { name: 'Select all artifacts' }).check()
       await page.getByRole('button', { name: 'Delete', exact: true }).click()
       await page
         .getByRole('alertdialog')
         .getByRole('button', { name: /^delete artifacts$/i })
         .click()
 
-      await expect(page.getByText('Artifact "A" deleted')).toBeVisible()
+      await expect(page.getByText('Artifact "A" deleted', { exact: true })).toBeVisible()
       await expect(page.getByText('A', { exact: true })).toHaveCount(0)
       await expect(page.getByText('B', { exact: true })).toHaveCount(0)
       await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -451,7 +492,7 @@ test.describe('Artifacts', () => {
       )
 
       await page.goto(collectionPageUrl)
-      await page.locator('.p-datatable-tbody tr').first().locator('input[type="checkbox"]').check()
+      await page.locator('[role=cell]').getByRole('checkbox').first().check()
       await page.getByRole('button', { name: 'Delete' }).click()
       await page
         .getByRole('alertdialog')
@@ -467,7 +508,7 @@ test.describe('Artifacts', () => {
 
       await page.goto(trackHref ?? '')
       await expect(page.getByRole('heading', { name: 'release' })).toBeVisible()
-      await page.locator('.p-datatable-tbody tr').first().locator('input[type="checkbox"]').check()
+      await page.locator('[role=cell]').getByRole('checkbox').first().check()
       await page.locator('.toolbar-left button').first().click()
       await page
         .getByRole('alertdialog')
@@ -476,7 +517,7 @@ test.describe('Artifacts', () => {
       await expect.poll(() => unlinkRequests).toBe(1)
 
       await page.goto(collectionPageUrl)
-      await page.locator('.p-datatable-tbody tr').first().locator('input[type="checkbox"]').check()
+      await page.locator('[role=cell]').getByRole('checkbox').first().check()
       await page.getByRole('button', { name: 'Delete' }).click()
       await page
         .getByRole('alertdialog')
@@ -484,7 +525,7 @@ test.describe('Artifacts', () => {
         .click()
 
       await expect.poll(() => deletionRequests).toBe(2)
-      await expect(page.getByText('Artifact "C" deleted')).toBeVisible()
+      await expect(page.getByText('Artifact "C" deleted', { exact: true })).toBeVisible()
     })
   })
 
@@ -552,10 +593,7 @@ test.describe('Artifacts', () => {
     test('selecting one artifact updates the selected counter', async ({ page }) => {
       await page.goto(collectionPageUrl)
 
-      const firstCheckbox = page
-        .locator('.p-datatable-tbody tr')
-        .first()
-        .locator('input[type="checkbox"]')
+      const firstCheckbox = page.locator('[role=cell]').getByRole('checkbox').first()
       await firstCheckbox.check()
 
       await expect(page.getByText('1 Selected')).toBeVisible()
@@ -602,9 +640,9 @@ test.describe('Artifacts', () => {
     await page.locator('.toolbar button:has(.lucide-rocket)').click()
     const dialog = page.getByRole('dialog')
     await dialog.getByLabel('Name').fill('prompt-deployment')
-    await dialog.getByText('Select secret').click()
+    await dialog.getByRole('combobox', { name: /api_key/ }).click()
     await page.getByRole('option', { name: secret.name }).click()
-    await dialog.getByText('Select satellite').click()
+    await dialog.getByRole('combobox', { name: /Satellite/ }).click()
     await page.getByRole('option', { name: 'Python satellite' }).click()
 
     const request = page.waitForRequest(
@@ -631,7 +669,7 @@ test.describe('Artifacts', () => {
 
       await page.goto(collectionPageUrl)
 
-      await page.locator('.p-datatable-tbody tr').first().locator('input[type="checkbox"]').check()
+      await page.locator('[role=cell]').getByRole('checkbox').first().check()
       await expect(page.getByText('1 Selected')).toBeVisible()
 
       await page.locator('.toolbar-left button').nth(1).click()
@@ -650,7 +688,7 @@ test.describe('Artifacts', () => {
           id: ARTIFACT_ID,
           name: 'renamed-model',
         })
-      await expect(page.getByText('Artifact successfully updated')).toBeVisible()
+      await expect(page.getByText('Artifact successfully updated', { exact: true })).toBeVisible()
     })
   })
 
@@ -682,7 +720,7 @@ test.describe('Artifacts', () => {
         .getByRole('button', { name: /^delete artifact$/i })
         .click()
 
-      await expect(page.getByText('Artifact "model-v1" deleted')).toBeVisible()
+      await expect(page.getByText('Artifact "model-v1" deleted', { exact: true })).toBeVisible()
       await expect(page).toHaveURL(new RegExp(`${collectionPageUrl}/?$`))
     })
 
@@ -725,6 +763,7 @@ test.describe('Artifacts', () => {
         .getByRole('dialog')
         .filter({ has: page.getByText('Artifact was not deleted', { exact: true }) })
       await expect(resultDialog).toContainText('api (active)')
+      await resultDialog.getByRole('button', { name: 'Close', exact: true }).last().click()
       await expect(editor).toBeVisible()
       await expect(page).toHaveURL(artifactPageUrl)
     })
@@ -766,6 +805,7 @@ test.describe('Artifacts', () => {
         'href',
         `/organization/${ORG_ID}/orbit/${ORBIT_ID}/tracks/${TRACK_ID}`,
       )
+      await resultDialog.getByRole('button', { name: 'Close', exact: true }).last().click()
       await expect(editor).toBeVisible()
       await expect(page).toHaveURL(artifactPageUrl)
     })
@@ -803,7 +843,7 @@ test.describe('Artifacts', () => {
           artifact_ids: [ARTIFACT_ID],
           force: true,
         })
-      await expect(page.getByText('Artifact "model-v1" deleted')).toBeVisible()
+      await expect(page.getByText('Artifact "model-v1" deleted', { exact: true })).toBeVisible()
       await expect(page).toHaveURL(new RegExp(`${collectionPageUrl}/?$`))
     })
   })
@@ -832,7 +872,7 @@ test.describe('Artifacts', () => {
 
       await page.goto(collectionPageUrl)
 
-      await page.locator('.p-datatable-tbody tr').first().locator('input[type="checkbox"]').check()
+      await page.locator('[role=cell]').getByRole('checkbox').first().check()
       await expect(page.getByText('1 Selected')).toBeVisible()
 
       await page.locator('.toolbar-left button').nth(0).click()
@@ -850,7 +890,7 @@ test.describe('Artifacts', () => {
           artifact_ids: [ARTIFACT_ID],
           force: false,
         })
-      await expect(page.getByText('Artifact "model-v1" deleted')).toBeVisible()
+      await expect(page.getByText('Artifact "model-v1" deleted', { exact: true })).toBeVisible()
       await expect(page.getByText('0 Selected')).toBeVisible()
       await expect(page.getByText('model-v1', { exact: true })).not.toBeVisible()
     })
@@ -889,7 +929,7 @@ test.describe('Artifacts', () => {
       })
 
       await page.goto(collectionPageUrl)
-      await page.locator('.p-datatable-thead input[type="checkbox"]').first().check()
+      await page.getByRole('checkbox', { name: 'Select all artifacts' }).check()
       await expect(page.getByText('2 Selected')).toBeVisible()
 
       await page.locator('.toolbar-left button').nth(0).click()
@@ -902,7 +942,7 @@ test.describe('Artifacts', () => {
       await expect.poll(() => requestPayload).toEqual({ artifact_ids: ids })
       await expect.poll(() => bucketDeletes).toBe(2)
       await expect.poll(() => confirmationPayload).toEqual({ artifact_ids: ids, force: false })
-      await expect(page.getByText('2 artifacts deleted')).toBeVisible()
+      await expect(page.getByText('2 artifacts deleted', { exact: true })).toBeVisible()
       await expect(page.getByText('0 Selected')).toBeVisible()
     })
 
@@ -936,7 +976,7 @@ test.describe('Artifacts', () => {
       })
 
       await page.goto(collectionPageUrl)
-      await page.locator('.p-datatable-thead input[type="checkbox"]').first().check()
+      await page.getByRole('checkbox', { name: 'Select all artifacts' }).check()
       await expect(page.getByText('130 Selected')).toBeVisible()
       await page.getByRole('button', { name: 'Delete' }).click()
       await expect(page.getByRole('alertdialog')).toContainText('Delete 130 artifacts?')
@@ -947,7 +987,7 @@ test.describe('Artifacts', () => {
 
       await expect.poll(() => requestChunks).toEqual([ids.slice(0, 100), ids.slice(100)])
       await expect.poll(() => confirmationChunks).toEqual([ids.slice(0, 100), ids.slice(100)])
-      await expect(page.getByText('130 artifacts deleted')).toBeVisible()
+      await expect(page.getByText('130 artifacts deleted', { exact: true })).toBeVisible()
       await expect(page.getByText('0 Selected')).toBeVisible()
     })
   })
@@ -982,14 +1022,14 @@ test.describe('Artifacts', () => {
       await apiMocks.delete(CONFIRM_DELETE_ENDPOINT, { deleted: ids, failed: [] })
 
       await page.goto(collectionPageUrl)
-      await page.locator('.p-datatable-thead input[type="checkbox"]').first().check()
+      await page.getByRole('checkbox', { name: 'Select all artifacts' }).check()
       await page.locator('.toolbar-left button').nth(0).click()
       const confirmation = page.getByRole('alertdialog')
       await expect(confirmation).toContainText('Delete 2 artifacts?')
       await confirmation.getByRole('button', { name: /^delete artifacts$/i }).click()
 
       await expect.poll(() => requestPayload).toEqual({ artifact_ids: ids })
-      await expect(page.getByText('2 artifacts deleted')).toBeVisible()
+      await expect(page.getByText('2 artifacts deleted', { exact: true })).toBeVisible()
     })
 
     test('does not force a mixed selection when one bucket deletion fails again', async ({
@@ -1036,7 +1076,7 @@ test.describe('Artifacts', () => {
       })
 
       await page.goto(collectionPageUrl)
-      await page.locator('.p-datatable-thead input[type="checkbox"]').first().check()
+      await page.getByRole('checkbox', { name: 'Select all artifacts' }).check()
       await page.getByRole('button', { name: 'Delete' }).click()
       const confirmation = page.getByRole('alertdialog')
       await expect(confirmation).toContainText('Delete 2 artifacts?')
@@ -1049,7 +1089,7 @@ test.describe('Artifacts', () => {
           artifact_ids: [ARTIFACT_ID],
           force: false,
         })
-      await expect(page.getByText('Artifact "A" deleted')).toBeVisible()
+      await expect(page.getByText('Artifact "A" deleted', { exact: true })).toBeVisible()
       const resultDialog = page
         .getByRole('dialog')
         .filter({ has: page.getByText('Artifact was not deleted', { exact: true }) })
@@ -1080,7 +1120,7 @@ test.describe('Artifacts', () => {
       })
 
       await page.goto(collectionPageUrl)
-      await page.locator('.p-datatable-tbody tr').first().locator('input[type="checkbox"]').check()
+      await page.locator('[role=cell]').getByRole('checkbox').first().check()
       await page.locator('.toolbar-left button').nth(0).click()
       await page
         .getByRole('alertdialog')
@@ -1093,7 +1133,7 @@ test.describe('Artifacts', () => {
           artifact_ids: [ARTIFACT_ID],
           force: false,
         })
-      await expect(page.getByText('Artifact "model-v1" deleted')).toBeVisible()
+      await expect(page.getByText('Artifact "model-v1" deleted', { exact: true })).toBeVisible()
     })
 
     test('retries deletion-failed artifacts through the normal flow', async ({
@@ -1132,7 +1172,7 @@ test.describe('Artifacts', () => {
       })
 
       await page.goto(collectionPageUrl)
-      await page.locator('.p-datatable-thead input[type="checkbox"]').first().check()
+      await page.getByRole('checkbox', { name: 'Select all artifacts' }).check()
       await page.getByRole('button', { name: 'Delete' }).click()
       const dialog = page
         .getByRole('dialog')
@@ -1148,7 +1188,7 @@ test.describe('Artifacts', () => {
           artifact_ids: ids,
           force: false,
         })
-      await expect(page.getByText('2 artifacts deleted')).toBeVisible()
+      await expect(page.getByText('2 artifacts deleted', { exact: true })).toBeVisible()
     })
 
     test('force deletes deletion-failed artifacts without requesting a URL', async ({
@@ -1184,7 +1224,7 @@ test.describe('Artifacts', () => {
       })
 
       await page.goto(collectionPageUrl)
-      await page.locator('.p-datatable-thead input[type="checkbox"]').first().check()
+      await page.getByRole('checkbox', { name: 'Select all artifacts' }).check()
       await page.getByRole('button', { name: 'Delete' }).click()
       const dialog = page
         .getByRole('dialog')
@@ -1201,7 +1241,7 @@ test.describe('Artifacts', () => {
         })
       expect(deleteUrlRequests).toBe(0)
       expect(bucketDeletes).toBe(0)
-      await expect(page.getByText('2 artifacts deleted')).toBeVisible()
+      await expect(page.getByText('2 artifacts deleted', { exact: true })).toBeVisible()
       await expect(page.getByText('0 Selected')).toBeVisible()
     })
 
@@ -1234,7 +1274,7 @@ test.describe('Artifacts', () => {
       })
 
       await page.goto(collectionPageUrl)
-      await page.locator('.p-datatable-tbody tr').first().locator('input[type="checkbox"]').check()
+      await page.locator('[role=cell]').getByRole('checkbox').first().check()
       await page.getByRole('button', { name: 'Delete' }).click()
       const forceDialog = page
         .getByRole('dialog')
@@ -1292,7 +1332,7 @@ test.describe('Artifacts', () => {
       })
 
       await page.goto(collectionPageUrl)
-      await page.locator('.p-datatable-tbody tr').first().locator('input[type="checkbox"]').check()
+      await page.locator('[role=cell]').getByRole('checkbox').first().check()
       await page.locator('.toolbar-left button').nth(0).click()
       await page
         .getByRole('alertdialog')
@@ -1327,7 +1367,7 @@ test.describe('Artifacts', () => {
         })
       expect(deleteUrlRequests).toBe(1)
       expect(bucketDeletes).toBe(1)
-      await expect(page.getByText('Artifact "model-v1" deleted')).toBeVisible()
+      await expect(page.getByText('Artifact "model-v1" deleted', { exact: true })).toBeVisible()
       await expect(resultDialog).not.toBeVisible()
     })
 
@@ -1358,7 +1398,7 @@ test.describe('Artifacts', () => {
       })
 
       await page.goto(collectionPageUrl)
-      await page.locator('.p-datatable-tbody tr').first().locator('input[type="checkbox"]').check()
+      await page.locator('[role=cell]').getByRole('checkbox').first().check()
       await page.getByRole('button', { name: 'Delete' }).click()
       await page
         .getByRole('alertdialog')
@@ -1374,7 +1414,7 @@ test.describe('Artifacts', () => {
       await expect(page.getByText('Pending deletions')).toBeVisible()
       await resultDialog.getByText('Close', { exact: true }).click()
 
-      await page.locator('.p-datatable-tbody tr').first().locator('input[type="checkbox"]').check()
+      await page.locator('[role=cell]').getByRole('checkbox').first().check()
       await page.getByRole('button', { name: 'Delete' }).click()
       await page
         .getByRole('alertdialog')
@@ -1383,7 +1423,7 @@ test.describe('Artifacts', () => {
 
       await expect.poll(() => deleteUrlRequests).toBe(2)
       await expect.poll(() => bucketDeletes).toBe(2)
-      await expect(page.getByText('Artifact "model-v1" deleted')).toBeVisible()
+      await expect(page.getByText('Artifact "model-v1" deleted', { exact: true })).toBeVisible()
     })
   })
 
@@ -1405,14 +1445,14 @@ test.describe('Artifacts', () => {
       })
 
       await page.goto(collectionPageUrl)
-      await page.locator('.p-datatable-thead input[type="checkbox"]').first().check()
+      await page.getByRole('checkbox', { name: 'Select all artifacts' }).check()
       await page.locator('.toolbar-left button').nth(0).click()
       await page
         .getByRole('alertdialog')
         .getByRole('button', { name: /^delete artifacts$/i })
         .click()
 
-      await expect(page.getByText('Registry unavailable')).toBeVisible()
+      await expect(page.getByText('Registry unavailable', { exact: true })).toBeVisible()
       await expect(page.getByText('3 Selected')).toBeVisible()
       await expect(page.getByText('model-1', { exact: true })).toBeVisible()
       await expect(page.getByRole('dialog')).not.toBeVisible()
@@ -1451,14 +1491,14 @@ test.describe('Artifacts', () => {
       })
 
       await page.goto(collectionPageUrl)
-      await page.locator('.p-datatable-thead input[type="checkbox"]').first().check()
+      await page.getByRole('checkbox', { name: 'Select all artifacts' }).check()
       await page.locator('.toolbar-left button').nth(0).click()
       await page
         .getByRole('alertdialog')
         .getByRole('button', { name: /^delete artifacts$/i })
         .click()
 
-      await expect(page.getByText('Confirmation unavailable')).toBeVisible()
+      await expect(page.getByText('Confirmation unavailable', { exact: true })).toBeVisible()
       await expect(page.getByText('2 Selected')).toBeVisible()
       const dialog = page
         .getByRole('dialog')
@@ -1498,7 +1538,7 @@ test.describe('Artifacts', () => {
       })
 
       await page.goto(collectionPageUrl)
-      await page.locator('.p-datatable-thead input[type="checkbox"]').first().check()
+      await page.getByRole('checkbox', { name: 'Select all artifacts' }).check()
       await page.getByRole('button', { name: 'Delete' }).click()
       await page
         .getByRole('alertdialog')
@@ -1506,7 +1546,9 @@ test.describe('Artifacts', () => {
         .click()
 
       await expect(
-        page.getByText('Registry unavailable. 100 artifacts deleted, 30 not completed'),
+        page.getByText('Registry unavailable. 100 artifacts deleted, 30 not completed', {
+          exact: true,
+        }),
       ).toBeVisible()
       await expect(page.getByText('30 Selected')).toBeVisible()
       expect(requestCount).toBe(2)
@@ -1520,7 +1562,7 @@ test.describe('Artifacts', () => {
 
       await expect.poll(() => requestCount).toBe(3)
       await expect.poll(() => confirmationCount).toBe(2)
-      await expect(page.getByText('30 artifacts deleted')).toBeVisible()
+      await expect(page.getByText('30 artifacts deleted', { exact: true })).toBeVisible()
       await expect(page.getByText('0 Selected')).toBeVisible()
     })
 
@@ -1568,14 +1610,14 @@ test.describe('Artifacts', () => {
       })
 
       await page.goto(collectionPageUrl)
-      await page.locator('.p-datatable-thead input[type="checkbox"]').first().check()
+      await page.getByRole('checkbox', { name: 'Select all artifacts' }).check()
       await page.getByRole('button', { name: 'Delete' }).click()
       await page
         .getByRole('alertdialog')
         .getByRole('button', { name: /^delete artifacts$/i })
         .click()
 
-      await expect(page.getByText('Confirmation unavailable')).toBeVisible()
+      await expect(page.getByText('Confirmation unavailable', { exact: true })).toBeVisible()
       await expect(page.getByText('3 Selected')).toBeVisible()
       await expect(page.getByText('Pending deletions').first()).toBeVisible()
 
@@ -1647,7 +1689,7 @@ test.describe('Artifacts', () => {
 
       await expect(page.getByText('0 Selected')).toBeVisible()
 
-      await page.locator('.p-datatable-tbody tr').first().locator('input[type="checkbox"]').check()
+      await page.locator('[role=cell]').getByRole('checkbox').first().check()
       await expect(page.getByText('1 Selected')).toBeVisible()
 
       await page.locator('.toolbar-left button').nth(2).click()
@@ -1684,7 +1726,17 @@ test.describe('Artifacts', () => {
       await dialog.getByLabel('Name').fill('no-file-artifact')
       await dialog.getByRole('button', { name: 'Add', exact: true }).click()
 
-      await page.waitForTimeout(500)
+      const required = dialog.getByText('File is required.')
+      await expect(required).toBeVisible()
+      await dialog.locator('input[type=file]').setInputFiles({
+        name: 'model.luml',
+        mimeType: 'application/octet-stream',
+        buffer: Buffer.from('model'),
+      })
+      await expect(required).toBeHidden()
+      await dialog.getByRole('button', { name: 'Remove file' }).click()
+      await dialog.getByLabel('Name').focus()
+      await expect(required).toBeVisible()
       expect(createCalled).toBe(false)
     })
   })

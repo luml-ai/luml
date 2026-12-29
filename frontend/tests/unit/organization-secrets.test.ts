@@ -1,11 +1,7 @@
+import { LuiServices, vTooltip, LuiConfirmDialog } from '@luml/lui'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/vue'
 import userEvent from '@testing-library/user-event'
 import { createPinia } from 'pinia'
-import PrimeVue from 'primevue/config'
-import ConfirmationService from 'primevue/confirmationservice'
-import ConfirmDialog from 'primevue/confirmdialog'
-import ToastService from 'primevue/toastservice'
-import Tooltip from 'primevue/tooltip'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, type Component } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -84,11 +80,11 @@ function show(component: Component, props: Record<string, unknown> = {}, pinia =
     history: createMemoryHistory(),
     routes: [{ path: '/:pathMatch(.*)*', name: 'any', component: { render: () => null } }],
   })
-  const host = defineComponent(() => () => [h(component, props), h(ConfirmDialog)])
+  const host = defineComponent(() => () => [h(component, props), h(LuiConfirmDialog)])
   return render(host, {
     global: {
-      plugins: [pinia, router, [PrimeVue, { unstyled: true }], ToastService, ConfirmationService],
-      directives: { tooltip: Tooltip },
+      plugins: [pinia, router, LuiServices],
+      directives: { tooltip: vTooltip },
       stubs: { UiPageLoader: true },
     },
   })
@@ -110,7 +106,7 @@ function inputOf(label: string): HTMLInputElement {
 }
 
 async function openAgentOptions(): Promise<void> {
-  await fireEvent.click(document.querySelector('[data-pc-name="multiselect"]')!)
+  await fireEvent.click(screen.getByLabelText('Agents'))
 }
 
 function optionNames(): string[] {
@@ -314,7 +310,7 @@ describe('Secret settings', () => {
     expect(key.value).toBe('')
     expect(key.placeholder).toBe('*'.repeat(15))
     expect(key.type).toBe('password')
-    await fireEvent.click(document.querySelector('[data-pc-section="unmaskicon"]')!)
+    await fireEvent.click(screen.getByRole('button', { name: 'Show password' }))
     expect(key.type).toBe('text')
     expect(key.value).toBe('')
     await fireEvent.update(key, 'new-token')

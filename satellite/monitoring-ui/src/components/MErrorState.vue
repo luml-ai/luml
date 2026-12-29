@@ -1,5 +1,5 @@
 <template>
-  <Message severity="error" class="error-state">
+  <LuiMessage severity="error" class="error-state">
     <template #icon>
       <CircleAlert :size="16" />
     </template>
@@ -8,7 +8,7 @@
         <span class="error-title">{{ title }}</span>
         <span class="error-message">{{ getErrorMessage(error) }}</span>
       </div>
-      <Button
+      <LuiButton
         v-if="!isSessionExpired"
         label="Retry"
         severity="secondary"
@@ -19,15 +19,14 @@
         <template #icon>
           <RotateCcw :size="14" />
         </template>
-      </Button>
+      </LuiButton>
     </div>
-  </Message>
+  </LuiMessage>
 </template>
 
 <script setup lang="ts">
+import { LuiMessage, LuiButton } from '@luml/lui'
 import { computed } from 'vue'
-import Message from 'primevue/message'
-import Button from 'primevue/button'
 import { CircleAlert, RotateCcw } from '@lucide/vue'
 import { SessionExpiredError } from '@/api'
 import { getErrorMessage } from '@/utils/errors'
@@ -51,11 +50,8 @@ const isSessionExpired = computed(() => props.error instanceof SessionExpiredErr
 </script>
 
 <style scoped>
-.error-state :deep(.p-message-text) {
-  flex: 1;
-}
-
 .error-body {
+  flex: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;

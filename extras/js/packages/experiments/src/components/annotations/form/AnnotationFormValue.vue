@@ -1,60 +1,46 @@
 <template>
-  <FormField name="value" class="form-field">
-    <label for="value">Value</label>
-    <SelectButton
+  <LuiField
+    v-slot="{ field: { modelValue, 'onUpdate:modelValue': update, ...attrs } }"
+    name="value"
+    label="Value"
+  >
+    <LuiSegmentedControl
       v-if="type === AnnotationValueType.BOOL"
-      name="value"
-      id="value"
+      v-bind="attrs"
+      :model-value="String(modelValue)"
       :options="VALUE_OPTIONS"
-      option-label="label"
-      option-value="value"
-      :allow-empty="false"
+      @update:model-value="update($event === 'true')"
     >
-      <template #option="slotProps">
-        <div class="option-item">
-          <component
-            v-if="VALUE_ICONS[slotProps.option.value as 'true' | 'false']"
-            :is="VALUE_ICONS[slotProps.option.value as 'true' | 'false'].icon"
-            :color="VALUE_ICONS[slotProps.option.value as 'true' | 'false'].iconColor"
-            :size="16"
-          />
-          <span>{{ slotProps.option.label }}</span>
-        </div>
+      <template #default="{ option }">
+        <component
+          :is="VALUE_ICONS[option.value as 'true' | 'false'].icon"
+          :color="VALUE_ICONS[option.value as 'true' | 'false'].iconColor"
+          :size="16"
+        />
+        {{ option.label }}
       </template>
-    </SelectButton>
-    <InputText
+    </LuiSegmentedControl>
+    <LuiInput
       v-else-if="type === AnnotationValueType.STRING"
-      name="value"
-      id="value"
+      v-bind="attrs"
+      :model-value="modelValue"
       placeholder="Enter a value"
+      @update:model-value="update"
     />
-    <InputNumber
-      v-else-if="type === AnnotationValueType.INT"
-      name="value"
-      id="value"
+    <LuiNumberInput
+      v-else
+      v-bind="attrs"
+      :model-value="modelValue"
       placeholder="Enter a value"
+      @update:model-value="update"
     />
-  </FormField>
+  </LuiField>
 </template>
 
 <script setup lang="ts">
+import { LuiField, LuiInput, LuiNumberInput, LuiSegmentedControl } from '@luml/lui'
 import { AnnotationValueType } from '../annotations.interface'
-import { FormField } from '@primevue/forms'
-import { SelectButton, InputText, InputNumber } from 'primevue'
 import { VALUE_OPTIONS, VALUE_ICONS } from './data'
 
-interface Props {
-  type: AnnotationValueType
-  value: any
-}
-
-defineProps<Props>()
+defineProps<{ type: AnnotationValueType }>()
 </script>
-
-<style scoped>
-.option-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-</style>

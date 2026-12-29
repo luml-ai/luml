@@ -1,27 +1,25 @@
 <template>
-  <Accordion class="border-t border-surface">
-    <AccordionPanel value="1" class="border-none!">
-      <AccordionHeader class="bg-transparent!" :pt="ACCORDION_HEADER_PT">
-        <div class="flex items-center gap-1 text-sm font-normal">
-          <ListTree :size="14" color="var(--p-text-muted-color)" />
-          <span class="text-color">Lanes</span>
-          <span class="text-muted-color">({{ flowStore.branches.length }})</span>
-        </div>
-      </AccordionHeader>
-      <AccordionContent :pt="ACCORDION_CONTENT_PT">
-        <NotebookLanesList />
-        <div class="buttons">
-          <CreateNewLane />
-        </div>
-      </AccordionContent>
-    </AccordionPanel>
-  </Accordion>
+  <LuiAccordion
+    class="border-t border-surface [--p-accordion-panel-border-width:0px]"
+    :items="[{ value: 'lanes', label: 'Lanes' }]"
+  >
+    <template #header="{ item }">
+      <div class="flex items-center gap-1 text-sm font-normal">
+        <ListTree :size="14" color="var(--p-text-muted-color)" />
+        <span class="text-color">{{ item.label }}</span>
+        <span class="text-muted-color">({{ flowStore.branches.length }})</span>
+      </div>
+    </template>
+    <NotebookLanesList />
+    <div class="buttons">
+      <CreateNewLane />
+    </div>
+  </LuiAccordion>
 </template>
 
 <script setup lang="ts">
 import { ListTree } from '@lucide/vue'
-import { Accordion, AccordionContent, AccordionHeader, AccordionPanel } from 'primevue'
-import { ACCORDION_CONTENT_PT, ACCORDION_HEADER_PT } from '@/prime-vue/pass-through/accordion.pt'
+import { LuiAccordion } from '@luml/lui'
 import { useFlowStore } from '@/store/flow'
 import NotebookLanesList from './NotebookLanesList.vue'
 import CreateNewLane from './CreateNewLane.vue'

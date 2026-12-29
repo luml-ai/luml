@@ -1,0 +1,37 @@
+<!doctype html>
+<div id="app"></div>
+<script type="module">
+  import '@luml/lui/style.css'
+  import { LuiServices } from '@luml/lui'
+  import { createPinia } from 'pinia'
+  import { createApp, h, ref } from 'vue'
+  import PanelMenu from '../src/components/dynamic-metrics/PanelMenu.vue'
+  import { automatic } from '../src/panels/layout'
+  import { useDynamicMetricsStore } from '../src/store/dynamic-metrics'
+
+  const app = createApp({
+    setup() {
+      const panel = new URLSearchParams(location.search).get('panel') ?? 'loss'
+      const metrics = [panel, 'accuracy', 'lr'].map((key) => ({
+        key,
+        first_step: 0,
+        last_step: 1,
+      }))
+      useDynamicMetricsStore().catalogs = { catalogs: new Map([['run', { metrics }]]) }
+      const result = ref('')
+      return () => [
+        h(PanelMenu, {
+          panel,
+          layout: automatic,
+          editable: true,
+          saving: false,
+          addedMetrics: [],
+          onToggleMetric: (panel, key) => (result.value = panel + ': ' + key),
+          exportChart: async (format) => (result.value = format),
+        }),
+        h('output', result.value),
+      ]
+    },
+  })
+  app.use(LuiServices).use(createPinia()).mount('#app')
+</script>

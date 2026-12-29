@@ -1,30 +1,21 @@
 <template>
-  <Dialog
-    v-model:visible="visible"
-    modal
-    block-scroll
-    dismissable-mask
-    :draggable="false"
-    :style="dialogStyle"
-    :pt="dialogPt"
-  >
+  <LuiDialog v-model:visible="visible" class="monitoring-dialog" flush dismissable-mask>
     <template #header>
       <div class="header">
-        <h3 class="title">{{ REFERENCE_PROFILE_FILE_NAME }}</h3>
+        <span class="title">{{ REFERENCE_PROFILE_FILE_NAME }}</span>
         <span class="subtitle">{{ subtitle }}</span>
       </div>
     </template>
-    <MCode class="code" :code="code" copy-label="reference profile JSON" />
-  </Dialog>
+    <div class="monitoring-dialog-content">
+      <MCode class="code" :code="code" copy-label="reference profile JSON" />
+    </div>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Dialog } from 'primevue'
-import {
-  REFERENCE_PROFILE_DIALOG_GAP,
-  REFERENCE_PROFILE_FILE_NAME,
-} from '@/constants/reference-profile'
+import { LuiDialog } from '@luml/lui'
+import { REFERENCE_PROFILE_FILE_NAME } from '@/constants/reference-profile'
 import {
   formatCharactersCount,
   formatLinesCount,
@@ -39,18 +30,6 @@ interface Props {
 const props = defineProps<Props>()
 
 const visible = defineModel<boolean>('visible', { required: true })
-
-const dialogStyle = {
-  width: `calc(100vw - ${2 * REFERENCE_PROFILE_DIALOG_GAP}px)`,
-  height: `calc(100vh - ${2 * REFERENCE_PROFILE_DIALOG_GAP}px)`,
-  maxWidth: 'none',
-  maxHeight: 'none',
-}
-
-const dialogPt = {
-  mask: { style: { '--px-mask-background': 'transparent' } },
-  content: { class: 'reference-profile-dialog-content' },
-}
 
 const code = computed(() => formatReferenceDocument(props.document))
 
@@ -81,16 +60,8 @@ const subtitle = computed(
   color: var(--p-text-muted-color);
 }
 
+.monitoring-dialog-content,
 .code {
   height: 100%;
-}
-</style>
-
-<style>
-.reference-profile-dialog-content {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
 }
 </style>

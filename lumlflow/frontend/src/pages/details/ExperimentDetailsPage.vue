@@ -1,9 +1,9 @@
 <template>
   <template v-if="loading">
-    <Skeleton height="49px" class="mb-2"></Skeleton>
-    <Skeleton height="27px" class="mb-2"></Skeleton>
-    <Skeleton height="49px" class="mb-4"></Skeleton>
-    <Skeleton class="h-[calc(100vh-250px)]" height="calc(100vh-250px)"></Skeleton>
+    <LuiSkeleton height="49px" class="mb-2" />
+    <LuiSkeleton height="27px" class="mb-2" />
+    <LuiSkeleton height="49px" class="mb-4" />
+    <LuiSkeleton class="h-[calc(100vh-250px)]" height="calc(100vh-250px)" />
   </template>
 
   <div v-else-if="experimentStore.experiment" class="flex flex-col flex-1">
@@ -17,7 +17,7 @@
       <RefreshButton />
       <h1 class="text-2xl font-medium pt-2 mb-2">{{ experimentStore.experiment.name }}</h1>
       <template v-if="status?.running">
-        <Tag value="Running" severity="info" />
+        <LuiTag value="Running" severity="info" />
         <span v-if="status.last_step !== null" class="live-note">
           Step {{ status.last_step }} · panels update as new steps arrive
         </span>
@@ -27,11 +27,10 @@
     </div>
     <RerunNote v-if="experimentStore.experiment.rerun" :rerun="experimentStore.experiment.rerun" />
     <DetailsTabs class="mb-4" />
-    <Message
+    <LuiMessage
       v-if="route.name === ROUTE_NAMES.EXPERIMENT_METRICS && status?.running && status.per_day"
       severity="warn"
       class="heavy-warning"
-      :pt="{ text: { class: 'flex items-center w-full justify-between' } }"
     >
       <div class="heavy-text">
         <span class="font-medium"
@@ -47,8 +46,7 @@
           >Log fewer samples or log them every N steps to keep the experiment small.</span
         >
       </div>
-      <Button
-        as="a"
+      <LuiButton
         href="https://docs.luml.ai/sdk/experiments/tracker/#how-to-log-less"
         target="_blank"
         rel="noopener noreferrer"
@@ -57,7 +55,7 @@
         size="small"
         class="ml-3 shrink-0"
       />
-    </Message>
+    </LuiMessage>
     <RouterView />
     <TracesDialog
       :visible="!!evalsStore.currentEvalData"
@@ -85,7 +83,7 @@ import { ROUTE_NAMES } from '@/router/router.const'
 import { useLivePanels } from '@/hooks/useLivePanels'
 import { computed, onBeforeMount, onUnmounted, ref, toRef, watch } from 'vue'
 import { useExperimentStore } from '@/store/experiment'
-import { useToast, Skeleton, Button, Message, Tag } from 'primevue'
+import { useToast, LuiSkeleton, LuiButton, LuiMessage, LuiTag } from '@luml/lui'
 import { errorToast } from '@/toasts'
 import { useExperimentProvider } from '@/hooks/useExperimentProvider'
 import {

@@ -1,15 +1,15 @@
 <template>
   <div style="width: 150px">
-    <Tag :severity="STATUS_TAGS_CONFIG[status]?.severity ?? 'info'" class="tag">
+    <LuiTag :severity="STATUS_TAGS_CONFIG[status]?.severity ?? 'info'" class="tag">
       {{ STATUS_TAGS_CONFIG[status]?.text ?? 'Unknown status' }}
-    </Tag>
+    </LuiTag>
   </div>
 </template>
 
 <script setup lang="ts">
 import type { ArtifactStatusEnum } from '@/lib/api/artifacts/interfaces'
 import { STATUS_TAGS_CONFIG } from './models-table.data'
-import { Tag } from 'primevue'
+import { LuiTag } from '@luml/lui'
 
 type Props = {
   status: ArtifactStatusEnum

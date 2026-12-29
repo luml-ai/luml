@@ -1,33 +1,32 @@
 <template>
-  <Card v-if="sortedAlerts.length" class="alerts">
+  <MPanel v-if="sortedAlerts.length" class="alerts">
     <template #content>
       <div class="alerts-list">
         <template v-for="(alert, index) in sortedAlerts" :key="getAlertKey(alert)">
-          <Divider v-if="index > 0" :dt="{ horizontal: { margin: '8px 0' } }" />
+          <hr v-if="index > 0" class="divider" />
           <div class="alert" :class="`alert--${alert.severity}`">
             <div class="alert-title">
               <TriangleAlert :size="14" class="alert-icon" />
               <button type="button" class="alert-name" @click="emit('select', alert)">
                 {{ getAlertTitle(alert) }}
               </button>
-              <Tag v-if="alert.feature" :value="alert.feature" severity="secondary" />
+              <LuiTag v-if="alert.feature" :value="alert.feature" severity="secondary" />
             </div>
             <span class="alert-message">{{ alert.message }}</span>
           </div>
         </template>
       </div>
     </template>
-  </Card>
+  </MPanel>
 </template>
 
 <script setup lang="ts">
+import MPanel from '@/components/MPanel.vue'
+import { LuiTag } from '@luml/lui'
 import { computed } from 'vue'
 import type { AlertBanner } from '@/api/monitoring/interfaces'
 import { getAlertKey, getAlertTitle, getOpenAlerts, sortAlertsBySeverity } from '@/utils/alerts'
 import { TriangleAlert } from '@lucide/vue'
-import Card from 'primevue/card'
-import Divider from 'primevue/divider'
-import Tag from 'primevue/tag'
 
 interface Props {
   alerts: AlertBanner[]
@@ -45,10 +44,6 @@ const sortedAlerts = computed(() => sortAlertsBySeverity(getOpenAlerts(props.ale
 </script>
 
 <style scoped>
-.alerts {
-  border: 1px solid var(--p-content-border-color);
-}
-
 .alerts-list {
   max-height: 220px;
   overflow-y: auto;

@@ -1,6 +1,6 @@
 import { Blob as NodeBlob } from 'node:buffer'
 import { mount } from '@vue/test-utils'
-import ToastService from 'primevue/toastservice'
+import { LuiServices } from '@luml/lui'
 import { afterEach, expect, it, vi } from 'vitest'
 import { routeLocationKey } from 'vue-router'
 import { apiService } from '@/api/api.service'
@@ -9,6 +9,7 @@ import {
   checkAttachmentSelection,
   largeParquet,
   pythonSource,
+  stubVirtualViewport,
 } from '../../../extras/js/tests/attachmentSelection'
 
 afterEach(() => {
@@ -21,6 +22,7 @@ it(
   { timeout: 20000 },
   async () => {
     const file = largeParquet()
+    stubVirtualViewport()
     vi.stubGlobal('Blob', NodeBlob)
     vi.spyOn(apiService, 'getAttachments').mockResolvedValue([
       { name: 'train.parquet', type: 'file', path: 'train.parquet', size: file.size },
@@ -44,7 +46,7 @@ it(
     })
     const tab = mount(AttachmentsView, {
       global: {
-        plugins: [ToastService],
+        plugins: [LuiServices],
         provide: {
           [routeLocationKey as symbol]: { params: { experimentId: 'run' } },
         },

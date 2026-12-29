@@ -1,15 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
-import PrimeVue from 'primevue/config'
+import { createPinia } from 'pinia'
+import { createApp } from 'vue'
+import { LuiServices } from '@luml/lui'
 import type { EvalsInfo, ExperimentSnapshotProvider, TraceSpan } from '@/interfaces/interfaces'
 import { useEvalsStore } from '@/store/evals'
 import TracesModel from '../TracesModel.vue'
-
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
-  useToast: () => ({ add: vi.fn() }),
-}))
 
 enableAutoUnmount(afterEach)
 
@@ -44,14 +40,14 @@ function mountModel(id: string) {
   const wrapper = mount(TracesModel, {
     shallow: true,
     props: { id, name: id },
-    global: { plugins: [[PrimeVue, { unstyled: true }]] },
+    global: { plugins: [LuiServices] },
   })
   return wrapper.vm as unknown as { showSpans: () => Promise<void> }
 }
 
 describe('TracesModel trace asked for in two models of a comparison', () => {
   beforeEach(() => {
-    setActivePinia(createPinia())
+    createApp({}).use(LuiServices).use(createPinia())
   })
 
   afterEach(() => {

@@ -1,59 +1,44 @@
 <template>
-  <Dialog
-    v-model:visible="visible"
-    header="Create a new collection"
-    modal
-    :draggable="false"
-    :pt="COLLECTION_CREATOR_DIALOG_PT"
-  >
-    <Form :initial-values="formData" :resolver="collectionCreatorResolver" @submit="onSubmit">
+  <LuiDialog v-model:visible="visible" style="width: 500px; --p-dialog-header-padding: 28px">
+    <template #header
+      ><span style="text-transform: uppercase">Create a new collection</span></template
+    >
+    <form novalidate @submit="onSubmit">
       <div class="inputs">
-        <div class="field">
+        <LuiField v-slot="{ field }" name="name" class="field">
           <label for="name" class="label required">Name</label>
-          <InputText
-            v-model="formData.name"
-            id="name"
-            name="name"
-            placeholder="Name your collection"
-            fluid
-          />
-        </div>
-        <div class="field">
+          <LuiInput v-bind="field" id="name" placeholder="Name your collection" fluid />
+        </LuiField>
+        <LuiField v-slot="{ field }" name="type" class="field">
           <label for="type" class="label required">Type</label>
-          <Select
-            v-model="formData.type"
+          <LuiSelect
+            v-bind="field"
+            compact
             :options="COLLECTION_TYPE_OPTIONS"
-            option-label="label"
-            option-value="value"
-            option-disabled="disabled"
             placeholder="Select artifact types"
-            name="type"
             id="type"
-          ></Select>
-        </div>
-        <div class="field">
+          />
+        </LuiField>
+        <LuiField v-slot="{ field }" name="description" class="field">
           <label for="description" class="label">Description</label>
-          <Textarea
-            v-model="formData.description"
-            name="description"
+          <LuiTextarea
+            v-bind="field"
             id="description"
             placeholder="Describe your collection"
             style="height: 72px; resize: none"
-          ></Textarea>
-        </div>
-        <div class="field">
+          />
+        </LuiField>
+        <LuiField v-slot="{ field }" name="tags" class="field">
           <label for="tags" class="label">Tags</label>
-          <AutoComplete
-            v-model="formData.tags"
+          <LuiTagsInput
+            v-bind="field"
             id="tags"
-            name="tags"
             placeholder="Type to add tags"
-            fluid
-            multiple
-            :suggestions="autocompleteItems"
-            @complete="searchTags"
-          ></AutoComplete>
-        </div>
+            suggest-on-input
+            searchable
+            :items="existingTags"
+          />
+        </LuiField>
       </div>
 
       <UiInfoBlock
@@ -63,26 +48,34 @@
         class="info-block"
       />
 
-      <Button type="submit" fluid rounded :loading="loading">Create</Button>
-    </Form>
-  </Dialog>
+      <LuiButton type="submit" fluid rounded :loading="isSubmitting">Create</LuiButton>
+    </form>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
 import { getErrorMessage } from '@/helpers/helpers'
-import type { AutoCompleteCompleteEvent } from 'primevue'
-import { Dialog, Button, InputText, Select, AutoComplete, Textarea, useToast } from 'primevue'
-import { Form, type FormSubmitEvent } from '@primevue/forms'
-import { computed, ref, watch } from 'vue'
+import {
+  LuiDialog,
+  LuiButton,
+  LuiInput,
+  LuiField,
+  LuiSelect,
+  LuiTagsInput,
+  LuiTextarea,
+  useToast,
+} from '@luml/lui'
+import { useForm } from 'vee-validate'
+import { computed, watch } from 'vue'
 import {
   OrbitCollectionTypeEnum,
   type OrbitCollection,
   type OrbitCollectionCreator,
 } from '@/lib/api/orbit-collections/interfaces'
 import { useCollectionsStore } from '@/stores/collections'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import { collectionCreatorResolver } from '@/utils/forms/resolvers'
-import { COLLECTION_CREATOR_DIALOG_PT, COLLECTION_TYPE_OPTIONS } from './collection.const'
+import { COLLECTION_TYPE_OPTIONS } from './collection.const'
 import UiInfoBlock from '@/components/ui/UiInfoBlock.vue'
 
 interface CollectionRequestInfo {
@@ -105,13 +98,15 @@ const toast = useToast()
 
 const visible = defineModel<boolean>('visible')
 
-const formData = ref<OrbitCollectionCreator>({
-  description: '',
-  name: '',
-  type: OrbitCollectionTypeEnum.model,
-  tags: [],
+const { handleSubmit, values, resetForm, isSubmitting } = useForm<OrbitCollectionCreator>({
+  validationSchema: collectionCreatorResolver,
+  initialValues: {
+    description: '',
+    name: '',
+    type: OrbitCollectionTypeEnum.model,
+    tags: [],
+  },
 })
-const loading = ref(false)
 
 const existingTags = computed(() => {
   const tagsSet = collectionsStore.collectionsList.reduce((acc: Set<string>, item) => {
@@ -122,14 +117,6 @@ const existingTags = computed(() => {
   }, new Set<string>())
   return Array.from(tagsSet)
 })
-const autocompleteItems = ref<string[]>([])
-
-function searchTags(event: AutoCompleteCompleteEvent) {
-  autocompleteItems.value = [
-    event.query,
-    ...existingTags.value.filter((tag) => tag.toLowerCase().includes(event.query.toLowerCase())),
-  ]
-}
 
 async function getRequestInfo(): Promise<CollectionRequestInfo | undefined> {
   if (props.resolveRequestInfo) return props.resolveRequestInfo()
@@ -138,31 +125,20 @@ async function getRequestInfo(): Promise<CollectionRequestInfo | undefined> {
   }
 }
 
-async function onSubmit({ valid }: FormSubmitEvent) {
-  if (!valid) return
+const onSubmit = handleSubmit(async () => {
   try {
-    loading.value = true
     const requestInfo = await getRequestInfo()
-    const collection = await collectionsStore.createCollection({ ...formData.value }, requestInfo)
+    const collection = await collectionsStore.createCollection({ ...values }, requestInfo)
     toast.add(simpleSuccessToast('Collection created'))
     if (props.afterCreate && requestInfo) await props.afterCreate(collection, requestInfo)
     visible.value = false
   } catch (e: unknown) {
     toast.add(simpleErrorToast(getErrorMessage(e, 'Failed to create collection')))
-  } finally {
-    loading.value = false
   }
-}
+})
 
-watch(visible, (value) => {
-  if (value) {
-    formData.value = {
-      description: '',
-      name: '',
-      type: OrbitCollectionTypeEnum.model,
-      tags: [],
-    }
-  }
+watch(visible, (open) => {
+  if (open) resetForm()
 })
 </script>
 

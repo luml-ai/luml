@@ -7,7 +7,7 @@
           <slot name="invite-member">
             <OrganizationCreateInvite :is-owner="isUserOwner" />
           </slot>
-          <Button
+          <LuiButton
             v-if="canCreate"
             class="add-agent"
             severity="secondary"
@@ -16,21 +16,21 @@
             @click="adding = true"
           >
             Add agent <Plus :size="14" />
-          </Button>
+          </LuiButton>
           <OrganizationInviteManager></OrganizationInviteManager>
         </div>
         <div class="list">
           <div class="item">
             <div class="item-label">Owner</div>
-            <Badge :value="ownersCount" />
+            <LuiBadge :value="ownersCount" />
           </div>
           <div class="item">
             <div class="item-label">Admin</div>
-            <Badge :value="adminsCount" />
+            <LuiBadge :value="adminsCount" />
           </div>
           <div class="item">
             <div class="item-label">Member</div>
-            <Badge :value="membersCount" />
+            <LuiBadge :value="membersCount" />
           </div>
         </div>
       </div>
@@ -47,7 +47,7 @@
           <div class="users-list">
             <div v-for="member in members" :key="member.id" class="row">
               <div class="cell cell-user">
-                <Avatar
+                <LuiAvatar
                   :label="
                     member.user.photo ? undefined : (member.user.full_name || member.user.email)[0]
                   "
@@ -106,7 +106,7 @@
 </template>
 
 <script setup lang="ts">
-import { Badge, Avatar, Button, useToast } from 'primevue'
+import { LuiBadge, LuiAvatar, LuiButton, useToast } from '@luml/lui'
 import { Plus } from '@lucide/vue'
 import { api } from '@/lib/api'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
@@ -114,7 +114,7 @@ import type { CreateAgentPayload } from '@/lib/api/agents'
 import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
 import type { BucketSecret } from '@/lib/api/bucket-secrets/interfaces'
 import { getErrorMessage } from '@/helpers/helpers'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 import OrganizationAgentsTable from './OrganizationAgentsTable.vue'
 import AddAgentDialog from './AddAgentDialog.vue'
 import PairAgentDialog from './PairAgentDialog.vue'

@@ -41,9 +41,9 @@ function mountDialog(secondaryActionLabel?: string) {
     },
     global: {
       stubs: {
-        Dialog: DialogStub,
-        Button: ButtonStub,
-        InputText: InputTextStub,
+        LuiDialog: DialogStub,
+        LuiButton: ButtonStub,
+        LuiInput: InputTextStub,
       },
     },
   })

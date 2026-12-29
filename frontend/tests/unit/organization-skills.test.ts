@@ -1,15 +1,14 @@
+import { LuiConfirmDialog, LuiServices, vTooltip } from '@luml/lui'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/vue'
 import { createPinia } from 'pinia'
-import PrimeVue from 'primevue/config'
-import ConfirmationService from 'primevue/confirmationservice'
-import ToastService from 'primevue/toastservice'
-import Tooltip from 'primevue/tooltip'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, type Component } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import OrganizationLimits from '@/components/organizations/OrganizationLimits.vue'
 import OrganizationSkills from '@/components/organizations/OrganizationSkills.vue'
 import OrganizationTabs from '@/components/organizations/OrganizationTabs.vue'
+import SkillPage from '@/pages/organization/SkillPage.vue'
+import AgentsSelect from '@/components/skills/AgentsSelect.vue'
 import SkillSettingsDialog from '@/components/skills/SkillSettingsDialog.vue'
 import VersionSettingsDialog from '@/components/skills/VersionSettingsDialog.vue'
 import { api } from '@/lib/api'
@@ -23,7 +22,7 @@ import {
   skillAgent,
   type SkillRecord,
 } from '@/stories/skills/fixtures'
-import { manyAgents } from '@/stories/agents/fixtures'
+import { manyAgents, orbie } from '@/stories/agents/fixtures'
 import { useOrganizationStore } from '@/stores/organization'
 
 const roster = sceneAgents({ page: 'skills', retiredLumen: true })
@@ -87,11 +86,16 @@ function show(
       component: { render: () => null },
     })
   }
+  router.addRoute({
+    path: '/organization/:organizationId/skills/:skillId/:versionId',
+    name: 'organization-skill-version',
+    component: { render: () => null },
+  })
   return render(component, {
     props,
     global: {
-      plugins: [pinia, router, [PrimeVue, { unstyled: true }], ToastService, ConfirmationService],
-      directives: { tooltip: Tooltip },
+      plugins: [pinia, router, LuiServices],
+      directives: { tooltip: vTooltip },
       stubs: { UiPageLoader: true, ...stubs },
     },
   })
@@ -99,8 +103,23 @@ function show(
 
 async function openAgentOptions(): Promise<void> {
   await screen.findByRole('dialog')
-  await fireEvent.click(document.querySelector('[data-pc-name="multiselect"]')!)
+  await fireEvent.click(screen.getByLabelText('Agents'))
 }
+
+it('distinguishes agents with the same name by harness and owner when assigning a skill', async () => {
+  const personal = {
+    ...orbie,
+    id: 'personal',
+    level: 'personal' as const,
+    owner_name: 'Robin',
+    harness: 'Codex',
+  }
+  const view = show(AgentsSelect, { inputId: 'agents', agents: [orbie, personal], modelValue: [] })
+  await fireEvent.click(screen.getByRole('combobox'))
+  expect(screen.getByRole('option', { name: /Orbie.*Claude Code/ })).toBeTruthy()
+  await fireEvent.click(screen.getByRole('option', { name: /Orbie.*Codex.*Personal.*Robin/ }))
+  expect(view.emitted('update:modelValue')).toEqual([[[personal.id]]])
+})
 
 describe('Skill settings', () => {
   const props = { organizationId: ORGANIZATION_ID, skill, versions, agents }
@@ -159,7 +178,7 @@ describe('Version settings', () => {
     const update = vi.spyOn(api.organizationSkills, 'updateVersion').mockResolvedValue(versions[2]!)
     show(VersionSettingsDialog, { ...base, version: versions[2] })
     await fireEvent.click(await screen.findByRole('combobox', { name: 'Stage' }))
-    await fireEvent.mouseDown(await screen.findByRole('option', { name: 'Staging' }))
+    await fireEvent.click(await screen.findByRole('option', { name: 'Staging' }))
     expect(await screen.findByText('Staging is on v4.')).toBeTruthy()
     expect(screen.getByText('Once saved, v4 leaves Staging.')).toBeTruthy()
     await fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
@@ -192,6 +211,62 @@ describe('Skills tab', () => {
     )
   }
 
+  function showVersions(items: SkillVersion[], permissions: PermissionEnum[]): void {
+    vi.spyOn(api.organizationSkills, 'get').mockResolvedValue(skill)
+    vi.spyOn(api.organizationSkills, 'listVersions').mockResolvedValue(items)
+    vi.spyOn(api.agents, 'list').mockResolvedValue(agents)
+    const page = defineComponent(() => () => [
+      h(SkillPage, { organizationId: ORGANIZATION_ID, skillId: skill.id }),
+      h(LuiConfirmDialog),
+    ])
+    show(page, {}, organizationPinia('eu-bucket', permissions))
+  }
+
+  it('sorts versions numerically, preserves selection and deletes the confirmed IDs', async () => {
+    const remove = vi.spyOn(api.organizationSkills, 'deleteVersions').mockResolvedValue()
+    const newer = { ...versions[0]!, version: 10, used_by: [] }
+    const older = { ...versions[2]!, used_by: [] }
+    showVersions([older, newer], [PermissionEnum.list, PermissionEnum.update])
+    const table = within(await screen.findByRole('table', { name: 'Skill versions' }))
+    const sort = table.getByRole('button', { name: 'Version' })
+    const settings = screen.getByRole<HTMLButtonElement>('button', { name: 'Settings' })
+    const selectAll = table.getByRole('checkbox', { name: 'Select all versions' })
+    expect(settings.disabled).toBe(true)
+    await fireEvent.click(table.getByText('v10'))
+    expect(settings.disabled).toBe(false)
+    await fireEvent.click(sort)
+    expect(table.getAllByRole('link').map((link) => link.textContent)).toEqual([
+      older.artifact.id,
+      newer.artifact.id,
+    ])
+    expect(table.getByLabelText('Select version 10').getAttribute('aria-checked')).toBe('true')
+    await fireEvent.click(sort)
+    expect(table.getAllByRole('link')[0]?.getAttribute('href')).toBe(
+      `/organization/${ORGANIZATION_ID}/skills/${skill.id}/${newer.id}`,
+    )
+    await fireEvent.click(selectAll)
+    expect(screen.getByText('2 Selected')).toBeTruthy()
+    expect(settings.disabled).toBe(true)
+    await fireEvent.click(selectAll)
+    expect(screen.getByText('0 Selected')).toBeTruthy()
+    await fireEvent.click(table.getByLabelText('Select version 2'))
+    await fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    expect(remove).not.toHaveBeenCalled()
+    const confirm = within(await screen.findByRole('alertdialog'))
+    await fireEvent.click(confirm.getByRole('button', { name: 'Delete' }))
+    expect(remove).toHaveBeenCalledWith({ organizationId: ORGANIZATION_ID }, skill.id, [older.id])
+    expect(await screen.findByText('0 Selected')).toBeTruthy()
+  })
+
+  it('disables empty selection and hides version mutations for list-only members', async () => {
+    showVersions([], [PermissionEnum.list])
+    expect(await screen.findByText('No versions yet.')).toBeTruthy()
+    expect(screen.getByLabelText('Select all versions').hasAttribute('disabled')).toBe(true)
+    for (const name of ['Add version', 'Delete', 'Settings']) {
+      expect(screen.queryByRole('button', { name })).toBeNull()
+    }
+  })
+
   it('shows the tab to those who may list skills only', () => {
     show(OrganizationTabs, {}, organizationPinia(null, [PermissionEnum.list]))
     expect(screen.getByText('Skills')).toBeTruthy()
@@ -208,7 +283,7 @@ describe('Skills tab', () => {
     await screen.findByText('Choose a bucket for skills')
     expect(screen.queryByRole('button', { name: /Add skill/ })).toBeNull()
     await fireEvent.click(screen.getByRole('combobox', { name: 'Bucket for skills' }))
-    await fireEvent.mouseDown(await screen.findByRole('option', { name: 'luml-artifacts-eu' }))
+    await fireEvent.click(await screen.findByRole('option', { name: 'luml-artifacts-eu' }))
     await fireEvent.click(screen.getByRole('button', { name: 'Use bucket' }))
     await screen.findByText('No skills yet')
     expect(setBucket).toHaveBeenCalledWith(expect.any(String), 'eu-bucket')

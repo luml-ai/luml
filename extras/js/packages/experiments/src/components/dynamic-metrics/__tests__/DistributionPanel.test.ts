@@ -1,9 +1,8 @@
+import { LuiServices } from '@luml/lui'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { ref } from 'vue'
 import { createPinia } from 'pinia'
-import PrimeVue from 'primevue/config'
-import ToastService from 'primevue/toastservice'
 import DistributionPanel from '../DistributionPanel.vue'
 import { PanelProviderKey } from '@/hooks/usePanelProvider'
 import { ThemeKey } from '@/lib/theme/ThemeProvider'
@@ -43,7 +42,7 @@ function panel(name: string) {
       modelsInfo: { a: { name: 'A', color: '#111111' }, b: { name: 'B', color: '#222222' } },
     },
     global: {
-      plugins: [createPinia(), [PrimeVue, { unstyled: true }], ToastService],
+      plugins: [createPinia(), LuiServices],
       provide: { [PanelProviderKey as symbol]: provider, [ThemeKey as symbol]: ref('light') },
     },
   })

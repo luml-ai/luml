@@ -1,41 +1,30 @@
 <template>
   <div class="field">
     <label :for="controlId" class="label" :class="{ required: required }">Collection</label>
-    <Select
+    <LuiSelect
       v-model="modelValue"
       :id="controlId"
       :name="name"
       placeholder="Select collection"
       fluid
-      option-label="name"
-      option-value="id"
-      :options="collectionsList"
+      :options="options"
       :disabled="disabled"
-      :virtualScrollerOptions="virtualScrollerOptions"
-      :pt="{
-        overlay: 'collections-select-overlay',
-      }"
+      :item-size="options.length >= 10 ? 109 : undefined"
+      @load-more="onLazyLoad({ first: 0, last: options.length })"
     >
       <template #option="{ option }">
-        <CollectionCardSmall
-          :name="option.name"
-          :id="option.id"
-          :createdAt="option.created_at"
-          :updatedAt="option.updated_at"
-          :type="option.type"
-          :totalArtifacts="option.total_artifacts"
-        />
+        <CollectionCardSmall v-bind="cardProps.get(String(option.value))!" />
       </template>
-    </Select>
+    </LuiSelect>
   </div>
 </template>
 
 <script setup lang="ts">
 import { useCollectionsList } from '@/hooks/useCollectionsList'
-import { Select, useToast } from 'primevue'
+import { LuiSelect, useToast } from '@luml/lui'
 import { useCollectionsStore } from '@/stores/collections'
 import { getErrorMessage } from '@/helpers/helpers'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 import { computed, watch } from 'vue'
 import { OrbitCollectionTypeEnum } from '@/lib/api/orbit-collections/interfaces'
 import CollectionCardSmall from './CollectionCardSmall.vue'
@@ -62,11 +51,26 @@ const toast = useToast()
 const { setRequestInfo, getInitialPage, collectionsList, reset, onLazyLoad, addCollectionsToList } =
   useCollectionsList(20, false, props.types)
 
-const virtualScrollerOptions = computed(() => {
-  if (collectionsList.value.length < 10) return undefined
-  return { lazy: true, onLazyLoad: onLazyLoad, itemSize: 109 }
-})
+const options = computed(() =>
+  collectionsList.value.map((collection) => ({ label: collection.name, value: collection.id })),
+)
 
+const cardProps = computed(
+  () =>
+    new Map(
+      collectionsList.value.map((collection) => [
+        collection.id,
+        {
+          name: collection.name,
+          id: collection.id,
+          createdAt: String(collection.created_at),
+          updatedAt: collection.updated_at ? String(collection.updated_at) : null,
+          type: collection.type,
+          totalArtifacts: collection.total_artifacts,
+        },
+      ]),
+    ),
+)
 const modelValue = defineModel<string | null>()
 
 async function addInitialCollectionToList(collectionId: string) {
@@ -106,26 +110,5 @@ watch(() => [props.organizationId, props.orbitId], onRequestInfoChange, {
   display: flex;
   flex-direction: column;
   gap: 7px;
-}
-
-.dropdown-title {
-  padding: 12px 16px 8px;
-  font-size: 14px;
-  font-weight: var(--p-select-option-group-font-weight);
-  color: var(--p-select-option-group-color);
-}
-</style>
-
-<style>
-.collections-select-overlay .p-select-option {
-  padding: 0 0 2px;
-  background-color: transparent !important;
-}
-.collections-select-overlay .p-select-list {
-  gap: 0;
-}
-.collections-select-overlay .p-select-header {
-  padding-left: 4px;
-  padding-right: 4px;
 }
 </style>

@@ -46,10 +46,7 @@ export const AssignSkill: Story = {
   name: 'AssignSkill',
   play: async ({ canvasElement }) => {
     const dialog = await openAddSkills(canvasElement)
-    await openListbox(
-      canvasElement,
-      (await within(dialog).findByText('Select skills')).closest('.p-multiselect')!,
-    )
+    await openListbox(canvasElement, await within(dialog).findByPlaceholderText('Select skills'))
     await pickOption(canvasElement, 'sql-style')
     await userEvent.keyboard('{Escape}')
     await within(dialog).findByText('now v2')

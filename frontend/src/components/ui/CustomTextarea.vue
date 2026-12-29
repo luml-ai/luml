@@ -1,17 +1,17 @@
 <template>
   <div ref="wrapperRef">
-    <Textarea
+    <LuiTextarea
       v-bind="attrs"
       class="textarea"
       :class="{ scrollable: isScrollable }"
       :style="{ maxHeight: props.maxHeight + 'px' }"
-    ></Textarea>
+    ></LuiTextarea>
   </div>
 </template>
 
 <script setup lang="ts">
+import { LuiTextarea } from '@luml/lui'
 import { onMounted, onUnmounted, ref, useAttrs } from 'vue'
-import { Textarea } from 'primevue'
 
 type Props = {
   maxHeight: number
@@ -19,6 +19,7 @@ type Props = {
 
 const props = defineProps<Props>()
 
+defineOptions({ inheritAttrs: false })
 const attrs = useAttrs()
 
 const wrapperRef = ref()

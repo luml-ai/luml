@@ -19,7 +19,7 @@ const organizationStore = vi.hoisted(() => ({
 
 vi.mock('@/stores/organization', () => ({ useOrganizationStore: () => organizationStore }))
 vi.mock('@/stores/orbits', () => ({ useOrbitsStore: () => ({ getOrbitDetails }) }))
-vi.mock('primevue', async (importOriginal) => ({
+vi.mock('@luml/lui', async (importOriginal) => ({
   ...((await importOriginal()) as Record<string, unknown>),
   useToast: () => ({ add: toastAdd }),
 }))
@@ -31,7 +31,7 @@ const OrbitEditorStub = {
 }
 
 const stubs = {
-  Button: {
+  LuiButton: {
     props: ['loading'],
     emits: ['click'],
     template: '<button @click="$emit(\'click\')"><slot name="icon" /><slot /></button>',

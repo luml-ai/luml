@@ -6,7 +6,7 @@
           organizationStore.organizationDetails?.orbits.length || 0
         }})
       </h3>
-      <Button
+      <LuiButton
         v-if="createAvailable"
         :disabled="!!organizationStore.readOnlyReason"
         v-tooltip.top="organizationStore.readOnlyReason"
@@ -14,7 +14,7 @@
       >
         <Plus :size="14" />
         <span>New Orbit</span>
-      </Button>
+      </LuiButton>
     </div>
     <div class="users-wrapper">
       <div class="users">
@@ -40,7 +40,7 @@
             <div class="cell">{{ orbit.total_members }}</div>
             <div class="cell">{{ new Date(orbit.created_at).toLocaleDateString() }}</div>
             <div class="cell actions">
-              <Button
+              <LuiButton
                 v-if="updateAvailable"
                 severity="secondary"
                 variant="text"
@@ -51,14 +51,14 @@
                 <template #icon>
                   <Bolt :size="14" />
                 </template>
-              </Button>
-              <Button
+              </LuiButton>
+              <LuiButton
                 severity="secondary"
                 :aria-label="`Manage members of ${orbit.name}`"
                 @click="managedOrbitId = orbit.id"
               >
                 <template #icon><UserCog :size="14" /></template>
-              </Button>
+              </LuiButton>
             </div>
           </div>
         </div>
@@ -84,12 +84,12 @@
 
 <script setup lang="ts">
 import { useOrganizationStore } from '@/stores/organization'
-import { Button, useToast } from 'primevue'
+import { LuiButton, useToast } from '@luml/lui'
 import { Bolt, Plus, UserCog } from '@lucide/vue'
 import { PermissionEnum, type OrbitDetails } from '@/lib/api/api.interfaces'
 import { computed, ref } from 'vue'
 import { useOrbitsStore } from '@/stores/orbits'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 import OrganizationOrbitSettings from './OrganizationOrbitSettings.vue'
 import { OrganizationRoleEnum } from './organization.interfaces'
 import OrbitCreator from '../orbits/creator/OrbitCreator.vue'

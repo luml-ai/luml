@@ -25,9 +25,9 @@ export const AddToOrbit: Story = {
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Add to orbit' }))
     const body = within(canvasElement.ownerDocument.body)
     const dialog = within(await body.findByRole('dialog', { name: 'Add to orbit' }))
-    await userEvent.click(dialog.getByText('Select orbits'))
+    await userEvent.click(dialog.getByRole('combobox'))
     await userEvent.click(await body.findByRole('option', { name: 'Fraud detection' }))
-    await userEvent.click(dialog.getByText('Fraud detection', { exact: true }))
+    await userEvent.keyboard('{Escape}')
   },
 }
 export const RemoveFromOrbit: Story = {

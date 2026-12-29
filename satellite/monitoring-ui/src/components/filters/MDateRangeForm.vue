@@ -1,76 +1,60 @@
 <template>
-  <div class="range-form">
+  <div
+    class="range-form"
+    @keydown.esc="!fromOpen && !toOpen && !$event.isComposing && emit('cancel')"
+  >
     <div class="range-columns">
       <div class="range-column">
         <span class="range-label">From</span>
-        <div class="date-field">
-          <Calendar :size="12.25" class="date-field-icon" />
-          <DatePicker
-            v-model="fromDate"
-            size="small"
-            date-format="mm/dd/yy"
-            placeholder="10/27/2026"
-            show-icon
-            icon-display="input"
-            append-to="self"
-            aria-label="From date"
-            :min-date="minDate"
-            :max-date="maxDate"
-            :pt="rangePt"
-            fluid
-            @date-select="onFromSelect"
-            @hide="onFromHide"
-          >
-            <template #inputicon="{ clickCallback }">
-              <ChevronDown :size="12.25" class="date-field-chevron" @click="clickCallback" />
-            </template>
-          </DatePicker>
-        </div>
-        <DatePicker
+        <LuiDatePicker
+          v-model="fromDate"
+          v-model:open="fromOpen"
+          size="small"
+          aria-label="From date"
+          :min-date="minDate"
+          :max-date="maxDate"
+          :highlight-range="rangeBounds"
+          fluid
+          @date-select="onFromSelect"
+        >
+          <template #prefix><Calendar :size="12.25" class="date-field-icon" /></template>
+          <template #icon><ChevronDown :size="12.25" class="date-field-chevron" /></template>
+        </LuiDatePicker>
+        <LuiDatePicker
           v-model="fromTime"
           size="small"
           time-only
           hour-format="12"
-          placeholder="06:02 PM"
           aria-label="From time"
           fluid
         />
       </div>
       <div class="range-column">
         <span class="range-label">To</span>
-        <div ref="toField" class="date-field">
-          <Calendar :size="12.25" class="date-field-icon" />
-          <DatePicker
-            v-model="toDate"
-            size="small"
-            date-format="mm/dd/yy"
-            placeholder="10/27/2026"
-            show-icon
-            icon-display="input"
-            append-to="self"
-            aria-label="To date"
-            :min-date="fromDate ?? minDate"
-            :max-date="maxDate"
-            :pt="rangePt"
-            fluid
-          >
-            <template #inputicon="{ clickCallback }">
-              <ChevronDown :size="12.25" class="date-field-chevron" @click="clickCallback" />
-            </template>
-          </DatePicker>
-        </div>
-        <DatePicker
+        <LuiDatePicker
+          v-model="toDate"
+          v-model:open="toOpen"
+          size="small"
+          aria-label="To date"
+          :min-date="fromDate ?? minDate"
+          :max-date="maxDate"
+          :highlight-range="rangeBounds"
+          fluid
+        >
+          <template #prefix><Calendar :size="12.25" class="date-field-icon" /></template>
+          <template #icon><ChevronDown :size="12.25" class="date-field-chevron" /></template>
+        </LuiDatePicker>
+        <LuiDatePicker
           v-model="toTime"
           size="small"
           time-only
           hour-format="12"
-          placeholder="06:02 PM"
           aria-label="To time"
           fluid
         />
       </div>
     </div>
-    <Message
+    <LuiMessage
       v-if="rangeNotice"
       :severity="rangeNotice.severity"
       size="small"
@@ -79,8 +63,8 @@
       role="status"
     >
       {{ rangeNotice.text }}
-    </Message>
-    <Button
+    </LuiMessage>
+    <LuiButton
       class="apply-button"
       label="Apply"
       severity="secondary"
@@ -92,19 +76,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, useTemplateRef } from 'vue'
-import Button from 'primevue/button'
-import DatePicker from 'primevue/datepicker'
-import Message from 'primevue/message'
+import { computed, ref } from 'vue'
+import { LuiButton, LuiDatePicker, LuiMessage } from '@luml/lui'
 import { RETENTION_DAYS } from '@/constants/filters'
 import { Calendar, ChevronDown } from '@lucide/vue'
-
-interface CalendarDate {
-  day: number
-  month: number
-  year: number
-  otherMonth: boolean
-}
 
 const props = defineProps<{
   start: string | null
@@ -113,9 +88,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   apply: [range: { start: Date; end: Date }]
+  cancel: []
 }>()
-
-const toField = useTemplateRef<HTMLDivElement>('toField')
 
 const initialStart = props.start ? new Date(props.start) : null
 const initialEnd = props.end ? new Date(props.end) : null
@@ -124,7 +98,8 @@ const fromDate = ref<Date | null>(initialStart)
 const fromTime = ref<Date | null>(initialStart)
 const toDate = ref<Date | null>(initialEnd)
 const toTime = ref<Date | null>(initialEnd)
-const shouldFocusTo = ref(false)
+const fromOpen = ref(false)
+const toOpen = ref(false)
 
 const maxDate = new Date()
 const minDate = new Date(maxDate.getTime() - RETENTION_DAYS * 24 * 60 * 60 * 1000)
@@ -137,27 +112,9 @@ const boundFormatter = new Intl.DateTimeFormat('en-US', {
 })
 
 const rangeBounds = computed(() => {
-  if (!fromDate.value) return null
-  const start = toDayKey(fromDate.value)
-  const end = toDate.value ? toDayKey(toDate.value) : start
-  return { start, end }
+  const start = fromDate.value
+  return start ? { start, end: toDate.value ?? start } : null
 })
-
-const rangePt = computed(() => ({
-  dayCell: ({ context }: { context: { date: CalendarDate } }) => {
-    const bounds = rangeBounds.value
-    if (!bounds || context.date.otherMonth) return {}
-    const key = context.date.year * 10000 + context.date.month * 100 + context.date.day
-    if (key < bounds.start || key > bounds.end) return {}
-    return {
-      class: {
-        'range-day': true,
-        'range-day-start': key === bounds.start,
-        'range-day-end': key === bounds.end,
-      },
-    }
-  },
-}))
 
 const enteredRange = computed(() => {
   if (!fromDate.value || !toDate.value) return null
@@ -195,22 +152,12 @@ const rangeNotice = computed<{ severity: 'error' | 'secondary'; text: string } |
   return null
 })
 
-function toDayKey(date: Date) {
-  return date.getFullYear() * 10000 + date.getMonth() * 100 + date.getDate()
-}
-
-function onFromSelect(date: Date) {
+function onFromSelect(date: Date): void {
   if (toDate.value && toDate.value < date) toDate.value = null
-  shouldFocusTo.value = true
+  if (fromOpen.value) toOpen.value = true
 }
 
-function onFromHide() {
-  if (!shouldFocusTo.value) return
-  shouldFocusTo.value = false
-  toField.value?.querySelector('input')?.focus()
-}
-
-function combineDateTime(date: Date, time: Date | null, edge: 'start' | 'end') {
+function combineDateTime(date: Date, time: Date | null, edge: 'start' | 'end'): Date {
   const result = new Date(date)
   const hours = time ? time.getHours() : edge === 'start' ? 0 : 23
   const minutes = time ? time.getMinutes() : edge === 'start' ? 0 : 59
@@ -219,16 +166,16 @@ function combineDateTime(date: Date, time: Date | null, edge: 'start' | 'end') {
   return result
 }
 
-function formatBound(date: Date) {
+function formatBound(date: Date): string {
   return boundFormatter.format(date)
 }
 
-function clampDate(date: Date) {
+function clampDate(date: Date): Date {
   const time = Math.min(Math.max(date.getTime(), minDate.getTime()), maxDate.getTime())
   return new Date(time)
 }
 
-function onApply() {
+function onApply(): void {
   if (!draftRange.value) return
   emit('apply', draftRange.value)
 }
@@ -259,64 +206,18 @@ function onApply() {
   line-height: 21px;
 }
 
-.date-field {
-  position: relative;
-}
-
+.date-field-icon,
 .date-field-chevron {
   color: var(--p-surface-400);
-  cursor: pointer;
+}
+
+.date-field-icon {
+  margin-inline-end: 8px;
 }
 
 .range-notice {
   max-width: 290px;
   margin-block: -8px;
-}
-
-.date-field-icon {
-  color: var(--p-surface-400);
-  position: absolute;
-  top: 50%;
-  left: 9px;
-  z-index: 1;
-  transform: translateY(-50%);
-  pointer-events: none;
-}
-
-.range-column :deep(.p-datepicker .p-datepicker-input) {
-  height: 27.5px;
-  padding-inline: 9px;
-  font-size: 12.25px;
-}
-
-.date-field :deep(.p-datepicker .p-datepicker-input) {
-  padding-inline: 30px 27px;
-}
-
-.date-field :deep(.p-datepicker .p-datepicker-input-icon-container) {
-  inset-inline-end: 9px;
-  margin-block-start: -6.125px;
-}
-
-.range-column :deep(.range-day) {
-  padding-inline: 0;
-}
-
-.range-column :deep(.range-day .p-datepicker-day) {
-  width: 100%;
-  border-radius: 0;
-  background: var(--p-primary-color);
-  color: var(--p-primary-contrast-color);
-}
-
-.range-column :deep(.range-day-start .p-datepicker-day) {
-  border-start-start-radius: 14px;
-  border-end-start-radius: 14px;
-}
-
-.range-column :deep(.range-day-end .p-datepicker-day) {
-  border-start-end-radius: 14px;
-  border-end-end-radius: 14px;
 }
 
 .apply-button {

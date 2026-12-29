@@ -1,21 +1,14 @@
 <template>
-  <Dialog
-    v-model:visible="visible"
-    modal
-    :draggable="false"
-    style="max-width: 500px; width: 100%"
-    :pt="dialogPT"
-  >
+  <LuiDialog v-model:visible="visible" style="width: 500px; --p-dialog-header-padding: 28px">
     <template #header>
-      <h2 class="creator-title">Add a new storage bucket</h2>
+      <span class="creator-title">Add a new storage bucket</span>
     </template>
-    <SelectButton
+    <LuiSegmentedControl
       v-model="selectedBucketType"
       :options="selectButtonOptions"
-      option-label="label"
-      option-value="value"
       class="select-button"
-    ></SelectButton>
+      joined
+    />
     <component :is="formComponent" @submit="create" :loading="loading" class="form-component">
       <UiInfoBlock
         v-if="props.showInfoBlock"
@@ -24,17 +17,16 @@
         class="info-block"
       />
     </component>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
 import { BucketTypeEnum, type BucketFormData } from '@/lib/api/bucket-secrets/interfaces'
-import type { DialogPassThroughOptions } from 'primevue'
 import { computed, ref } from 'vue'
-import { Dialog, useToast, SelectButton } from 'primevue'
+import { LuiDialog, useToast, LuiSegmentedControl } from '@luml/lui'
 import { BucketValidationError, useBucketsStore } from '@/stores/buckets'
 import { useOrganizationStore } from '@/stores/organization'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import AzureBucketForm from './AzureBucketForm.vue'
 import S3BucketForm from './S3BucketForm.vue'
@@ -42,15 +34,6 @@ import UiInfoBlock from '@/components/ui/UiInfoBlock.vue'
 
 interface OrganizationBucketDialogProps {
   showInfoBlock?: boolean
-}
-
-const dialogPT: DialogPassThroughOptions = {
-  header: {
-    style: 'padding: 28px;',
-  },
-  content: {
-    style: 'padding: 0 28px 28px',
-  },
 }
 
 const selectButtonOptions = [

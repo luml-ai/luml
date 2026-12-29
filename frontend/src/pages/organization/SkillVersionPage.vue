@@ -3,18 +3,18 @@
   <p v-else-if="error" role="alert" class="page-content">{{ error }}</p>
   <p v-else-if="!version" role="alert" class="page-content">Version not found.</p>
   <div v-else-if="skill" class="page-content">
-    <Breadcrumb :model="breadcrumbs" :pt="{ root: { style: 'padding-left: 0' } }">
-      <template #item="{ item, props: itemProps }">
-        <RouterLink v-if="item.route" :to="item.route" v-bind="itemProps.action">
+    <LuiBreadcrumb :items="breadcrumbs" style="padding-left: 0">
+      <template #item="{ item }">
+        <RouterLink v-if="item.route" :to="item.route">
           {{ item.label }}
         </RouterLink>
         <span v-else aria-current="page">{{ item.label }}</span>
       </template>
-    </Breadcrumb>
+    </LuiBreadcrumb>
     <div class="header">
       <div class="title">Artifact details</div>
       <div class="toolbar">
-        <Button
+        <LuiButton
           v-if="canEdit"
           v-tooltip="'Settings'"
           variant="text"
@@ -23,8 +23,8 @@
           @click="editing = true"
         >
           <template #icon><Bolt :size="16" /></template>
-        </Button>
-        <Button
+        </LuiButton>
+        <LuiButton
           v-tooltip="'Download'"
           variant="text"
           severity="secondary"
@@ -33,23 +33,20 @@
           @click="download"
         >
           <template #icon><Download :size="16" /></template>
-        </Button>
+        </LuiButton>
       </div>
     </div>
-    <Tabs :value="String(route.name)">
-      <TabList :pt="{ tabList: { style: 'border-width: 0 0 1px' } }">
-        <Tab
-          v-for="tab in tabs"
-          :key="tab.routeName"
-          :value="tab.routeName"
-          class="tab"
-          @click="router.push({ name: tab.routeName })"
-        >
-          <component :is="tab.icon" :size="14" />
-          <span>{{ tab.label }}</span>
-        </Tab>
-      </TabList>
-    </Tabs>
+    <LuiTabs
+      :items="tabs"
+      :model-value="String(route.name)"
+      aria-label="Skill version"
+      @update:model-value="router.push({ name: String($event) })"
+    >
+      <template #tab="{ item }">
+        <component :is="item.icon" :size="14" />
+        <span>{{ item.label }}</span>
+      </template>
+    </LuiTabs>
     <div class="view-wrapper">
       <RouterView v-slot="{ Component }">
         <component :is="Component" :version="version" :download-source="downloadSource" />
@@ -90,7 +87,7 @@
 <script setup lang="ts">
 import { computed, ref, toRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Breadcrumb, Button, Tab, TabList, Tabs, useToast } from 'primevue'
+import { LuiBreadcrumb, LuiButton, LuiTabs, useToast } from '@luml/lui'
 import { Bolt, Download, Folder, LayoutDashboard } from '@lucide/vue'
 import UiPageLoader from '@/components/ui/UiPageLoader.vue'
 import AgentSkillVersionDialog from '@/components/agents/AgentSkillVersionDialog.vue'
@@ -102,7 +99,7 @@ import { api } from '@/lib/api'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import { PresignedUrlCache } from '@/lib/bucket-service/presigned-url-cache'
 import { ownSkillOf, skillPageLinks } from '@/lib/skills/skill-pages'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 import { downloadFileFromBlob, getErrorMessage } from '@/helpers/helpers'
 import { useOrganizationStore } from '@/stores/organization'
 
@@ -139,8 +136,8 @@ const { requestDelete } = useDeleteSkillVersions({
 })
 
 const tabs = computed(() => [
-  { label: 'Overview', routeName: links.value.overviewRoute, icon: LayoutDashboard },
-  { label: 'Files', routeName: links.value.filesRoute, icon: Folder },
+  { label: 'Overview', value: links.value.overviewRoute, icon: LayoutDashboard },
+  { label: 'Files', value: links.value.filesRoute, icon: Folder },
 ])
 const version = computed(() => versions.value.find((item) => item.id === props.versionId))
 const canEdit = computed(() => {
@@ -149,10 +146,10 @@ const canEdit = computed(() => {
   return !!store.currentOrganization?.permissions?.skill?.includes(PermissionEnum.update)
 })
 const breadcrumbs = computed(() => [
-  { label: store.currentOrganization?.name, route: `/organization/${props.organizationId}` },
-  links.value.parent,
-  { label: skill.value?.name, route: router.resolve(links.value.skill).fullPath },
-  { label: version.value ? `v${version.value.version}` : '' },
+  { label: store.currentOrganization?.name ?? '', route: `/organization/${props.organizationId}` },
+  { ...links.value.parent, label: links.value.parent.label ?? '' },
+  { label: skill.value?.name ?? '', route: router.resolve(links.value.skill).fullPath },
+  { label: version.value ? `v${version.value.version}` : '', route: undefined },
 ])
 
 const urls = new PresignedUrlCache(async (versionId) => {
@@ -209,12 +206,6 @@ async function onSkillSaved(): Promise<void> {
 }
 .toolbar {
   margin-left: auto;
-}
-.tab {
-  border: none;
-  display: flex;
-  align-items: center;
-  gap: 7px;
 }
 .view-wrapper {
   padding-top: 20px;

@@ -27,7 +27,7 @@ function mountWithFeatures(featureCount: number) {
       modelBlob: null,
     },
     global: {
-      stubs: { apexchart: true, 'd-dialog': true, 'd-button': true },
+      stubs: { apexchart: true },
       directives: { tooltip: {} },
     },
   })

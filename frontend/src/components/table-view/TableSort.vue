@@ -1,42 +1,28 @@
 <template>
-  <d-overlay-badge v-if="multiSortMeta.length" :value="multiSortMeta.length">
-    <d-button severity="secondary" variant="outlined" @click="toggleSort">
-      <span class="button-label">Sort</span>
-      <ArrowDownUp width="14" height="14" />
-    </d-button>
-  </d-overlay-badge>
-  <d-button v-else severity="secondary" variant="outlined" @click="toggleSort">
-    <span class="button-label">Sort</span>
-    <ArrowDownUp width="14" height="14" />
-  </d-button>
-  <d-popover ref="sortPopover" @hide="onPopoverHide">
+  <LuiPopover v-model:open="isPopoverOpen" aria-label="Sort" @hide="onPopoverHide">
+    <template #trigger>
+      <LuiButton class="trigger" severity="secondary" variant="outlined" aria-label="Sort">
+        <span class="button-label">Sort</span>
+        <ArrowDownUp :size="14" />
+        <LuiBadge v-if="multiSortMeta.length" :value="multiSortMeta.length" class="count" />
+      </LuiButton>
+    </template>
     <div class="popover-wrapper">
       <div class="sort-list">
         <div v-for="sortItem in sortData" :key="sortItem.id" class="sort-item">
-          <d-select
-            :options="columnsForSelect"
+          <LuiSelect
+            :options="
+              columnsForSelect.map((value) => ({
+                value,
+                label: value,
+                disabled: isOptionDisabled(value, sortItem.id),
+              }))
+            "
+            aria-label="Sort column"
             v-model="sortItem.selectedColumn"
-            :optionDisabled="(option: string) => isOptionDisabled(option, sortItem.id)"
           />
-          <div class="sort-radio">
-            <div class="radio">
-              <d-radio-button
-                v-model="sortItem.sortOrder"
-                :inputId="`sort_${sortItem.id}_1`"
-                value="1"
-              />
-              <label :for="`sort_${sortItem.id}_1`">A -> Z</label>
-            </div>
-            <div class="radio">
-              <d-radio-button
-                v-model="sortItem.sortOrder"
-                :inputId="`sort_${sortItem.id}_2`"
-                value="-1"
-              />
-              <label :for="`sort_${sortItem.id}_2`">Z -> A</label>
-            </div>
-          </div>
-          <d-button
+          <LuiRadioGroup v-model="sortItem.sortOrder" :options="sortOrders" />
+          <LuiButton
             v-if="sortData.length > 1"
             severity="secondary"
             variant="outlined"
@@ -45,12 +31,12 @@
             <template #icon>
               <Trash2 width="14" height="14" />
             </template>
-          </d-button>
+          </LuiButton>
         </div>
       </div>
-      <d-divider />
+      <div class="divider" />
       <div class="popover-footer">
-        <d-button
+        <LuiButton
           :style="{ visibility: canAddSort ? 'visible' : 'hidden' }"
           label="Add sort"
           variant="text"
@@ -59,10 +45,10 @@
           <template #icon>
             <Plus width="14" height="14" />
           </template>
-        </d-button>
+        </LuiButton>
         <div class="popover-footer-buttons">
-          <d-button label="Clear" severity="secondary" variant="outlined" @click="clear" />
-          <d-button
+          <LuiButton label="Clear" severity="secondary" variant="outlined" @click="clear" />
+          <LuiButton
             label="Apply"
             severity="secondary"
             :disabled="!isSortAvailable"
@@ -71,10 +57,11 @@
         </div>
       </div>
     </div>
-  </d-popover>
+  </LuiPopover>
 </template>
 
 <script setup lang="ts">
+import { LuiBadge, LuiButton, LuiPopover, LuiRadioGroup, LuiSelect } from '@luml/lui'
 import { computed, ref, watch } from 'vue'
 import { ArrowDownUp, Trash2, Plus } from '@lucide/vue'
 
@@ -83,7 +70,7 @@ type Props = {
   multiSortMeta: { field: string; order: 1 | -1 }[]
 }
 type Emits = {
-  (event: 'update:multiSortMeta', sortMeta: unknown[]): void
+  (event: 'update:multiSortMeta', sortMeta: Props['multiSortMeta']): void
 }
 type SortItem = {
   id: number
@@ -95,7 +82,10 @@ const props = defineProps<Props>()
 const emit = defineEmits<Emits>()
 const isPopoverOpen = ref(false)
 
-const sortPopover = ref()
+const sortOrders = [
+  { label: 'A -> Z', value: '1' },
+  { label: 'Z -> A', value: '-1' },
+]
 function getInitialSortData(): SortItem[] {
   if (props.multiSortMeta.length) {
     return props.multiSortMeta.map((meta, i) => ({
@@ -133,10 +123,6 @@ const columnsForSelect = computed(() => {
   return columnsForSelect
 })
 
-function toggleSort(event: Event) {
-  sortPopover.value.toggle(event)
-  isPopoverOpen.value = !isPopoverOpen.value
-}
 function deleteSort(id: number) {
   sortData.value = sortData.value.filter((item) => item.id !== id)
 }
@@ -144,7 +130,7 @@ function addSort() {
   const selectedColumnsNames = sortData.value.map((item) => item.selectedColumn)
   const currentColumn = props.columns.find((column) => !selectedColumnsNames.includes(column))
   sortData.value.push({
-    id: sortData.value.length + 1,
+    id: (sortData.value.at(-1)?.id ?? 0) + 1,
     selectedColumn: currentColumn || '',
     sortOrder: null,
   })
@@ -158,7 +144,7 @@ function clear() {
     },
   ]
   emit('update:multiSortMeta', [])
-  sortPopover.value.hide()
+  isPopoverOpen.value = false
 }
 function apply() {
   if (!isSortAvailable.value) return
@@ -166,8 +152,8 @@ function apply() {
     field: item.selectedColumn,
     order: Number(item.sortOrder) as 1 | -1,
   }))
-  emit('update:multiSortMeta', JSON.parse(JSON.stringify(newMultiSortMeta)))
-  sortPopover.value.hide()
+  emit('update:multiSortMeta', newMultiSortMeta)
+  isPopoverOpen.value = false
 }
 function isOptionDisabled(option: string, id: number) {
   return !!sortData.value.find((item) => item.selectedColumn === option && item.id !== id)
@@ -188,6 +174,18 @@ watch(
 </script>
 
 <style scoped>
+.trigger {
+  position: relative;
+}
+.trigger .count {
+  position: absolute;
+  top: 0;
+  right: 0;
+  transform: translate(50%, -50%);
+}
+.divider {
+  margin: 1rem 0;
+}
 .popover-wrapper {
   padding: 1.5rem;
   width: 639px;
@@ -218,19 +216,6 @@ watch(
   align-items: center;
 }
 
-.sort-radio {
-  display: flex;
-  align-items: center;
-  gap: 1.25rem;
-}
-
-.radio {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  flex: 0 0 auto;
-}
-
 @media (max-width: 768px) {
   .button-label {
     display: none;
@@ -238,10 +223,6 @@ watch(
   .popover-wrapper {
     padding: 0;
     padding-top: 8px;
-  }
-  .radio {
-    flex-direction: column;
-    gap: 0;
   }
 }
 </style>

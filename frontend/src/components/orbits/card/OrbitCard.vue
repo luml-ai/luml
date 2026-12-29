@@ -10,11 +10,17 @@
           <Orbit :size="24" color="var(--p-primary-color)" class="icon" />
           <span>{{ data.name }}</span>
         </h3>
-        <Button v-if="manageAvailable" variant="text" severity="secondary" @click.stop="openEdit">
+        <LuiButton
+          v-if="manageAvailable"
+          variant="text"
+          severity="secondary"
+          aria-label="Orbit settings"
+          @click.stop="openEdit"
+        >
           <template #icon>
             <EllipsisVertical :size="14" />
           </template>
-        </Button>
+        </LuiButton>
       </div>
 
       <ul class="list">
@@ -39,9 +45,10 @@
 
     <div v-if="type === 'create'" class="content content--center">
       <template v-if="manageAvailable">
-        <Button
+        <LuiButton
           severity="secondary"
           rounded
+          aria-label="Add new Orbit"
           :disabled="!!organizationStore.readOnlyReason"
           v-tooltip.top="organizationStore.readOnlyReason"
           @click="$emit('createNew')"
@@ -49,7 +56,7 @@
           <template #icon>
             <Plus :size="14" />
           </template>
-        </Button>
+        </LuiButton>
         <h3 class="title">Add new Orbit</h3>
         <p class="text">Start by creating an Orbit to organize your team's work</p>
       </template>
@@ -67,7 +74,7 @@
 import type { Orbit as OrbitType } from '@/lib/api/api.interfaces'
 import { ref } from 'vue'
 import { Plus, Lock, Orbit, EllipsisVertical } from '@lucide/vue'
-import { Button } from 'primevue'
+import { LuiButton } from '@luml/lui'
 import OrbitEditor from '../editor/OrbitEditor.vue'
 import UiId from '@/components/ui/UiId.vue'
 import { useOrganizationStore } from '@/stores/organization'

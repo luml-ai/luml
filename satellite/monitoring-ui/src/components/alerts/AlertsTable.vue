@@ -1,59 +1,42 @@
 <template>
-  <MTableCard>
-    <div class="header">
-      <AlertsSummary :groups="groups" />
-      <Button
-        v-if="freshKeys.size"
-        :label="freshLabel"
-        size="small"
-        severity="warn"
-        variant="outlined"
-        @click="emit('seen')"
+  <MTableCard label="Alerts" :columns="columns" :sort="sort" @sort="sort = $event">
+    <template #header>
+      <div class="header">
+        <AlertsSummary :groups="groups" />
+        <LuiButton
+          v-if="freshKeys.size"
+          :label="freshLabel"
+          size="small"
+          severity="warn"
+          variant="outlined"
+          @click="emit('seen')"
+        >
+          <template #icon>
+            <BellRing :size="14" />
+          </template>
+        </LuiButton>
+      </div>
+    </template>
+    <tbody v-for="{ group, alerts } in sortedGroups" :key="group" class="group">
+      <tr>
+        <th :colspan="columns.length" scope="rowgroup">
+          {{ getAlertGroupLabel(group) }} {{ alerts.length }}
+        </th>
+      </tr>
+      <tr
+        v-for="row in alerts"
+        :key="getAlertKey(row)"
+        :class="{ 'row--fresh': freshKeys.has(getAlertKey(row)) }"
       >
-        <template #icon>
-          <BellRing :size="14" />
-        </template>
-      </Button>
-    </div>
-    <DataTable
-      :value="rows"
-      :data-key="getAlertKey"
-      :row-class="getRowClass"
-      lazy
-      scrollable
-      row-group-mode="subheader"
-      group-rows-by="group"
-      :sort-field="sort.field ?? undefined"
-      :sort-order="sort.order"
-      :table-style="{ tableLayout: 'fixed', width: '100%', minWidth: `${tableMinWidth}px` }"
-      :pt="{ rowGroupHeaderCell: { colspan: columnsCount } }"
-      @sort="onSort"
-    >
-      <template #groupheader="{ data: row }">
-        <span class="group">{{ getAlertGroupLabel(row.group) }} {{ groupCounts[row.group] }}</span>
-      </template>
-      <Column
-        :field="AlertSortField.NAME"
-        header="Alert"
-        sortable
-        :style="getColumnStyle(ALERTS_COLUMN_WIDTHS.name)"
-      >
-        <template #body="{ data: row }">
+        <td>
           <div class="name">
             <span class="dot" :class="`dot--${row.severity}`" />
             <button type="button" class="name-button" @click="emit('select', row)">
               <MEllipsis :text="getAlertName(row)" />
             </button>
           </div>
-        </template>
-      </Column>
-      <Column
-        :field="AlertSortField.SEEN"
-        header="Seen"
-        sortable
-        :style="getColumnStyle(ALERTS_COLUMN_WIDTHS.seen)"
-      >
-        <template #body="{ data: row }">
+        </td>
+        <td>
           <span
             v-if="isAlertAcknowledged(row)"
             class="seen"
@@ -62,54 +45,30 @@
             <Check :size="12" />
             Seen
           </span>
-        </template>
-      </Column>
-      <Column
-        :field="AlertSortField.VALUE"
-        header="Value"
-        sortable
-        :style="getColumnStyle(ALERTS_COLUMN_WIDTHS.value)"
-      >
-        <template #body="{ data: row }">
+        </td>
+        <td>
           <MEllipsis :text="getAlertValue(row)" />
-        </template>
-      </Column>
-      <Column
-        :field="AlertSortField.TYPE"
-        header="Type"
-        sortable
-        :style="getColumnStyle(ALERTS_COLUMN_WIDTHS.type)"
-      >
-        <template #body="{ data: row }">
-          <Tag
+        </td>
+        <td>
+          <LuiTag
             :value="getSeverityLabel(row.severity)"
             :severity="getSeverityTagSeverity(row.severity)"
           />
-        </template>
-      </Column>
-      <Column
-        :field="AlertSortField.DURATION"
-        header="Duration"
-        sortable
-        :style="getColumnStyle(ALERTS_COLUMN_WIDTHS.duration)"
-        header-class="numeric"
-        body-class="numeric"
-      >
-        <template #body="{ data: row }">
+        </td>
+        <td class="numeric">
           <MEllipsis :text="formatDuration(row.duration_seconds)" />
-        </template>
-      </Column>
-    </DataTable>
+        </td>
+      </tr>
+    </tbody>
   </MTableCard>
 </template>
 
 <script setup lang="ts">
 import { computed, shallowRef } from 'vue'
-import { Button, Column, DataTable, Tag, type DataTableSortEvent } from 'primevue'
+import { LuiButton, LuiTag } from '@luml/lui'
 import { BellRing, Check } from '@lucide/vue'
 import type { AlertBanner, AlertGroup } from '@/api/monitoring/interfaces'
 import { ALERTS_COLUMN_WIDTHS, AlertSortField } from '@/constants/alerts'
-import type { TableSortOrder } from '@/constants/traces'
 import {
   formatDuration,
   getAlertGroupLabel,
@@ -120,9 +79,8 @@ import {
   getSeverityTagSeverity,
   getSortedAlerts,
   isAlertAcknowledged,
-  isAlertSortField,
 } from '@/utils/alerts'
-import { getColumnStyle, getTableMinWidth } from '@/utils/table'
+import type { TableSort } from '@/utils/table'
 import MTableCard from '@/components/MTableCard.vue'
 import MEllipsis from '@/components/MEllipsis.vue'
 import AlertsSummary from '@/components/alerts/AlertsSummary.vue'
@@ -143,34 +101,33 @@ const props = withDefaults(defineProps<Props>(), {
 
 const emit = defineEmits<Emits>()
 
-const tableMinWidth = getTableMinWidth(ALERTS_COLUMN_WIDTHS)
+const columns = [
+  { label: 'Alert', field: AlertSortField.NAME, width: ALERTS_COLUMN_WIDTHS.name },
+  { label: 'Seen', field: AlertSortField.SEEN, width: ALERTS_COLUMN_WIDTHS.seen },
+  { label: 'Value', field: AlertSortField.VALUE, width: ALERTS_COLUMN_WIDTHS.value },
+  { label: 'Type', field: AlertSortField.TYPE, width: ALERTS_COLUMN_WIDTHS.type },
+  {
+    label: 'Duration',
+    field: AlertSortField.DURATION,
+    width: ALERTS_COLUMN_WIDTHS.duration,
+    numeric: true,
+  },
+]
 
-const columnsCount = Object.keys(ALERTS_COLUMN_WIDTHS).length
-
-const sort = shallowRef<{ field: AlertSortField | null; order: TableSortOrder }>({
-  field: null,
-  order: 1,
-})
-
-const rows = computed(() => getSortedAlerts(props.groups, sort.value.field, sort.value.order))
-
-const groupCounts = computed(() =>
-  Object.fromEntries(props.groups.map(({ group, alerts }) => [group, alerts.length])),
+const sort = shallowRef<TableSort<AlertSortField>>()
+const sortedGroups = computed(() =>
+  props.groups
+    .filter(({ alerts }) => alerts.length)
+    .map((group) => ({
+      group: group.group,
+      alerts: getSortedAlerts([group], sort.value?.field ?? null, sort.value?.order ?? 1),
+    })),
 )
 
 const freshLabel = computed(() => {
   const count = props.freshKeys.size
   return `${count} new ${count === 1 ? 'alert' : 'alerts'} — mark seen`
 })
-
-function getRowClass(row: AlertBanner) {
-  return props.freshKeys.has(getAlertKey(row)) ? 'row--fresh' : undefined
-}
-
-function onSort(event: DataTableSortEvent) {
-  const field = isAlertSortField(event.sortField) ? event.sortField : null
-  sort.value = { field, order: event.sortOrder === -1 ? -1 : 1 }
-}
 </script>
 
 <style scoped>
@@ -189,11 +146,13 @@ function onSort(event: DataTableSortEvent) {
   color: var(--p-text-muted-color);
 }
 
-:deep(.row--fresh) {
+.row--fresh {
   background: var(--p-highlight-background);
 }
 
-.group {
+.group th {
+  padding: 18px 1rem 0.75rem;
+  text-align: start;
   font-size: 14px;
   font-weight: 500;
   color: var(--p-text-muted-color);
@@ -238,15 +197,11 @@ function onSort(event: DataTableSortEvent) {
   text-decoration: underline;
 }
 
-:deep(.p-datatable-tbody > tr > td) {
+.group td {
   border-bottom-width: 0;
 }
 
-:deep(.p-datatable-row-group-header > td) {
-  padding-top: 18px;
-}
-
-:deep(.p-datatable-tbody > .p-datatable-row-group-header:not(:first-child) > td) {
+.group + .group th {
   border-top: 1px solid var(--p-datatable-body-cell-border-color);
 }
 </style>

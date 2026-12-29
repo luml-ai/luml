@@ -1,5 +1,5 @@
 <template>
-  <Dialog
+  <LuiDialog
     v-model:visible="visible"
     modal
     :draggable="false"
@@ -8,28 +8,28 @@
   >
     <div>
       <p class="text" v-html="text"></p>
-      <InputText v-model="input" placeholder="delete" fluid size="small" />
+      <LuiInput v-model="input" placeholder="delete" fluid size="small" />
     </div>
     <template #footer>
-      <Button @click="visible = false" :disabled="loading">cancel</Button>
-      <Button v-if="secondaryActionLabel" :disabled="loading" @click="$emit('secondaryAction')">
+      <LuiButton @click="visible = false" :disabled="loading">cancel</LuiButton>
+      <LuiButton v-if="secondaryActionLabel" :disabled="loading" @click="$emit('secondaryAction')">
         {{ secondaryActionLabel }}
-      </Button>
-      <Button
+      </LuiButton>
+      <LuiButton
         severity="warn"
-        outlined
+        variant="outlined"
         :disabled="confirmDisabled || loading"
         :loading="loading"
         @click="$emit('confirm')"
       >
         force delete
-      </Button>
+      </LuiButton>
     </template>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
-import { Dialog, Button, InputText } from 'primevue'
+import { LuiButton, LuiDialog, LuiInput } from '@luml/lui'
 import { computed, ref, watch } from 'vue'
 
 type Props = {

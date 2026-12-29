@@ -25,7 +25,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Bolt } from '@lucide/vue'
-import { useConfirm, useToast } from 'primevue'
+import { useConfirm, useToast } from '@luml/lui'
 import UiDialogRight, { type FooterActions } from '@/components/ui/dialogs/UiDialogRight.vue'
 import SkillWarning from '@/components/skills/SkillWarning.vue'
 import { api } from '@/lib/api'
@@ -41,7 +41,7 @@ import {
   secretNameError,
   takesSecrets,
 } from '@/lib/agent-secrets/secrets'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import SecretFields from './SecretFields.vue'
 

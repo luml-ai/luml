@@ -1,4 +1,6 @@
-const STATUS_SEVERITY: Record<string, string> = {
+import type { TagSeverity } from '@/types/tag'
+
+const STATUS_SEVERITY: Record<string, TagSeverity> = {
   active: 'success',
   running: 'success',
   pending: 'warn',
@@ -9,7 +11,7 @@ const STATUS_SEVERITY: Record<string, string> = {
   not_responding: 'danger',
 }
 
-export function getDeploymentStatusSeverity(status: string): string {
+export function getDeploymentStatusSeverity(status: string): TagSeverity {
   return STATUS_SEVERITY[status.toLowerCase()] ?? 'secondary'
 }
 

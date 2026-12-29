@@ -1,8 +1,6 @@
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import ToastService from 'primevue/toastservice'
 
 import type { AgentHarness, AgentSessionRecord, PresentAgent } from '@/flow/api/types'
 import type { BranchRecord } from '@/api/slices/workspace/workspace.interface'
@@ -25,11 +23,8 @@ vi.mock('@/api/slices/workspace/workspace.api', () => ({
 }))
 
 const toasts: unknown[] = []
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
-  useToast: () => ({ add: (toast: unknown) => toasts.push(toast) }),
-}))
-vi.mock('primevue/usetoast', () => ({
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: (toast: unknown) => toasts.push(toast) }),
 }))
 
@@ -71,7 +66,12 @@ const MAIN: BranchRecord = {
   agent: 'Codex',
 }
 
-const STALE_CODEX: AgentSessionRecord = { actor: 'codex', label: 'Codex', begun_step: 2, leased: false }
+const STALE_CODEX: AgentSessionRecord = {
+  actor: 'codex',
+  label: 'Codex',
+  begun_step: 2,
+  leased: false,
+}
 const CONNECTED_CLAUDE: PresentAgent = {
   actor: 'claude-code-1',
   label: 'claude-code',
@@ -116,7 +116,7 @@ function pairingLine(sessions: AgentSessionRecord[]): {
   store.agentSessions = sessions
   const wrapper = mount(NotebookPairAgent, {
     attachTo: document.body,
-    global: { plugins: [pinia, ToastService] },
+    global: { plugins: [pinia] },
   })
   return { wrapper, store }
 }
@@ -187,7 +187,7 @@ describe('the notebooks pairing line', () => {
 
     await wrapper.get('.toolbar-pair-button').trigger('click')
     await settle()
-    const checkbox = document.body.querySelector<HTMLInputElement>('input[type="checkbox"]')
+    const checkbox = document.body.querySelector<HTMLButtonElement>('[role="checkbox"]')
     expect(checkbox, 'no harness to select').toBeTruthy()
     checkbox?.click()
     await settle()
@@ -335,7 +335,7 @@ describe('the notebooks pairing line', () => {
       ['codex-9', 'Codex CLI'],
     ])
     await wrapper.get('.agents-trigger').trigger('click')
-    await settle()
+    await vi.waitFor(() => expect(document.querySelector('.agents-row')).not.toBeNull())
     const codex = document.body.querySelector<HTMLElement>('[data-agent="codex-9"]')
     expect(codex?.textContent).toContain('idle')
     wrapper.unmount()

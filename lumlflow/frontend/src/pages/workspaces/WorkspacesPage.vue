@@ -2,12 +2,17 @@
   <div>
     <div class="mb-6">
       <div class="flex items-center justify-between gap-4">
-        <Message severity="secondary" size="small" variant="simple">
+        <LuiMessage
+          severity="secondary"
+          size="small"
+          variant="simple"
+          class="text-(--p-message-secondary-simple-color)!"
+        >
           <template #icon>
             <TriangleAlert :size="14" class="text-(--p-message-warn-simple-color)" />
           </template>
           This feature is in preview and can change.
-        </Message>
+        </LuiMessage>
         <OpenFlowsSummary />
       </div>
       <div class="flex items-center gap-4">
@@ -46,7 +51,7 @@
 <script setup lang="ts">
 import { useEventListener, useIntervalFn } from '@vueuse/core'
 import { TriangleAlert } from '@lucide/vue'
-import { Message, useConfirm, useToast } from 'primevue'
+import { LuiMessage, useConfirm, useToast } from '@luml/lui'
 import { computed, onMounted, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import {
   onBeforeRouteLeave,

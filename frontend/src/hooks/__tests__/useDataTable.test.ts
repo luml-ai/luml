@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useDataTable } from '@/hooks/useDataTable'
 import { FilterType } from '@/lib/data-table/interfaces'
 
-vi.mock('primevue', () => ({ useToast: () => ({ add: vi.fn() }) }))
+vi.mock('@luml/lui', () => ({ useToast: () => ({ add: vi.fn() }) }))
 
 const validator = () => ({ size: false, columns: false, rows: false })
 

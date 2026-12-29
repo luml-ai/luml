@@ -49,7 +49,9 @@ function mountView(state: Partial<typeof harness.metrics>) {
     statuses: [],
     ...state,
   })
-  return mount(MetricsView, { global: { stubs: { teleport: true } } })
+  return mount(MetricsView, {
+    global: { stubs: { teleport: { template: '<div><slot /></div>' } } },
+  })
 }
 
 describe('MetricsView', () => {

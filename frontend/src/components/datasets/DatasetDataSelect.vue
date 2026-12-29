@@ -1,20 +1,17 @@
 <template>
   <div class="wrapper">
-    <Select
-      v-model="modelValue"
-      :options="options"
-      :placeholder="heading"
-      :pt="{
-        root: 'select-wrapper',
-      }"
-      fluid
-      optionLabel="label"
-      optionValue="value"
-    >
-      <template #value>
-        <span>{{ heading }}</span>
+    <LuiMenu :model="menuItems">
+      <template #trigger>
+        <LuiButton class="selector" variant="text" fluid>
+          {{ heading }}
+          <ChevronDown :size="14" />
+        </LuiButton>
       </template>
-    </Select>
+      <template #item="{ item }">
+        {{ item.label }}
+        <Check v-if="item.label === selectedLabel" :size="14" />
+      </template>
+    </LuiMenu>
     <div class="footer">
       <div class="name">{{ name }}</div>
       <div class="text">{{ text }}</div>
@@ -23,24 +20,32 @@
 </template>
 
 <script setup lang="ts">
+import { LuiButton, LuiMenu } from '@luml/lui'
 import type { DatasetDataSelectProps } from './interfaces'
-import { Select } from 'primevue'
+import { Check, ChevronDown } from '@lucide/vue'
+import { computed } from 'vue'
 
-defineProps<DatasetDataSelectProps>()
+const props = defineProps<DatasetDataSelectProps>()
 
 const modelValue = defineModel<string | null>('modelValue')
+const selectedLabel = computed(
+  () => props.options.find(({ value }) => value === modelValue.value)?.label,
+)
+const menuItems = computed(() =>
+  props.options.map(({ label, value }) => ({
+    label,
+    command: () => {
+      modelValue.value = value
+    },
+  })),
+)
 </script>
 
 <style scoped>
-:deep(.p-select) {
-  border: none;
-  box-shadow: none;
-  background-color: transparent;
-}
-
-:deep(.p-select-label) {
+.selector {
+  color: var(--p-text-color);
   padding: 0;
-  color: var(--p-text-color) !important;
+  justify-content: space-between;
 }
 
 .wrapper {

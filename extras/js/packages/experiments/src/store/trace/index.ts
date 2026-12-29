@@ -6,8 +6,8 @@ import { INITIAL_REQUEST_PARAMS } from './trace.data'
 import { useEvalsStore } from '../evals'
 import { useDebounceFn } from '@vueuse/core'
 import { useAnnotationsStore } from '../annotations'
-import { useToast } from 'primevue'
-import { showReadErrorToast } from '@/lib/primevue/data/toasts'
+import { useToast } from '@luml/lui'
+import { showReadErrorToast } from '@/lib/data/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 
 export const useTraceStore = defineStore('trace', () => {

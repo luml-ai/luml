@@ -3,14 +3,14 @@
     <p v-if="error" role="alert">{{ error }}</p>
     <UiPageLoader v-if="!agent && !error" />
     <template v-if="agent">
-      <Breadcrumb :model="breadcrumbs" :pt="{ root: { style: 'padding-left: 0' } }">
-        <template #item="{ item, props: itemProps }">
-          <RouterLink v-if="item.route" :to="item.route" v-bind="itemProps.action">
+      <LuiBreadcrumb :items="breadcrumbs" style="padding-left: 0">
+        <template #item="{ item }">
+          <RouterLink v-if="item.route" :to="item.route">
             {{ item.label }}
           </RouterLink>
           <span v-else aria-current="page">{{ item.label }}</span>
         </template>
-      </Breadcrumb>
+      </LuiBreadcrumb>
       <header class="identity">
         <AgentAvatar
           :agent="agent.character"
@@ -20,31 +20,23 @@
         />
         <h1>{{ agent.name }}</h1>
         <UiId :id="agent.id" variant="button" />
-        <Button
+        <LuiButton
           v-if="active && can('edit')"
           severity="secondary"
-          text
+          variant="text"
           aria-label="Edit agent"
           @click="action = 'edit'"
         >
           <template #icon><PenLine :size="14" /></template>
-        </Button>
+        </LuiButton>
       </header>
-      <Tabs v-model:value="tab">
-        <TabList :pt="{ tabList: { style: 'border-width: 0 0 1px' } }">
-          <Tab value="overview" class="tab"><LayoutDashboard :size="14" /> Overview</Tab>
-          <Tab v-if="can('role')" value="role" class="tab"><FileUser :size="14" /> Role</Tab>
-          <Tab v-if="can('role')" value="skills" class="tab"><Puzzle :size="14" /> Skills</Tab>
-          <Tab v-if="can('memory')" value="memory" class="tab"
-            ><DatabaseBackup :size="14" /> Memory</Tab
-          >
-          <Tab v-if="permissions.length" value="orbits" class="tab"
-            ><Orbit :size="14" /> Orbits</Tab
-          >
-          <Tab v-if="can('role')" value="secrets" class="tab"><Lock :size="14" /> Secrets</Tab>
-        </TabList>
-        <TabPanels class="views">
-          <TabPanel value="overview">
+      <LuiTabs v-model="tab" :items="tabs" aria-label="Agent profile" class="views">
+        <template #tab="{ item }">
+          <component :is="item.icon" :size="14" />
+          <span>{{ item.label }}</span>
+        </template>
+        <template #default="{ item }">
+          <template v-if="item.value === 'overview'">
             <div class="setup-heading">
               <h2>Setup</h2>
               <ExtensionOutlet
@@ -79,19 +71,19 @@
                   <span v-if="agent.paired_at"
                     >Paired {{ new Date(agent.paired_at).toLocaleDateString() }}</span
                   >
-                  <Button
+                  <LuiButton
                     v-if="can('pair') && active && !setupActions"
                     label="Re-pair"
                     size="small"
-                    text
+                    variant="text"
                     @click="action = 're-pair-confirm'"
                   />
-                  <Button
+                  <LuiButton
                     v-else-if="can('pair') && !active"
                     class="first"
                     label="Continue pairing"
                     size="small"
-                    text
+                    variant="text"
                     @click="action = 'continue-pairing'"
                   />
                 </dd>
@@ -131,14 +123,14 @@
                 <dd>
                   <div class="inline">
                     <span>{{ agent.client_version ? `v${agent.client_version}` : '—' }}</span>
-                    <Button
+                    <LuiButton
                       v-if="clientUpdate?.status === 'updating'"
                       :label="`Update to v${clientUpdate.version}`"
                       :aria-label="`Updating to v${clientUpdate.version}`"
                       loading
                       disabled
                       size="small"
-                      text
+                      variant="text"
                     />
                     <span
                       v-else-if="clientUpdate && can('update_client')"
@@ -146,7 +138,7 @@
                         agent.status === 'offline' ? `Available when ${agent.name} is online` : null
                       "
                     >
-                      <Button
+                      <LuiButton
                         :label="
                           clientUpdate.status === 'failed'
                             ? 'Retry update'
@@ -154,12 +146,12 @@
                         "
                         :disabled="!requestableVersion"
                         size="small"
-                        text
+                        variant="text"
                         @click="action = 'update-client'"
                       />
                     </span>
                   </div>
-                  <Message
+                  <LuiMessage
                     v-if="clientUpdate?.status === 'failed'"
                     class="update-error"
                     severity="error"
@@ -171,7 +163,7 @@
                         ? `Update failed: ${clientUpdate.reason}`
                         : 'Update failed'
                     }}
-                  </Message>
+                  </LuiMessage>
                 </dd>
               </ExtensionOutlet>
             </dl>
@@ -188,10 +180,10 @@
                     <h3>Retire agent</h3>
                     <p>{{ agent.name }} leaves all orbits and can no longer be assigned tasks.</p>
                   </div>
-                  <Button
+                  <LuiButton
                     label="Retire agent"
                     severity="warn"
-                    outlined
+                    variant="outlined"
                     @click="action = 'retire'"
                   />
                 </div>
@@ -200,33 +192,33 @@
                     <h3>Delete agent</h3>
                     <p>Permanently remove {{ agent.name }} from the organization.</p>
                   </div>
-                  <Button
+                  <LuiButton
                     label="Delete agent"
                     severity="warn"
-                    outlined
+                    variant="outlined"
                     @click="action = 'delete'"
                   />
                 </div>
               </div>
             </section>
-          </TabPanel>
-          <TabPanel v-if="can('role')" value="role">
+          </template>
+          <template v-else-if="item.value === 'role'">
             <KeepAlive :key="`${agent.id}-${active}`">
               <AgentRole v-if="tab === 'role'" :agent="agent" :read-only="!active" />
             </KeepAlive>
-          </TabPanel>
-          <TabPanel v-if="can('role')" value="skills">
+          </template>
+          <template v-else-if="item.value === 'skills'">
             <AgentSkills
               v-if="tab === 'skills'"
               :key="`${agent.id}-${agent.status}`"
               :agent="agent"
               :organization-admin="skillsAdmin"
             />
-          </TabPanel>
-          <TabPanel v-if="can('memory')" value="memory">
+          </template>
+          <template v-else-if="item.value === 'memory'">
             <AgentMemory v-if="tab === 'memory'" :key="agent.id" :agent="agent" />
-          </TabPanel>
-          <TabPanel v-if="permissions.length" value="orbits">
+          </template>
+          <template v-else-if="item.value === 'orbits'">
             <AgentOrbits
               v-if="tab === 'orbits'"
               :key="active ? agent.id : `${agent.id}-${agent.status}`"
@@ -234,17 +226,17 @@
               :manageable-orbits="manageableOrbits"
               :organization-admin="organizationAdmin || can('edit')"
             />
-          </TabPanel>
-          <TabPanel v-if="can('role')" value="secrets">
+          </template>
+          <template v-else-if="item.value === 'secrets'">
             <AgentSecrets
               v-if="tab === 'secrets'"
               :key="`${agent.id}-${agent.status}`"
               :agent="agent"
               :organization-admin="secretsAdmin"
             />
-          </TabPanel>
-        </TabPanels>
-      </Tabs>
+          </template>
+        </template>
+      </LuiTabs>
       <AgentProfileDialog
         v-if="action"
         :key="agent.id"
@@ -264,7 +256,7 @@
 import { computed, inject, ref, watch } from 'vue'
 import { isAxiosError } from 'axios'
 import { useRouter } from 'vue-router'
-import { Breadcrumb, Button, Message, Tab, TabList, TabPanel, TabPanels, Tabs } from 'primevue'
+import { LuiBreadcrumb, LuiButton, LuiMessage, LuiTabs } from '@luml/lui'
 import {
   DatabaseBackup,
   FileUser,
@@ -332,6 +324,16 @@ const permissions = computed<AgentPermission[]>(() =>
 function can(permission: AgentPermission): boolean {
   return permissions.value.includes(permission)
 }
+const tabs = computed(() =>
+  [
+    { label: 'Overview', value: 'overview', icon: LayoutDashboard, visible: true },
+    { label: 'Role', value: 'role', icon: FileUser, visible: can('role') },
+    { label: 'Skills', value: 'skills', icon: Puzzle, visible: can('role') },
+    { label: 'Memory', value: 'memory', icon: DatabaseBackup, visible: can('memory') },
+    { label: 'Orbits', value: 'orbits', icon: Orbit, visible: !!permissions.value.length },
+    { label: 'Secrets', value: 'secrets', icon: Lock, visible: can('role') },
+  ].filter((item) => item.visible),
+)
 const clientUpdate = computed(() =>
   active.value && agent.value?.capabilities.update ? agent.value.client_update : null,
 )
@@ -350,8 +352,8 @@ const manageableOrbits = computed(() =>
   ),
 )
 const breadcrumbs = computed(() => [
-  { label: store.currentOrganization?.name, route: `/organization/${props.organizationId}` },
-  { label: agent.value?.name },
+  { label: store.currentOrganization?.name ?? '', route: `/organization/${props.organizationId}` },
+  { label: agent.value?.name ?? '', route: undefined },
 ])
 // An extension that adds setup actions takes over re-pairing from the Pairing row.
 const setupActions = !!inject(outletRegistryKey, new Map()).get('agent-profile-setup-actions')
@@ -464,8 +466,7 @@ watch(
   padding-top: 18px;
 }
 .identity,
-.inline,
-.tab {
+.inline {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -480,10 +481,7 @@ watch(
   font-weight: 500;
   overflow-wrap: anywhere;
 }
-.tab {
-  border: none;
-}
-.views {
+.views :deep(.panel) {
   padding: 24px 0 44px;
   background: transparent;
 }
@@ -523,7 +521,7 @@ watch(
 .inline {
   flex-wrap: wrap;
 }
-.inline .p-button {
+.inline .lui-button {
   margin-block: -6px;
 }
 .inline .first {
@@ -559,7 +557,7 @@ watch(
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.danger-row .p-button {
+.danger-row .lui-button {
   flex-shrink: 0;
 }
 .danger-row h3 {

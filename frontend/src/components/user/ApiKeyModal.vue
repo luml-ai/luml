@@ -1,38 +1,40 @@
 <template>
-  <Dialog v-model:visible="show" header="Api key" modal :draggable="false" :pt="dialogPt">
+  <LuiDialog v-model:visible="show" style="width: 600px; padding: 18px">
+    <template #header>
+      <span style="font-size: 20px; text-transform: uppercase">Api key</span>
+    </template>
     <div v-if="userStore.isUserApiKeyExist">
       <div class="description">Use the API key to access the platform programmatically.</div>
       <div class="form">
-        <InputGroup>
-          <InputText
-            placeholder="Apy key"
-            :disabled="!copyAvailable"
-            :value="inputValue"
-            readonly
-            @input.prevent
-          />
-          <InputGroupAddon v-if="copyAvailable">
-            <Button
-              variant="text"
-              severity="secondary"
-              size="small"
-              style="height: 100%"
-              @click="copy"
-            >
-              <Copy :size="14" />
-            </Button>
-          </InputGroupAddon>
-        </InputGroup>
-        <Button
+        <LuiInput
+          aria-label="API key"
+          :disabled="!apiKey"
+          :model-value="apiKey || 'dfs_***************************************'"
+          fluid
+          readonly
+        >
+          <template #suffix>
+            <LuiCopyableValue
+              v-if="apiKey"
+              :value="apiKey"
+              label="Copy API key"
+              :write-text="copy"
+              :icon-size="14"
+              variant="icon"
+            />
+          </template>
+        </LuiInput>
+        <LuiButton
           severity="secondary"
           class="remove-button"
+          aria-label="Delete API key"
           :disabled="loading"
           @click="onDeleteClick"
         >
           <template #icon>
             <Trash2 :size="14" />
           </template>
-        </Button>
+        </LuiButton>
       </div>
       <div v-if="!apiKey" class="message">
         For security reasons, this key is no longer visible. Generate a new one if needed.
@@ -42,46 +44,22 @@
       No API key yet. Click the button below to generate your first one.
     </div>
     <template #footer>
-      <Button
+      <LuiButton
         :label="userStore.isUserApiKeyExist ? 'Regenerate key' : 'Generate key'"
         :loading="loading"
         @click="generate"
       />
     </template>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
-import type { DialogPassThroughOptions } from 'primevue'
-import {
-  Dialog,
-  InputGroup,
-  InputGroupAddon,
-  InputText,
-  Button,
-  useToast,
-  useConfirm,
-} from 'primevue'
-import { Copy, Trash2 } from '@lucide/vue'
-import { computed, ref } from 'vue'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
-import { deleteAPIKeyConfirmOptions } from '@/lib/primevue/data/confirm'
+import { LuiDialog, LuiInput, LuiCopyableValue, LuiButton, useToast, useConfirm } from '@luml/lui'
+import { Trash2 } from '@lucide/vue'
+import { ref } from 'vue'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
+import { deleteAPIKeyConfirmOptions } from '@/constants/confirm'
 import { useUserStore } from '@/stores/user'
-
-const dialogPt: DialogPassThroughOptions = {
-  root: {
-    style: 'width: 100%; max-width: 600px',
-  },
-  header: {
-    style: 'text-transform: uppercase; font-size: 20px; padding: 36px 36px 12px;',
-  },
-  content: {
-    style: 'padding: 0 36px;',
-  },
-  footer: {
-    style: 'display: flex; justify-content: flex-end; padding: 28px 36px 36px;',
-  },
-}
 
 const show = defineModel<boolean>('show')
 
@@ -92,10 +70,7 @@ const userStore = useUserStore()
 const loading = ref(false)
 const apiKey = ref<null | string>(null)
 
-const copyAvailable = computed(() => !!apiKey.value)
-const inputValue = computed(() => apiKey.value || 'dfs_***************************************')
-
-async function generate() {
+async function generate(): Promise<void> {
   try {
     loading.value = true
     apiKey.value = await userStore.createApiKey()
@@ -107,17 +82,16 @@ async function generate() {
   }
 }
 
-function copy() {
-  if (!apiKey.value) return
-  navigator.clipboard.writeText(apiKey.value)
+async function copy(value: string): Promise<void> {
+  await navigator.clipboard.writeText(value)
   toast.add(simpleSuccessToast('API key copied to clipboard.'))
 }
 
-function onDeleteClick() {
+function onDeleteClick(): void {
   confirm.require(deleteAPIKeyConfirmOptions(remove))
 }
 
-async function remove() {
+async function remove(): Promise<void> {
   try {
     loading.value = true
     await userStore.deleteApiKey()

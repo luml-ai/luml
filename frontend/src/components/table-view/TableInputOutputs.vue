@@ -1,13 +1,20 @@
 <template>
-  <d-button severity="secondary" variant="outlined" @click="togglePopover">
-    <span class="button-label">Output fields</span>
-    <bolt width="14" height="14" />
-  </d-button>
-  <d-popover ref="popover" style="width: 100%; max-width: 398px" @hide="onPopoverHide">
+  <LuiPopover
+    v-model:open="isPopoverOpen"
+    aria-label="Output fields"
+    @hide="onPopoverHide"
+    style="width: min(398px, calc(100vw - 24px))"
+  >
+    <template #trigger>
+      <LuiButton class="trigger" severity="secondary" variant="outlined" aria-label="Output fields">
+        <span class="button-label">Output fields</span>
+        <Bolt :size="14" />
+      </LuiButton>
+    </template>
     <div class="popover-wrapper">
       <div class="main">
         <h4 class="title">Set type for each column</h4>
-        <d-input-text placeholder="Find column" v-model="searchValue" fluid class="input" />
+        <LuiInput placeholder="Find column" v-model="searchValue" fluid class="input" />
         <div class="list">
           <div v-for="column in searchedColumns" :key="column.name" class="column">
             <div class="item-title">
@@ -24,15 +31,16 @@
           </div>
         </div>
       </div>
-      <d-divider class="divider" />
+      <div class="divider" />
       <div class="popover-footer">
-        <d-button label="Apply" severity="secondary" @click="apply" />
+        <LuiButton label="Apply" severity="secondary" @click="apply" />
       </div>
     </div>
-  </d-popover>
+  </LuiPopover>
 </template>
 
 <script setup lang="ts">
+import { LuiButton, LuiInput, LuiPopover } from '@luml/lui'
 import type { ColumnType, PromptFusionColumn } from '@/hooks/useDataTable'
 import { computed, ref, watch, type FunctionalComponent } from 'vue'
 import { Bolt, CalendarFold, Hash, CaseUpper } from '@lucide/vue'
@@ -53,7 +61,7 @@ type Props = {
 
 const props = defineProps<Props>()
 
-const popover = ref()
+const isPopoverOpen = ref(false)
 const searchValue = ref('')
 const columnsState = ref(fillColumnsState())
 
@@ -63,15 +71,12 @@ const searchedColumns = computed(() =>
   ),
 )
 
-function togglePopover(event: Event) {
-  popover.value.toggle(event)
-}
 function apply() {
   columnsState.value.map((column) => {
     const currentColumn = props.columns.find((c) => c.name === column.name)
     if (currentColumn) currentColumn.variant = column.variant
   })
-  popover.value.toggle()
+  isPopoverOpen.value = false
 }
 function fillColumnsState() {
   const availableColumns = props.selectedColumns.length

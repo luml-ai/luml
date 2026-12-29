@@ -1,9 +1,7 @@
+import { LuiServices, vTooltip } from '@luml/lui'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/vue'
 import { flushPromises } from '@vue/test-utils'
 import { createPinia } from 'pinia'
-import PrimeVue from 'primevue/config'
-import ToastService from 'primevue/toastservice'
-import Tooltip from 'primevue/tooltip'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, type Component } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -61,8 +59,8 @@ function renderProfile(outlets: [string, Component[]][] = []) {
   return render(AgentProfilePage, {
     props: { organizationId: organization.id, agentId: agent.id },
     global: {
-      plugins: [pinia, router, [PrimeVue, { unstyled: true }], ToastService],
-      directives: { tooltip: Tooltip },
+      plugins: [pinia, router, LuiServices],
+      directives: { tooltip: vTooltip },
       stubs: {
         UiPageLoader: true,
         UiId: true,
@@ -128,7 +126,7 @@ it('ignores a previous profile request that finishes after navigation', async ()
 })
 
 it('clears the profile if membership is revoked during a refresh', async () => {
-  vi.useFakeTimers()
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   vi.spyOn(api.agents, 'get')
     .mockResolvedValueOnce(agent)
     .mockRejectedValueOnce({
@@ -144,7 +142,7 @@ it('clears the profile if membership is revoked during a refresh', async () => {
 })
 
 it('shows a read-only Overview after an admin is demoted while viewing the profile', async () => {
-  vi.useFakeTimers()
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   vi.mocked(api.getOrganizations).mockResolvedValue([
     { ...organization, role: OrganizationRoleEnum.admin },
   ])
@@ -156,7 +154,7 @@ it('shows a read-only Overview after an admin is demoted while viewing the profi
   const actions = ['Edit agent', 'Re-pair', 'Retire agent', 'Delete agent', 'Update to v2.0']
   for (const name of actions) expect(screen.getByRole('button', { name })).toBeTruthy()
   await fireEvent.click(screen.getByRole('button', { name: 'Update to v2.0' }))
-  expect(screen.getByRole('dialog')).toBeTruthy()
+  expect(await screen.findByRole('dialog')).toBeTruthy()
 
   vi.mocked(api.getOrganizations).mockResolvedValue([
     {
@@ -197,7 +195,7 @@ it('shows update progress on the read-only Overview', async () => {
 })
 
 it('allows confirmation only while online with the update capability and the same release', async () => {
-  vi.useFakeTimers()
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   vi.spyOn(api.agents, 'get')
     .mockResolvedValueOnce({ ...updatableAgent, status: 'offline' })
     .mockResolvedValueOnce(updatableAgent)
@@ -227,7 +225,7 @@ it('allows confirmation only while online with the update capability and the sam
 })
 
 it('closes the orbit confirmation and reloads memberships when the agent retires', async () => {
-  vi.useFakeTimers()
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   vi.spyOn(api.agents, 'get')
     .mockResolvedValueOnce(agent)
     .mockResolvedValue({ ...agent, status: 'retired' })
@@ -236,10 +234,10 @@ it('closes the orbit confirmation and reloads memberships when the agent retires
     .mockResolvedValue([])
   renderProfile()
   await flushPromises()
-  await fireEvent.click(screen.getByRole('tab', { name: 'Orbits' }))
+  await fireEvent.mouseDown(screen.getByRole('tab', { name: 'Orbits' }))
   await flushPromises()
   await fireEvent.click(screen.getByRole('button', { name: 'Remove from orbit' }))
-  expect(screen.getByRole('dialog')).toBeTruthy()
+  expect(await screen.findByRole('dialog')).toBeTruthy()
   await vi.advanceTimersByTimeAsync(10_000)
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(screen.queryByRole('button', { name: 'Add to orbit' })).toBeNull()
@@ -273,6 +271,7 @@ it('shows the public setup rows without capabilities and re-pairs from the Pairi
   expect(screen.queryByText(/sessions \(v1\)/)).toBeNull()
   expect(screen.queryByRole('button', { name: 'Agent setup' })).toBeNull()
   await fireEvent.click(screen.getByRole('button', { name: 'Re-pair' }))
+  await flushPromises()
   expect(screen.getByRole('dialog')).toBeTruthy()
 })
 
@@ -306,6 +305,7 @@ it('lets a package replace the LLM and client rows and take over re-pairing', as
   expect(screen.queryByRole('button', { name: 'Re-pair' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Continue pairing' })).toBeNull()
   await fireEvent.click(gear)
+  await flushPromises()
   expect(screen.getByRole('dialog')).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Re-pair' })).toBeTruthy()
 })

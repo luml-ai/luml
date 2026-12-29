@@ -1,73 +1,72 @@
 <template>
-  <Dialog v-model:visible="visible" :pt="dialogPt" modal :draggable="false">
+  <LuiDialog
+    v-model:visible="open"
+    @after-hide="visible = false"
+    flush
+    :closable="false"
+    style="
+      width: calc(100vw - 32px);
+      height: calc(100dvh - 128px);
+      top: calc(50% + 24px);
+      --p-dialog-header-padding: 16px;
+    "
+  >
     <template #header>
       <div class="header-content">
-        <h3>Create deployment</h3>
+        <span style="font-size: 20px; text-transform: uppercase">Create deployment</span>
         <div class="buttons">
-          <Button
+          <LuiButton
             form="createDeploymentForm"
             label="Deploy"
             :disabled="!isFormValid"
             :loading="loading"
             type="submit"
-          ></Button>
-          <Button label="Cancel" severity="secondary" @click="onCancel"></Button>
+          ></LuiButton>
+          <LuiButton label="Cancel" severity="secondary" @click="onCancel"></LuiButton>
         </div>
       </div>
     </template>
     <template #default>
-      <Form
-        v-if="visible"
-        ref="formRef"
-        id="createDeploymentForm"
-        class="content"
-        :initial-values="initialValues"
-        :resolver="resolver"
-        @submit="onSubmit"
-      >
-        <DeploymentsFormBasicsSettings
-          v-model:description="initialValues.description"
-          v-model:name="initialValues.name"
-          v-model:tags="initialValues.tags"
-        ></DeploymentsFormBasicsSettings>
+      <form id="createDeploymentForm" class="content" novalidate @submit="onSubmit">
+        <DeploymentsFormBasicsSettings />
         <DeploymentsFormModelSettings
           :initial-collection-id="initialCollectionId"
           :initial-model-id="initialModelId"
-          v-model:collection-id="initialValues.collectionId"
-          v-model:model-id="initialValues.modelId"
-          v-model:secret-dynamic-attributes="initialValues.secretDynamicAttributes"
-          v-model:dynamic-attributes="initialValues.dynamicAttributes"
-          v-model:secret-envs="initialValues.secretEnvs"
-          v-model:not-secret-envs="initialValues.notSecretEnvs"
-          v-model:custom-variables="initialValues.customVariables"
+          v-model:collection-id="collectionId"
+          v-model:model-id="modelId"
+          v-model:secret-dynamic-attributes="secretDynamicAttributes"
+          v-model:dynamic-attributes="dynamicAttributes"
+          v-model:secret-envs="secretEnvs"
+          v-model:not-secret-envs="notSecretEnvs"
+          v-model:custom-variables="customVariables"
           @model-changed="onModelChanged"
         ></DeploymentsFormModelSettings>
         <DeploymentsFormSatelliteSettings
           :selected-model="selectedModel"
-          v-model:satellite-id="initialValues.satelliteId"
-          v-model:fields="initialValues.satelliteFields"
-          v-model:monitoring-enabled="initialValues.monitoringEnabled"
+          v-model:satellite-id="satelliteId"
+          v-model:fields="satelliteFields"
+          v-model:monitoring-enabled="monitoringEnabled"
         ></DeploymentsFormSatelliteSettings>
-      </Form>
+      </form>
     </template>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
 import type { CreateDeploymentForm, FieldInfo } from '../deployments.interfaces'
 import type { CreateDeploymentPayload } from '@/lib/api/deployments/interfaces'
-import type { FormInstance, FormSubmitEvent } from '@primevue/forms'
 import type { ModelArtifact } from '@/lib/api/artifacts/interfaces'
 import { MonitoringMode } from '@/lib/api/deployments/interfaces'
-import { Dialog, Button, useToast } from 'primevue'
-import { Form } from '@primevue/forms'
-import { dialogPt, getInitialFormData } from '../deployments.const'
+import { LuiDialog, LuiButton, useToast } from '@luml/lui'
+import { useForm } from 'vee-validate'
+import { useRouter } from 'vue-router'
+import { getInitialFormData } from '../deployments.const'
 import { computed, ref, watch } from 'vue'
 import { createDeploymentResolver } from '@/utils/forms/resolvers'
 import { getErrorMessage } from '@/helpers/helpers'
 import { useCollectionsStore } from '@/stores/collections'
 import { useDeploymentsStore } from '@/stores/deployments'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 import DeploymentsFormBasicsSettings from '../form/DeploymentsFormBasicsSettings.vue'
 import DeploymentsFormModelSettings from '../form/model-settings/DeploymentsFormModelSettings.vue'
 import DeploymentsFormSatelliteSettings from '../form/DeploymentsFormSatelliteSettings.vue'
@@ -84,43 +83,52 @@ const deploymentsStore = useDeploymentsStore()
 const toast = useToast()
 
 const visible = defineModel<boolean>('visible')
-
-const formRef = ref<FormInstance>()
-const loading = ref(false)
-const selectedModel = ref<ModelArtifact | null>(null)
-const initialValues = ref(getInitialFormData(props.initialCollectionId, props.initialModelId))
-const resolver = ref(createDeploymentResolver(initialValues))
-
-const hasValidSelection = computed(
-  () =>
-    !!initialValues.value.satelliteId && selectedModel.value?.id === initialValues.value.modelId,
-)
-
-const isFormValid = computed(() => {
-  return !!formRef.value?.valid && hasValidSelection.value
+const open = ref(visible.value)
+watch(visible, (value) => {
+  open.value = value
 })
 
-watch(
-  () => initialValues.value.modelId,
-  (modelId, previousModelId) => {
-    if (modelId === previousModelId) return
-    selectedModel.value = null
-    initialValues.value.satelliteId = ''
-    initialValues.value.satelliteFields = []
-    initialValues.value.monitoringEnabled = false
-  },
+const router = useRouter()
+const loading = ref(false)
+const selectedModel = ref<ModelArtifact | null>(null)
+const formData = computed((): CreateDeploymentForm => values)
+const { defineField, handleSubmit, values, meta } = useForm<CreateDeploymentForm>({
+  initialValues: getInitialFormData(props.initialCollectionId, props.initialModelId),
+  validationSchema: createDeploymentResolver(formData),
+  keepValuesOnUnmount: true,
+})
+
+const [collectionId] = defineField('collectionId')
+const [modelId] = defineField('modelId')
+const [secretDynamicAttributes] = defineField('secretDynamicAttributes')
+const [dynamicAttributes] = defineField('dynamicAttributes')
+const [secretEnvs] = defineField('secretEnvs')
+const [notSecretEnvs] = defineField('notSecretEnvs')
+const [customVariables] = defineField('customVariables')
+const [satelliteId] = defineField('satelliteId')
+const [satelliteFields] = defineField('satelliteFields')
+const [monitoringEnabled] = defineField('monitoringEnabled')
+
+const hasValidSelection = computed(
+  () => !!satelliteId.value && selectedModel.value?.id === modelId.value,
 )
 
+const isFormValid = computed(() => meta.value.valid && hasValidSelection.value)
+
+watch(modelId, () => {
+  selectedModel.value = null
+  satelliteId.value = ''
+  satelliteFields.value = []
+  monitoringEnabled.value = false
+})
+
 function onCancel() {
-  visible.value = false
+  open.value = false
 }
 
-async function onSubmit({ valid }: FormSubmitEvent) {
-  if (!valid || !hasValidSelection.value) {
-    return
-  }
-  const formData = initialValues.value as unknown as CreateDeploymentForm
-  const payload = getPayload(formData)
+const onSubmit = handleSubmit(async () => {
+  if (!hasValidSelection.value || loading.value) return
+  const payload = getPayload(values)
   try {
     loading.value = true
     await deploymentsStore.createDeployment(
@@ -128,11 +136,15 @@ async function onSubmit({ valid }: FormSubmitEvent) {
       collectionsStore.requestInfo.orbitId,
       payload,
     )
-    visible.value = false
+    open.value = false
     toast.add({
       severity: 'success',
       summary: 'Success',
-      detail: `Deployment ${payload.name} was successfully created.<br><a href="#" class="toast-action-link" data-route="orbit-deployments" data-params="{}">Go to Deployments</a>`,
+      detail: `Deployment ${payload.name} was successfully created.`,
+      action: {
+        label: 'Go to Deployments',
+        onClick: () => router.push({ name: 'orbit-deployments' }),
+      },
       life: 5000,
     })
   } catch (e) {
@@ -140,7 +152,7 @@ async function onSubmit({ valid }: FormSubmitEvent) {
   } finally {
     loading.value = false
   }
-}
+})
 
 function getPayload(form: CreateDeploymentForm): CreateDeploymentPayload {
   return {
@@ -150,10 +162,7 @@ function getPayload(form: CreateDeploymentForm): CreateDeploymentPayload {
     artifact_id: form.modelId,
     monitoring_mode: form.monitoringEnabled ? MonitoringMode.full : MonitoringMode.off,
     satellite_parameters: fieldsToRecord<string | number | boolean>(form.satelliteFields, (v) => v),
-    dynamic_attributes_secrets: fieldsToRecord(
-      form.secretDynamicAttributes,
-      (v) => v,
-    ) as unknown as Record<string, string>,
+    dynamic_attributes_secrets: fieldsToRecord(form.secretDynamicAttributes, (v) => v),
     env_variables_secrets: fieldsToRecord<string>(form.secretEnvs, (v) => String(v)),
     env_variables: {
       ...fieldsToRecord(form.notSecretEnvs, (v) => String(v)),
@@ -203,7 +212,7 @@ function onModelChanged(model: ModelArtifact | null) {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  width: 100%;
+  width: calc(100vw - 66px);
 }
 
 @media (max-width: 992px) {

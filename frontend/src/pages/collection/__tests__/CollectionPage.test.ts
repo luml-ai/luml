@@ -50,8 +50,8 @@ vi.mock('@/stores/orbits', () => ({
 vi.mock('@/stores/organization', () => ({
   useOrganizationStore: () => ({ currentOrganization: { id: 'org' } }),
 }))
-vi.mock('primevue', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('primevue')>()
+vi.mock('@luml/lui', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@luml/lui')>()
   return { ...actual, useToast: () => ({ add: harness.toastAdd }) }
 })
 

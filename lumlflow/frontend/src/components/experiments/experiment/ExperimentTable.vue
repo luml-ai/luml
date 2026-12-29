@@ -1,132 +1,82 @@
 <template>
-  <DataTable
-    :value="experimentsStore.experiments"
-    table-class="table-fixed"
-    scrollable
-    scrollHeight="calc(100vh - 320px)"
-    :selection="experimentsStore.selectedExperiments"
-    :virtualScrollerOptions="virtualScrollerOptions"
-    :loading="loading"
-    :pt="{
-      emptyMessage: loading ? 'hidden' : '',
-    }"
-    @row-click="onRowClick"
-    @update:selection="experimentsStore.setSelectedExperiments"
+  <ExperimentList
+    class="h-[calc(100vh-320px)]"
+    :rows="experimentsStore.experiments"
+    :selected="experimentsStore.selectedExperiments"
+    :columns="columnWidths"
+    :min-width="minimumWidth"
+    :loading="experimentsStore.isLoading"
+    empty="No experiments found."
+    @open="onRowClick"
+    @select="experimentsStore.setSelectedExperiments"
+    @lazy-load="experimentsStore.onLazyLoad"
   >
-    <template #empty>
-      <div class="text-center h-full flex items-center justify-center max-w-[calc(100vw-40px)]">
-        No experiments found.
+    <template #header>
+      <div
+        v-for="column in columns"
+        :key="column.key"
+        role="columnheader"
+        v-tooltip.top="column.metric ? column.label : null"
+        class="truncate"
+      >
+        {{ column.label }}
       </div>
     </template>
-    <Column selectionMode="multiple" class="w-[40px]"></Column>
-    <Column
-      v-if="showColumn('Experiment name')"
-      field="name"
-      header="Experiment name"
-      class="w-[180px]"
-    >
-      <template #body="slotProps">
-        <div v-tooltip.top="slotProps.data.name.length > 14 ? slotProps.data.name : null">
-          {{ cutStringOnMiddle(slotProps.data.name, 14) }}
-        </div>
-      </template></Column
-    >
-    <Column
-      v-if="showColumn('Creation time')"
-      field="created_at"
-      header="Creation time"
-      class="w-[215px]"
-    >
-      <template #body="slotProps">
-        <div class="flex items-center gap-2">
-          <component
-            :is="statusIconInfo(slotProps.data.status).icon"
-            :size="14"
-            :color="statusIconInfo(slotProps.data.status).color"
-          />
-          <span>{{ dateToText(slotProps.data.created_at) }}</span>
-        </div>
-      </template>
-    </Column>
-    <Column
-      v-if="showColumn('Description')"
-      field="description"
-      header="Description"
-      class="w-[302px]"
-    >
-      <template #body="slotProps">
-        <ColumnDescription :description="slotProps.data.description" />
-      </template>
-    </Column>
-    <Column v-if="showColumn('Tags')" field="tags" header="Tags" class="w-[215px]">
-      <template #body="slotProps">
-        <ColumnTags :tags="slotProps.data.tags || []" :width="180" />
-      </template>
-    </Column>
-    <Column v-if="showColumn('Duration')" field="duration" header="Duration" class="w-[126px]">
-      <template #body="slotProps">
+    <template #row="{ row }">
+      <div v-for="column in columns" :key="column.key" role="cell">
         <span
-          v-if="typeof slotProps.data.duration === 'number'"
-          v-tooltip.top="durationToText(slotProps.data.duration)"
-          class="line-clamp-1 overflow-hidden text-ellipsis"
+          v-if="column.metric"
+          v-tooltip.top="String(row.dynamic_params?.[column.label] ?? '')"
+          class="line-clamp-1"
         >
-          {{ durationToText(slotProps.data.duration) }}
+          {{ row.dynamic_params?.[column.label] ?? '-' }}
         </span>
-        <span v-else>-</span>
-      </template>
-    </Column>
-    <Column v-if="showColumn('Source')" field="source" header="Source" class="w-[180px]">
-      <template #body="slotProps">
-        <div v-if="slotProps.data.source" class="flex items-center gap-2">
-          <FileChartLine :size="14" color="var(--p-primary-color)" class="shrink-0" />
-          <span class="line-clamp-1 overflow-hidden text-ellipsis">
-            {{ slotProps.data.source }}
-          </span>
+        <div
+          v-else-if="column.label === 'Experiment name'"
+          v-tooltip.top="row.name.length > 14 ? row.name : null"
+        >
+          {{ cutStringOnMiddle(row.name, 14) }}
         </div>
-        <span v-else>-</span>
-      </template>
-    </Column>
-    <Column
-      v-if="showColumn('Models')"
-      field="models"
-      header="Models"
-      class="w-[180px]"
-      :pt="{
-        bodyCell: { class: '!p-0' },
-      }"
-    >
-      <template #body="slotProps">
-        <div class="px-4 py-2 w-full h-full flex items-center" @click.prevent.stop>
-          <ExperimentModelsListColumn :models="slotProps.data.models" />
+        <div v-else-if="column.label === 'Creation time'" class="flex items-center gap-2">
+          <component
+            :is="getStatusIconInfo(row.status).icon"
+            :size="14"
+            :color="getStatusIconInfo(row.status).color"
+          />
+          <span>{{ dateToText(row.created_at) }}</span>
         </div>
-      </template>
-    </Column>
-    <template v-for="metric in dynamicMetrics" :key="metric">
-      <Column v-if="showColumn(metric)" :field="metric" class="w-[180px]">
-        <template #header>
-          <div v-tooltip.top="metric" class="line-clamp-1 overflow-hidden text-ellipsis">
-            {{ metric }}
-          </div>
-        </template>
-        <template #body="slotProps">
+        <ColumnDescription
+          v-else-if="column.label === 'Description'"
+          :description="row.description"
+        />
+        <ColumnTags v-else-if="column.label === 'Tags'" :tags="row.tags || []" :width="180" />
+        <template v-else-if="column.label === 'Duration'">
           <span
-            v-tooltip.top="
-              slotProps.data.dynamic_params?.[metric]
-                ? String(slotProps.data.dynamic_params?.[metric])
-                : null
-            "
-            class="line-clamp-1 overflow-hidden text-ellipsis"
+            v-if="typeof row.duration === 'number'"
+            v-tooltip.top="durationToText(row.duration)"
+            class="line-clamp-1"
           >
-            {{ slotProps.data.dynamic_params?.[metric] || '-' }}
+            {{ durationToText(row.duration) }}
           </span>
+          <span v-else>-</span>
         </template>
-      </Column>
+        <template v-else-if="column.label === 'Source'">
+          <div v-if="row.source" class="flex items-center gap-2">
+            <FileChartLine :size="14" color="var(--p-primary-color)" class="shrink-0" />
+            <span class="truncate">{{ row.source }}</span>
+          </div>
+          <span v-else>-</span>
+        </template>
+        <div v-else-if="column.label === 'Models'" class="flex items-center h-16" @click.stop>
+          <ExperimentModelsListColumn :models="row.models || []" />
+        </div>
+      </div>
     </template>
-  </DataTable>
+  </ExperimentList>
 </template>
 
 <script setup lang="ts">
-import { DataTable, Column, type VirtualScrollerProps, type DataTableRowClickEvent } from 'primevue'
+import ExperimentList from '@/components/table/ExperimentList.vue'
 import { useExperimentsStore } from '@/store/experiments'
 import { computed, onBeforeUnmount, watch } from 'vue'
 import { FileChartLine } from '@lucide/vue'
@@ -150,30 +100,36 @@ const props = defineProps<Props>()
 const experimentsStore = useExperimentsStore()
 const router = useRouter()
 
-const loading = computed(
-  () => experimentsStore.isLoading && experimentsStore.experiments.length === 0,
+const widths: Record<string, number> = {
+  'Creation time': 215,
+  Description: 302,
+  Tags: 215,
+  Duration: 126,
+}
+const columns = computed(() =>
+  [
+    ...CONSTANTS_COLUMNS.map((label) => ({
+      key: label,
+      label,
+      width: widths[label] ?? 180,
+      metric: false,
+    })),
+    ...props.dynamicMetrics.map((label) => ({
+      key: 'metric:' + label,
+      label,
+      width: 180,
+      metric: true,
+    })),
+  ].filter((column) => experimentsStore.visibleColumns.includes(column.label)),
+)
+const columnWidths = computed(() =>
+  columns.value.map(({ width }) => `minmax(${width}px, 1fr)`).join(' '),
+)
+const minimumWidth = computed(
+  () => columns.value.reduce((sum, column) => sum + column.width, 40) + 'px',
 )
 
-const virtualScrollerOptions = computed<VirtualScrollerProps>(() => ({
-  lazy: true,
-  itemSize: 64,
-  scrollHeight: 'calc(100vh - 310px)',
-  onLazyLoad: experimentsStore.onLazyLoad,
-}))
-
-const statusIconInfo = computed(() => getStatusIconInfo)
-
-const showColumn = computed(() => (columnTitle: string) => {
-  return experimentsStore.visibleColumns.includes(columnTitle)
-})
-
-function onRowClick(event: DataTableRowClickEvent) {
-  const target = event.originalEvent.target as HTMLElement
-  const rowIncludeCheckbox = !!target.querySelector('input[type="checkbox"]')
-  if (rowIncludeCheckbox) return
-  const experimentInfo = event.data as Experiment
-  const id = experimentInfo.id
-  const groupId = experimentInfo.group_id
+function onRowClick({ id, group_id: groupId }: Experiment): void {
   if (!id || !groupId) return
   router.push({
     name: ROUTE_NAMES.EXPERIMENT_OVERVIEW,

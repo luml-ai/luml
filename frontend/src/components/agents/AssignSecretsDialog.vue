@@ -1,11 +1,9 @@
 <template>
-  <Dialog
+  <LuiDialog
     :visible="true"
     header="Add secrets"
-    modal
-    :draggable="false"
     :closable="!saving"
-    :pt="dialogPt"
+    style="width: min(500px, calc(100vw - 32px)); --p-dialog-header-padding: 28px"
     @update:visible="emit('close')"
   >
     <UiPageLoader v-if="secrets === null && !loadError" />
@@ -13,16 +11,15 @@
     <form v-else class="form" @submit.prevent="save">
       <div class="field">
         <label id="assign-secrets-label" for="assign-secrets">Secrets of the organization</label>
-        <MultiSelect
+        <LuiSelect
+          multiple
           v-if="options.length"
           v-model="selectedIds"
-          input-id="assign-secrets"
+          id="assign-secrets"
           aria-labelledby="assign-secrets-label"
-          :options="options"
-          option-label="name"
-          option-value="id"
+          :options="options.map((item) => ({ label: item.name, value: item.id }))"
           placeholder="Select secrets"
-          filter
+          searchable
           fluid
           :disabled="saving"
         />
@@ -37,7 +34,7 @@
           >
         </p>
       </div>
-      <Button
+      <LuiButton
         label="Add"
         type="submit"
         fluid
@@ -46,27 +43,21 @@
         :disabled="!selectedIds.length || saving"
       />
     </form>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { Button, Dialog, MultiSelect, useToast, type DialogPassThroughOptions } from 'primevue'
+import { LuiButton, LuiDialog, LuiSelect, useToast } from '@luml/lui'
 import { api } from '@/lib/api'
 import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
 import type { OrganizationSecret } from '@/lib/api/agent-secrets/interfaces'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import UiPageLoader from '@/components/ui/UiPageLoader.vue'
 
 const props = defineProps<{ agent: OrganizationAgent; given: string[] }>()
 const emit = defineEmits<{ close: []; added: [] }>()
-
-const dialogPt: DialogPassThroughOptions = {
-  root: { style: 'width: min(500px, calc(100vw - 32px))' },
-  header: { style: 'padding: 28px; text-transform: uppercase' },
-  content: { style: 'padding: 0 28px 28px' },
-}
 
 const toast = useToast()
 const secrets = ref<OrganizationSecret[] | null>(null)

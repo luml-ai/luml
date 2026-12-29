@@ -9,20 +9,20 @@
         <ChevronDown :size="16" />
       </div>
       <div class="account">
-        <Button severity="help" rounded aria-label="Invitations" @click="panel = 'Invitations'">
+        <LuiButton severity="help" rounded aria-label="Invitations" @click="panel = 'Invitations'">
           <template #icon><Bell :size="12" /></template>
-        </Button>
-        <Button severity="help" class="account-button" @click="panel = 'Account'">
-          <Avatar label="A" shape="circle" /> Account <ChevronDown :size="14" />
-        </Button>
+        </LuiButton>
+        <LuiButton severity="help" class="account-button" @click="panel = 'Account'">
+          <LuiAvatar label="A" shape="circle" /> Account <ChevronDown :size="14" />
+        </LuiButton>
       </div>
-      <Dialog :visible="!!panel" :header="panel" modal @update:visible="panel = undefined">
+      <LuiDialog :visible="!!panel" :header="panel" @update:visible="panel = undefined">
         <template v-if="panel === 'Account'">
           <p>{{ owner.full_name }}</p>
           <p>{{ owner.email }}</p>
         </template>
         <p v-else>No pending invitations.</p>
-      </Dialog>
+      </LuiDialog>
     </header>
     <LayoutSidebar class="sidebar" />
     <main>
@@ -34,7 +34,7 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
-import { Avatar, Button, Dialog } from 'primevue'
+import { LuiAvatar, LuiButton, LuiDialog } from '@luml/lui'
 import { Bell, ChevronDown, Orbit, Users } from '@lucide/vue'
 import LayoutFooter from '@/components/layout/LayoutFooter.vue'
 import LayoutSidebar from '@/components/layout/LayoutSidebar.vue'
@@ -82,7 +82,7 @@ header {
   margin-left: auto;
   gap: 16px;
 }
-.account .p-button {
+.account .lui-button {
   color: var(--p-text-color);
 }
 .account-button {

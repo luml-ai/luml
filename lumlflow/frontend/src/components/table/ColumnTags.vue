@@ -1,6 +1,6 @@
 <template>
   <div v-if="tags.length" class="flex items-center gap-1 flex-nowrap overflow-hidden">
-    <Tag v-for="(tag, index) in visibleTags" :key="index" class="font-normal">{{ tag }}</Tag>
+    <LuiTag v-for="(tag, index) in visibleTags" :key="index" class="font-normal">{{ tag }}</LuiTag>
     <span v-if="visibleTags.length < tags.length" class="text-xs text-(--p-tag-primary-color)">
       +{{ tags.length - visibleTags.length }}
     </span>
@@ -9,7 +9,7 @@
 </template>
 
 <script setup lang="ts">
-import { Tag } from 'primevue'
+import { LuiTag } from '@luml/lui'
 import { computed } from 'vue'
 
 const MORE_TAGS_WIDTH = 30

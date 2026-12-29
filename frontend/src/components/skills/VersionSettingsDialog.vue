@@ -9,11 +9,11 @@
     <form id="skill-version-form" class="form" @submit.prevent="save">
       <div class="field">
         <label for="skill-version-number" class="label">Version</label>
-        <InputText id="skill-version-number" :model-value="`v${version.version}`" fluid disabled />
+        <LuiInput id="skill-version-number" :model-value="`v${version.version}`" fluid disabled />
       </div>
       <div class="field">
         <label for="skill-version-added" class="label">Added</label>
-        <InputText
+        <LuiInput
           id="skill-version-added"
           :model-value="new Date(version.created_at).toLocaleString()"
           fluid
@@ -22,37 +22,32 @@
       </div>
       <div class="field">
         <label id="skill-version-stage-label" class="label">Stage</label>
-        <Select
+        <LuiSelect
           v-model="stageId"
           aria-labelledby="skill-version-stage-label"
-          :options="stages"
-          option-label="name"
-          option-value="id"
+          :options="stages.map((item) => ({ label: item.name, value: item.id }))"
           placeholder="Select stage"
-          show-clear
+          clearable
           fluid
         >
-          <template #value="{ value, placeholder }">
-            <Tag v-if="value" :severity="getStageTagSeverity(stageName(value))">
-              {{ stageName(value) }}
-            </Tag>
-            <span v-else class="placeholder">{{ placeholder }}</span>
+          <template #value="{ option }">
+            <LuiTag :severity="getStageTagSeverity(option.label)">{{ option.label }}</LuiTag>
           </template>
           <template #option="{ option }">
-            <Tag :severity="getStageTagSeverity(option.name)">{{ option.name }}</Tag>
+            <LuiTag :severity="getStageTagSeverity(option.label)">{{ option.label }}</LuiTag>
           </template>
-        </Select>
+        </LuiSelect>
       </div>
       <SkillWarning
         v-if="stageHolder"
         :title="`${stageName(stageId)} is on v${stageHolder.version}.`"
         :description="`Once saved, v${stageHolder.version} leaves ${stageName(stageId)}.`"
       />
-      <Message v-if="pinned.length" severity="secondary" variant="simple" size="small">
+      <LuiMessage v-if="pinned.length" severity="secondary" variant="simple" size="small">
         {{ listNames(pinned) }} {{ pinned.length === 1 ? 'uses' : 'use' }} v{{ version.version }}.
         Move {{ pinned.length === 1 ? 'it' : 'them' }} to another version in {{ settingsTitle }}
         to delete it.
-      </Message>
+      </LuiMessage>
     </form>
   </UiDialogRight>
 </template>
@@ -60,14 +55,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Bolt } from '@lucide/vue'
-import { InputText, Message, Select, Tag, useToast } from 'primevue'
+import { LuiInput, LuiMessage, LuiSelect, LuiTag, useToast } from '@luml/lui'
 import UiDialogRight, { type FooterActions } from '@/components/ui/dialogs/UiDialogRight.vue'
 import { getStageTagSeverity } from '@/components/tracks/tracks.const'
 import { api } from '@/lib/api'
 import type { TrackStage } from '@/lib/api/orbit-tracks/interfaces'
 import type { SkillScope, SkillVersion } from '@/lib/api/organization-skills/interfaces'
 import { listNames, pinnedAgents } from '@/lib/skills/skill-versions'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import SkillWarning from './SkillWarning.vue'
 

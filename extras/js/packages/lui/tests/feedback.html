@@ -1,0 +1,17 @@
+<!doctype html>
+<div id="app" style="width: 320px"></div>
+<script type="module">
+  import { createApp, h, ref } from 'vue'
+  import { LuiTable } from '../src'
+
+  const columns = [{ key: 'id', label: 'ID' }]
+  for (let i = 1; i <= 8; i++) columns.push({ key: String(i), label: String(i), group: 'Feedback' })
+  const expanded = ref(false)
+  const group = ({ label }) => {
+    const toggle = () => (expanded.value = !expanded.value)
+    const props = { 'aria-expanded': expanded.value, onClick: toggle, style: 'width: 125px' }
+    return h('button', props, label)
+  }
+  const table = { name: 'Feedback', columns, rows: [{ id: 'A' }] }
+  createApp(() => h(LuiTable, table, { group })).mount('#app')
+</script>

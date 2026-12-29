@@ -1,39 +1,14 @@
 <template>
   <div class="table-filter">
-    <OverlayBadge v-if="count" :value="count">
-      <Button
-        severity="secondary"
-        variant="outlined"
-        size="small"
-        :disabled="!!disabled"
-        @click.stop="togglePopover"
-      >
-        <Filter :size="14" />
-        <span>Filters</span>
-        <component :is="buttonIcon" :size="14" />
-      </Button>
-    </OverlayBadge>
-    <Button
-      v-else
-      severity="secondary"
-      variant="outlined"
-      size="small"
-      :disabled="!!disabled"
-      @click.stop="togglePopover"
-    >
-      <Filter :size="14" />
-      <span>Filters</span>
-      <component :is="buttonIcon" :size="14" />
-    </Button>
-    <Popover
-      ref="popover"
-      :pt="{
-        root: { class: 'table-filter-popover' },
-        content: { class: 'table-filter-popover-content' },
-      }"
-      @hide="isOpen = false"
-      @show="onShow"
-    >
+    <LuiPopover v-model:open="isOpen" :arrow="false" aria-label="Filters" @show="emit('open')">
+      <template #trigger>
+        <LuiButton severity="secondary" variant="outlined" size="small" :disabled="disabled">
+          <Filter :size="14" />
+          <span>Filters</span>
+          <component :is="buttonIcon" :size="14" />
+          <LuiBadge v-if="count" class="count" :value="count" />
+        </LuiButton>
+      </template>
       <div class="content">
         <div v-if="items.length" class="items">
           <template v-for="(item, i) in items" :key="item.id">
@@ -43,26 +18,27 @@
               :errors="itemsErrors[i]"
               :remove-available="items.length > 1"
               @remove="removeFilter(item.id)"
-              @clear-errors="clearItemErrors(i)"
+              @blur="touched.add(item.id + '.' + $event)"
+              @clear-errors="globalErrors.delete(item.id)"
             />
           </template>
         </div>
         <div v-else class="empty">Filters list is empty</div>
         <div>
-          <Button severity="secondary" variant="outlined" @click="addFilterItem">
+          <LuiButton severity="secondary" variant="outlined" @click="addFilterItem">
             <Plus :size="14" />
             <span>Add filter</span>
-          </Button>
+          </LuiButton>
         </div>
       </div>
       <div class="footer">
-        <Button severity="secondary" variant="outlined" @click="clear">
+        <LuiButton severity="secondary" variant="outlined" @click="clear">
           <FilterX :size="14" />
           Clear all
-        </Button>
-        <Button severity="secondary" @click="apply">Apply</Button>
+        </LuiButton>
+        <LuiButton severity="secondary" @click="apply">Apply</LuiButton>
       </div>
-    </Popover>
+    </LuiPopover>
   </div>
 </template>
 
@@ -75,12 +51,11 @@ import {
 } from './filter.interface'
 import type { ValidateResponseItem } from '@/interfaces/interfaces'
 import { computed, onBeforeMount, ref } from 'vue'
-import { Button, OverlayBadge, Popover, useToast } from 'primevue'
+import { LuiButton, LuiBadge, LuiPopover, useToast } from '@luml/lui'
 import { Filter, ChevronDown, ChevronUp, Plus, FilterX } from '@lucide/vue'
 import { v4 as uuidv4 } from 'uuid'
 import { formSchema } from './filter.const'
-import { mapZodErrors } from '@/helpers/forms'
-import { showReadErrorToast } from '@/lib/primevue/data/toasts'
+import { showReadErrorToast } from '@/lib/data/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import TableFilterItem from './TableFilterItem.vue'
 
@@ -90,13 +65,27 @@ const props = defineProps<FilterProps>()
 
 const emit = defineEmits<FilterEmits>()
 
-const popover = ref()
-
 const isOpen = ref(false)
 
 const items = ref<FilterItem[]>([])
 
-const itemsErrors = ref<FilterItemsErrors>([])
+const touched = ref(new Set<string>())
+const globalErrors = ref(new Map<string, string>())
+const validation = computed(() => formSchema.safeParse({ items: items.value }))
+const itemsErrors = computed<FilterItemsErrors>(() =>
+  items.value.map((item, index) => {
+    const errors: Record<string, string> = {}
+    const global = globalErrors.value.get(item.id)
+    if (global) errors.global = global
+    for (const issue of validation.value.error?.issues ?? []) {
+      const [, row, field] = issue.path
+      if (row === index && typeof field === 'string' && touched.value.has(item.id + '.' + field)) {
+        errors[field] = issue.message
+      }
+    }
+    return errors
+  }),
+)
 
 const filteredFields = computed(() => {
   return props.fields.filter((field) => field.type !== 'unknown')
@@ -106,20 +95,11 @@ const buttonIcon = computed(() => {
   return isOpen.value ? ChevronUp : ChevronDown
 })
 
-function togglePopover(event: any) {
-  popover.value.toggle(event)
-}
-
-function onShow() {
-  isOpen.value = true
-  emit('open')
-}
-
-async function apply(event: any) {
+async function apply(): Promise<void> {
   const isValid = await validate()
   if (!isValid) return
   emit('apply', items.value)
-  popover.value.toggle(event)
+  isOpen.value = false
 }
 
 function addFilterItem() {
@@ -135,41 +115,19 @@ function removeFilter(id: string) {
   items.value = items.value.filter((item) => item.id !== id)
 }
 
-function clearItemsErrors() {
-  itemsErrors.value = []
-}
-
-function clearItemErrors(index: number) {
-  itemsErrors.value[index] = {}
-}
-
-function setItemsErrors(errors: Record<string, string>) {
-  const errorsEntries = Object.entries(errors)
-  errorsEntries.forEach(([key, errorMessage]) => {
-    const [, index, field] = key.split('.')
-    const itemIndex = parseInt(index!)
-    const itemErrors = itemsErrors.value[itemIndex] || {}
-    itemErrors[field!] = errorMessage
-    itemsErrors.value[itemIndex] = itemErrors
-  })
-}
-
-function setGlobalErrors(results: ValidateResponseItem[]) {
+function setGlobalErrors(results: ValidateResponseItem[]): void {
   results.forEach((result, index) => {
-    if (result.valid || !result.error) return
-    const itemErrors = itemsErrors.value[index] || {}
-    itemErrors.global = result.error
-    itemsErrors.value[index] = itemErrors
+    const item = items.value[index]
+    if (item && !result.valid && result.error) globalErrors.value.set(item.id, result.error)
   })
 }
 
-async function validate() {
-  clearItemsErrors()
-  const result = formSchema.safeParse({ items: items.value })
-  if (result.success) return asyncValidate()
-  const errors = mapZodErrors(result.error)
-  setItemsErrors(errors)
-  return false
+async function validate(): Promise<boolean> {
+  globalErrors.value.clear()
+  for (const item of items.value) {
+    for (const field of ['field', 'operator', 'value']) touched.value.add(item.id + '.' + field)
+  }
+  return validation.value.success && asyncValidate()
 }
 
 async function asyncValidate() {
@@ -186,10 +144,12 @@ async function asyncValidate() {
   }
 }
 
-function clear(event: any) {
+function clear(): void {
+  touched.value.clear()
+  globalErrors.value.clear()
   items.value = []
   emit('apply', [])
-  popover.value.toggle(event)
+  isOpen.value = false
 }
 
 onBeforeMount(() => {
@@ -203,17 +163,11 @@ onBeforeMount(() => {
   z-index: 10;
 }
 
-:global(.table-filter-popover) {
-  margin-top: 3px !important;
-}
-
-:global(.table-filter-popover::before),
-:global(.table-filter-popover::after) {
-  display: none;
-}
-
-:global(.table-filter-popover-content) {
-  padding: 16px 12px !important;
+.count {
+  position: absolute;
+  top: 0;
+  right: 0;
+  transform: translate(50%, -50%);
 }
 
 .content {

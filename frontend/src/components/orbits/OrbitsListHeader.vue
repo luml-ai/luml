@@ -6,7 +6,7 @@
         To create a new Orbit, please contact your organization’s owner or admin.
       </p>
     </div>
-    <Button
+    <LuiButton
       v-if="createAvailable"
       :disabled="!!organizationStore.readOnlyReason"
       v-tooltip.top="organizationStore.readOnlyReason"
@@ -14,12 +14,12 @@
     >
       <Plus :size="14" />
       <span>New orbit</span>
-    </Button>
+    </LuiButton>
   </header>
 </template>
 
 <script setup lang="ts">
-import { Button } from 'primevue'
+import { LuiButton } from '@luml/lui'
 import { Plus } from '@lucide/vue'
 import { useOrganizationStore } from '@/stores/organization'
 

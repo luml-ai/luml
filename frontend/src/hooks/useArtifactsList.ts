@@ -3,7 +3,7 @@ import type {
   ArtifactListed,
   ArtifactTypeEnum,
 } from '@/lib/api/artifacts/interfaces'
-import type { VirtualScrollerLazyEvent } from 'primevue'
+import type { VirtualListRange } from '@luml/lui'
 import { api } from '@/lib/api'
 import { computed, ref, watch, type ComputedRef } from 'vue'
 import { useArtifactsStore } from '@/stores/artifacts'
@@ -141,7 +141,7 @@ export const useArtifactsList = (
     sortData.value = data
   }
 
-  async function onLazyLoad(event: VirtualScrollerLazyEvent) {
+  async function onLazyLoad(event: VirtualListRange) {
     if (isLoading.value) return
     const { last } = event
     if (last === filteredList.value.length) {

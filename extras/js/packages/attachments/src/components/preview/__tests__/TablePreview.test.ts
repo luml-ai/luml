@@ -2,8 +2,8 @@ import { Blob as NodeBlob } from 'node:buffer'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { mount, flushPromises } from '@vue/test-utils'
-import PrimeVue from 'primevue/config'
-import DataTable from 'primevue/datatable'
+import { LuiPaginator, LuiSelect } from '@luml/lui'
+import { stubVirtualViewport } from '../../../../../../tests/virtualViewport'
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import TablePreview from '../TablePreview.vue'
 import type { TablePreviewProps } from '../../../interfaces/interfaces'
@@ -14,16 +14,12 @@ function fixture(extension: string, name = 'samples'): Blob {
 }
 
 function preview(props: TablePreviewProps) {
-  return mount(TablePreview, { props, global: { plugins: [[PrimeVue, { unstyled: true }]] } })
+  return mount(TablePreview, { props })
 }
 
 beforeEach(() => {
+  stubVirtualViewport()
   vi.stubGlobal('Blob', NodeBlob)
-  vi.stubGlobal('matchMedia', () => ({
-    matches: false,
-    addEventListener() {},
-    removeEventListener() {},
-  }))
 })
 
 afterEach(() => {
@@ -46,9 +42,7 @@ describe('table previews', () => {
           timeout: 10000,
         })
         expect(wrapper.text()).toContain('Showing first 1,000 of 1,024 rows')
-        const table = wrapper.getComponent(DataTable)
-        expect(table.props('value')).toHaveLength(1000)
-        expect(table.props('totalRecords')).toBe(1000)
+        expect(wrapper.getComponent(LuiPaginator).props('totalRecords')).toBe(1000)
 
         expect(wrapper.findAll('thead th').map((cell) => cell.text())).toEqual([
           'sample.id',
@@ -59,7 +53,7 @@ describe('table previews', () => {
         await wrapper.get('[aria-label="Next Page"]').trigger('click')
         expect(wrapper.get('tbody td').text()).toBe('10')
         await wrapper.get('[aria-label="Last Page"]').trigger('click')
-        expect(wrapper.findAll('tbody tr:last-child td').map((cell) => cell.text())).toEqual([
+        expect(wrapper.findAll('tbody:last-child td').map((cell) => cell.text())).toEqual([
           '999',
           '',
         ])
@@ -100,7 +94,7 @@ describe('table previews', () => {
           .map((cell) => cell.text()),
       ).toEqual(['0', '9007199254740993.01'])
       await wrapper.get('[aria-label="Last Page"]').trigger('click')
-      expect(wrapper.get('tbody tr:last-child td').text()).toBe('999')
+      expect(wrapper.get('tbody:last-child td').text()).toBe('999')
       expect(bytes).toBeLessThan(blob.size / 3)
     } finally {
       wrapper.unmount()
@@ -197,12 +191,18 @@ describe('table previews', () => {
     const wrapper = preview({ fileName: 'all.csv', contentBlob: new Blob([csv]) })
     try {
       await flushPromises()
-      expect(wrapper.getComponent(DataTable).props('value')).toHaveLength(1010)
+      expect(wrapper.getComponent(LuiPaginator).props('totalRecords')).toBe(1010)
       expect(wrapper.text()).not.toContain('Showing first')
+      await wrapper.get('[aria-label="Last Page"]').trigger('click')
+      expect(wrapper.get('tbody td').text()).toBe('1000')
+      wrapper.getComponent(LuiSelect).vm.$emit('update:modelValue', 20)
+      await flushPromises()
+      expect(wrapper.getComponent(LuiPaginator).props('rows')).toBe(20)
+      expect(wrapper.get('tbody td').text()).toBe('0')
 
       await wrapper.setProps({ totalRows: 2000 })
       await flushPromises()
-      expect(wrapper.getComponent(DataTable).props('value')).toHaveLength(1000)
+      expect(wrapper.getComponent(LuiPaginator).props('totalRecords')).toBe(1000)
       expect(wrapper.text()).toContain('Showing first 1,000 of 2,000 rows')
 
       await wrapper.setProps({

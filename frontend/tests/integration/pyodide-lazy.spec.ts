@@ -59,12 +59,12 @@ test('blocked Pyodide CDN shows a toast, clears training, and permits retry', as
   await page.getByRole('button', { name: /continue/i }).click()
   for (let attempt = 1; attempt <= 2; attempt++) {
     await page.getByRole('button', { name: /continue/i }).click()
-    const toast = page.getByRole('alert').last()
+    const toast = page.getByRole('region', { name: /Notifications/ }).getByRole('listitem').last()
     await expect(toast).toContainText('Error', { timeout: 10_000 })
     await expect(toast).toContainText(/importScripts|Webworker|fetch/i)
     await expect(page.getByRole('heading', { name: 'Training in progress...' })).toBeHidden()
     await expect(page.getByRole('button', { name: /continue/i })).toBeEnabled()
     expect(downloads).toBe(attempt)
-    await toast.getByRole('button', { name: /close/i }).click()
+    await toast.getByRole('button', { name: 'Dismiss notification' }).click()
   }
 })

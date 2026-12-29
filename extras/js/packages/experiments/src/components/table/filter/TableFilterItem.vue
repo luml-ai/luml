@@ -1,7 +1,7 @@
 <template>
   <div class="row">
     <div>
-      <label for="field" class="label">
+      <label :for="`field-${modelValue.id}`" class="label">
         Field
         <InfoIcon
           v-if="errors?.global"
@@ -10,63 +10,58 @@
           color="var(--p-message-error-color)"
         />
       </label>
-      <Select
+      <LuiSelect
         v-model="modelValue.field"
-        id="field"
+        :id="`field-${modelValue.id}`"
         placeholder="Choose field"
         fluid
         size="small"
         :options="fieldOptions"
-        option-label="label"
-        option-value="value"
         :invalid="!!errors?.field"
-        append-to="self"
+        @blur="emit('blur', 'field')"
       />
     </div>
     <div>
-      <label for="operator" class="label">Operator</label>
-      <Select
+      <label :for="`operator-${modelValue.id}`" class="label">Operator</label>
+      <LuiSelect
         v-model="modelValue.operator"
-        id="operator"
+        :id="`operator-${modelValue.id}`"
         fluid
         size="small"
         :options="availableOperators"
-        option-label="label"
-        option-value="value"
         :invalid="!!errors?.operator"
-        append-to="self"
+        @blur="emit('blur', 'operator')"
       />
     </div>
     <div>
-      <label for="value" class="label">Value</label>
-      <Select
+      <label :for="`value-${modelValue.id}`" class="label">Value</label>
+      <LuiSelect
         v-if="fieldType === 'boolean'"
         v-model="modelValue.value"
-        id="value"
+        :id="`value-${modelValue.id}`"
         fluid
         size="small"
         :options="[
           { label: 'True', value: 'True' },
           { label: 'False', value: 'False' },
         ]"
-        option-label="label"
-        option-value="value"
         :invalid="!!errors?.value"
-        append-to="self"
+        @blur="emit('blur', 'value')"
       />
-      <InputText
+      <LuiInput
         v-else
         v-model="modelValue.value as string"
-        id="value"
-        inputId="value"
+        :id="`value-${modelValue.id}`"
         placeholder="Put value"
         fluid
         size="small"
         :invalid="!!errors?.value"
+        @blur="emit('blur', 'value')"
       />
     </div>
-    <Button
+    <LuiButton
       v-if="removeAvailable"
+      aria-label="Remove filter"
       variant="text"
       severity="secondary"
       class="button"
@@ -75,13 +70,13 @@
       <template #icon>
         <X :size="14" />
       </template>
-    </Button>
+    </LuiButton>
   </div>
 </template>
 
 <script setup lang="ts">
 import type { FilterItem, FilterItemEmits, FilterItemProps } from './filter.interface'
-import { InputText, Select, Button } from 'primevue'
+import { LuiInput, LuiSelect, LuiButton, vTooltip } from '@luml/lui'
 import { InfoIcon, X } from '@lucide/vue'
 import { FILTER_OPERATORS } from './filter.const'
 import { computed, watch } from 'vue'

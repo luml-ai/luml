@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { AxiosError, type AxiosAdapter, type InternalAxiosRequestConfig } from 'axios'
 import { ref, type Ref } from 'vue'
@@ -31,9 +31,8 @@ vi.mock('@/api/api.service', async () => {
     },
   }
 })
-vi.mock('primevue/usetoast', () => ({ useToast: () => toast }))
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => toast,
 }))
 vi.mock('@/hooks/useUpload', () => ({
@@ -57,6 +56,8 @@ import { isApiKeyDismissed, useAuthStore } from '@/store/auth'
 import ApiKeyModal from '@/components/api-key/ApiKeyModal.vue'
 import UploadButton from '@/components/upload/UploadButton.vue'
 import UploadModal from '@/components/upload/UploadModal.vue'
+import CollectionField from '@/components/upload/CollectionField.vue'
+import { LuiSelect } from '@luml/lui'
 import { settle } from './fakes'
 
 function failure(status: number, detail: unknown) {
@@ -170,6 +171,19 @@ describe('API key dialog', () => {
     button.click()
     await settle()
   }
+
+  it('shows a missing key on blur and clears the error while typing', async () => {
+    const { wrapper } = mountDialog()
+    await settle()
+    const body = new DOMWrapper(document.body)
+    const input = body.get('input')
+    expect(body.find('[role=alert]').exists()).toBe(false)
+    await input.trigger('blur')
+    expect(body.get('[role=alert]').text()).toBe('API key is required')
+    await input.setValue('example')
+    expect(body.find('[role=alert]').exists()).toBe(false)
+    wrapper.unmount()
+  })
 
   it('shows a rejected key inline, stays open and keeps the session', async () => {
     answerApiKey(422, { code: LUML_API_KEY_INVALID, message: 'LUML API key is not valid' })
@@ -299,22 +313,107 @@ describe('upload dialog', () => {
     expect(useAuthStore().apiKeyModalVisible).toBe(false)
   })
 
-  async function submit(wrapper: Awaited<ReturnType<typeof openModal>>) {
-    const form = wrapper.findComponent({ name: 'Form' })
-    const fields = form.vm as unknown as { setFieldValue: (name: string, value: unknown) => void }
-    fields.setFieldValue('organization', 'org')
+  const body = new DOMWrapper(document.body)
+
+  async function select(placeholder: string, label: string): Promise<void> {
+    await body.get(`[placeholder="${placeholder}"]`).trigger('click')
+    await flushPromises()
+    const option = body.findAll('[role=option]').find((item) => item.text() === label)
+    expect(option, label).toBeDefined()
+    await option!.trigger('click')
+    await flushPromises()
+  }
+
+  async function chooseDestination(): Promise<void> {
+    await select('Select organization', 'Org')
+    await select('Select orbit', 'Orbit')
+    await select('Select collection', 'Collection')
+    await body.get('input[name=name]').setValue('model')
+  }
+
+  it('associates the Zod errors with their fields and blocks invalid submissions', async () => {
+    service.getLumlOrganizations.mockResolvedValue([])
+    await openModal()
+    await body.get('textarea').setValue('x')
+    await body.get('#upload-form').trigger('submit')
+    await vi.waitFor(() => {
+      for (const [selector, message] of [
+        ['[placeholder="Select organization"]', 'Organization is required'],
+        ['textarea', 'Description must be at least 3 characters if not empty'],
+      ] as const) {
+        const input = body.get(selector)
+        expect(input.attributes('aria-invalid')).toBe('true')
+        expect(document.getElementById(input.attributes('aria-describedby')!)?.textContent).toBe(
+          message,
+        )
+      }
+    })
+    expect(upload.follow).not.toHaveBeenCalled()
+  })
+
+  it('pages past incompatible collections after reaching the end of a full list', async () => {
+    service.getLumlOrganizations.mockResolvedValue([{ id: 'org', name: 'Org' }])
+    service.getLumlOrbits.mockResolvedValue([{ id: 'orbit', name: 'Orbit' }])
+    const items = Array.from({ length: 20 }, (_, index) => ({
+      id: String(index),
+      name: `Collection ${index}`,
+      type: 'mixed',
+      tags: [],
+    }))
+    service.getLumlCollections
+      .mockResolvedValueOnce({ items, cursor: 'middle' })
+      .mockResolvedValueOnce({ items: [{ id: 'skip', type: 'dataset' }], cursor: 'last' })
+      .mockResolvedValueOnce({ items: [{ id: 'last', name: 'Last', type: 'mixed' }], cursor: null })
+    const wrapper = await openModal()
+    await select('Select organization', 'Org')
+    await select('Select orbit', 'Orbit')
+    const collections = wrapper.getComponent(CollectionField).getComponent(LuiSelect)
+    expect(collections.props('options')).toHaveLength(20)
+    collections.vm.$emit('loadMore')
     await settle()
-    fields.setFieldValue('orbit', 'orbit')
-    await settle()
-    fields.setFieldValue('collection', 'collection')
-    fields.setFieldValue('name', 'model')
-    await settle()
-    ;(document.body.querySelector('#upload-form') as HTMLFormElement).requestSubmit()
-    await settle()
+    expect(collections.props('options')).toHaveLength(21)
+    expect(service.getLumlCollections).toHaveBeenLastCalledWith({
+      organization_id: 'org',
+      orbit_id: 'orbit',
+      limit: 20,
+      cursor: 'last',
+    })
+  })
+
+  it('clears an incompatible destination when the upload type changes', async () => {
+    service.getLumlOrganizations.mockResolvedValue([{ id: 'org', name: 'Org' }])
+    service.getLumlOrbits.mockResolvedValue([{ id: 'orbit', name: 'Orbit' }])
+    service.getLumlCollections.mockResolvedValue({
+      items: [{ id: 'collection', type: 'model', name: 'Collection', tags: [] }],
+      cursor: null,
+    })
+    await openModal({ experimentId: 'exp', models: [{ id: 'model' }] })
+    await chooseDestination()
+    await body
+      .findAll('button')
+      .find((button) => button.text() === 'Experiment')!
+      .trigger('click')
+    await body.get('#upload-form').trigger('submit')
+    await vi.waitFor(() => expect(body.text()).toContain('Collection is required'))
+    expect(upload.follow).not.toHaveBeenCalled()
+  })
+
+  function mockDestination(): void {
+    service.getLumlOrganizations.mockResolvedValue([{ id: 'org', name: 'Org' }])
+    service.getLumlOrbits.mockResolvedValue([{ id: 'orbit', name: 'Orbit' }])
+    service.getLumlCollections.mockResolvedValue({
+      items: [{ id: 'collection', name: 'Collection', type: 'mixed', tags: [] }],
+      cursor: null,
+    })
+  }
+
+  async function submitUpload(count: number): Promise<void> {
+    await body.get('#upload-form').trigger('submit')
+    await vi.waitFor(() => expect(upload.follow).toHaveBeenCalledTimes(count))
   }
 
   it('offers the chain only by opt-in and totals just the remaining transfers', async () => {
-    service.getLumlOrganizations.mockResolvedValue([{ id: 'org', name: 'Org' }])
+    mockDestination()
     service.previewUpload.mockResolvedValue({
       missing: null,
       items: [
@@ -323,25 +422,22 @@ describe('upload dialog', () => {
         { name: 'Gamma', uploaded: false, kinds: ['experiment'], size: 3000 },
       ],
     })
-    service.getLumlCollections.mockResolvedValue({
-      items: [{ id: 'collection', name: 'Collection', type: 'mixed' }],
-      cursor: null,
-    })
-    const wrapper = await openModal()
-    await submit(wrapper)
+    await openModal()
+    await chooseDestination()
+    await submitUpload(1)
     await upload.follow.mock.calls[0]![0]()
     expect(service.uploadArtifact).toHaveBeenCalledWith(
       expect.objectContaining({ include_ancestors: false }),
     )
-    const toggle = document.querySelector<HTMLInputElement>('#include-ancestors')!
-    expect(toggle.checked).toBe(false)
+    const toggle = document.querySelector<HTMLButtonElement>('#include-ancestors')!
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
     toggle.click()
     await settle()
     expect(document.body.textContent).toContain('Already uploaded')
     expect(document.body.textContent).toContain('2 KB')
     expect(document.body.textContent).toContain('3 KB')
     expect(document.body.textContent).toContain('5 KB')
-    await submit(wrapper)
+    await submitUpload(2)
     await upload.follow.mock.calls[1]![0]()
     expect(service.uploadArtifact).toHaveBeenCalledWith(
       expect.objectContaining({ include_ancestors: true, upload_type: 'auto' }),
@@ -349,7 +445,7 @@ describe('upload dialog', () => {
   })
 
   it('counts each snapshot embedded into notebook model outputs and the separate archive', async () => {
-    service.getLumlOrganizations.mockResolvedValue([{ id: 'org', name: 'Org' }])
+    mockDestination()
     service.previewUpload.mockResolvedValue({
       missing: null,
       items: [
@@ -358,19 +454,20 @@ describe('upload dialog', () => {
       ],
     })
     const publishExperiment = vi.fn()
-    const wrapper = await openModal({
+    await openModal({
       experimentId: 'second',
       models: [],
       modelCount: 2,
       modelOutputSizes: async () => [3000, 4000],
       publishExperiment,
     })
-    await submit(wrapper)
+    await chooseDestination()
+    await submitUpload(1)
     expect(document.body.textContent).toContain('13 KB')
-    document.querySelector<HTMLInputElement>('#include-ancestors')!.click()
+    document.querySelector<HTMLButtonElement>('#include-ancestors')!.click()
     await settle()
     expect(document.body.textContent).toContain('14 KB')
-    await submit(wrapper)
+    await submitUpload(2)
     await upload.follow.mock.calls[1]![0]()
     expect(publishExperiment).toHaveBeenCalledWith(
       expect.anything(),
@@ -379,14 +476,15 @@ describe('upload dialog', () => {
   })
 
   it('explains why the switch is disabled when the immediate parent is missing', async () => {
-    service.getLumlOrganizations.mockResolvedValue([{ id: 'org', name: 'Org' }])
+    mockDestination()
     service.previewUpload.mockResolvedValue({
       missing: 'Parent',
       items: [{ name: 'Gamma', uploaded: false, kinds: ['experiment'], size: 3000 }],
     })
-    const wrapper = await openModal()
-    await submit(wrapper)
-    expect(document.querySelector<HTMLInputElement>('#include-ancestors')?.disabled).toBe(true)
+    await openModal()
+    await chooseDestination()
+    await submitUpload(1)
+    expect(document.querySelector<HTMLButtonElement>('#include-ancestors')?.disabled).toBe(true)
     expect(document.body.textContent).toContain('Parent is not in this tracker')
   })
 
@@ -394,9 +492,15 @@ describe('upload dialog', () => {
     answerApiKey(200)
     service.getLumlOrganizations.mockResolvedValue([{ id: 'org', name: 'Org' }])
     const publish = vi.fn().mockResolvedValue({ job_id: 'job' })
-    const wrapper = await openModal({ publish })
-    await submit(wrapper)
-    expect(upload.follow).toHaveBeenCalledTimes(1)
+    service.getLumlOrbits.mockResolvedValue([{ id: 'orbit', name: 'Orbit' }])
+    service.getLumlCollections.mockResolvedValue({
+      items: [{ id: 'collection', type: 'mixed', name: 'Collection', tags: [] }],
+      cursor: null,
+    })
+    await openModal({ publish })
+    await chooseDestination()
+    await body.get('#upload-form').trigger('submit')
+    await vi.waitFor(() => expect(upload.follow).toHaveBeenCalledTimes(1))
     upload.errorCode.value = LUML_API_KEY_INVALID
     upload.error.value = 'LUML API key is not valid'
     await settle()
@@ -423,8 +527,7 @@ describe('upload dialog', () => {
     service.getLumlOrganizations.mockResolvedValue([{ id: 'org', name: 'Org' }])
     await openModal({ experimentId: 'exp', models: [] })
     expect(document.querySelector('[data-testid="upload-experiment-only"]')).not.toBeNull()
-    const types = document.querySelector<HTMLElement>('.p-selectbutton')
-    expect(types?.style.display).toBe('none')
+    expect(body.find('[aria-label="Upload type"]').exists()).toBe(false)
   })
 
   it('fetches the models before deciding, and offers the types when there are some', async () => {
@@ -432,7 +535,6 @@ describe('upload dialog', () => {
     service.getExperimentModels.mockResolvedValue([{ id: 'm1', name: 'model' }])
     await openModal({ experimentId: 'exp' })
     expect(document.querySelector('[data-testid="upload-experiment-only"]')).toBeNull()
-    const types = document.querySelector<HTMLElement>('.p-selectbutton')
-    expect(types?.style.display).not.toBe('none')
+    expect(body.get('[aria-label="Upload type"]').text()).toContain('Model')
   })
 })

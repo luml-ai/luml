@@ -1,6 +1,6 @@
 <template>
   <div class="flex flex-col flex-auto">
-    <Skeleton v-if="loading" height="calc(100vh - 260px)" />
+    <LuiSkeleton v-if="loading" height="calc(100vh - 260px)" />
     <div
       v-else-if="error"
       class="text-center h-[calc(100vh-260px)] flex items-center justify-center"
@@ -16,7 +16,7 @@ import { ModelAttachments } from '@luml/attachments'
 import { onBeforeMount } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAttachmentsProvider } from '@/composables/useAttachmentsProvider'
-import { Skeleton } from 'primevue'
+import { LuiSkeleton } from '@luml/lui'
 
 const route = useRoute()
 const { provider, loading, error, init } = useAttachmentsProvider(

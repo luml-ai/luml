@@ -17,7 +17,7 @@ type Story = StoryObj<typeof meta>
 
 async function openAgents(canvas: HTMLElement): Promise<HTMLElement> {
   const dialog = await openSecretSettings(canvas)
-  await openListbox(canvas, fieldControl(dialog, 'secret-settings-agents', '.p-multiselect'))
+  await openListbox(canvas, fieldControl(dialog, 'secret-settings-agents'))
   return dialog
 }
 
@@ -54,12 +54,11 @@ export const AddSecret: Story = {
     const tags = within(dialog).getByLabelText('Tags')
     await userEvent.type(tags, 'alerts')
     await waitFor(() => expect(tags).toHaveAttribute('aria-expanded', 'true'))
-    // The suggestion in the overlay, not the chips, which are options too.
     const options = await page(canvasElement).findAllByRole('option', { name: 'alerts' })
     await userEvent.click(options.at(-1)!)
-    await waitFor(() => expect(dialog.querySelector('[data-pc-section="chipitem"]')).not.toBeNull())
+    await within(dialog).findByRole('button', { name: 'Remove alerts' })
     await userEvent.type(within(dialog).getByLabelText('Secret key'), 'hooks-slack-1')
-    await openListbox(canvasElement, fieldControl(dialog, 'secret-create-agents', '.p-multiselect'))
+    await openListbox(canvasElement, fieldControl(dialog, 'secret-create-agents'))
     await pickOption(canvasElement, /Orbie/)
     await userEvent.keyboard('{Escape}')
     await expect(within(dialog).getByRole('button', { name: 'Create' })).toBeEnabled()

@@ -1,5 +1,5 @@
 <template>
-  <Message v-if="actionError || error" severity="error">{{ actionError || error }}</Message>
+  <LuiMessage v-if="actionError || error" severity="error">{{ actionError || error }}</LuiMessage>
   <UiPageLoader v-if="!memory && !error" />
   <template v-if="memory">
     <div class="toolbar">
@@ -15,46 +15,44 @@
       </div>
       <div v-if="supported" class="backup">
         <label for="memory-backup">Back up memory</label>
-        <ToggleSwitch
+        <LuiSwitch
           :key="controlsKey"
-          input-id="memory-backup"
+          id="memory-backup"
           :model-value="!!memory.schedule"
           :disabled="!editable || saving"
           @update:model-value="setSchedule($event ? 'daily' : null)"
         />
-        <Select
+        <LuiSelect
           v-if="memory.schedule"
           :key="controlsKey"
           :model-value="memory.schedule"
           :options="schedules"
-          option-label="label"
-          option-value="value"
           aria-label="Backup schedule"
           size="small"
           :disabled="!editable || saving"
-          @update:model-value="setSchedule"
+          @update:model-value="setSchedule($event as BackupSchedule)"
         />
       </div>
     </div>
-    <Message v-if="memory.error === 'backup_failed'" severity="error">
+    <LuiMessage v-if="memory.error === 'backup_failed'" severity="error">
       Backup failed: {{ agent.name }} could not write to {{ memory.bucket }}.
-      <Button
+      <LuiButton
         v-if="editable && memory.schedule"
         label="Retry backup"
-        text
+        variant="text"
         size="small"
         :disabled="saving || memory.pending"
         @click="mutate(() => api.agents.retryBackup(agent.organization_id, agent.id))"
       />
-    </Message>
-    <Message v-else-if="memory.error === 'bucket_unavailable'" severity="error">
+    </LuiMessage>
+    <LuiMessage v-else-if="memory.error === 'bucket_unavailable'" severity="error">
       {{ memory.bucket ?? 'The bucket' }} cannot be reached.
       <RouterLink :to="{ name: 'organization-buckets', params: { id: agent.organization_id } }"
         >Open Buckets</RouterLink
       >
-    </Message>
-    <Message v-else-if="memory.error === 'restore_failed'" severity="error"
-      >Restore failed.</Message
+    </LuiMessage>
+    <LuiMessage v-else-if="memory.error === 'restore_failed'" severity="error"
+      >Restore failed.</LuiMessage
     >
     <div class="simple-table" role="table" aria-label="Memory checkpoints">
       <div class="simple-table__header" role="rowgroup">
@@ -83,10 +81,10 @@
           <div role="cell">{{ getSizeText(checkpoint.size).replace(/(\.\d)0 /, '$1 ') }}</div>
           <div role="cell" class="cell-end">
             <span v-if="editable" v-tooltip.top="restoreBlocked">
-              <Button
+              <LuiButton
                 label="Restore"
                 severity="secondary"
-                outlined
+                variant="outlined"
                 size="small"
                 :disabled="!!restoreBlocked || saving"
                 @click="openRestore(checkpoint)"
@@ -97,38 +95,36 @@
       </div>
     </div>
   </template>
-  <Dialog
+  <LuiDialog
     v-if="selected"
     :visible="true"
-    modal
-    :draggable="false"
     :closable="!saving"
     :header="confirmMismatch ? 'Restore memory from a different harness?' : 'Restore checkpoint?'"
     :style="{ width: 'min(348px, calc(100vw - 32px))' }"
     @update:visible="closeDialog"
   >
-    <Message v-if="actionError" severity="error">{{ actionError }}</Message>
+    <LuiMessage v-if="actionError" severity="error">{{ actionError }}</LuiMessage>
     <p v-if="confirmMismatch">
       This checkpoint was taken with {{ selected.harness }}. It may not fit {{ agent.harness }}.
     </p>
     <p v-else>Memory changes after {{ taken(selected) }} are lost.</p>
     <template #footer>
-      <Button label="Cancel" :disabled="saving" @click="closeDialog" />
-      <Button
+      <LuiButton label="Cancel" :disabled="saving" @click="closeDialog" />
+      <LuiButton
         label="Restore"
         severity="warn"
-        outlined
+        variant="outlined"
         :loading="saving"
         :disabled="!!restoreBlocked || saving"
         @click="restore"
       />
     </template>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Button, Dialog, Message, Select, ToggleSwitch } from 'primevue'
+import { LuiButton, LuiDialog, LuiMessage, LuiSelect, LuiSwitch } from '@luml/lui'
 import { FolderDot } from '@lucide/vue'
 import { api } from '@/lib/api'
 import type {
@@ -291,10 +287,10 @@ h2 {
 .mismatch {
   display: block;
 }
-.p-message {
+.lui-message {
   margin-bottom: 12px;
 }
-.p-message .p-button {
+.lui-message .lui-button {
   margin-block: -6px;
 }
 .simple-table__row {

@@ -3,6 +3,8 @@ import { resolve } from 'node:path'
 import type { VueWrapper } from '@vue/test-utils'
 import { expect, vi } from 'vitest'
 
+export { stubVirtualViewport } from './virtualViewport'
+
 export const pythonSource = 'def train():\n    return 42\n'
 
 export function largeParquet() {
@@ -61,7 +63,7 @@ export async function checkAttachmentSelection(
   expect(tab.findAll('tbody tr')).toHaveLength(10)
   expect(tab.get('tbody td').text()).toBe('0')
   await tab.get('[aria-label="Last Page"]').trigger('click')
-  expect(tab.get('tbody tr:last-child td').text()).toBe('999')
+  expect(tab.get('tbody:last-child td').text()).toBe('999')
   expect(file.transferred).toBeGreaterThan(0)
   expect(file.transferred).toBeLessThan(file.size)
   await select('train.py')

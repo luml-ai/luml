@@ -16,5 +16,3 @@ export const JSON_ARRAY_PREVIEW_LIMIT = 6
 export const JSON_COPY_MIN_LENGTH = 12
 
 export const REFERENCE_PROFILE_FILE_NAME = 'reference_profile.json'
-
-export const REFERENCE_PROFILE_DIALOG_GAP = 15

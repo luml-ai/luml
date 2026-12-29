@@ -1,8 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import PrimeVue from 'primevue/config'
-import Button from 'primevue/button'
 
 const { addToast, training, prediction, deallocate } = vi.hoisted(() => ({
   addToast: vi.fn(),
@@ -11,11 +9,10 @@ const { addToast, training, prediction, deallocate } = vi.hoisted(() => ({
   deallocate: vi.fn(),
 }))
 
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: addToast }),
 }))
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: addToast }) }))
 vi.mock('@/lib/data-processing/DataProcessingWorker', () => ({
   DataProcessingWorker: {
     startTraining: training,
@@ -32,8 +29,6 @@ import { Tasks } from '@/lib/data-processing/interfaces'
 beforeEach(() => vi.clearAllMocks())
 
 const global = {
-  plugins: [PrimeVue],
-  components: { DButton: Button },
   stubs: { FileInput: true },
 }
 

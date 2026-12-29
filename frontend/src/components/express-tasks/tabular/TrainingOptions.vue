@@ -2,12 +2,16 @@
   <div class="training-options">
     <div class="heading">
       <h2 id="preset-label">Training preset</h2>
-      <button type="button" class="groups" @click="groupPicker?.toggle($event)">
-        <Layers :size="15" />
-        <span>{{ groups.length ? 'Grouped by ' + groups.join(', ') : 'Group related rows' }}</span>
-        <ChevronDown :size="14" />
-      </button>
-      <Popover ref="groupPicker">
+      <LuiPopover>
+        <template #trigger>
+          <button type="button" class="groups">
+            <Layers :size="15" />
+            <span>{{
+              groups.length ? 'Grouped by ' + groups.join(', ') : 'Group related rows'
+            }}</span>
+            <ChevronDown :size="14" />
+          </button>
+        </template>
         <div class="picker" role="group" aria-labelledby="group-columns">
           <h3 id="group-columns">Group columns</h3>
           <p>
@@ -16,8 +20,7 @@
           </p>
           <div class="choices">
             <label v-for="column in groupColumns" :key="column">
-              <d-checkbox
-                binary
+              <LuiCheckbox
                 :aria-label="column"
                 :model-value="groups.includes(column)"
                 @update:model-value="$emit('changeGroup', column)"
@@ -26,7 +29,7 @@
             </label>
           </div>
         </div>
-      </Popover>
+      </LuiPopover>
     </div>
     <div class="presets" role="group" aria-labelledby="preset-label">
       <button
@@ -53,7 +56,7 @@
     </div>
     <div v-if="preset === 'best'" class="limit">
       <label for="time-limit">Approximate time limit</label>
-      <d-input-text
+      <LuiInput
         id="time-limit"
         v-model="timeLimit"
         aria-label="Approximate time limit (seconds)"
@@ -75,9 +78,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { Check, ChevronDown, Layers, Scale, Trophy, Zap } from '@lucide/vue'
-import Popover from 'primevue/popover'
+import { LuiPopover, LuiCheckbox, LuiInput } from '@luml/lui'
 import type { TabularPreset } from '@/lib/data-processing/interfaces'
 
 const props = defineProps<{
@@ -90,7 +93,6 @@ defineEmits<{ changeGroup: [column: string] }>()
 const groupColumns = computed(() => props.columns.filter((column) => column !== props.target))
 const preset = defineModel<TabularPreset>('preset', { required: true })
 const timeLimit = defineModel<string>('timeLimit', { required: true })
-const groupPicker = ref<InstanceType<typeof Popover>>()
 const invalidLimit = computed(() => !!timeLimit.value && !(Number(timeLimit.value) > 0))
 
 const presets = [

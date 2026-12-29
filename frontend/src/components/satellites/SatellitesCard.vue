@@ -10,18 +10,18 @@
           ></div>
           <span>{{ data.name }}</span>
         </h3>
-        <Button v-if="canEdit" variant="text" severity="secondary" @click.stop.prevent="toggle">
-          <template #icon>
-            <EllipsisVertical :size="14" />
-          </template>
-        </Button>
-        <Menu
+        <LuiMenu
           v-if="canEdit"
-          ref="menu"
           :model="menuItems"
-          :popup="true"
+          align="end"
           style="background-color: var(--p-card-background)"
-        ></Menu>
+        >
+          <template #trigger>
+            <LuiButton variant="text" severity="secondary" aria-label="Satellite actions">
+              <template #icon><EllipsisVertical :size="14" /></template>
+            </LuiButton>
+          </template>
+        </LuiMenu>
       </div>
       <div class="body">
         <div class="id-row">
@@ -67,7 +67,7 @@
 import { SatelliteStatusEnum, type Satellite } from '@/lib/api/satellites/interfaces'
 import { getLastUpdateText } from '@/helpers/helpers'
 import { Activity, EllipsisVertical, Rocket } from '@lucide/vue'
-import { Button, Menu } from 'primevue'
+import { LuiButton, LuiMenu } from '@luml/lui'
 import { useOrbitsStore } from '@/stores/orbits'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import { computed, ref } from 'vue'
@@ -88,8 +88,6 @@ const canEdit = computed(
 const showEditModal = ref(false)
 
 const showApiKey = ref(false)
-
-const menu = ref()
 
 const menuItems = ref([
   {
@@ -122,10 +120,6 @@ const statusData = computed(() => {
       return { className: '', tooltip: '' }
   }
 })
-
-const toggle = (event: MouseEvent) => {
-  menu.value.toggle(event)
-}
 </script>
 
 <style scoped>

@@ -170,6 +170,13 @@ services:
         fi
     restart: "no"
 
+  extras-lui:
+    <<: *node-base
+    command: npm run build --workspace=@luml/lui
+    depends_on:
+      npm-install:
+        condition: service_completed_successfully
+
   extras-attachments:
     <<: *node-base
     working_dir: /workspace/extras/js/packages/attachments
@@ -184,7 +191,7 @@ services:
       - build
       - --watch
     depends_on:
-      npm-install:
+      extras-lui:
         condition: service_completed_successfully
 
   extras-experiments:
@@ -201,7 +208,7 @@ services:
       - build
       - --watch
     depends_on:
-      npm-install:
+      extras-lui:
         condition: service_completed_successfully
 
   frontend:

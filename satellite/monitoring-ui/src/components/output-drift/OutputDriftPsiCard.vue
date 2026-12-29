@@ -2,11 +2,11 @@
   <MCard class="psi-card" :label="getOutputPsiLabel(data.name)">
     <div class="value">
       <span class="psi">{{ formatPsiValue(data.psi) }}</span>
-      <Tag
+      <LuiTag
         v-if="data.psi != null"
         :value="getSeverityLabel(data.severity)"
         :severity="getSeverityTagSeverity(data.severity)"
-        :dt="STATUS_TAG_TOKENS"
+        :style="STATUS_TAG_STYLE"
       />
     </div>
     <template #footer>
@@ -26,9 +26,9 @@
 </template>
 
 <script setup lang="ts">
-import { Tag } from 'primevue'
+import { LuiTag } from '@luml/lui'
 import type { OutputDriftResponse } from '@/api/monitoring/interfaces'
-import { STATUS_TAG_TOKENS } from '@/constants/drift'
+import { STATUS_TAG_STYLE } from '@/constants/drift'
 import { getSeverityLabel, getSeverityTagSeverity } from '@/utils/alerts'
 import { formatPsi, formatPsiValue } from '@/utils/drift'
 import { formatSignedDelta, getDeltaTone } from '@/utils/format'

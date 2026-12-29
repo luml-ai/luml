@@ -7,12 +7,10 @@
     </div>
     <div v-if="runs.length > 1" class="axes">
       <span>Value axis</span>
-      <SelectButton
-        v-model="own"
+      <LuiSegmentedControl
+        :model-value="own ? 'own' : 'shared'"
+        @update:model-value="own = $event === 'own'"
         :options="AXES"
-        option-label="label"
-        option-value="value"
-        :allow-empty="false"
         size="small"
         aria-label="Value axis"
       />
@@ -53,7 +51,7 @@
         Axis truncated to show the main distribution: {{ percent(note.outside, 2) }} of the values
         lie outside, from {{ format(note.full[0]) }} to {{ format(note.full[1]) }}.
       </template>
-      <Button
+      <LuiButton
         v-if="!index"
         :label="full ? 'Show main distribution' : 'Show full range'"
         variant="text"
@@ -63,7 +61,7 @@
     </p>
     <p v-if="zoomed" class="note">
       {{ zoomText }}
-      <Button label="Reset zoom" variant="text" size="small" @click="resetZoom" />
+      <LuiButton label="Reset zoom" variant="text" size="small" @click="resetZoom" />
     </p>
     <p v-if="stats.invalid.length" class="note">
       <i class="invalid"></i>
@@ -72,7 +70,7 @@
     <div v-show="open !== undefined">
       <header>
         <span>Step {{ open?.toLocaleString('en-US') }}</span>
-        <Button
+        <LuiButton
           severity="secondary"
           variant="text"
           size="small"
@@ -80,7 +78,7 @@
           @click="open = undefined"
         >
           <template #icon><X :size="14" /></template>
-        </Button>
+        </LuiButton>
       </header>
       <div ref="histogram" class="histogram"></div>
     </div>
@@ -91,7 +89,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useElementSize } from '@vueuse/core'
 import { X } from '@lucide/vue'
-import { Button, SelectButton } from 'primevue'
+import { LuiButton, LuiSegmentedControl } from '@luml/lui'
 import { plotlyService } from '@/services/PlotlyService'
 import { useVariableValue } from '@/hooks/useVariableValue'
 import { useTheme } from '@/lib/theme/ThemeProvider'
@@ -130,8 +128,8 @@ const valueZoom = ref<([number, number] | undefined)[]>([])
 // In a comparison one axis for all shows where the experiments differ, but squeezes a narrow
 // distribution into a line next to a wide one. The panel keeps the choice.
 const AXES = [
-  { label: 'Shared', value: false },
-  { label: 'Own', value: true },
+  { label: 'Shared', value: 'shared' },
+  { label: 'Own', value: 'own' },
 ]
 const own = defineModel<boolean>('own', { default: false })
 const separate = computed(() => own.value && props.runs.length > 1)

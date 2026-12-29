@@ -38,7 +38,7 @@
 
 <script setup lang="ts">
 import { onMounted } from 'vue'
-import { useToast } from 'primevue/usetoast'
+import { useToast } from '@luml/lui'
 import { Bot, Braces, FlaskConical, Notebook, SquareCheckBig, SquareKanban } from '@lucide/vue'
 
 import HomeWelcome from '@/components/home/HomeWelcome.vue'
@@ -53,7 +53,7 @@ import HomeCoreCard from '@/components/home/HomeCoreCard.vue'
 import { STEPS_CONFIG } from '@/hooks/useQuickStart'
 
 import { useUserStore } from '@/stores/user'
-import { passwordResetSuccessToast } from '@/lib/primevue/data/toasts'
+import { passwordResetSuccessToast } from '@/constants/toasts'
 
 import flowImage from '@/assets/img/home/flow.svg'
 import prismaImage from '@/assets/img/home/prisma.svg'

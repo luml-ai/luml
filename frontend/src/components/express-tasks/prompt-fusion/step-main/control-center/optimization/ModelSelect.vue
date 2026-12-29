@@ -2,37 +2,27 @@
   <div class="model">
     <h3 class="model-title">{{ title }}</h3>
     <div class="model-description">{{ description }}</div>
-    <d-select
+    <LuiSelect
       v-model="selectedModel"
       :options="options"
-      :aria-label="title"
-      optionValue="id"
-      optionLabel="label"
-      optionGroupLabel="label"
-      optionGroupChildren="items"
       placeholder="Select a model"
-      filter
-      :filter-fields="['label', 'id']"
+      searchable
+      :aria-label="title"
       fluid
       size="small"
-      filterPlaceholder="Search model"
     >
-      <template #value="{ placeholder }">
-        <span v-if="selectedOption" class="option">
-          <img alt="" :src="selectedOption.icon" />
-          <span>{{ selectedOption.label }}</span>
-        </span>
-        <template v-else>{{ placeholder }}</template>
+      <template #prefix>
+        <img v-if="selectedOption" class="model-icon" alt="" :src="selectedOption.icon" />
       </template>
       <template #option="slotProps">
         <div class="option">
-          <img alt="" :src="slotProps.option.icon" />
+          <img alt="" :src="icons.get(slotProps.option.value)" />
           <div>{{ slotProps.option.label }}</div>
         </div>
       </template>
       <template #footer>
         <div class="footer">
-          <d-button
+          <LuiButton
             class="settings-button"
             variant="text"
             size="small"
@@ -40,14 +30,15 @@
           >
             Model provider settings
             <bolt :size="14" />
-          </d-button>
+          </LuiButton>
         </div>
       </template>
-    </d-select>
+    </LuiSelect>
   </div>
 </template>
 
 <script setup lang="ts">
+import { LuiButton, LuiSelect } from '@luml/lui'
 import {
   ModelTypeEnum,
   ProviderModelsEnum,
@@ -65,17 +56,31 @@ type Props = {
 
 const props = defineProps<Props>()
 
-const options = ref(promptFusionService.availableModels)
+const providers = ref(promptFusionService.availableModels)
+const options = computed(() =>
+  providers.value.flatMap(({ label: group, items }) =>
+    items.map(({ id: value, label, icon }) => ({
+      value,
+      label,
+      group,
+      icon,
+      searchText: `${label} ${value}`,
+    })),
+  ),
+)
+const icons = computed(
+  () => new Map<string | number, string>(options.value.map(({ value, icon }) => [value, icon])),
+)
 const selectedModel = ref<ProviderModelsEnum | null>(null)
 
 const selectedOption = computed(() =>
-  options.value.flatMap((group) => group.items).find((item) => item.id === selectedModel.value),
+  options.value.find((item) => item.value === selectedModel.value),
 )
 
 const isTeacherModel = computed(() => props.modelType === ModelTypeEnum.teacher)
 
 function changeOptions(models: ProviderWithModels[]) {
-  options.value = models
+  providers.value = models
   selectedModel.value = isTeacherModel.value
     ? promptFusionService.teacherModel
     : promptFusionService.studentModel
@@ -128,6 +133,7 @@ onBeforeUnmount(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.model-icon,
 .option img {
   width: 18px;
   height: 18px;

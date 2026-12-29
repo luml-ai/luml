@@ -1,9 +1,7 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { AutoComplete, MultiSelect, Select } from 'primevue'
-import { Form } from '@primevue/forms'
-import PrimeVue from 'primevue/config'
+import { LuiSelect, LuiServices } from '@luml/lui'
 import { api } from '@/lib/api'
 import { useOrganizationStore } from '@/stores/organization'
 import { useOrbitsStore } from '@/stores/orbits'
@@ -15,8 +13,8 @@ import { codie, lumen, notPairedAgent, orbie } from '@/stories/agents/fixtures'
 import { sceneData } from '@/stories/organization/fixtures'
 
 const mocks = vi.hoisted(() => ({ confirm: vi.fn(), toast: vi.fn() }))
-vi.mock('primevue', async (original) => ({
-  ...(await original<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (original) => ({
+  ...(await original<typeof import('@luml/lui')>()),
   useConfirm: () => ({ require: mocks.confirm }),
   useToast: () => ({ add: mocks.toast }),
 }))
@@ -49,19 +47,18 @@ function setup(orbitAdmin = false) {
   })
   vi.spyOn(store, 'refreshMemberCount').mockResolvedValue(undefined)
   const global = {
-    plugins: [pinia, PrimeVue],
+    plugins: [pinia, LuiServices],
     directives: { tooltip: () => undefined },
     stubs: {
-      Dialog: {
+      LuiDialog: {
         props: ['visible'],
         template: '<div v-if="visible"><slot/><slot name="footer"/></div>',
       },
-      Form: { template: '<form><slot/></form>' },
-      MultiSelect: { props: ['modelValue', 'options'], template: '<div />' },
-      AutoComplete: { props: ['modelValue', 'suggestions'], template: '<div />' },
-      Select: { props: ['modelValue', 'options'], template: '<select />' },
+      LuiSelect: {
+        props: ['modelValue', 'options', 'multiple', 'id'],
+        template: '<select :id="id" />',
+      },
       RouterLink: true,
-      DButton: true,
     },
   }
   return { store, orgStore, global }
@@ -82,18 +79,18 @@ it('allows orbit admins to select a paired agent by identity with no organizatio
     global,
   })
   await flushPromises()
-  const picker = wrapper.getComponent(AutoComplete)
-  picker.vm.$emit('complete', { query: '' })
-  await flushPromises()
-  expect(picker.props('suggestions')).toEqual([duplicate])
-  picker.vm.$emit('update:modelValue', [duplicate])
+  const picker = wrapper.getComponent(LuiSelect)
+  expect(picker.props('options').map((option) => option.value)).toEqual([duplicate.id])
+  picker.vm.$emit('update:modelValue', [duplicate.id])
   await flushPromises()
   await wrapper.get('.add-button').trigger('click')
   await flushPromises()
   expect(api.agents.addToOrbit).toHaveBeenCalledWith(organization.id, duplicate.id, orbit.id)
   expect(store.refreshMemberCount).toHaveBeenCalledWith(organization.id, orbit.id)
   expect(wrapper.findAll('.agent-row')).toHaveLength(2)
-  expect(wrapper.findAllComponents(Select)).toHaveLength(1)
+  expect(
+    wrapper.findAllComponents(LuiSelect).filter((select) => select.props('multiple') == null),
+  ).toHaveLength(1)
   expect(picker.props('modelValue')).toEqual([])
 })
 
@@ -109,7 +106,7 @@ it.each([
       global,
     })
     await flushPromises()
-    expect(wrapper.getComponent(AutoComplete).attributes('placeholder')).toBe(placeholder)
+    expect(wrapper.getComponent(LuiSelect).attributes('placeholder')).toBe(placeholder)
     expect(wrapper.get('.text').text().replace(/\s+/g, ' ')).toContain(intro)
   },
 )
@@ -128,10 +125,13 @@ it('renders people without a display name and finds agents alongside them', asyn
   })
   await flushPromises()
   expect(wrapper.get('h4').text()).toBe(member.user.email)
-  const picker = wrapper.getComponent(AutoComplete)
-  picker.vm.$emit('complete', { query: 'orbie' })
-  await flushPromises()
-  expect(picker.props('suggestions')).toEqual([orbie, duplicate])
+  const picker = wrapper.getComponent(LuiSelect)
+  expect(
+    picker
+      .props('options')
+      .filter((option) => option.label.toLowerCase().includes('orbie'))
+      .map((option) => option.value),
+  ).toEqual([orbie.id, duplicate.id])
 })
 
 it('retains failed agents for retry while preserving successful people and unsaved role changes', async () => {
@@ -148,13 +148,13 @@ it('retains failed agents for retry while preserving successful people and unsav
     global,
   })
   await flushPromises()
-  wrapper.getComponent(Select).vm.$emit('update:modelValue', OrbitRoleEnum.member)
-  const picker = wrapper.getComponent(AutoComplete)
-  picker.vm.$emit('update:modelValue', [newPerson, duplicate])
+  wrapper.get('.table').getComponent(LuiSelect).vm.$emit('update:modelValue', OrbitRoleEnum.member)
+  const picker = wrapper.getComponent(LuiSelect)
+  picker.vm.$emit('update:modelValue', [newPerson.user.id, duplicate.id])
   await flushPromises()
   await wrapper.get('.add-button').trigger('click')
   await flushPromises()
-  expect(picker.props('modelValue')).toEqual([duplicate])
+  expect(picker.props('modelValue')).toEqual([duplicate.id])
   expect(wrapper.get('.footer-buttons button').attributes('disabled')).toBeUndefined()
   await wrapper.get('.add-button').trigger('click')
   await flushPromises()
@@ -196,23 +196,30 @@ it('creates an orbit with selected agent IDs and human roles, dropping deselecte
   })
   await wrapper.setProps({ visible: true })
   await flushPromises()
-  const picker = wrapper.getComponent(MultiSelect)
-  expect(picker.props('options')).toContainEqual(duplicate)
-  expect(picker.props('options')).not.toContainEqual(retired)
-  expect(picker.props('options')).not.toContainEqual(notPairedAgent)
-  picker.vm.$emit('update:modelValue', [existingPerson.user, duplicate, orbie])
+  const picker = wrapper.getComponent(LuiSelect)
+  expect(picker.props('options')).toContainEqual(expect.objectContaining({ value: duplicate.id }))
+  expect(picker.props('options')).not.toContainEqual(expect.objectContaining({ value: retired.id }))
+  expect(picker.props('options')).not.toContainEqual(
+    expect.objectContaining({ value: notPairedAgent.id }),
+  )
+  picker.vm.$emit('update:modelValue', [existingPerson.user.id, duplicate.id, orbie.id])
   await flushPromises()
   expect(wrapper.findAll('.agent-role')).toHaveLength(2)
   expect(wrapper.findAll('.members select')).toHaveLength(1)
-  wrapper.get('.members').getComponent(Select).vm.$emit('update:modelValue', OrbitRoleEnum.admin)
-  picker.vm.$emit('update:modelValue', [existingPerson.user, duplicate])
+  wrapper.get('.members').getComponent(LuiSelect).vm.$emit('update:modelValue', OrbitRoleEnum.admin)
+  picker.vm.$emit('update:modelValue', [existingPerson.user.id, duplicate.id])
   await flushPromises()
-  const form = wrapper.getComponent(Form)
-  form.vm.$emit('submit', { valid: true })
-  await flushPromises()
-  expect(picker.props('modelValue')).toEqual([existingPerson.user, duplicate])
-  form.vm.$emit('submit', { valid: true })
-  await flushPromises()
+  await wrapper.get('#name').setValue('New orbit')
+  wrapper
+    .findAllComponents(LuiSelect)
+    .find((select) => select.attributes('id') === 'bucket')!
+    .vm.$emit('update:modelValue', 'bucket')
+  const form = wrapper.get('form')
+  await form.trigger('submit')
+  await vi.waitFor(() => expect(create).toHaveBeenCalledOnce())
+  expect(picker.props('modelValue')).toEqual([existingPerson.user.id, duplicate.id])
+  await form.trigger('submit')
+  await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(2))
   expect(create).toHaveBeenLastCalledWith(
     organization.id,
     expect.objectContaining({
@@ -223,7 +230,7 @@ it('creates an orbit with selected agent IDs and human roles, dropping deselecte
   expect(wrapper.emitted('created')).toEqual([[orbit]])
   await wrapper.setProps({ visible: false })
   await wrapper.setProps({ visible: true })
-  expect(wrapper.getComponent(MultiSelect).props('modelValue')).toEqual([])
+  expect(wrapper.getComponent(LuiSelect).props('modelValue')).toEqual([])
 })
 
 it('discards selections and pending agent options when New Orbit switches organizations', async () => {
@@ -240,12 +247,12 @@ it('discards selections and pending agent options when New Orbit switches organi
     props: { visible: true, organizationId: organization.id },
     global,
   })
-  wrapper.getComponent(MultiSelect).vm.$emit('update:modelValue', [existingPerson.user])
+  wrapper.getComponent(LuiSelect).vm.$emit('update:modelValue', [existingPerson.user.id])
   await wrapper.setProps({ organizationId: 'other' })
   finish(roster)
   await flushPromises()
-  const picker = wrapper.getComponent(MultiSelect)
-  expect(picker.props('options')).toEqual([codie])
+  const picker = wrapper.getComponent(LuiSelect)
+  expect(picker.props('options').map((option) => option.value)).toEqual([codie.id])
   expect(picker.props('modelValue')).toEqual([])
 })
 
@@ -257,9 +264,15 @@ it('keeps a pending creation in its original organization if the user switches a
     props: { visible: true, organizationId: organization.id },
     global,
   })
-  wrapper.getComponent(MultiSelect).vm.$emit('update:modelValue', [duplicate])
+  wrapper.getComponent(LuiSelect).vm.$emit('update:modelValue', [duplicate.id])
   await flushPromises()
-  wrapper.getComponent(Form).vm.$emit('submit', { valid: true })
+  await wrapper.get('#name').setValue('New orbit')
+  wrapper
+    .findAllComponents(LuiSelect)
+    .find((select) => select.attributes('id') === 'bucket')!
+    .vm.$emit('update:modelValue', 'bucket')
+  await wrapper.get('form').trigger('submit')
+  await vi.waitFor(() => expect(api.createOrbit).toHaveBeenCalledOnce())
   orgStore.availableOrganizations.push({ ...organization, id: 'other' })
   orgStore.setCurrentOrganizationId('other')
   orgStore.organizationDetails = { ...details, id: 'other', orbits: [] }
@@ -287,10 +300,8 @@ it('offers no orbit-level agent of another orbit and lists the own one without R
     global,
   })
   await flushPromises()
-  const picker = wrapper.getComponent(AutoComplete)
-  picker.vm.$emit('complete', { query: '' })
-  await flushPromises()
-  expect(picker.props('suggestions')).toEqual([orbie])
+  const picker = wrapper.getComponent(LuiSelect)
+  expect(picker.props('options').map((option) => option.value)).toEqual([orbie.id])
   expect(wrapper.findAll('.agent-row')).toHaveLength(1)
   expect(wrapper.get('.agent-row').text()).toContain(own.name)
   expect(wrapper.find(`[aria-label="Remove ${own.name} from orbit"]`).exists()).toBe(false)
@@ -305,6 +316,10 @@ it('offers no orbit-level agent in New Orbit', async () => {
     global,
   })
   await flushPromises()
-  expect(wrapper.getComponent(MultiSelect).props('options')).toContainEqual(orbie)
-  expect(wrapper.getComponent(MultiSelect).props('options')).not.toContainEqual(orbitLevel)
+  expect(wrapper.getComponent(LuiSelect).props('options')).toContainEqual(
+    expect.objectContaining({ value: orbie.id }),
+  )
+  expect(wrapper.getComponent(LuiSelect).props('options')).not.toContainEqual(
+    expect.objectContaining({ value: orbitLevel.id }),
+  )
 })

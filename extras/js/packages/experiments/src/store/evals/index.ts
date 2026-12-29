@@ -10,8 +10,8 @@ import type {
 import type { DatasetData } from '@/components/evals/evals.interface'
 import { INITIAL_PARAMS } from './evals.data'
 import { useAnnotationsStore } from '../annotations'
-import { useToast } from 'primevue'
-import { showReadErrorToast } from '@/lib/primevue/data/toasts'
+import { useToast } from '@luml/lui'
+import { showReadErrorToast } from '@/lib/data/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import { MetricBucketStore } from '@/metric-buckets/MetricBucketStore'
 

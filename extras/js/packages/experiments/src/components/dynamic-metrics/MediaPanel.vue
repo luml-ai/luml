@@ -9,15 +9,12 @@
     :class="{ 'media-card': !inline }"
   >
     <template #actions>
-      <SelectButton
+      <LuiSegmentedControl
         :model-value="view"
         :options="views"
-        option-label="label"
-        option-value="value"
-        :allow-empty="false"
         :disabled="!!unavailable"
         size="small"
-        @update:model-value="save($event, picked)"
+        @update:model-value="save($event as MediaSettings['view'], picked)"
       />
       <slot />
     </template>
@@ -80,24 +77,22 @@
               }}
             </figcaption>
             <figcaption v-else class="pick">
-              <Select
+              <LuiSelect
                 :model-value="row.id"
-                :options="rows"
-                option-label="label"
-                option-value="id"
+                :options="rowOptions"
                 aria-label="Item"
                 size="small"
-                @update:model-value="pick(index, byId.get($event)!, n)"
+                @update:model-value="pick(index, byId.get(String($event))!, n)"
               />
               <span>Step</span>
-              <Select
+              <LuiSelect
                 :model-value="n"
-                :options="localSteps"
+                :options="stepOptions"
                 size="small"
                 aria-label="Step"
-                @update:model-value="pick(index, row, $event)"
+                @update:model-value="pick(index, row, Number($event))"
               />
-              <Button
+              <LuiButton
                 severity="secondary"
                 variant="text"
                 size="small"
@@ -110,7 +105,7 @@
                 "
               >
                 <template #icon><X :size="14" /></template>
-              </Button>
+              </LuiButton>
             </figcaption>
           </figure>
           <button
@@ -126,7 +121,7 @@
           <div v-tooltip.top="stepsHint" class="label" tabindex="0" :aria-label="stepsHint">
             Step <Info :size="12" />
           </div>
-          <StepSlider
+          <LuiSlider
             :model-value="shown.indexOf(current)"
             :min="0"
             :max="Math.max(1, shown.length - 1)"
@@ -175,7 +170,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
-import { Button, Select, SelectButton } from 'primevue'
+import { LuiButton, LuiSelect, LuiSegmentedControl, LuiSlider } from '@luml/lui'
 import { ChevronLeft, ChevronRight, Info, Link2, Plus, Unlink2, X } from '@lucide/vue'
 import type { ModelsInfo } from '@/interfaces/interfaces'
 import type { MediaKind } from '@/metric-buckets/types'
@@ -183,7 +178,6 @@ import type { MediaSettings } from '@/panels/storage'
 import { usePanelProvider } from '@/hooks/usePanelProvider'
 import DynamicMetricsItemContent from './DynamicMetricsItemContent.vue'
 import MediaTile from './MediaTile.vue'
-import StepSlider from './stepSlider'
 
 type Row = {
   id: string
@@ -218,7 +212,11 @@ const loading = ref(false)
 const error = ref<string | null>(null)
 const byId = shallowRef(new Map<string, Row>())
 const rows = computed(() => [...byId.value.values()])
+const rowOptions = computed(() => rows.value.map(({ id, label }) => ({ label, value: id })))
 const localSteps = shallowRef<number[]>([])
+const stepOptions = computed(() =>
+  localSteps.value.map((value) => ({ value, label: String(value) })),
+)
 // A panel that moves on its own keeps its step here and shows only the steps it logged.
 const own = computed(() => !!props.settings?.ownStep)
 const ownStep = ref<number>()
@@ -461,7 +459,7 @@ p {
   gap: 12px;
   user-select: none;
 }
-.slider :deep(.p-slider) {
+.slider .lui-slider {
   flex: 1 1 auto;
 }
 .label {

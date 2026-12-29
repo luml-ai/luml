@@ -17,7 +17,7 @@ import { onMounted, onBeforeUnmount, ref } from 'vue'
 import NotebooksList from './NotebooksList.vue'
 import NotebookCreator from './NotebookCreator.vue'
 import { useNotebooksStore } from '@/stores/notebooks'
-import { useToast } from 'primevue'
+import { useToast } from '@luml/lui'
 
 const notebooksStore = useNotebooksStore()
 const toast = useToast()

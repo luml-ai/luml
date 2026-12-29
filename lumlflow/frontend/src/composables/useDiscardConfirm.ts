@@ -1,6 +1,6 @@
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { useEventListener } from '@vueuse/core'
-import { useConfirm } from 'primevue'
+import { useConfirm } from '@luml/lui'
 import { useFlowStore } from '@/store/flow'
 import { discardChangesConfirmOptions } from '@/confirm/confirm'
 

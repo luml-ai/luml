@@ -6,26 +6,28 @@
     :status-tooltip="status.tooltip"
   >
     <template #actions>
-      <Button
+      <LuiButton
         v-if="isLive"
         variant="text"
         severity="secondary"
+        aria-label="Open in a new tab"
         v-tooltip.top="'Open in a new tab'"
         data-testid="open-flow"
         @click="openInNewTab"
       >
         <template #icon><ExternalLink :size="14" /></template>
-      </Button>
-      <Button
+      </LuiButton>
+      <LuiButton
         variant="text"
         severity="secondary"
+        aria-label="Remove"
         v-tooltip.top="'Remove'"
         :loading="removing"
         data-testid="remove-flow"
         @click="confirmRemoval"
       >
         <template #icon><Trash2 :size="14" /></template>
-      </Button>
+      </LuiButton>
     </template>
     <span data-testid="flow-updated">{{ updatedText }}</span>
   </FlowCard>
@@ -34,13 +36,13 @@
 <script setup lang="ts">
 import type { Flow } from '@/lib/api/flows/interfaces'
 import { computed, ref } from 'vue'
-import { Button, useConfirm, useToast } from 'primevue'
+import { LuiButton, useConfirm, useToast } from '@luml/lui'
 import { ExternalLink, Trash2 } from '@lucide/vue'
 import { api } from '@/lib/api'
 import { LiveSessionStatusEnum } from '@/lib/api/live-sessions/interfaces'
 import { useFlowsStore } from '@/stores/flows'
-import { removeFlowConfirmOptions } from '@/lib/primevue/data/confirm'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { removeFlowConfirmOptions } from '@/constants/confirm'
+import { simpleErrorToast } from '@/constants/toasts'
 import { getErrorMessage, getLastUpdateText } from '@/helpers/helpers'
 import FlowCard from './FlowCard.vue'
 

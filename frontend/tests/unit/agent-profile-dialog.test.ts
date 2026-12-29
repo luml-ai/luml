@@ -1,5 +1,5 @@
+import { LuiServices } from '@luml/lui'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/vue'
-import PrimeVue from 'primevue/config'
 import { afterEach, expect, it, vi } from 'vitest'
 import AgentProfileDialog, {
   type AgentProfileAction,
@@ -8,8 +8,8 @@ import { api } from '@/lib/api'
 import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
 
 const toast = vi.hoisted(() => ({ add: vi.fn() }))
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => toast,
 }))
 vi.mock('@/lib/api', () => ({
@@ -64,7 +64,7 @@ afterEach(() => {
 function openDialog(action: AgentProfileAction, current = agent, pairingKey?: string) {
   return render(AgentProfileDialog, {
     props: { action, agent: current, pairingKey },
-    global: { plugins: [[PrimeVue, { unstyled: true }]] },
+    global: { plugins: [LuiServices] },
   })
 }
 

@@ -1,6 +1,6 @@
 <template>
-  <Button v-if="loading" :loading="loading" severity="secondary" variant="outlined" />
-  <Button
+  <LuiButton v-if="loading" :loading="loading" severity="secondary" variant="outlined" />
+  <LuiButton
     v-else-if="authStore.isAuthenticated"
     severity="secondary"
     variant="outlined"
@@ -9,16 +9,22 @@
     <template #icon>
       <KeyRound :size="14" color="var(--p-button-outlined-plain-color)" />
     </template>
-  </Button>
-  <Button v-else @click="openApiKeyModal" severity="secondary" variant="outlined">
+  </LuiButton>
+  <LuiButton
+    v-else
+    class="relative font-normal!"
+    @click="openApiKeyModal"
+    severity="secondary"
+    variant="outlined"
+  >
     <KeyRound :size="14" color="var(--p-button-outlined-plain-color)" />
     <span class="text-(--p-button-outlined-plain-color)">Connect to LUML</span>
-  </Button>
+  </LuiButton>
 </template>
 
 <script setup lang="ts">
 import { KeyRound } from '@lucide/vue'
-import { Button } from 'primevue'
+import { LuiButton } from '@luml/lui'
 import { useAuthStore } from '@/store/auth'
 import { onBeforeMount, ref } from 'vue'
 

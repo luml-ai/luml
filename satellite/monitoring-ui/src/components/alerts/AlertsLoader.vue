@@ -1,26 +1,26 @@
 <template>
   <MTableCard>
     <div class="summary">
-      <Skeleton width="60px" height="14px" />
-      <Skeleton width="70px" height="14px" />
+      <LuiSkeleton width="60px" height="14px" />
+      <LuiSkeleton width="70px" height="14px" />
     </div>
     <div class="table">
       <div class="row head">
-        <Skeleton v-for="index in columnsCount" :key="index" width="60%" height="14px" />
+        <LuiSkeleton v-for="index in columnsCount" :key="index" width="60%" height="14px" />
       </div>
       <template v-for="group in GROUPS_COUNT" :key="group">
         <div class="group" :class="{ divided: group > 1 }">
-          <Skeleton width="120px" height="14px" />
+          <LuiSkeleton width="120px" height="14px" />
         </div>
         <div v-for="index in ROWS_PER_GROUP" :key="index" class="row">
           <div class="name">
-            <Skeleton shape="circle" size="8px" />
-            <Skeleton width="70%" height="14px" />
+            <LuiSkeleton shape="circle" size="8px" />
+            <LuiSkeleton width="70%" height="14px" />
           </div>
-          <Skeleton width="70%" height="14px" />
-          <Skeleton width="50%" height="14px" />
-          <Skeleton width="60px" height="18px" />
-          <Skeleton width="40px" height="14px" class="numeric" />
+          <LuiSkeleton width="70%" height="14px" />
+          <LuiSkeleton width="50%" height="14px" />
+          <LuiSkeleton width="60px" height="18px" />
+          <LuiSkeleton width="40px" height="14px" class="numeric" />
         </div>
       </template>
     </div>
@@ -28,7 +28,7 @@
 </template>
 
 <script setup lang="ts">
-import { Skeleton } from 'primevue'
+import { LuiSkeleton } from '@luml/lui'
 import MTableCard from '@/components/MTableCard.vue'
 import { ALERTS_COLUMN_WIDTHS } from '@/constants/alerts'
 

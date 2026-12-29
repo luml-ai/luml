@@ -5,7 +5,7 @@
     <LineageStateControls class="state-controls"></LineageStateControls>
     <LineageActions v-model:is-maximized="isMaximized" class="actions"></LineageActions>
     <div v-if="lineageStore.isLoading" class="notice notice--loading">
-      <ProgressSpinner class="spinner" />
+      <LuiProgressSpinner class="spinner" />
     </div>
     <div v-else-if="lineageStore.loadFailed" class="notice">
       Lineage could not be loaded — refresh the page to try again
@@ -28,7 +28,7 @@ import LineageArea from './LineageArea.vue'
 import LineageActions from './LineageActions.vue'
 import LineageHeading from './LineageHeading.vue'
 import { useLineageStore } from '@/stores/lineage'
-import { ProgressSpinner } from 'primevue'
+import { LuiProgressSpinner } from '@luml/lui'
 
 const isMaximized = defineModel<boolean>('isMaximized', { default: false })
 const lineageStore = useLineageStore()

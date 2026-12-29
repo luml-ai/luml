@@ -3,10 +3,10 @@
     <template v-if="data">
       <div v-if="data.isDeleted" class="deleted">
         <div class="deleted__heading">
-          <Tag :severity="typeConfig.severity" class="deleted__type">
+          <LuiTag :severity="typeConfig.severity" class="deleted__type">
             <component :is="typeConfig.icon" :size="14" />
             {{ typeConfig.text }}
-          </Tag>
+          </LuiTag>
           <h3 class="deleted__name">{{ data.title }}</h3>
         </div>
         <dl class="deleted__properties">
@@ -16,13 +16,13 @@
           </div>
           <div class="deleted__property">
             <dt>Status</dt>
-            <dd><Tag severity="danger">Deleted</Tag></dd>
+            <dd><LuiTag severity="danger">Deleted</LuiTag></dd>
           </div>
         </dl>
       </div>
       <ArtifactDetails v-else-if="artifact" :artifact="artifact" />
       <div v-else class="loader">
-        <ProgressSpinner style="width: 40px; height: 40px" />
+        <LuiProgressSpinner style="width: 40px; height: 40px" />
       </div>
     </template>
 
@@ -50,12 +50,12 @@ import type { LineageNodeData } from './lineage.interface'
 import type { Artifact, ArtifactListed } from '@/lib/api/artifacts/interfaces'
 import { api } from '@/lib/api'
 import { getErrorMessage } from '@/helpers/helpers'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 import { ARTIFACT_TYPE_TAGS_CONFIG } from '@/components/orbits/tabs/registry/collection/artifacts-table/models-table.data'
 import ArtifactDetails from '@/components/orbits/tabs/registry/collection/artifact/ArtifactDetails.vue'
 import UiDialogRight from '@/components/ui/dialogs/UiDialogRight.vue'
 import { ExternalLink, Info, Workflow } from '@lucide/vue'
-import { ProgressSpinner, Tag, useToast } from 'primevue'
+import { LuiProgressSpinner, LuiTag, useToast } from '@luml/lui'
 import { computed, ref, watch } from 'vue'
 import { useRoute, type RouteLocationRaw } from 'vue-router'
 

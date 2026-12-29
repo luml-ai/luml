@@ -1,12 +1,10 @@
 <template>
-  <Dialog
+  <LuiDialog
     v-model:visible="visible"
-    header="Add a flow"
-    :pt="dialogPt"
-    modal
-    :draggable="false"
+    style="width: 500px; --p-dialog-header-padding: 28px; --p-dialog-title-font-size: 20px"
     @after-hide="reset"
   >
+    <template #header><span style="text-transform: uppercase">Add a flow</span></template>
     <div class="choices">
       <button
         type="button"
@@ -40,30 +38,42 @@
     >
       <div class="field">
         <label for="flow-address" class="label required">Address</label>
-        <InputText v-model="address" id="flow-address" name="address" fluid />
+        <LuiInput
+          v-model="address"
+          id="flow-address"
+          name="address"
+          fluid
+          :invalid="!!addressError"
+          @blur="addressTouched = true"
+        />
+        <LuiFieldError :message="addressError" />
       </div>
       <div class="field">
         <label for="flow-port" class="label required">Port</label>
-        <InputNumber
+        <LuiNumberInput
           v-model="port"
-          input-id="flow-port"
+          id="flow-port"
           name="port"
           :min="1"
           :max="65535"
           :use-grouping="false"
+          :invalid="!!portError"
+          @number-input="port = $event"
+          @blur="portTouched = true"
           fluid
         />
+        <LuiFieldError :message="portError" />
       </div>
       <div class="field">
         <label for="flow-name" class="label">Name</label>
-        <InputText v-model="name" id="flow-name" name="name" :placeholder="defaultName" fluid />
+        <LuiInput v-model="name" id="flow-name" name="name" :placeholder="defaultName" fluid />
       </div>
       <p class="hint" data-testid="local-hint">
         Open this Flow once with the link that <code>lumlflow ui</code> printed. The card then opens
         it without asking again.
       </p>
       <p v-if="error" class="error" data-testid="local-error">{{ error }}</p>
-      <Button label="Add" type="submit" fluid rounded :loading="checking" />
+      <LuiButton label="Add" type="submit" fluid rounded :loading="checking" />
     </form>
 
     <div v-else-if="choice === 'relayed'" class="relayed" data-testid="relayed-info">
@@ -84,14 +94,13 @@
         </router-link>
       </template>
     </div>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
-import type { DialogPassThroughOptions } from 'primevue'
 import type { LocalFlow } from '@/utils/services/LocalStorageService.interfaces'
 import { computed, ref } from 'vue'
-import { Button, Dialog, InputNumber, InputText } from 'primevue'
+import { LuiButton, LuiDialog, LuiFieldError, LuiNumberInput, LuiInput } from '@luml/lui'
 import { Laptop, RadioTower } from '@lucide/vue'
 import {
   isLocalFlowReachable,
@@ -115,18 +124,6 @@ const emit = defineEmits<Emits>()
 
 const visible = defineModel<boolean>('visible')
 
-const dialogPt: DialogPassThroughOptions = {
-  root: {
-    style: 'max-width: 500px; width: 100%;',
-  },
-  header: {
-    style: 'padding: 28px; text-transform: uppercase; font-size: 20px;',
-  },
-  content: {
-    style: 'padding: 0 28px 28px;',
-  },
-}
-
 const DEFAULT_ADDRESS = '127.0.0.1'
 const DEFAULT_PORT = 5000
 
@@ -135,19 +132,26 @@ const localFlowsStore = useLocalFlowsStore()
 const choice = ref<'local' | 'relayed' | null>(null)
 const address = ref(DEFAULT_ADDRESS)
 const port = ref<number | null>(DEFAULT_PORT)
+const addressTouched = ref(false)
+const portTouched = ref(false)
+const addressError = computed(() =>
+  addressTouched.value && !address.value.trim() ? 'Address is required' : '',
+)
+const portError = computed(() =>
+  portTouched.value && port.value === null ? 'Port is required' : '',
+)
 const name = ref('')
 const error = ref<string | null>(null)
 const checking = ref(false)
 
 const defaultName = computed(() => `${address.value.trim()}:${port.value ?? ''}`)
 
-async function addLocal() {
+async function addLocal(): Promise<void> {
+  addressTouched.value = true
+  portTouched.value = true
   error.value = null
   const entry = { address: address.value.trim(), port: port.value }
-  if (!entry.address || entry.port === null) {
-    error.value = 'Enter an address and a port.'
-    return
-  }
+  if (!entry.address || entry.port === null) return
   const flow: LocalFlow = {
     name: name.value.trim() || defaultName.value,
     address: entry.address,
@@ -172,7 +176,9 @@ async function addLocal() {
   visible.value = false
 }
 
-function reset() {
+function reset(): void {
+  addressTouched.value = false
+  portTouched.value = false
   choice.value = null
   address.value = DEFAULT_ADDRESS
   port.value = DEFAULT_PORT

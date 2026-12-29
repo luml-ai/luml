@@ -2,8 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { computed, nextTick, ref, type Component } from 'vue'
-import PrimeVue from 'primevue/config'
-import Tooltip from 'primevue/tooltip'
 import type {
   EvalsInfo,
   ExperimentSnapshotProvider,
@@ -30,12 +28,11 @@ import { makeSpan } from '@/components/evals/traces/trace/__tests__/spanFactory'
 
 const toastAdd = vi.hoisted(() => vi.fn())
 
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: toastAdd }),
 }))
 
-// PrimeVue components start timers on mount that must not fire after jsdom teardown.
 enableAutoUnmount(afterEach)
 
 type WorkerState = 'terminated' | 'crashed'
@@ -64,8 +61,6 @@ const uncaughtInView = vi.fn()
 const mountOptions = {
   shallow: true,
   global: {
-    plugins: [[PrimeVue, { unstyled: true }]] as [typeof PrimeVue, object][],
-    directives: { tooltip: Tooltip },
     // An error a hook leaves uncaught reaches the app handler, which logs it.
     config: { errorHandler: uncaughtInView },
   },

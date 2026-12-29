@@ -95,12 +95,3 @@ body {
   border-color: var(--p-surface-700);
   box-shadow: 0 1px 4px 0 rgba(0, 0, 0, 0.4);
 }
-
-a.p-button {
-  text-decoration: none;
-}
-
-.p-select-header .p-select-filter {
-  padding: 6px 31px 6px 10px;
-  font-size: var(--p-inputtext-sm-font-size);
-}

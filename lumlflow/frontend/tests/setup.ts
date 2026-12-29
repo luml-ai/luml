@@ -1,6 +1,5 @@
 import { config } from '@vue/test-utils'
-import PrimeVue from 'primevue/config'
-import Tooltip from 'primevue/tooltip'
+import { LuiServices, vTooltip } from '@luml/lui'
 
 if (!('ResizeObserver' in globalThis)) {
   globalThis.ResizeObserver = class {
@@ -66,5 +65,5 @@ if (typeof Element !== 'undefined' && !Element.prototype.scrollTo) {
   Element.prototype.scrollTo = () => {}
 }
 
-config.global.plugins = [PrimeVue]
-config.global.directives = { tooltip: Tooltip }
+config.global.plugins = [LuiServices]
+config.global.directives = { tooltip: vTooltip }

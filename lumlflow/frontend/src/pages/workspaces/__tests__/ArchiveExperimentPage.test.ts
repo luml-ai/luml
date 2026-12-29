@@ -1,5 +1,4 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { h } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ArchiveChangedError } from '@/api/slices/workspace/workspace.api'
 import ArchiveExperimentPage from '../ArchiveExperimentPage.vue'
@@ -60,24 +59,6 @@ vi.mock('@luml/experiments', () => {
 vi.mock('@luml/attachments', () => ({ renderMarkdown: vi.fn() }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/store/theme', () => ({ useThemeStore: () => ({ theme: 'light' }) }))
-vi.mock('primevue', () => ({
-  Button: {
-    props: ['label'],
-    emits: ['click'],
-    setup:
-      (props: { label: string }, { emit }: { emit: (event: 'click') => void }) =>
-      () =>
-        h('button', { onClick: () => emit('click') }, props.label),
-  },
-  Card: { render: () => null },
-  Message: {
-    setup:
-      (_: unknown, { slots }: { slots: { default?: () => unknown } }) =>
-      () =>
-        h('div', slots.default?.() as never),
-  },
-  Skeleton: { render: () => h('div', 'loading') },
-}))
 vi.mock('@/components/workspace/ArchiveAttachments.vue', () => ({
   default: { render: () => null },
 }))

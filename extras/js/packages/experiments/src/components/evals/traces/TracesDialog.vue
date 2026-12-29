@@ -1,13 +1,7 @@
 <template>
-  <Dialog
-    v-model:visible="visible"
-    :draggable="false"
-    :pt="dialogPt"
-    :close-on-escape="openViewers === 0"
-    position="right"
-  >
+  <TraceDrawer v-model:visible="visible" title="Evaluation details" max-width="calc(100vw - 32px)">
     <div v-if="showLoader" class="inputs-loader">
-      <Skeleton height="calc(100% - 20px)" />
+      <LuiSkeleton height="calc(100% - 20px)" />
     </div>
     <TracesInputs v-else :models-info="modelsInfo"></TracesInputs>
     <div class="main-content">
@@ -18,26 +12,25 @@
         @update:current-id="onCurrentEvalIdUpdate"
       ></EvalsTabs>
       <div v-if="showLoader" class="models-loader">
-        <Skeleton height="calc(100% - 20px)" />
+        <LuiSkeleton height="calc(100% - 20px)" />
       </div>
       <TracesModels v-else :models-info="modelsInfo" class="models"></TracesModels>
     </div>
-  </Dialog>
+  </TraceDrawer>
 </template>
 
 <script setup lang="ts">
-import type { DialogPassThroughOptions } from 'primevue'
 import type { ModelsInfo } from '@/interfaces/interfaces'
-import { Dialog, Skeleton, useToast } from 'primevue'
+import { LuiSkeleton, useToast } from '@luml/lui'
 import TracesInputs from './inputs/TracesInputs.vue'
 import TracesModels from './models/TracesModels.vue'
 import EvalsTabs from './EvalsTabs.vue'
 import { useEvalsStore } from '@/store/evals'
-import { showReadErrorToast } from '@/lib/primevue/data/toasts'
+import { showReadErrorToast } from '@/lib/data/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import { useMinLoading } from '@/hooks/useMinLoading'
 import { computed } from 'vue'
-import { provideNestedViewers } from '../../ui/nestedViewer'
+import TraceDrawer from './TraceDrawer.vue'
 
 type Props = {
   modelsInfo: ModelsInfo
@@ -47,24 +40,7 @@ defineProps<Props>()
 
 const toast = useToast()
 
-const dialogPt: DialogPassThroughOptions = {
-  mask: {
-    style: 'align-items: flex-start; padding: 64px 0 56px;',
-  },
-  root: {
-    style: 'width: calc(100vw - 32px); height: 100%; max-height: none;',
-  },
-  header: {
-    style: 'padding: 16px 20px; justify-content: flex-end;',
-  },
-  content: {
-    style: 'display: flex; padding: 0; overflow: hidden;',
-  },
-  pcCloseButton: {},
-}
-
 const visible = defineModel<boolean>('visible')
-const openViewers = provideNestedViewers()
 
 const evalsStore = useEvalsStore()
 const showLoader = useMinLoading(computed(() => evalsStore.currentEvalDataLoading))

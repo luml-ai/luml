@@ -1,7 +1,7 @@
 <template>
   <div v-if="loadError" role="alert">
     {{ loadError }}
-    <Button label="Retry" text @click="load" />
+    <LuiButton label="Retry" variant="text" @click="load" />
   </div>
   <UiPageLoader v-else-if="skills === null || buckets === null" />
   <div v-else-if="bucketState !== 'chosen'" class="welcome">
@@ -13,16 +13,14 @@
         <p>It can't be changed later.</p>
       </div>
       <form class="welcome-action" @submit.prevent="useBucket">
-        <Select
+        <LuiSelect
           v-model="selectedBucket"
           class="welcome-select"
           aria-label="Bucket for skills"
-          :options="buckets"
-          option-label="bucket_name"
-          option-value="id"
+          :options="buckets.map((item) => ({ label: item.bucket_name, value: item.id }))"
           placeholder="Select a bucket"
         />
-        <Button
+        <LuiButton
           type="submit"
           label="Use bucket"
           :loading="savingBucket"
@@ -37,7 +35,7 @@
         <p>This organization has no bucket yet.</p>
       </div>
       <div class="welcome-action">
-        <Button
+        <LuiButton
           label="Go to Buckets"
           @click="router.push({ name: 'organization-buckets', params: { id: organizationId } })"
         />
@@ -48,22 +46,21 @@
     <Puzzle :size="35" color="var(--p-primary-color)" />
     <h3 class="welcome-label">No skills yet</h3>
     <div class="welcome-action">
-      <Button @click="adding = true">Add skill <Plus :size="14" /></Button>
+      <LuiButton @click="adding = true">Add skill <Plus :size="14" /></LuiButton>
     </div>
   </div>
   <div v-else>
     <div class="header">
       <h3 class="label">Skills ({{ skills.length }})</h3>
-      <Button severity="secondary" @click="adding = true">
+      <LuiButton severity="secondary" @click="adding = true">
         <span>Add skill</span>
         <Plus :size="14" />
-      </Button>
+      </LuiButton>
     </div>
     <div class="toolbar">
-      <IconField>
-        <InputText v-model="search" size="small" placeholder="Search" aria-label="Search skills" />
-        <InputIcon><Search :size="12" /></InputIcon>
-      </IconField>
+      <LuiInput v-model="search" size="small" placeholder="Search" aria-label="Search skills" fluid
+        ><template #suffix><Search :size="12" /></template
+      ></LuiInput>
     </div>
     <div v-if="!shownSkills.length" class="placeholder">No skills match the search.</div>
     <div v-else class="list">
@@ -98,14 +95,14 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Button, IconField, InputIcon, InputText, Select, useToast } from 'primevue'
+import { LuiButton, LuiInput, LuiSelect, useToast } from '@luml/lui'
 import { Plus, Puzzle, Search } from '@lucide/vue'
 import { api } from '@/lib/api'
 import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
 import type { BucketSecret } from '@/lib/api/bucket-secrets/interfaces'
 import type { Skill, SkillVersion } from '@/lib/api/organization-skills/interfaces'
 import { useOrganizationStore } from '@/stores/organization'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import UiPageLoader from '@/components/ui/UiPageLoader.vue'
 import AddSkillDialog from '@/components/skills/AddSkillDialog.vue'
@@ -222,16 +219,8 @@ onMounted(load)
   font-weight: 500;
 }
 .toolbar {
-  margin-bottom: 16px;
-}
-:deep(.p-iconfield) {
   max-width: 237px;
-}
-:deep(.p-iconfield .p-inputicon:last-child) {
-  inset-inline-end: 9px;
-}
-:deep(.p-iconfield .p-inputtext) {
-  width: 100%;
+  margin-bottom: 16px;
 }
 .list {
   display: flex;

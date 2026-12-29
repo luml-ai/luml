@@ -1,19 +1,19 @@
 <template>
   <div class="loader">
-    <Card class="card">
+    <MPanel class="card">
       <template #content>
         <template v-for="index in ALERTS_COUNT" :key="index">
-          <Divider v-if="index > 1" :dt="{ horizontal: { margin: '8px 0' } }" />
+          <hr v-if="index > 1" class="divider" />
           <div class="alert">
             <div class="alert-title">
-              <Skeleton shape="circle" size="14px" />
-              <Skeleton width="140px" height="14px" />
+              <LuiSkeleton shape="circle" size="14px" />
+              <LuiSkeleton width="140px" height="14px" />
             </div>
-            <Skeleton width="220px" height="12px" />
+            <LuiSkeleton width="220px" height="12px" />
           </div>
         </template>
       </template>
-    </Card>
+    </MPanel>
     <MTableCard>
       <div class="table">
         <div
@@ -22,11 +22,11 @@
           class="row"
           :class="{ head: index === 1 }"
         >
-          <Skeleton width="60%" height="14px" />
-          <Skeleton width="50%" height="14px" />
-          <Skeleton width="50%" height="14px" />
-          <Skeleton width="70%" height="14px" />
-          <Skeleton width="60px" height="18px" />
+          <LuiSkeleton width="60%" height="14px" />
+          <LuiSkeleton width="50%" height="14px" />
+          <LuiSkeleton width="50%" height="14px" />
+          <LuiSkeleton width="70%" height="14px" />
+          <LuiSkeleton width="60px" height="18px" />
         </div>
       </div>
     </MTableCard>
@@ -34,7 +34,8 @@
 </template>
 
 <script setup lang="ts">
-import { Card, Divider, Skeleton } from 'primevue'
+import MPanel from '@/components/MPanel.vue'
+import { LuiSkeleton } from '@luml/lui'
 import MTableCard from '@/components/MTableCard.vue'
 import { DATA_QUALITY_COLUMN_WIDTHS } from '@/constants/data-quality'
 
@@ -51,10 +52,6 @@ const gridColumns = Object.values(DATA_QUALITY_COLUMN_WIDTHS)
   display: flex;
   flex-direction: column;
   gap: 20px;
-}
-
-.card {
-  border: 1px solid var(--p-content-border-color);
 }
 
 .alert {

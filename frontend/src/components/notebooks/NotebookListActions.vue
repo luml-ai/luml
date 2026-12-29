@@ -1,15 +1,17 @@
 <template>
-  <Button variant="text" severity="secondary" rounded @click="toggleMenu">
-    <template #icon>
-      <EllipsisVertical :size="14" />
+  <LuiMenu :model="menuItems" align="end">
+    <template #trigger>
+      <LuiButton variant="text" severity="secondary" rounded aria-label="Instance actions">
+        <template #icon><EllipsisVertical :size="14" /></template>
+      </LuiButton>
     </template>
-  </Button>
-  <Menu :model="menuItems" :popup="true" ref="menu">
-    <template #itemicon="{ item }">
-      <component :is="item.iconComponent" width="14" height="14" :color="item.color" />
-    </template>
-  </Menu>
-  <Dialog v-model:visible="visible" modal header="Rename instance" :pt="dialogPt">
+  </LuiMenu>
+  <LuiDialog
+    v-model:visible="visible"
+    modal
+    header="RENAME INSTANCE"
+    style="width: 500px; --p-dialog-header-padding: 28px; --p-dialog-title-font-size: 20px"
+  >
     <NotebookCreateUpdateForm
       v-if="editData"
       update-mode
@@ -17,14 +19,14 @@
       @submit="onUpdateSubmit"
     >
     </NotebookCreateUpdateForm>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
 import { getErrorMessage } from '@/helpers/helpers'
-import type { MenuItem } from 'primevue/menuitem'
+import type { MenuItem } from '@luml/lui'
 import type { Notebook } from '@/lib/databases/database.interfaces'
-import { Menu, Button, Dialog, useConfirm, useToast, type DialogPassThroughOptions } from 'primevue'
+import { LuiMenu, LuiButton, LuiDialog, useConfirm, useToast } from '@luml/lui'
 import { DatabaseBackup, PenLine, Trash2, EllipsisVertical } from '@lucide/vue'
 import { ref } from 'vue'
 import { useNotebooksStore } from '@/stores/notebooks'
@@ -32,18 +34,6 @@ import NotebookCreateUpdateForm from './NotebookCreateUpdateForm.vue'
 
 type Props = {
   notebook: Notebook
-}
-
-const dialogPt: DialogPassThroughOptions = {
-  root: {
-    style: 'max-width: 500px; width: 100%;',
-  },
-  header: {
-    style: 'padding: 28px; text-transform: uppercase; font-size: 20px;',
-  },
-  content: {
-    style: 'padding: 0 28px 28px;',
-  },
 }
 
 const props = defineProps<Props>()
@@ -55,38 +45,30 @@ const notebooksStore = useNotebooksStore()
 const menuItems: MenuItem[] = [
   {
     label: 'Backup',
-    iconComponent: DatabaseBackup,
+    icon: DatabaseBackup,
     disabled: false,
-    color: 'var(--p-primary-color)',
     command() {
       onBackupClick()
     },
   },
   {
     label: 'Rename',
-    iconComponent: PenLine,
-    color: 'var(--p-primary-color)',
+    icon: PenLine,
     command() {
       onEditClick()
     },
   },
   {
     label: 'Delete',
-    iconComponent: Trash2,
-    color: 'var(--p-message-error-color)',
+    icon: Trash2,
     command() {
       onDeleteClick()
     },
   },
 ]
 
-const menu = ref()
 const visible = ref(false)
 const editData = ref<{ fullname?: string } | null>()
-
-function toggleMenu(event: Event) {
-  menu.value.toggle(event)
-}
 
 function onDeleteClick() {
   confirm.require({

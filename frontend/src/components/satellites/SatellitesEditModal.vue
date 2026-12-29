@@ -1,44 +1,30 @@
 <template>
-  <UiDialogRight
+  <LuiDrawer
     v-model:visible="visible"
     :icon="Bolt"
     title="Satellite settings"
     :footer-actions="footerActions"
   >
     <div class="dialog-content">
-      <Form
-        id="satellitesEditForm"
-        :initial-values
-        :resolver="satellitesResolver"
-        @submit="onSubmit"
-      >
+      <form id="satellitesEditForm" novalidate @submit="onSubmit">
         <div class="fields">
-          <div class="field">
-            <label for="name" class="label">Name</label>
-            <InputText
-              v-model="initialValues.name"
-              id="name"
-              name="name"
-              type="text"
-              placeholder="Name your satellite"
-              fluid
-            />
-          </div>
-          <div class="field">
-            <label for="description" class="label">Description</label>
-            <Textarea
-              v-model="initialValues.description"
-              id="description"
-              name="description"
+          <LuiField v-slot="{ field }" name="name" class="field">
+            <label :for="field.id" class="label">Name</label>
+            <LuiInput v-bind="field" type="text" placeholder="Name your satellite" fluid />
+          </LuiField>
+          <LuiField v-slot="{ field }" name="description" class="field">
+            <label :for="field.id" class="label">Description</label>
+            <LuiTextarea
+              v-bind="field"
               placeholder="Describe your satellite"
               fluid
               class="textarea"
-            ></Textarea>
-          </div>
+            ></LuiTextarea>
+          </LuiField>
         </div>
-      </Form>
+      </form>
     </div>
-  </UiDialogRight>
+  </LuiDrawer>
   <SatelliteDelete
     v-if="canDelete"
     v-model:visible="deleteDialogVisible"
@@ -50,20 +36,19 @@
 </template>
 
 <script setup lang="ts">
-import type { Satellite } from '@/lib/api/satellites/interfaces'
-import { InputText, Textarea, useToast } from 'primevue'
+import type { CreateSatellitePayload, Satellite } from '@/lib/api/satellites/interfaces'
+import { LuiDrawer, type FooterActions, LuiField, LuiInput, LuiTextarea, useToast } from '@luml/lui'
 import { Bolt } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
-import { Form, type FormSubmitEvent } from '@primevue/forms'
+import { useForm } from 'vee-validate'
 import { satellitesResolver } from '@/utils/forms/resolvers'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import { useSatellitesStore } from '@/stores/satellites'
 import { useOrbitsStore } from '@/stores/orbits'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import { useRoute } from 'vue-router'
 import SatelliteDelete from './SatelliteDelete.vue'
 import { getErrorMessage } from '@/helpers/helpers'
-import UiDialogRight, { type FooterActions } from '../ui/dialogs/UiDialogRight.vue'
 
 type Props = {
   data: Satellite
@@ -82,9 +67,9 @@ const canDelete = computed(
 const visible = defineModel<boolean>('visible')
 const deleteDialogVisible = ref(false)
 const loading = ref(false)
-const initialValues = ref({
-  name: '',
-  description: '',
+const { handleSubmit, resetForm } = useForm<CreateSatellitePayload>({
+  validationSchema: satellitesResolver,
+  initialValues: { name: '', description: '' },
 })
 
 const organizationId = computed(() => {
@@ -123,15 +108,15 @@ const footerActions = computed<FooterActions>(() => {
     },
   }
 })
-async function onSubmit({ valid }: FormSubmitEvent) {
-  if (!valid) return
+const onSubmit = handleSubmit(async (values) => {
+  if (loading.value) return
   try {
     loading.value = true
     await satellitesStore.updateSatellite(
       organizationId.value,
       orbitId.value,
       props.data.id,
-      initialValues.value,
+      values,
     )
     visible.value = false
     toast.add(simpleSuccessToast(`${props.data.name} updated successfully.`))
@@ -140,14 +125,15 @@ async function onSubmit({ valid }: FormSubmitEvent) {
   } finally {
     loading.value = false
   }
-}
-
-watch(visible, (val) => {
-  if (val) {
-    initialValues.value.name = props.data.name
-    initialValues.value.description = props.data.description
-  }
 })
+
+watch(
+  visible,
+  (open) => {
+    if (open) resetForm({ values: { name: props.data.name, description: props.data.description } })
+  },
+  { immediate: true },
+)
 </script>
 
 <style scoped>
@@ -167,14 +153,5 @@ watch(visible, (val) => {
 .textarea {
   height: 72px;
   resize: none;
-}
-
-.popup-title {
-  text-transform: uppercase;
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  font-size: 16px;
-  font-weight: 500;
 }
 </style>

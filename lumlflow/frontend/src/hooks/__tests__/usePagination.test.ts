@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { VirtualScrollerLazyEvent } from 'primevue'
 import type { PaginatedResponse } from '@/api/api.interface'
 import { usePagination } from '../usePagination'
 
@@ -74,7 +73,7 @@ describe('usePagination', () => {
       .mockRejectedValueOnce(error)
       .mockResolvedValueOnce({ items: ['retry'], cursor: null })
     const pagination = usePagination<string, Params>(method, { limit: 1 })
-    const event = { last: 1 } as VirtualScrollerLazyEvent
+    const event = { first: 0, last: 1 }
     await pagination.getInitialPage()
 
     await expect(pagination.onLazyLoad(event)).rejects.toBe(error)
@@ -193,7 +192,7 @@ describe('usePagination', () => {
     await pagination.getInitialPage()
     const nextRequest = pagination.getNextPage()
     const duplicateRequest = pagination.getNextPage()
-    const lazyRequest = pagination.onLazyLoad({ last: 1 } as VirtualScrollerLazyEvent)
+    const lazyRequest = pagination.onLazyLoad({ first: 0, last: 1 })
 
     expect(method).toHaveBeenCalledTimes(2)
     nextPage.resolve({ items: ['second'], cursor: null })

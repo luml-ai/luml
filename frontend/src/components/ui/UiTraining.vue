@@ -1,34 +1,34 @@
 <template>
-  <d-dialog
+  <LuiDialog
     :visible="modelValue"
     modal
     :closable="false"
     :closeOnEscape="false"
+    aria-label="Training in progress"
+    flush
     @update:visible="(event: boolean) => $emit('update:modelValue', event)"
   >
-    <template #container>
-      <div class="wrapper">
-        <div class="loader">
-          <ui-loader />
+    <div class="wrapper">
+      <div class="loader">
+        <ui-loader />
+      </div>
+      <div class="content">
+        <h2 class="title">Training in progress...</h2>
+        <div class="text">
+          Training duration may vary depending on the volume of data, typically ranging from 1 to 10
+          minutes.
         </div>
-        <div class="content">
-          <h2 class="title">Training in progress...</h2>
-          <div class="text">
-            Training duration may vary depending on the volume of data, typically ranging from 1 to
-            10 minutes.
-          </div>
-          <progress-bar mode="indeterminate" style="height: 6px" />
-          <div v-if="isCancelAvailable" class="actions">
-            <d-button label="cancel" @click="$emit('cancel')" />
-          </div>
+        <LuiProgressBar style="height: 6px" />
+        <div v-if="isCancelAvailable" class="actions">
+          <LuiButton label="cancel" @click="$emit('cancel')" />
         </div>
       </div>
-    </template>
-  </d-dialog>
+    </div>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
-import { ProgressBar } from 'primevue'
+import { LuiButton, LuiDialog, LuiProgressBar } from '@luml/lui'
 import UiLoader from '@/components/ui/UiLoader.vue'
 
 type Props = {

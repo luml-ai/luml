@@ -3,7 +3,6 @@ import { defineComponent, h } from 'vue'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import PrimeVue from 'primevue/config'
 import { Settings } from '@lucide/vue'
 import { installExtensions, type AppExtension } from '@/extensions'
 import type { Organization } from '@/lib/api/api.interfaces'
@@ -62,7 +61,6 @@ async function mountTabs(extensions: AppExtension[], organizationId = 'org-1') {
   const wrapper = mount(OrganizationTabs, {
     global: {
       plugins: [
-        PrimeVue,
         pinia,
         { install: (app) => installExtensions(app, router, pinia, extensions) },
         router,
@@ -75,7 +73,7 @@ async function mountTabs(extensions: AppExtension[], organizationId = 'org-1') {
 }
 
 function tabLabels(wrapper: Awaited<ReturnType<typeof mountTabs>>['wrapper']) {
-  return wrapper.findAll('[data-pc-name="tab"]').map((tab) => tab.text())
+  return wrapper.findAll('[role="tab"]').map((tab) => tab.text())
 }
 
 describe('OrganizationTabs', () => {
@@ -119,10 +117,10 @@ describe('OrganizationTabs', () => {
     const { wrapper, router } = await mountTabs([
       { routes: extraRoute, outlets: { 'organization-page-tabs': ExtraTab } },
     ])
-    const extraTab = () => wrapper.findAll('[data-pc-name="tab"]').at(4)
-    expect(extraTab()?.attributes('data-p-active')).toBe('false')
+    const extraTab = () => wrapper.findAll('[role="tab"]').at(4)
+    expect(extraTab()?.attributes('aria-selected')).toBe('false')
 
-    await extraTab()?.trigger('click')
+    await extraTab()?.trigger('mousedown')
     await flushPromises()
 
     expect(router.currentRoute.value.fullPath).toBe('/organization/org-1/extra')
@@ -130,7 +128,7 @@ describe('OrganizationTabs', () => {
       'organization',
       'organization-extra',
     ])
-    expect(extraTab()?.attributes('data-p-active')).toBe('true')
-    expect(wrapper.findAll('[data-p-active="true"]')).toHaveLength(1)
+    expect(extraTab()?.attributes('aria-selected')).toBe('true')
+    expect(wrapper.findAll('[aria-selected="true"]')).toHaveLength(1)
   })
 })

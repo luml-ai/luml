@@ -1,10 +1,10 @@
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, screen, within } from '@testing-library/vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
 import type { BranchRecord } from '@/api/slices/workspace/workspace.interface'
-import type { ConfirmationOptions } from 'primevue/confirmationoptions'
+import type { ConfirmationOptions } from '@luml/lui'
 
 const toastAdd = vi.fn()
 
@@ -21,17 +21,16 @@ vi.mock('@/api/slices/workspace/workspace.api', async (importOriginal) => ({
   },
 }))
 const confirmRequire = vi.hoisted(() => vi.fn())
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: toastAdd }),
   useConfirm: () => ({ require: confirmRequire }),
 }))
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
 
 import { workspaceApi, WorkspaceRefusedError } from '@/api/slices/workspace/workspace.api'
 import NotebookCode from '@/components/notebooks/cell/NotebookCode.vue'
 import CreateLaneDialog from '@/components/notebooks/lanes/CreateLaneDialog.vue'
-import UiCodeEditor from '@/components/ui/code-editor/UiCodeEditor.vue'
+import { LuiCodeView } from '@luml/lui'
 import { useFlowStore } from '@/store/flow'
 import { settle } from './fakes'
 
@@ -70,12 +69,12 @@ function conflict(): WorkspaceRefusedError {
 }
 
 function shownSource(): string {
-  const editor = wrapper.findAllComponents(UiCodeEditor).find((found) => found.props('readonly'))
+  const editor = wrapper.findAllComponents(LuiCodeView).find((found) => found.props('readonly'))
   return editor?.props('modelValue' as never) as unknown as string
 }
 
 function isEditing(): boolean {
-  return wrapper.findAllComponents(UiCodeEditor).some((found) => !found.props('readonly'))
+  return wrapper.findAllComponents(LuiCodeView).some((found) => !found.props('readonly'))
 }
 
 function buttonNamed(label: string) {
@@ -91,7 +90,7 @@ async function click(label: string): Promise<void> {
 
 async function edit(draft: string): Promise<void> {
   await click('Edit')
-  const editor = wrapper.findAllComponents(UiCodeEditor).find((found) => !found.props('readonly'))
+  const editor = wrapper.findAllComponents(LuiCodeView).find((found) => !found.props('readonly'))
   editor?.vm.$emit('update:modelValue', draft)
   await settle()
 }
@@ -107,8 +106,7 @@ async function answerForkPrompt(name: string): Promise<void> {
   input.dispatchEvent(new Event('input'))
   await settle()
   document.body.querySelector<HTMLFormElement>('[role="dialog"] form')?.requestSubmit()
-  await settle()
-  await settle()
+  await vi.waitFor(() => expect(forkPromptOpen()).toBe(false))
 }
 
 beforeEach(async () => {
@@ -225,7 +223,7 @@ describe('unsaved changes in the store', () => {
     await click('Edit')
     expect(store.hasUnsavedChanges).toBe(false)
 
-    const editor = wrapper.findAllComponents(UiCodeEditor).find((found) => !found.props('readonly'))
+    const editor = wrapper.findAllComponents(LuiCodeView).find((found) => !found.props('readonly'))
     editor?.vm.$emit('update:modelValue', 'my draft')
     await settle()
 
@@ -327,6 +325,25 @@ describe('a refusal that is not a conflict', () => {
 })
 
 describe('a save after the edit lane was rewound', () => {
+  it.each([
+    ['bad name', 'Name must be a valid git branch name'],
+    ['main', '"main" already exists'],
+  ])('shows the error below Name without creating lane "%s"', async (name, message) => {
+    const createLane = vi.spyOn(store, 'createLane')
+    await edit('my draft')
+    rewind('main')
+    await click('Save')
+
+    const input = screen.getByLabelText<HTMLInputElement>('Name')
+    await fireEvent.update(input, name)
+    await fireEvent.click(screen.getByRole('button', { name: 'Create lane' }))
+
+    const error = await within(input.form!).findByText(message)
+    expect(input.compareDocumentPosition(error)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(document.getElementById(input.getAttribute('aria-describedby')!)).toBe(error)
+    expect(createLane).not.toHaveBeenCalled()
+  })
+
   it('forks the lane first, then saves the draft there with the base it began from', async () => {
     await edit('my draft')
     rewind('main')

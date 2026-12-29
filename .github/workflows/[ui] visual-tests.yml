@@ -1,0 +1,40 @@
+name: UI screenshots
+
+permissions:
+  contents: read
+
+on:
+  pull_request:
+    paths:
+      - 'frontend/**'
+      - 'lumlflow/frontend/**'
+      - 'satellite/monitoring-ui/**'
+      - 'extras/js/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/\[ui\] visual-tests.yml'
+  workflow_dispatch:
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: mcr.microsoft.com/playwright:v1.59.1-noble@sha256:b0ab6f3cb99aa7803adbc14d9027ec1785fc6e433b97e134e0f8fe61683b6b53
+      options: --user 1001 --ipc=host --init
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --include=optional
+      - run: npm run build:visual
+      - run: npm run test:visual
+      - name: Upload screenshot differences
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: screenshot-differences
+          path: frontend/test-results/visual/
+          retention-days: 7

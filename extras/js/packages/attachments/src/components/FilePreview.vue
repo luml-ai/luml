@@ -3,11 +3,10 @@
     <PreviewStates v-if="previewState" :state="previewState" :error-message="error" />
 
     <template v-else>
-      <SelectButton
+      <LuiSegmentedControl
         v-if="defaultView"
         v-model="view"
-        :options="[defaultView, 'Raw']"
-        :allow-empty="false"
+        :options="[defaultView, 'Raw'].map((value) => ({ label: value, value }))"
         size="small"
         aria-label="Preview mode"
         class="view-toggle"
@@ -55,7 +54,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { SelectButton } from 'primevue'
+import { LuiSegmentedControl } from '@luml/lui'
 import { getFileExtension } from '../utils/fileTypes'
 import PreviewStates from './preview/PreviewStates.vue'
 import ImagePreview from './preview/ImagePreview.vue'

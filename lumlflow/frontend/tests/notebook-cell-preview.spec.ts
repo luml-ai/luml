@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import PrimeVue from 'primevue/config'
-import Tooltip from 'primevue/tooltip'
 
 import type { PreviewBlock } from '@/api/slices/workspace/workspace.interface'
 
@@ -18,8 +16,8 @@ vi.mock('@/plotly/plotly', async (original) => ({
 }))
 
 vi.mock('@/api/slices/workspace/workspace.api', () => ({ workspaceApi: {} }))
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: () => {} }),
 }))
 
@@ -98,8 +96,6 @@ describe('the preview on a card', () => {
       props: { blocks, truncated: false, compact, slug: 'evaluate' },
       attachTo: document.body,
       global: {
-        plugins: [PrimeVue],
-        directives: { tooltip: Tooltip },
         stubs: {
           CellChart: {
             props: ['section', 'hidden'],
@@ -122,6 +118,17 @@ describe('the preview on a card', () => {
     localStorage.clear()
     sessionStorage.clear()
     plot.mockClear()
+  })
+
+  it('renders Markdown on demand and sanitizes embedded HTML', async () => {
+    const wrapper = preview([
+      { block: 'markdown', text: 'Read **this** <script>alert(1)</script>' },
+    ])
+
+    await vi.dynamicImportSettled()
+
+    expect(wrapper.get('strong').text()).toBe('this')
+    expect(wrapper.find('script').exists()).toBe(false)
   })
 
   it('cuts a long list short beside a chart, and expands the cell on demand', async () => {
@@ -148,12 +155,12 @@ describe('the preview on a card', () => {
     expect(hidden()).toBe('')
 
     await wrapper.find('[aria-label="Choose metrics"]').trigger('click')
-    await settle()
+    await vi.waitFor(() => expect(document.querySelector('.filter-name')).not.toBeNull())
     expect(
       [...document.body.querySelectorAll('.filter-name')].map((name) => name.textContent),
     ).toEqual(['accuracy', 'f1', 'auc'])
 
-    document.body.querySelectorAll<HTMLInputElement>('.filter-row input')[1]?.click()
+    document.body.querySelectorAll<HTMLButtonElement>('[role="switch"]')[1]?.click()
     await settle()
     expect(hidden()).toBe('')
 
@@ -199,7 +206,7 @@ describe('the preview on a card', () => {
     expect(first.text().split(message)).toHaveLength(3)
     expect(plot).not.toHaveBeenCalled()
 
-    first.getComponent({ name: 'Select' }).vm.$emit('update:modelValue', 'step')
+    first.getComponent({ name: 'LuiSelect' }).vm.$emit('update:modelValue', 'step')
     await settle()
     expect(second.text()).not.toContain(message)
     for (const name of ['loss', 'accuracy']) {
@@ -210,7 +217,7 @@ describe('the preview on a card', () => {
         expect.anything(),
       )
     }
-    second.getComponent({ name: 'Slider' }).vm.$emit('update:modelValue', 75)
+    second.getComponent({ name: 'LuiSlider' }).vm.$emit('update:modelValue', 75)
     await settle()
     expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({
       folded: ['train'],
@@ -225,7 +232,7 @@ describe('the preview on a card', () => {
       expect.anything(),
       expect.anything(),
     )
-    reopened.getComponent({ name: 'Select' }).vm.$emit('update:modelValue', 'time')
+    reopened.getComponent({ name: 'LuiSelect' }).vm.$emit('update:modelValue', 'time')
     await settle()
     expect(open().text()).toContain(message)
   })
@@ -236,18 +243,18 @@ describe('the preview on a card', () => {
         blocks: [series('a'), heading('validation'), series('loss,"val"'), kv({ a: 1, b: 2 })],
         truncated: false,
       },
-      global: { stubs: { teleport: true } },
+      global: { stubs: { teleport: { template: '<div><slot /></div>' } } },
     })
     mounted.push(wrapper)
     const menus = wrapper.findAll('[aria-label="Panel menu"]')
     expect(menus).toHaveLength(2)
     for (const format of ['PNG', 'SVG', 'CSV']) {
       await menus[1]!.trigger('click')
-      await settle()
-      const items = wrapper.findAll('[role="menuitem"] a')
+      await flushPromises()
+      const items = wrapper.findAll('[role="menuitem"]')
       expect(items.map((i) => i.text())).toEqual(['Export PNG', 'Export SVG', 'Export CSV'])
       await items.find((i) => i.text() === 'Export ' + format)!.trigger('click')
-      await settle()
+      await flushPromises()
       if (format !== 'CSV')
         expect(downloadImage).toHaveBeenLastCalledWith(
           expect.objectContaining({

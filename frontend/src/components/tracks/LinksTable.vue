@@ -1,137 +1,152 @@
 <template>
-  <DataTable
-    v-model:selection="artifactLinksStore.selectedEntries"
-    filter-display="menu"
-    :value="entriesList"
-    :pt="TABLE_PT"
-    selection-mode="multiple"
-    data-key="id"
-    class="table-white"
-    scrollable
-    scrollHeight="calc(100vh - 340px)"
-    :loading="showLoader"
-    :virtualScrollerOptions="virtualScrollerOptions"
-    @sort="onSort"
-  >
-    <template #empty>
-      <div v-if="!isLoading" class="placeholder">No links to show. Add link to the table.</div>
-    </template>
-    <Column selectionMode="multiple" :pt="{ headerCell: { style: 'width: 60px' } }"></Column>
-    <Column field="id" header="Artifact ID" :pt="{ headerCell: { style: 'width: 180px' } }">
-      <template #body="{ data }: { data: TrackEntry }">
-        <router-link
-          :to="{
-            name: 'artifact',
-            params: {
-              organizationId: route.params.organizationId,
-              id: route.params.id,
-              collectionId: data.artifact_collection_id,
-              artifactId: data.artifact_id,
-            },
-          }"
-          class="id"
+  <div class="links-table" role="table" aria-label="Linked artifacts" :aria-busy="isLoading">
+    <div class="row heading" role="row">
+      <div role="columnheader">
+        <LuiCheckbox
+          aria-label="Select all loaded links"
+          :disabled="!entriesList.length"
+          :model-value="allSelected"
+          @update:model-value="toggleAll"
+        />
+      </div>
+      <div role="columnheader">Artifact ID</div>
+      <div
+        v-for="column in columns"
+        :key="column.key"
+        role="columnheader"
+        :aria-sort="sortDirection(column.key)"
+      >
+        <button class="sort" type="button" @click="onSort(column.key)">
+          {{ column.label }}
+          <component :is="sortIcon(column.key)" :size="14" />
+        </button>
+      </div>
+    </div>
+    <LuiVirtualList
+      :items="entriesList"
+      class="entries"
+      :item-size="62"
+      :item-key="(entry) => entry.id"
+      lazy
+      @lazy-load="onLazyLoad"
+    >
+      <template #empty>
+        <div class="placeholder">
+          <LuiProgressSpinner v-if="isLoading" style="width: 40px; height: 40px" />
+          <template v-else>No links to show. Add link to the table.</template>
+        </div>
+      </template>
+      <template #item="{ item: data }">
+        <div
+          role="row"
+          class="row entry"
+          :aria-selected="selected.has(data.id)"
+          @click="toggleEntry(data)"
         >
-          {{ data.id }}
-        </router-link>
-      </template>
-    </Column>
-    <Column
-      field="artifact_name"
-      header="Artifact name"
-      sortable
-      :pt="{ headerCell: { style: 'width: 200px' } }"
-    >
-      <template #body="{ data }: { data: TrackEntry }">
-        <div class="name">{{ data.artifact_name }}</div>
-      </template>
-    </Column>
-    <Column
-      field="description"
-      header="Description"
-      sortable
-      :pt="{ headerCell: { style: 'width: 200px' } }"
-    >
-      <template #body="{ data }: { data: TrackEntry }">
-        <div class="description-wrapper">
-          <div v-tooltip.top="data.artifact_description" class="description">
-            {{ data.artifact_description }}
+          <div role="cell" @click.stop>
+            <LuiCheckbox
+              :aria-label="'Select ' + (data.artifact_name ?? data.id)"
+              :model-value="selected.has(data.id)"
+              @update:model-value="toggleEntry(data)"
+            />
+          </div>
+          <div role="cell">
+            <router-link
+              @click.stop
+              :to="{
+                name: 'artifact',
+                params: {
+                  organizationId: route.params.organizationId,
+                  id: route.params.id,
+                  collectionId: data.artifact_collection_id,
+                  artifactId: data.artifact_id,
+                },
+              }"
+              class="id"
+            >
+              {{ data.id }}
+            </router-link>
+          </div>
+
+          <div role="cell" class="name">{{ data.artifact_name }}</div>
+
+          <div role="cell" class="description-wrapper">
+            <div v-tooltip.top="data.artifact_description" class="description">
+              {{ data.artifact_description }}
+            </div>
+          </div>
+
+          <div role="cell" class="stage">
+            <LuiTag
+              v-if="data.stage_name"
+              :severity="getStageTagSeverity(data.stage_name)"
+              class="stage-tag"
+            >
+              {{ data.stage_name }}
+            </LuiTag>
+          </div>
+
+          <div role="cell" class="version">v{{ data.version }}</div>
+
+          <div role="cell" class="creation-time">
+            {{ new Date(data.created_at).toLocaleString() }}
           </div>
         </div>
       </template>
-    </Column>
-    <Column field="stage" header="Stage" sortable :pt="{ headerCell: { style: 'width: 140px' } }">
-      <template #body="{ data }: { data: TrackEntry }">
-        <div class="stage">
-          <Tag
-            v-if="data.stage_name"
-            :severity="getStageTagSeverity(data.stage_name)"
-            class="stage-tag"
-          >
-            {{ data.stage_name }}
-          </Tag>
-        </div>
-      </template>
-    </Column>
-    <Column
-      field="version"
-      header="Version"
-      sortable
-      :pt="{ headerCell: { style: 'width: 100px' } }"
-    >
-      <template #body="{ data }: { data: TrackEntry }">
-        <div class="version">v{{ data.version }}</div>
-      </template>
-    </Column>
-    <Column
-      field="created_at"
-      header="Creation time"
-      sortable
-      :pt="{ headerCell: { style: 'width: 180px' } }"
-    >
-      <template #body="{ data }: { data: TrackEntry }">
-        <div class="creation-time">{{ new Date(data.created_at).toLocaleString() }}</div>
-      </template>
-    </Column>
-  </DataTable>
+    </LuiVirtualList>
+  </div>
 </template>
-
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeMount } from 'vue'
 import { useTrackEntriesList } from '@/hooks/useTrackEntriesList'
-import {
-  Column,
-  DataTable,
-  Tag,
-  type VirtualScrollerProps,
-  useToast,
-  type DataTableSortEvent,
-} from 'primevue'
+import { LuiVirtualList, LuiCheckbox, LuiTag, LuiProgressSpinner, useToast } from '@luml/lui'
+import { ArrowDown, ArrowUp, ArrowUpDown } from '@lucide/vue'
 import { useArtifactLinksStore } from '@/stores/artifact-links/artifact-links'
-import { getStageTagSeverity, TABLE_PT } from './tracks.const'
-import { onBeforeMount } from 'vue'
+import { getStageTagSeverity } from './tracks.const'
 import { useRoute } from 'vue-router'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import type { GetTrackEntriesListParams, TrackEntry } from '@/lib/api/orbit-tracks/interfaces'
 
 const artifactLinksStore = useArtifactLinksStore()
 const route = useRoute()
 const toast = useToast()
-const { entriesList, isLoading, onLazyLoad, reset, setRequestInfo, getInitialPage, setSortData } =
-  useTrackEntriesList(20, true)
+const {
+  entriesList,
+  isLoading,
+  onLazyLoad,
+  reset,
+  setRequestInfo,
+  getInitialPage,
+  sortData,
+  setSortData,
+} = useTrackEntriesList(20, true)
 
-const showLoader = computed(() => {
-  return isLoading.value && entriesList.value.length === 0
-})
+type SortKey = NonNullable<GetTrackEntriesListParams['sort_by']>
+const columns = [
+  { key: 'artifact_name', label: 'Artifact name' },
+  { key: 'description', label: 'Description' },
+  { key: 'stage', label: 'Stage' },
+  { key: 'version', label: 'Version' },
+  { key: 'created_at', label: 'Creation time' },
+] satisfies { key: SortKey; label: string }[]
+const selected = computed(
+  () => new Set(artifactLinksStore.selectedEntries.map((entry) => entry.id)),
+)
+const allSelected = computed(
+  () =>
+    entriesList.value.length > 0 &&
+    entriesList.value.every((entry) => selected.value.has(entry.id)),
+)
 
-const virtualScrollerOptions = computed<VirtualScrollerProps>(() => {
-  return {
-    lazy: true,
-    onLazyLoad: onLazyLoad,
-    itemSize: 62,
-    scrollHeight: 'calc(100vh - 330px)',
-  }
-})
+function toggleAll(): void {
+  artifactLinksStore.selectedEntries = allSelected.value ? [] : [...entriesList.value]
+}
+
+function toggleEntry(entry: TrackEntry): void {
+  if (selected.value.has(entry.id)) artifactLinksStore.removeSelectedEntry(entry)
+  else artifactLinksStore.addSelectedEntry(entry)
+}
 
 const requestInfo = computed(() => {
   return {
@@ -141,24 +156,28 @@ const requestInfo = computed(() => {
   }
 })
 
-function onSort(event: DataTableSortEvent) {
-  const sortData = {
-    sort_by: event.sortField as GetTrackEntriesListParams['sort_by'],
-    order: event.sortOrder === 1 ? 'asc' : ('desc' as GetTrackEntriesListParams['order']),
-  }
-  setSortData(sortData)
+function sortDirection(key: SortKey): 'ascending' | 'descending' | undefined {
+  if (sortData.value.sort_by !== key) return
+  return sortData.value.order === 'asc' ? 'ascending' : 'descending'
+}
+
+function sortIcon(key: SortKey): typeof ArrowUp {
+  const direction = sortDirection(key)
+  if (!direction) return ArrowUpDown
+  return direction === 'ascending' ? ArrowUp : ArrowDown
+}
+
+function onSort(key: SortKey): void {
+  const descending = sortData.value.sort_by === key && sortData.value.order === 'asc'
+  setSortData({ sort_by: key, order: descending ? 'desc' : 'asc' })
   initList()
 }
 
-async function initList() {
+async function initList(): Promise<void> {
   try {
     reset()
     artifactLinksStore.clearSelectedEntries()
-    setRequestInfo({
-      organizationId: requestInfo.value.organizationId,
-      orbitId: requestInfo.value.orbitId,
-      trackId: requestInfo.value.trackId,
-    })
+    setRequestInfo(requestInfo.value)
     await getInitialPage()
   } catch (e) {
     toast.add(simpleErrorToast(getErrorMessage(e, 'Failed to load artifacts')))
@@ -169,7 +188,56 @@ onBeforeMount(initList)
 </script>
 
 <style scoped>
+.links-table {
+  overflow-x: auto;
+  font-size: 14px;
+}
+.links-table .entries {
+  max-height: calc(100vh - 340px);
+  height: auto;
+  min-width: 1060px;
+}
+.row {
+  display: grid;
+  min-width: 1060px;
+  grid-template-columns: 60px 1.8fr 2fr 2fr 1.4fr 1fr 1.8fr;
+  align-items: center;
+  border-bottom: 1px solid var(--p-datatable-body-cell-border-color);
+  background: var(--p-card-background);
+}
+.row > div {
+  padding: 0 16px;
+  overflow: hidden;
+}
+.heading {
+  height: 44px;
+  color: var(--p-datatable-header-cell-color);
+  font-weight: 500;
+  background: var(--p-datatable-header-cell-background);
+}
+.sort {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  border: none;
+}
+.entry {
+  height: 62px;
+  cursor: pointer;
+}
+.entry:hover {
+  background: var(--p-datatable-row-hover-background);
+}
+.entry[aria-selected='true'] {
+  background: var(--p-datatable-row-selected-background);
+}
 .placeholder {
+  padding: 25px 16px;
   color: var(--p-text-muted-color);
 }
 
@@ -189,7 +257,7 @@ onBeforeMount(initList)
 }
 
 .name {
-  width: 170px;
+  max-width: 100%;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -202,7 +270,7 @@ onBeforeMount(initList)
 }
 
 .description {
-  width: 200px;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   display: -webkit-box;
@@ -211,12 +279,8 @@ onBeforeMount(initList)
   line-clamp: 2;
 }
 
-.stage {
-  width: 110px;
-}
-
 .stage-tag {
-  max-height: 110px;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -232,9 +296,5 @@ onBeforeMount(initList)
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-:deep(.p-datatable-table) {
-  table-layout: fixed;
 }
 </style>

@@ -15,11 +15,10 @@ vi.mock('@/api/slices/workspace/workspace.api', async (importOriginal) => ({
     journalSince: vi.fn(async () => ({ transactions: [] })),
   },
 }))
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: vi.fn() }),
 }))
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
 
 import { workspaceApi } from '@/api/slices/workspace/workspace.api'
 import NotebookOutput from '@/components/notebooks/cell/NotebookOutput.vue'

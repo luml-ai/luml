@@ -1,12 +1,13 @@
-import { Form, type FormInstance } from '@primevue/forms'
+import { LuiSelect, LuiTagsInput, LuiInput, LuiTextarea } from '@luml/lui'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import PrimeVue from 'primevue/config'
 import { ArtifactTypeEnum } from '@/lib/api/artifacts/interfaces'
 import TracksCreator from './TracksCreator.vue'
 
 enableAutoUnmount(afterEach)
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 const mocks = vi.hoisted(() => ({
   createTrack: vi.fn(),
@@ -23,7 +24,7 @@ vi.mock('@/stores/tracks', () => ({
   }),
 }))
 
-vi.mock('primevue', async (importOriginal) => {
+vi.mock('@luml/lui', async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>
   return { ...actual, useToast: () => ({ add: mocks.toastAdd }) }
 })
@@ -32,10 +33,9 @@ function mountCreator() {
   return mount(TracksCreator, {
     attachTo: document.body,
     global: {
-      plugins: [[PrimeVue, { unstyled: true }]],
       directives: { tooltip: {} },
       stubs: {
-        Dialog: { template: '<div><slot /></div>' },
+        LuiDialog: { template: '<div><slot /></div>' },
         Teleport: true,
       },
     },
@@ -44,18 +44,14 @@ function mountCreator() {
 
 async function fillRequiredFields(wrapper: ReturnType<typeof mountCreator>) {
   await wrapper.get('input[name="name"]').setValue('Release track')
-  await wrapper.get('[role="combobox"]').trigger('click')
-  await wrapper.get('[role="option"][aria-label="Model"]').trigger('mousedown')
+  wrapper.getComponent(LuiSelect).vm.$emit('update:modelValue', ArtifactTypeEnum.model)
+  await vi.runAllTimersAsync()
   await flushPromises()
 }
 
 describe('TracksCreator validation', () => {
   beforeEach(() => {
-    vi.stubGlobal('matchMedia', () => ({
-      matches: false,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    }))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     mocks.createTrack.mockReset()
     mocks.createTrack.mockResolvedValue(undefined)
   })
@@ -69,6 +65,7 @@ describe('TracksCreator validation', () => {
     expect(createButton.attributes('disabled')).toBeUndefined()
 
     await createButton.trigger('click')
+    await vi.runAllTimersAsync()
     await flushPromises()
 
     expect(wrapper.get('input[name="name"]').element.closest('.field')?.textContent).toContain(
@@ -91,10 +88,12 @@ describe('TracksCreator validation', () => {
   ])('shows an inline error for invalid %s', async (field, value, message) => {
     const wrapper = mountCreator()
     await fillRequiredFields(wrapper)
-    const form = wrapper.getComponent(Form).vm as unknown as FormInstance
-    form.setFieldValue(field, value)
+    if (field === 'stages') wrapper.getComponent(LuiTagsInput).vm.$emit('update:modelValue', value)
+    else if (field === 'name') wrapper.getComponent(LuiInput).vm.$emit('update:modelValue', value)
+    else wrapper.getComponent(LuiTextarea).vm.$emit('update:modelValue', value)
 
     await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
     await flushPromises()
 
     expect(wrapper.get(`label[for="${field}"]`).element.closest('.field')?.textContent).toContain(
@@ -106,12 +105,14 @@ describe('TracksCreator validation', () => {
   it('clears errors when corrected and creates a track with an optional empty description', async () => {
     const wrapper = mountCreator()
     await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
     await flushPromises()
 
     await fillRequiredFields(wrapper)
     expect(wrapper.text()).not.toContain('Name is required')
     expect(wrapper.text()).not.toContain('Type is required')
     await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
     await flushPromises()
 
     expect(mocks.createTrack).toHaveBeenCalledExactlyOnceWith({
@@ -128,10 +129,11 @@ describe('TracksCreator validation', () => {
     const wrapper = mountCreator()
     await fillRequiredFields(wrapper)
     for (let index = 0; index < 3; index++) {
-      await wrapper.get('.remove-icon').trigger('click')
+      await wrapper.get('[aria-label^="Remove "]').trigger('click')
     }
 
     await wrapper.get('button[type="submit"]').trigger('click')
+    await vi.runAllTimersAsync()
     await flushPromises()
 
     expect(wrapper.get('label[for="stages"]').element.closest('.field')?.textContent).toContain(
@@ -145,10 +147,10 @@ describe('TracksCreator validation', () => {
     await fillRequiredFields(wrapper)
     await wrapper.get('input[name="name"]').setValue('n'.repeat(100))
     await wrapper.get('textarea[name="description"]').setValue('d'.repeat(255))
-    const form = wrapper.getComponent(Form).vm as unknown as FormInstance
-    form.setFieldValue('stages', ['s'.repeat(100)])
+    wrapper.getComponent(LuiTagsInput).vm.$emit('update:modelValue', ['s'.repeat(100)])
 
     await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
     await flushPromises()
 
     expect(mocks.createTrack).toHaveBeenCalledExactlyOnceWith({
@@ -169,11 +171,13 @@ describe('TracksCreator validation', () => {
     const wrapper = mountCreator()
     await fillRequiredFields(wrapper)
     await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
     await flushPromises()
 
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
 
     rejectCreation(new Error('Track creation failed'))
+    await vi.runAllTimersAsync()
     await flushPromises()
 
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()

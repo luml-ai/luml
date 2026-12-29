@@ -38,6 +38,10 @@ const sections = useSidebarSections()
    sections stretch the page and a second scrollbar appears next to the
    notebook's. */
 .sidebar {
+  --p-accordion-header-background: transparent;
+  --p-accordion-header-active-background: transparent;
+  --p-accordion-header-hover-background: transparent;
+  --p-accordion-content-background: transparent;
   max-height: calc(100vh - 162px);
   overflow-y: auto;
   scrollbar-width: thin;

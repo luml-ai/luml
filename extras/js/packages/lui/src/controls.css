@@ -1,0 +1,260 @@
+@keyframes lui-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.lui-mask {
+  position: fixed;
+  inset: 0;
+  background: var(--p-mask-background);
+  z-index: 1000;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lui-spin {
+    animation: lui-spin 1s linear infinite;
+  }
+  .lui-button,
+  .lui-action,
+  .lui-control,
+  .lui-choice,
+  .lui-toggle,
+  .lui-toggle > span,
+  .lui-drop,
+  .lui-breadcrumb a,
+  .lui-paginator button,
+  .lui-table th button,
+  .lui-cell-dialog button,
+  .lui-tabs .tab,
+  .lui-accordion .trigger,
+  .lui-stepper :is(.trigger, .number, .separator),
+  .lui-tree-node,
+  .lui-splitter .handle,
+  .lui-calendar .day,
+  .lui-options .option,
+  .lui-menu-item,
+  .lui-menu-item > svg {
+    transition-property: background-color, border-color, color, outline-color, box-shadow;
+    transition-duration: var(--p-transition-duration);
+  }
+  :is(.lui-popover, .lui-menu, .lui-options, .lui-calendar) {
+    transform-origin: var(--reka-popper-transform-origin);
+  }
+  :is(
+    .lui-dialog:not(.lui-drawer),
+    .lui-cell-dialog,
+    .lui-popover,
+    .lui-menu,
+    .lui-options,
+    .lui-calendar
+  ) {
+    animation: lui-overlay-in 300ms cubic-bezier(0.19, 1, 0.22, 1);
+    &[data-state='closed'] {
+      animation-name: lui-overlay-out;
+      pointer-events: none;
+    }
+  }
+  .lui-mask[data-state='open'] {
+    animation: lui-mask-in 300ms;
+  }
+  .lui-tooltip {
+    animation: lui-mask-in 250ms;
+  }
+  .lui-mask[data-state='closed'] {
+    animation: lui-mask-out 300ms;
+  }
+}
+@keyframes lui-overlay-in {
+  from {
+    opacity: 0;
+    scale: 0.93;
+  }
+}
+@keyframes lui-overlay-out {
+  to {
+    opacity: 0;
+    scale: 0.93;
+  }
+}
+@keyframes lui-mask-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes lui-mask-out {
+  to {
+    opacity: 0;
+  }
+}
+.lui-button,
+.lui-action,
+.lui-toggle,
+.lui-choice,
+label:has(> .lui-choice),
+.lui-tabs .tab,
+.lui-menu-item,
+.lui-table th,
+.lui-table th button,
+.lui-table .wrap,
+.lui-accordion .trigger,
+.lui-stepper .trigger,
+.lui-paginator button,
+.lui-toast button,
+.lui-calendar .day,
+.lui-options [role='option'] {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.lui-action {
+  padding: 0;
+  border: 0;
+  background: var(--p-transparent);
+  color: inherit;
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+}
+.lui-control {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--p-button-gap);
+  min-width: 0;
+  box-sizing: border-box;
+  vertical-align: middle;
+  font: inherit;
+  font-size: var(--p-inputtext-font-size);
+  padding: var(--p-inputtext-padding-y) var(--p-inputtext-padding-x);
+  color: var(--p-inputtext-color);
+  background: var(--p-inputtext-background);
+  border: 1px solid var(--p-inputtext-border-color);
+  border-radius: var(--p-inputtext-border-radius);
+  box-shadow: var(--p-inputtext-shadow);
+  outline: none;
+}
+.lui-control > input:not([type='hidden']) {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  font: inherit;
+  background: var(--p-transparent);
+  color: inherit;
+}
+.lui-control::placeholder,
+.lui-control > input::placeholder {
+  color: var(--p-inputtext-placeholder-color);
+}
+.lui-control.small {
+  padding: var(--p-inputtext-sm-padding-y) var(--p-inputtext-sm-padding-x);
+}
+.lui-control.large {
+  padding: var(--p-inputtext-lg-padding-y) var(--p-inputtext-lg-padding-x);
+}
+.lui-control.fluid {
+  width: 100%;
+}
+.lui-control:hover {
+  border-color: var(--p-inputtext-hover-border-color);
+}
+.lui-control:focus-within {
+  border-color: var(--p-inputtext-focus-border-color);
+}
+.lui-control:disabled,
+.lui-control.disabled {
+  background: var(--p-inputtext-disabled-background);
+  color: var(--p-inputtext-disabled-color);
+  cursor: default;
+}
+.lui-control[aria-invalid='true'],
+.lui-control.invalid,
+.lui-control:has([aria-invalid='true']) {
+  border-color: var(--p-inputtext-invalid-border-color);
+}
+.lui-control > .lui-action {
+  color: var(--p-form-field-icon-color);
+}
+.lui-action:focus-visible,
+.lui-choice:focus-visible,
+.lui-toggle:focus-visible {
+  outline: var(--p-focus-ring-width) solid var(--p-focus-ring-color);
+  outline-offset: var(--p-focus-ring-offset);
+}
+.lui-choice {
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  vertical-align: middle;
+  box-sizing: border-box;
+  cursor: pointer;
+}
+.lui-choice:disabled,
+.lui-toggle:disabled {
+  opacity: var(--p-disabled-opacity);
+  cursor: default;
+}
+.lui-choice[aria-invalid='true'] {
+  border-color: var(--p-form-field-invalid-border-color);
+}
+.lui-segments,
+.lui-toggle {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  font: inherit;
+  font-weight: var(--p-togglebutton-font-weight);
+  color: var(--p-togglebutton-color);
+  background: var(--p-togglebutton-background);
+  border: 0;
+  border-radius: var(--p-togglebutton-border-radius);
+  padding: var(--p-togglebutton-figma-padding-y) var(--p-togglebutton-figma-padding-x);
+}
+.lui-toggle {
+  cursor: pointer;
+}
+.lui-segments > .lui-toggle {
+  padding: 0;
+  flex: 1;
+}
+.lui-toggle > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--p-togglebutton-gap);
+  padding: var(--p-togglebutton-figma-content-padding-y)
+    var(--p-togglebutton-figma-content-padding-x);
+  flex: 1;
+  border-radius: inherit;
+}
+.lui-toggle:hover {
+  color: var(--p-togglebutton-hover-color);
+}
+.lui-toggle[aria-pressed='true'] > span {
+  background: var(--p-togglebutton-content-checked-background);
+  color: var(--p-togglebutton-checked-color);
+  box-shadow: var(--p-togglebutton-content-shadow);
+}
+.lui-toggle.small,
+.lui-segments.small {
+  font-size: var(--p-togglebutton-sm-font-size);
+}
+.lui-toggle.small > span,
+.lui-segments.small .lui-toggle > span {
+  padding: var(--p-togglebutton-figma-content-sm-padding-y)
+    var(--p-togglebutton-figma-content-sm-padding-x);
+}
+.lui-tooltip {
+  position: fixed;
+  z-index: 1200;
+  pointer-events: none;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: var(--p-tooltip-max-width);
+  padding: var(--p-tooltip-padding);
+  font-size: var(--p-tooltip-font-size);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  color: var(--p-tooltip-color);
+  background: var(--p-tooltip-background);
+  border-radius: var(--p-tooltip-border-radius);
+  box-shadow: var(--p-tooltip-shadow);
+}

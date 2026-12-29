@@ -19,39 +19,40 @@
             {{ secret.name }}
           </div>
           <div class="secret-key">
-            <Button
+            <LuiButton
               v-if="copyAvailable"
               variant="text"
               severity="secondary"
-              class="eye-button"
+              aria-label="Show secret"
               @click="showSecretModal(secret)"
             >
               <template #icon>
                 <Eye :size="15" />
               </template>
-            </Button>
+            </LuiButton>
             <span class="secret-hidden">{{ SECRET_MASK }}</span>
           </div>
           <div class="tags">
-            <Tag v-for="tag in normalizeTags(secret.tags)" :key="tag" class="tag">
+            <LuiTag v-for="tag in normalizeTags(secret.tags)" :key="tag" class="tag">
               <span>{{ tag }}</span>
-            </Tag>
+            </LuiTag>
           </div>
           <div class="updated-date">
             {{ formatSecretDate(secret) }}
           </div>
 
           <div class="actions">
-            <Button
+            <LuiButton
               v-if="editAvailable"
               variant="text"
               severity="secondary"
+              aria-label="Edit secret"
               @click="editSecret(secret)"
             >
               <template #icon>
                 <Bolt :size="14" />
               </template>
-            </Button>
+            </LuiButton>
           </div>
         </div>
       </div>
@@ -72,7 +73,7 @@
 import { useOrbitsStore } from '@/stores/orbits'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import { computed, ref } from 'vue'
-import { Button, Tag } from 'primevue'
+import { LuiButton, LuiTag } from '@luml/lui'
 import { useSecretsStore } from '@/stores/orbit-secrets'
 import type { OrbitSecret } from '@/lib/api/orbit-secrets/interfaces'
 import SecretEditor from './SecretsEditor.vue'
@@ -167,12 +168,6 @@ function normalizeTags(tags: unknown): string[] {
   display: flex;
   align-items: center;
   justify-content: center;
-}
-
-.eye-button.p-button {
-  background: transparent !important;
-  border: none !important;
-  box-shadow: none !important;
 }
 
 .secret-name {

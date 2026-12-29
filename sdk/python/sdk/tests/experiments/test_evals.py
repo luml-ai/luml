@@ -1,9 +1,11 @@
 import json
 import time
 from pathlib import Path
+from typing import Literal
 
 import pytest
 
+from luml.experiments.backends import SQLiteBackend
 from luml.experiments.backends.data_types import (
     BatchEvalRecord,
     ColumnField,
@@ -34,6 +36,7 @@ class TestLogEvalSample:
             metadata={"latency_ms": 42},
         )
 
+        assert isinstance(tracker.backend, SQLiteBackend)
         tracker.backend.flush()
         conn = _exp_db(tmp_path, exp_id)
         row = conn.execute(
@@ -63,6 +66,7 @@ class TestLogEvalSample:
             inputs={"x": 1},
         )
 
+        assert isinstance(tracker.backend, SQLiteBackend)
         tracker.backend.flush()
         conn = _exp_db(tmp_path, exp_id)
         row = conn.execute(
@@ -195,7 +199,7 @@ class TestGetExperimentEvals:
         tracker_with_experiment: tuple[ExperimentTracker, str],
         scores: list[dict[str, float | None] | None],
         ascending_ids: list[str],
-        order: str,
+        order: Literal["asc", "desc"],
         limit: int,
     ) -> None:
         tracker, exp_id = tracker_with_experiment
@@ -643,7 +647,9 @@ class TestGetExperimentEvalAverageScores:
         assert avg == {}
 
     def test_legacy_backend_signature_still_supported(
-        self, tracker_with_experiment: tuple[ExperimentTracker, str]
+        self,
+        tracker_with_experiment: tuple[ExperimentTracker, str],
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """A backend implementing the pre-search/filters signature must keep
         working when the feature is unused (backward compatibility)."""
@@ -656,7 +662,7 @@ class TestGetExperimentEvalAverageScores:
             captured["args"] = (experiment_id, dataset_id)
             return {"acc": 1.0}
 
-        tracker.backend.get_evals_average_scores = legacy_backend
+        monkeypatch.setattr(tracker.backend, "get_evals_average_scores", legacy_backend)
 
         avg = tracker.get_experiment_evals_average_scores(exp_id, dataset_id="ds1")
 
@@ -877,6 +883,7 @@ class TestLinkEvalSampleToTrace:
             trace_id="trace_link",
         )
 
+        assert isinstance(tracker.backend, SQLiteBackend)
         tracker.backend.flush()
         conn = _exp_db(tmp_path, exp_id)
         row = conn.execute(
@@ -940,6 +947,7 @@ class TestGetExperimentEvalTypedColumns:
         conn.execute("PRAGMA user_version = 0")
         conn.commit()
         conn.close()
+        assert isinstance(tracker.backend, SQLiteBackend)
         tracker.backend.pool.close_all()
 
         result = tracker.get_experiment_eval_typed_columns(exp_id)
@@ -1355,3 +1363,37 @@ class TestBatchEvalsPaginationFull:
         unique_ids = list(dict.fromkeys(r.id for r in all_items))
         assert unique_ids == self.ALL_IDS
         assert "other-01" not in unique_ids
+
+
+@pytest.mark.parametrize(("order", "expected"), [("asc", "bca"), ("desc", "abc")])
+def test_comparison_score_pages(
+    tracker: ExperimentTracker, order: Literal["asc", "desc"], expected: str
+) -> None:
+    models: list[str] = []
+    for name, scores in [
+        ("first", {"a": 10, "b": 2, "c": 2}),
+        ("other", {"a": 0, "b": 50, "c": 30, "d": 1}),
+    ]:
+        models.append(tracker.start_experiment(name=name))
+        for key, score in scores.items():
+            tracker.log_eval_sample(
+                eval_id=key, dataset_id="ds", inputs={}, scores={"quality.v1": score}
+            )
+
+    page = tracker.get_batch_experiment_evals(
+        models, limit=2, dataset_id="ds", score="quality.v1", order=order
+    )
+    assert [item.id for item in page.items] == [
+        key for key in expected[:2] for _ in models
+    ]
+    assert page.cursor == expected[1]
+    rest = tracker.get_batch_experiment_evals(
+        models,
+        limit=2,
+        dataset_id="ds",
+        score="quality.v1",
+        order=order,
+        cursor_str=page.cursor,
+    )
+    assert [item.id for item in rest.items] == [expected[2], expected[2], "d"]
+    assert rest.cursor is None

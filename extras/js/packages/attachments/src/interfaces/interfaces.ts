@@ -44,11 +44,6 @@ export interface FilePreviewProps {
   totalRows?: number
 }
 
-export interface FileNodeProps {
-  node: FileNode
-  selected: FileNode | null
-}
-
 export interface FileNodeEmits {
   (e: 'select', node: FileNode): void
 }

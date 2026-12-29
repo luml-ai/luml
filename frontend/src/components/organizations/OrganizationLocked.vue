@@ -6,14 +6,14 @@
       You’re currently a member of this organization. To access these settings, you need admin or
       owner permissions.
     </p>
-    <Button @click="$router.push({ name: 'home' })">Back to main</Button>
+    <LuiButton @click="$router.push({ name: 'home' })">Back to main</LuiButton>
   </div>
 </template>
 
 <script setup lang="ts">
 import { useLayout } from '@/hooks/useLayout'
 import { Lock } from '@lucide/vue'
-import { Button } from 'primevue'
+import { LuiButton } from '@luml/lui'
 import { computed } from 'vue'
 
 const { headerSizes, footerSizes } = useLayout()

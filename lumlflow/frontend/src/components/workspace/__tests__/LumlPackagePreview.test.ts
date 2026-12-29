@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import LumlPackagePreview from '../LumlPackagePreview.vue'
 
 const inspectFile = vi.hoisted(() => vi.fn())
@@ -10,7 +10,14 @@ vi.mock('@/components/ui/code-editor/UiCodeEditor.vue', () => ({
 }))
 vi.mock('@luml/attachments', () => ({ FilePreview: { template: '<div />' } }))
 
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
 it('shows weights before the manifest only for models carrying a summary', async () => {
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(320)
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(640)
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
   const model = { kind: 'model', manifest: {}, files: [] }
   const layer = {
     name: 'weight',

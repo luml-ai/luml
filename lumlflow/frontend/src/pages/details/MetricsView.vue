@@ -9,7 +9,7 @@
       @rerun="selectedStep = $event.step"
     />
   </div>
-  <Dialog
+  <LuiDialog
     v-if="selected"
     visible
     modal
@@ -21,15 +21,14 @@
       Run this code in your training script to start a new experiment at step
       {{ (selected.step + 1).toLocaleString('en-US') }}.
     </p>
-    <CopyBlock :value="rerunCode(selected)" label="Copy code" />
-  </Dialog>
+    <LuiCopyableValue variant="block" :value="rerunCode(selected)" label="Copy code" />
+  </LuiDialog>
   <div v-if="empty" class="empty-message">
     <span>No metrics found in this experiment</span>
     <span class="empty-hint"
       >Numbers, images, audio, video and distributions logged per step show up here as panels.</span
     >
-    <Button
-      as="a"
+    <LuiButton
       label="How to log them"
       variant="text"
       size="small"
@@ -38,17 +37,16 @@
       rel="noopener noreferrer"
     >
       <template #icon><BookOpen :size="14" /></template>
-    </Button>
+    </LuiButton>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Button, Dialog } from 'primevue'
+import { LuiButton, LuiCopyableValue, LuiDialog } from '@luml/lui'
 import { BookOpen } from '@lucide/vue'
 import { panelSource } from '@/api/panelLayout'
-import CopyBlock from '@/components/ui/CopyBlock.vue'
 import { ROUTE_NAMES } from '@/router/router.const'
 import { useExperimentStore } from '@/store/experiment'
 import {

@@ -9,7 +9,7 @@ import { useEvalsTable } from '../useEvalsTable'
 
 const downloads = vi.hoisted(() => [] as Blob[])
 
-vi.mock('primevue', () => ({ useToast: () => ({ add: vi.fn() }) }))
+vi.mock('@luml/lui', () => ({ useToast: () => ({ add: vi.fn() }) }))
 vi.mock('@/helpers/files', () => ({
   downloadFileFromBlob: (blob: Blob) => downloads.push(blob),
 }))

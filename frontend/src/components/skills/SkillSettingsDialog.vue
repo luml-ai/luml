@@ -9,11 +9,11 @@
     <form id="skill-settings-form" class="form" @submit.prevent="save">
       <div class="field">
         <label for="skill-settings-name" class="label">Name</label>
-        <InputText id="skill-settings-name" :model-value="skill.name" fluid disabled />
+        <LuiInput id="skill-settings-name" :model-value="skill.name" fluid disabled />
       </div>
       <div class="field">
         <label for="skill-settings-description" class="label">Description</label>
-        <Textarea
+        <LuiTextarea
           id="skill-settings-description"
           :model-value="skill.description ?? ''"
           class="textarea"
@@ -26,7 +26,7 @@
       </div>
       <div class="field">
         <label for="skill-settings-stages" class="label">Stages</label>
-        <UiTagsSelect
+        <LuiTagsInput
           id="skill-settings-stages"
           v-model="stageNames"
           name="stages"
@@ -71,9 +71,8 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { Bolt } from '@lucide/vue'
-import { InputText, Textarea, useConfirm, useToast } from 'primevue'
+import { LuiInput, LuiTextarea, LuiTagsInput, useConfirm, useToast } from '@luml/lui'
 import UiDialogRight, { type FooterActions } from '@/components/ui/dialogs/UiDialogRight.vue'
-import UiTagsSelect from '@/components/ui/UiTagsSelect.vue'
 import AgentName from '@/components/agents/AgentName.vue'
 import { api } from '@/lib/api'
 import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
@@ -87,7 +86,7 @@ import {
   takesSkills,
   type ChoiceKey,
 } from '@/lib/skills/skill-versions'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import AgentsSelect from './AgentsSelect.vue'
 import SkillVersionSelect from './SkillVersionSelect.vue'

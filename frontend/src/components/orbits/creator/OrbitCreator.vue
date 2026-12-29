@@ -1,60 +1,54 @@
 <template>
-  <Dialog
+  <LuiDialog
     v-model:visible="visible"
     header="CREATE A NEW ORBIT"
-    modal
-    :draggable="false"
-    :pt="dialogPt"
+    style="width: 500px; --p-dialog-header-padding: 28px"
   >
-    <Form
-      :initial-values="initialValues"
-      :resolver="resolver"
-      :validate-on-value-update="false"
-      @submit="onSubmit"
-    >
+    <form novalidate @submit="onSubmit">
       <div class="inputs">
-        <div class="field">
+        <LuiField v-slot="{ field }" name="name" class="field">
           <label for="name" class="label required">Orbit name </label>
-          <InputText
-            v-model="initialValues.name"
+          <LuiInput
+            v-bind="field"
             id="name"
-            name="name"
             placeholder="e.g. Data Science Core, Growth Experiments"
             fluid
           />
-        </div>
+        </LuiField>
 
         <div class="field">
           <label for="members" class="label">Members</label>
-          <MultiSelect
-            v-model="membersModel"
-            :options="membersList"
-            :option-label="memberLabel"
-            display="chip"
-            filter
-            input-id="members"
+          <LuiSelect
+            v-model="memberIds"
+            :options="memberOptions"
+            multiple
+            searchable
+            id="members"
             placeholder="Select users and agents to add to this Orbit"
             fluid
-            :pt="multiSelectPt"
           >
             <template #option="{ option }">
-              <AgentName v-if="'character' in option" :agent="option" harness />
-              <span v-else>{{ option.full_name || option.email }}</span>
+              <AgentName
+                v-if="agentOptions.has(String(option.value))"
+                :agent="agentOptions.get(String(option.value))!"
+                harness
+              />
+              <span v-else>{{ option.label }}</span>
             </template>
-          </MultiSelect>
+          </LuiSelect>
         </div>
 
-        <div v-if="membersModel.length" class="field">
+        <div v-if="members.length || selectedAgents.length" class="field">
           <label class="label">Assign roles</label>
           <div class="members">
-            <div v-for="member in initialValues.members" :key="member.user_id" class="member">
+            <div v-for="member in members" :key="member.user_id" class="member">
               <div class="member-name">{{ getMemberFullName(member.user_id) }}</div>
-              <Select
+              <LuiSelect
                 v-model="member.role"
-                :aria-label="`Orbit role for ${getMemberFullName(member.user_id)}`"
+                :aria-label="'Orbit role for ' + getMemberFullName(member.user_id)"
                 :options="memberRoleOptions"
                 size="small"
-              ></Select>
+              />
             </div>
             <div v-for="agent in selectedAgents" :key="agent.id" class="member">
               <AgentName :agent="agent" />
@@ -63,93 +57,87 @@
           </div>
         </div>
 
-        <div class="field">
+        <LuiField v-slot="{ field }" name="bucket_secret_id" class="field">
           <label for="bucket" class="label required">Bucket</label>
-          <Select
-            v-model="initialValues.bucket_secret_id"
-            name="bucket_secret_id"
-            :options="bucketsStore.buckets"
-            option-label="bucket_name"
-            option-value="id"
-            filter
+          <LuiSelect
+            v-bind="field"
+            :options="bucketOptions"
+            searchable
             id="bucket"
             aria-label="Bucket"
             placeholder="Select a storage bucket for this Orbit"
             fluid
-            :pt="multiSelectPt"
           >
             <template #footer>
-              <div v-if="!bucketsStore.buckets.length" class="select-footer">
-                <d-button variant="text" as-child v-slot="slotProps" size="small">
-                  <RouterLink
-                    :to="{
-                      name: 'organization-buckets',
-                      params: { id: organizationId },
-                    }"
-                    :class="slotProps.class"
-                  >
+              <div v-if="!bucketOptions.length" class="select-footer">
+                <RouterLink
+                  v-slot="{ href, navigate }"
+                  :to="{ name: 'organization-buckets', params: { id: organizationId } }"
+                  custom
+                >
+                  <LuiButton :href="href" variant="text" size="small" @click="navigate">
                     <Plus :size="14" />
                     <span>Create new bucket</span>
-                  </RouterLink>
-                </d-button>
+                  </LuiButton>
+                </RouterLink>
               </div>
             </template>
-          </Select>
-        </div>
+          </LuiSelect>
+        </LuiField>
 
-        <div class="field">
+        <LuiField v-slot="{ field }" name="relay_id" class="field">
           <label for="relay" class="label">Relay</label>
-          <Select
-            v-model="initialValues.relay_id"
-            name="relay_id"
+          <LuiSelect
+            v-bind="field"
             :options="relayOptions"
-            option-label="name"
-            option-value="id"
             id="relay"
             placeholder="Select a relay"
-            show-clear
+            clearable
             fluid
-            :pt="multiSelectPt"
           >
             <template #footer>
               <div v-if="!relayOptions.length" class="select-footer">
-                <d-button variant="text" as-child v-slot="slotProps" size="small">
-                  <RouterLink
-                    :to="{
-                      name: 'organization-relays',
-                      params: { id: organizationId },
-                    }"
-                    :class="slotProps.class"
-                  >
+                <RouterLink
+                  v-slot="{ href, navigate }"
+                  :to="{ name: 'organization-relays', params: { id: organizationId } }"
+                  custom
+                >
+                  <LuiButton :href="href" variant="text" size="small" @click="navigate">
                     <Plus :size="14" />
                     <span>Add a relay</span>
-                  </RouterLink>
-                </d-button>
+                  </LuiButton>
+                </RouterLink>
               </div>
             </template>
-          </Select>
-        </div>
+          </LuiSelect>
+        </LuiField>
       </div>
 
       <div class="checkbox">
-        <Checkbox v-model="initialValues.notify" inputId="notify" binary />
+        <LuiCheckbox v-model="notify" id="notify" />
         <label for="notify" class="checkbox-label"> Notify added members by email </label>
       </div>
 
-      <Button type="submit" fluid rounded :loading="loading">Create</Button>
-    </Form>
-  </Dialog>
+      <LuiButton type="submit" fluid rounded :loading="isSubmitting">Create</LuiButton>
+    </form>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
 import AgentName from '@/components/agents/AgentName.vue'
 import { useOrbitAgentOptions } from '../useOrbitAgentOptions'
-import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
 import { getErrorMessage } from '@/helpers/helpers'
-import type { CreateOrbitPayload, Member } from '@/lib/api/api.interfaces'
-import type { DialogPassThroughOptions, MultiSelectPassThroughOptions } from 'primevue'
-import { Dialog, Button, InputText, Checkbox, MultiSelect, Select, useToast } from 'primevue'
-import { Form, type FormSubmitEvent } from '@primevue/forms'
+import type { CreateOrbitPayload, Orbit } from '@/lib/api/api.interfaces'
+import {
+  LuiDialog,
+  LuiButton,
+  LuiField,
+  LuiInput,
+  LuiCheckbox,
+  LuiSelect,
+  useToast,
+} from '@luml/lui'
+import { useForm } from 'vee-validate'
 import { computed, ref, watch } from 'vue'
 import { useOrganizationStore } from '@/stores/organization'
 import { OrbitRoleEnum } from '../orbits.interfaces'
@@ -158,10 +146,9 @@ import { useRelaysStore } from '@/stores/relays'
 import { getRelayOptions } from '../relay-options'
 import { Plus } from '@lucide/vue'
 import { useOrbitsStore } from '@/stores/orbits'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import { useUserStore } from '@/stores/user'
-import { orbitCreatorResolver } from '@/utils/forms/resolvers'
-import type { Orbit } from '@/lib/api/api.interfaces'
+import { orbitCreatorSchema } from '@/utils/forms/schemas'
 
 const emit = defineEmits<{
   created: [orbit: Orbit]
@@ -173,36 +160,7 @@ type Props = {
 
 const props = defineProps<Props>()
 
-const dialogPt: DialogPassThroughOptions = {
-  root: {
-    style: 'max-width: 500px; width: 100%;',
-  },
-  header: {
-    style: 'padding: 28px;',
-  },
-  content: {
-    style: 'padding: 0 28px 28px;',
-  },
-}
-
-const multiSelectPt: MultiSelectPassThroughOptions = {
-  pcFilter: {
-    root: {
-      class: 'p-inputtext-sm p-inputfield-sm',
-    },
-  },
-  overlay: {
-    style: 'max-width: 442px; overflow: hidden;',
-  },
-  optionLabel: {
-    style: 'overflow: hidden; text-overflow: ellipsis;',
-  },
-  label: {
-    style: 'display: flex; flex-wrap: nowrap; overflow-x: auto',
-  },
-}
-
-const memberRoleOptions = [OrbitRoleEnum.admin, OrbitRoleEnum.member]
+const memberRoleOptions = Object.values(OrbitRoleEnum).map((role) => ({ label: role, value: role }))
 
 const organizationStore = useOrganizationStore()
 const bucketsStore = useBucketsStore()
@@ -217,6 +175,7 @@ const people = computed(() => {
   return organization.members
     .map((member) => member.user)
     .filter((user) => user.id !== userStore.getUserId)
+    .map((user) => ({ label: user.full_name || user.email, value: user.id }))
 })
 
 const visible = defineModel<boolean>('visible')
@@ -224,55 +183,55 @@ const agents = useOrbitAgentOptions(
   () => props.organizationId,
   () => visible.value,
 )
-type MemberOption = Member['user'] | OrganizationAgent
-const membersList = computed<MemberOption[]>(() => [...people.value, ...agents.value])
-function memberLabel(option: MemberOption): string {
-  return 'character' in option ? option.name : option.full_name || option.email
-}
+const agentOptions = computed(() => new Map(agents.value.map((agent) => [agent.id, agent])))
+const memberOptions = computed(() => [
+  ...people.value,
+  ...agents.value.map((agent) => ({ label: agent.name, value: agent.id })),
+])
 
+const bucketOptions = computed(() =>
+  bucketsStore.buckets.map((bucket) => ({ label: bucket.bucket_name, value: bucket.id })),
+)
 const relayOptions = computed(() => getRelayOptions(relaysStore.relays))
 
-const resolver = computed(() => orbitCreatorResolver(orbitsStore.orbitsList))
-
-const initialValues = ref<Partial<CreateOrbitPayload>>({
-  name: '',
-  members: [],
-  bucket_secret_id: undefined,
-  relay_id: null,
-  notify: true,
+const { defineField, handleSubmit, resetForm, isSubmitting } = useForm<CreateOrbitPayload>({
+  validationSchema: computed(() => orbitCreatorSchema(orbitsStore.orbitsList)),
+  initialValues: { name: '', members: [], relay_id: null, notify: true },
 })
-const loading = ref(false)
-const membersModel = ref<MemberOption[]>([])
-const selectedAgents = computed(() => membersModel.value.filter((option) => 'character' in option))
+
+const [members] = defineField('members')
+const [notify] = defineField('notify')
+const selectedAgentIds = ref<string[]>([])
+const selectedAgents = computed(() =>
+  agents.value.filter((agent) => selectedAgentIds.value.includes(agent.id)),
+)
+const memberIds = computed({
+  get: () => [...members.value.map((member) => member.user_id), ...selectedAgentIds.value],
+  set: (ids: string[]) => {
+    selectedAgentIds.value = ids.filter((id) => agentOptions.value.has(id))
+    members.value = ids
+      .filter((id) => !agentOptions.value.has(id))
+      .map(
+        (id) =>
+          members.value.find((member) => member.user_id === id) ?? {
+            user_id: id,
+            role: OrbitRoleEnum.member,
+          },
+      )
+  },
+})
 
 function getMemberFullName(userId: string): string {
-  const person = people.value.find((member) => member.id === userId)
-  return person ? memberLabel(person) : ''
+  return memberOptions.value.find((member) => member.value === userId)?.label ?? ''
 }
 
-watch(
-  membersModel,
-  (members) => {
-    initialValues.value.members = members
-      .filter((option) => !('character' in option))
-      .map((member) => {
-        const includedMember = initialValues.value.members?.find((m) => m.user_id === member.id)
-        return includedMember || { user_id: member.id, role: OrbitRoleEnum.member }
-      })
-  },
-  { deep: true },
-)
-
-async function onSubmit({ valid }: FormSubmitEvent) {
-  if (!valid || loading.value) return
+const onSubmit = handleSubmit(async (payload) => {
   const organizationId = props.organizationId
   try {
-    loading.value = true
-    const payload = {
-      ...initialValues.value,
+    const orbit = await orbitsStore.createOrbit(organizationId, {
+      ...payload,
       agent_ids: selectedAgents.value.map((agent) => agent.id),
-    } as CreateOrbitPayload
-    const orbit = await orbitsStore.createOrbit(organizationId, payload)
+    })
     if (props.organizationId !== organizationId) return
     toast.add(simpleSuccessToast('Orbit created'))
     if (orbit) emit('created', orbit)
@@ -280,23 +239,15 @@ async function onSubmit({ valid }: FormSubmitEvent) {
   } catch (e: unknown) {
     if (props.organizationId === organizationId)
       toast.add(simpleErrorToast(getErrorMessage(e, 'Failed to create orbit')))
-  } finally {
-    loading.value = false
   }
-}
+})
 
 watch([visible, () => props.organizationId], ([open]) => {
   if (open) {
-    membersModel.value = []
+    selectedAgentIds.value = []
     bucketsStore.getBuckets(props.organizationId)
     relaysStore.getRelays(props.organizationId)
-    initialValues.value = {
-      name: '',
-      members: [],
-      bucket_secret_id: undefined,
-      relay_id: null,
-      notify: true,
-    }
+    resetForm()
   }
 })
 </script>

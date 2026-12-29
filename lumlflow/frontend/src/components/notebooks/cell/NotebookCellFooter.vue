@@ -14,11 +14,12 @@
       </div>
     </div>
     <div class="footer-right">
-      <Button
+      <LuiButton
         v-if="state !== 'synced'"
         variant="outlined"
         severity="secondary"
-        class="p-0 w-10 h-10"
+        class="p-0 w-10! h-10!"
+        aria-label="Run cell"
         :loading="isRunning || isLive"
         :disabled="isRunning || isLive"
         @click="onRunCell"
@@ -26,7 +27,7 @@
         <template #icon>
           <Play :size="14" />
         </template>
-      </Button>
+      </LuiButton>
     </div>
   </footer>
 </template>
@@ -35,8 +36,7 @@
 import type { NotebookCellFooterProps } from '@/components/notebooks/cell/cell.interface'
 import { computed, ref } from 'vue'
 import { Play } from '@lucide/vue'
-import { Button } from 'primevue'
-import { useToast } from 'primevue/usetoast'
+import { LuiButton, useToast } from '@luml/lui'
 import { errorToast, successToast } from '@/toasts'
 import { useFlowStore } from '@/store/flow'
 import { CELL_STATE_ICONS, CELL_STATE_LABELS } from '@/components/notebooks/cell/cell.const'

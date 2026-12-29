@@ -1,18 +1,8 @@
 <template>
-  <MTableCard>
-    <DataTable
-      :value="features"
-      data-key="feature"
-      scrollable
-      :table-style="{ tableLayout: 'fixed', width: '100%', minWidth: `${tableMinWidth}px` }"
-    >
-      <Column
-        field="feature"
-        header="Feature"
-        sortable
-        :style="getColumnStyle(DATA_QUALITY_COLUMN_WIDTHS.feature)"
-      >
-        <template #body="{ data: row }">
+  <MTableCard label="Data quality" :columns="columns" :sort="sort" @sort="sort = $event">
+    <tbody>
+      <tr v-for="row in rows" :key="row.feature">
+        <td>
           <button
             type="button"
             class="feature-button"
@@ -21,15 +11,8 @@
           >
             <MEllipsis :text="row.feature" />
           </button>
-        </template>
-      </Column>
-      <Column
-        field="missing_rate"
-        header="Missing"
-        sortable
-        :style="getColumnStyle(DATA_QUALITY_COLUMN_WIDTHS.missing)"
-      >
-        <template #body="{ data: row }">
+        </td>
+        <td>
           <MEllipsis
             :text="formatRate(row.missing_rate)"
             :style="{ color: getCheckColor(row.missing_rate, QualityCheck.MISSING) }"
@@ -37,15 +20,8 @@
           <span v-if="formatRateDelta(row.missing_delta)" class="delta">
             {{ formatRateDelta(row.missing_delta) }}
           </span>
-        </template>
-      </Column>
-      <Column
-        field="type_error_rate"
-        header="Type errors"
-        sortable
-        :style="getColumnStyle(DATA_QUALITY_COLUMN_WIDTHS.typeErrors)"
-      >
-        <template #body="{ data: row }">
+        </td>
+        <td>
           <MEllipsis
             :text="formatRate(row.type_error_rate)"
             :style="{ color: getCheckColor(row.type_error_rate, QualityCheck.TYPE_MISMATCH) }"
@@ -53,15 +29,8 @@
           <span v-if="formatRateDelta(row.type_error_delta)" class="delta">
             {{ formatRateDelta(row.type_error_delta) }}
           </span>
-        </template>
-      </Column>
-      <Column
-        field="range_unseen_rate"
-        header="Range / unseen"
-        sortable
-        :style="getColumnStyle(DATA_QUALITY_COLUMN_WIDTHS.range)"
-      >
-        <template #body="{ data: row }">
+        </td>
+        <td>
           <MEllipsis
             :text="getRangeLabel(row)"
             :style="{ color: getCheckColor(row.range_unseen_rate, getRangeCheck(row)) }"
@@ -69,27 +38,21 @@
           <span v-if="formatRateDelta(row.range_unseen_delta)" class="delta">
             {{ formatRateDelta(row.range_unseen_delta) }}
           </span>
-        </template>
-      </Column>
-      <Column
-        header="Status"
-        sortable
-        :sort-field="getStatusSortValue"
-        :style="getColumnStyle(DATA_QUALITY_COLUMN_WIDTHS.status)"
-      >
-        <template #body="{ data: row }">
-          <Tag
+        </td>
+        <td>
+          <LuiTag
             :value="getSeverityLabel(row.status)"
             :severity="getSeverityTagSeverity(row.status)"
           />
-        </template>
-      </Column>
-    </DataTable>
+        </td>
+      </tr>
+    </tbody>
   </MTableCard>
 </template>
 
 <script setup lang="ts">
-import { Column, DataTable, Tag } from 'primevue'
+import { computed, shallowRef } from 'vue'
+import { LuiTag } from '@luml/lui'
 import type { DataQualityFeatureRow } from '@/api/monitoring/interfaces'
 import { DATA_QUALITY_COLUMN_WIDTHS, QualityCheck } from '@/constants/data-quality'
 import { getSeverityLabel, getSeverityTagSeverity } from '@/utils/alerts'
@@ -101,7 +64,7 @@ import {
   getRangeLabel,
   getStatusSortValue,
 } from '@/utils/data-quality'
-import { getColumnStyle, getTableMinWidth } from '@/utils/table'
+import type { TableSort } from '@/utils/table'
 import MTableCard from '@/components/MTableCard.vue'
 import MEllipsis from '@/components/MEllipsis.vue'
 
@@ -109,13 +72,38 @@ interface Props {
   features: DataQualityFeatureRow[]
 }
 
-defineProps<Props>()
+const props = defineProps<Props>()
 
 const emit = defineEmits<{
   inspect: [row: DataQualityFeatureRow]
 }>()
 
-const tableMinWidth = getTableMinWidth(DATA_QUALITY_COLUMN_WIDTHS)
+const columns = [
+  { label: 'Feature', field: 'feature', width: DATA_QUALITY_COLUMN_WIDTHS.feature },
+  { label: 'Missing', field: 'missing_rate', width: DATA_QUALITY_COLUMN_WIDTHS.missing },
+  { label: 'Type errors', field: 'type_error_rate', width: DATA_QUALITY_COLUMN_WIDTHS.typeErrors },
+  { label: 'Range / unseen', field: 'range_unseen_rate', width: DATA_QUALITY_COLUMN_WIDTHS.range },
+  { label: 'Status', field: 'status', width: DATA_QUALITY_COLUMN_WIDTHS.status },
+] as const
+
+type SortField = (typeof columns)[number]['field']
+const sort = shallowRef<TableSort<SortField>>()
+const collator = new Intl.Collator(undefined, { numeric: true })
+
+const rows = computed(() => {
+  if (!sort.value) return props.features
+  const { field, order } = sort.value
+  return [...props.features].sort((a, b) => {
+    if (field === 'status')
+      return order * collator.compare(getStatusSortValue(a), getStatusSortValue(b))
+    if (field === 'feature') return order * collator.compare(a.feature, b.feature)
+    const left = a[field]
+    const right = b[field]
+    if (left == null) return right == null ? 0 : 1
+    if (right == null) return -1
+    return order * (left - right)
+  })
+})
 </script>
 
 <style scoped>

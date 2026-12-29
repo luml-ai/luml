@@ -126,7 +126,7 @@ vi.mock('@/stores/satellites', () => ({
 
 const addToast = vi.fn()
 
-vi.mock('primevue', async (importOriginal) => {
+vi.mock('@luml/lui', async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>
   return { ...actual, useToast: () => ({ add: addToast }) }
 })
@@ -150,30 +150,26 @@ function mountForm(props: Record<string, unknown> = {}) {
     },
     global: {
       stubs: {
-        Select: {
-          name: 'Select',
+        LuiSelect: {
+          name: 'LuiSelect',
           props: ['options'],
           template: `
             <div data-testid="satellite-select">
-              <template v-for="group in options" :key="group.label">
-                <span v-for="option in group.items" :key="option.id" class="satellite-option">
-                  {{ option.name }}
-                </span>
-              </template>
+<span v-for="option in options" :key="option.value" class="satellite-option">{{option.label}}</span>
             </div>
           `,
         },
-        FormField: { template: '<div><slot /></div>' },
-        InputText: {
+        LuiField: { template: '<div><slot :field="{}" /></div>' },
+        LuiInput: {
           props: ['modelValue', 'size', 'required', 'placeholder'],
           template: '<input />',
         },
-        InputNumber: {
+        LuiNumberInput: {
           props: ['modelValue', 'size', 'required', 'placeholder'],
           template: '<input />',
         },
-        ToggleButton: { props: ['modelValue', 'size'], template: '<button />' },
-        ToggleSwitch: {
+        LuiToggleButton: { props: ['modelValue', 'size'], template: '<button />' },
+        LuiSwitch: {
           template:
             '<button data-testid="toggle" @click="$emit(\'update:modelValue\', !modelValue)" />',
           props: ['modelValue'],
@@ -213,13 +209,12 @@ describe('DeploymentsFormSatelliteSettings', () => {
     const wrapper = mountForm({
       selectedModel: modelWithTags(['dataforce.studio::prompt_optimization:v1']),
     })
-    const groups = wrapper.getComponent({ name: 'Select' }).props('options')
-    expect(groups).toEqual([
-      {
-        label: 'Available satellites',
-        items: [MONITORED, PLAIN].map(({ id }) => expect.objectContaining({ id, disabled: false })),
-      },
-    ])
+    const options = wrapper.getComponent({ name: 'LuiSelect' }).props('options')
+    expect(options).toEqual(
+      [MONITORED, PLAIN].map(({ id }) =>
+        expect.objectContaining({ value: id, group: 'Available satellites', disabled: false }),
+      ),
+    )
   })
 
   it('hides the monitoring block until a satellite is picked', () => {

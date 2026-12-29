@@ -1,8 +1,15 @@
+import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
-import PrimeVue from 'primevue/config'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import type { ModelGraphData } from '../../lib/modelGraph'
 import ModelWeights from '../ModelWeights.vue'
+import { stubVirtualViewport } from '../../../../../tests/virtualViewport'
+
+beforeEach(stubVirtualViewport)
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
 
 function blocks(count: number, container = 'layers'): ModelGraphData {
   const graph: ModelGraphData = {
@@ -54,7 +61,6 @@ async function render(graph: ModelGraphData, names: string[]) {
   const wrapper = mount(ModelWeights, {
     props: { summary: { layers }, graph },
     global: {
-      plugins: [PrimeVue],
       directives: { tooltip: {} },
       // jsdom has no layout. Render each slot and record viewport requests.
       stubs: {
@@ -262,8 +268,9 @@ describe('Saved model graph', () => {
           ],
         },
       },
-      global: { plugins: [PrimeVue], directives: { tooltip: {} } },
+      global: { directives: { tooltip: {} } },
     })
+    await nextTick()
     await wrapper.get('tbody tr button').trigger('click')
     const plot = wrapper.get('[aria-label="Distribution of w"]')
     vi.spyOn(plot.element, 'getBoundingClientRect').mockReturnValue({

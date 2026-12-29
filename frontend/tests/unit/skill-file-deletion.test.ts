@@ -8,7 +8,7 @@ import { SkillFileDeletionError } from '@/lib/api/organization-skills/delete-fil
 import { sceneOwnSkills } from '@/stories/skills/fixtures'
 
 const { confirm, toast } = vi.hoisted(() => ({ confirm: vi.fn(), toast: vi.fn() }))
-vi.mock('primevue', () => ({
+vi.mock('@luml/lui', () => ({
   useConfirm: () => ({ require: confirm }),
   useToast: () => ({ add: toast }),
 }))

@@ -1,69 +1,51 @@
 <template>
-  <Dialog
+  <LuiDialog
     v-model:visible="visible"
-    header="Create a new secret"
-    modal
-    :draggable="false"
-    :pt="dialogPt"
+    style="width: 500px; --p-dialog-header-padding: 28px; --p-dialog-title-font-size: 20px"
   >
-    <Form
-      :initial-values="formData"
-      :resolver="createSecretResolver"
-      @submit="onSubmit"
-      class="form"
-    >
-      <div class="form-item">
+    <template #header><span style="text-transform: uppercase">Create a new secret</span></template>
+    <form class="form" novalidate @submit="onSubmit">
+      <LuiField v-slot="{ field }" name="name" class="form-item">
         <label for="name" class="label required">Name</label>
-        <InputText
-          v-model="formData.name"
-          id="name"
-          name="name"
-          placeholder="Name your secret key"
-          fluid
-        />
-      </div>
+        <LuiInput v-bind="field" id="name" placeholder="Name your secret key" fluid />
+      </LuiField>
 
-      <div class="form-item">
+      <LuiField v-slot="{ field }" name="value" class="form-item">
         <label for="value" class="label required">Secret key</label>
-        <Password
-          v-model="formData.value"
+        <LuiInput
+          v-bind="field"
           id="value"
-          name="value"
-          :feedback="false"
+          type="password"
           placeholder="Enter secret key"
-          toggleMask
+          toggle-mask
           fluid
         />
-      </div>
+      </LuiField>
 
-      <div class="form-item">
+      <LuiField v-slot="{ field }" name="tags" class="form-item">
         <label for="tags" class="label">Tags</label>
-        <AutoComplete
-          v-model="formData.tags"
+        <LuiTagsInput
+          v-bind="field"
           id="tags"
-          name="tags"
-          fluid
-          multiple
           placeholder="Type to add tags"
-          :suggestions="autocompleteItems"
-          @complete="searchTags"
+          :items="secretsStore.existingTags"
+          searchable
         />
-      </div>
-      <Button type="submit" fluid rounded :loading="loading"> Create </Button>
-    </Form>
-  </Dialog>
+      </LuiField>
+      <LuiButton type="submit" fluid rounded :loading="isSubmitting">Create</LuiButton>
+    </form>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
 import { getErrorMessage } from '@/helpers/helpers'
-import type { DialogPassThroughOptions, AutoCompleteCompleteEvent } from 'primevue'
-import { Dialog, Button, InputText, AutoComplete, Password, useToast } from 'primevue'
-import { Form, type FormSubmitEvent } from '@primevue/forms'
-import { ref, computed, watch } from 'vue'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { LuiDialog, LuiButton, LuiField, LuiInput, LuiTagsInput, useToast } from '@luml/lui'
+import { useForm } from 'vee-validate'
+import { watch } from 'vue'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import { useSecretsStore } from '@/stores/orbit-secrets'
 import type { CreateSecretPayload } from '@/lib/api/orbit-secrets/interfaces'
-import { createSecretResolver } from '@/utils/forms/resolvers'
+import { createSecretSchema } from '@/utils/forms/schemas'
 import { useOrbitsStore } from '@/stores/orbits'
 
 type Props = {
@@ -74,36 +56,15 @@ type Props = {
 const props = defineProps<Props>()
 const visible = defineModel<boolean>('visible')
 
-const dialogPt: DialogPassThroughOptions = {
-  root: { style: 'max-width: 500px; width: 100%;' },
-  header: { style: 'padding: 28px; text-transform: uppercase; font-size: 20px;' },
-  content: { style: 'padding: 0 28px 28px;' },
-}
-
 const secretsStore = useSecretsStore()
 const orbitsStore = useOrbitsStore()
 const toast = useToast()
-const loading = ref(false)
-
-const getInitialFormData = (): CreateSecretPayload => ({
-  name: '',
-  value: '',
-  tags: [],
+const { handleSubmit, values, isSubmitting, resetForm } = useForm({
+  validationSchema: createSecretSchema,
+  initialValues: { name: '', value: '', tags: [] } satisfies CreateSecretPayload,
 })
 
-const formData = ref<CreateSecretPayload>(getInitialFormData())
-
-const existingTags = computed(() => secretsStore.existingTags)
-const autocompleteItems = ref<string[]>([])
-
-function searchTags(event: AutoCompleteCompleteEvent) {
-  autocompleteItems.value = [
-    event.query,
-    ...existingTags.value.filter((tag) => tag.toLowerCase().includes(event.query.toLowerCase())),
-  ]
-}
-
-function getRequestInfo() {
+function getRequestInfo(): { organizationId: string; orbitId: string } | undefined {
   if (props.organizationId && props.orbitId) {
     return { organizationId: props.organizationId, orbitId: props.orbitId }
   }
@@ -113,33 +74,21 @@ function getRequestInfo() {
   }
 }
 
-function resetForm() {
-  formData.value = getInitialFormData()
-}
-
-async function onSubmit({ valid }: FormSubmitEvent) {
-  if (!valid) return
+const onSubmit = handleSubmit(async () => {
   try {
-    loading.value = true
     const req = getRequestInfo()
     if (!req) throw new Error('Orbit info is missing')
 
-    await secretsStore.addSecret(req.organizationId, req.orbitId, { ...formData.value })
+    // Validate trimmed text but preserve whitespace in the submitted key.
+    await secretsStore.addSecret(req.organizationId, req.orbitId, { ...values })
     visible.value = false
-    resetForm()
     toast.add(simpleSuccessToast('Secret created successfully'))
   } catch (e: unknown) {
     toast.add(simpleErrorToast(getErrorMessage(e, 'Failed to create secret')))
-  } finally {
-    loading.value = false
-  }
-}
-
-watch(visible, (value) => {
-  if (value) {
-    resetForm()
   }
 })
+
+watch(visible, () => resetForm())
 </script>
 
 <style scoped>
@@ -160,9 +109,7 @@ watch(visible, (value) => {
   align-self: flex-start;
 }
 
-.form-item:last-of-type input,
-.form-item:last-of-type .p-password,
-.form-item:last-of-type .p-autocomplete {
+.form-item:last-of-type {
   margin-bottom: 29px;
 }
 </style>

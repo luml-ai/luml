@@ -23,11 +23,11 @@
 
 <script setup lang="ts">
 import type { Annotation } from '../annotations.interface'
-import { useConfirm, useToast } from 'primevue'
-import { deleteAnnotationConfirmOptions } from '@/lib/primevue/data/confirm'
+import { useConfirm, useToast } from '@luml/lui'
+import { deleteAnnotationConfirmOptions } from '@/lib/data/confirm'
 import { ref } from 'vue'
 import { useAnnotationsStore } from '@/store/annotations'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast, simpleSuccessToast } from '@/lib/data/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import AnnotationItem from '../AnnotationItem.vue'
 import AnnotationEditDialog from '../AnnotationEditDialog.vue'
@@ -50,15 +50,15 @@ const toast = useToast()
 
 const editDialogData = ref<Annotation | null>(null)
 
-function onEdit(item: Annotation) {
+function onEdit(item: Annotation): void {
   editDialogData.value = item
 }
 
-function onDelete(item: Annotation) {
+function onDelete(item: Annotation): void {
   confirm.require(deleteAnnotationConfirmOptions(item.name, () => deleteAnnotation(item)))
 }
 
-async function deleteAnnotation(item: Annotation) {
+async function deleteAnnotation(item: Annotation): Promise<void> {
   try {
     if (!props.artifactId) {
       throw new Error('Artifact ID is required')
@@ -77,7 +77,7 @@ async function deleteAnnotation(item: Annotation) {
   }
 }
 
-function onEditDialogVisibleUpdate(visible: boolean) {
+function onEditDialogVisibleUpdate(visible: boolean): void {
   if (!visible) editDialogData.value = null
 }
 </script>

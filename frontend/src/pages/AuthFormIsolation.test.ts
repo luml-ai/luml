@@ -1,15 +1,7 @@
+import { LuiServices } from '@luml/lui'
 import { mount } from '@vue/test-utils'
 import type { Component } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import PrimeVue from 'primevue/config'
-import { Form } from '@primevue/forms'
-import Button from 'primevue/button'
-import FloatLabel from 'primevue/floatlabel'
-import IconField from 'primevue/iconfield'
-import InputIcon from 'primevue/inputicon'
-import InputText from 'primevue/inputtext'
-import Message from 'primevue/message'
-import Password from 'primevue/password'
 import SignInPage from './SignInPage.vue'
 import SignUpPage from './SignUpPage.vue'
 import ForgotPasswordPage from './ForgotPasswordPage.vue'
@@ -21,23 +13,11 @@ vi.mock('vue-router', () => ({
   useRouter: () => ({ push: vi.fn() }),
   useRoute: () => ({ query: {} }),
 }))
-vi.mock('primevue', () => ({ useToast: () => ({ add: vi.fn() }) }))
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
 
 function mountPage(page: Component) {
   return mount(page, {
     global: {
-      plugins: [PrimeVue],
-      components: {
-        DForm: Form,
-        DButton: Button,
-        DFloatLabel: FloatLabel,
-        DIconField: IconField,
-        DInputIcon: InputIcon,
-        DInputText: InputText,
-        DMessage: Message,
-        DPassword: Password,
-      },
+      plugins: [LuiServices],
       stubs: {
         AuthorizationWrapper: { template: '<div><slot name="form" /><slot name="footer" /></div>' },
         RouterLink: { template: '<a><slot /></a>' },
@@ -67,9 +47,6 @@ describe('auth form isolation', () => {
 
     const second = mountPage(page)
     wrappers.push(second)
-    expect(second.getComponent(Form).props('initialValues')).not.toBe(
-      first.getComponent(Form).props('initialValues'),
-    )
     for (const field of fields) {
       expect((second.get(`input[name="${field}"]`).element as HTMLInputElement).value).toBe('')
       expect((first.get(`input[name="${field}"]`).element as HTMLInputElement).value).toBe(

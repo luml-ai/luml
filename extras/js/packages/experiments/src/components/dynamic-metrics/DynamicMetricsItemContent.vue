@@ -7,7 +7,7 @@
         :aggregation-steps="aggregationSteps"
         :error="error"
       />
-      <ProgressSpinner v-if="loading && !unavailable" class="header-spinner" stroke-width="6" />
+      <LuiProgressSpinner v-if="loading && !unavailable" class="header-spinner" stroke-width="6" />
       <slot name="actions" />
     </header>
     <p v-if="unavailable">{{ unavailable }}</p>
@@ -17,7 +17,7 @@
     <template #header-left>
       <div class="header-left">
         <h3 class="card__title" :title="title">{{ title }}</h3>
-        <Tag v-if="logScale" value="log scale" severity="secondary" class="scale-tag" />
+        <LuiTag v-if="logScale" value="log scale" severity="secondary" class="scale-tag" />
         <PlotStatusIcons
           :shown-every="shownEvery"
           :aggregation-steps="aggregationSteps"
@@ -27,13 +27,13 @@
     </template>
     <template #header-right>
       <div class="header-right">
-        <ProgressSpinner v-if="loading" class="header-spinner" stroke-width="6" />
+        <LuiProgressSpinner v-if="loading" class="header-spinner" stroke-width="6" />
         <slot name="actions" />
-        <Button aria-label="Maximize" severity="secondary" variant="text" @click="scaled = true">
+        <LuiButton aria-label="Maximize" severity="secondary" variant="text" @click="scaled = true">
           <template #icon>
             <Maximize2 :size="14" />
           </template>
-        </Button>
+        </LuiButton>
       </div>
     </template>
     <UiScalable v-model="scaled" :title="title">
@@ -48,7 +48,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { Maximize2 } from '@lucide/vue'
-import { Button, ProgressSpinner, Tag } from 'primevue'
+import { LuiButton, LuiProgressSpinner, LuiTag } from '@luml/lui'
 import UiCard from '../ui/UiCard.vue'
 import UiScalable from '../ui/UiScalable.vue'
 import PlotStatusIcons from './PlotStatusIcons.vue'

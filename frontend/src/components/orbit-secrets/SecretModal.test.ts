@@ -19,8 +19,8 @@ vi.mock('@/stores/orbits', () => ({
   }),
 }))
 
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: mocks.toastAdd }),
 }))
 
@@ -40,14 +40,7 @@ async function mountModal(visible = false) {
     props: { secret, visible },
     global: {
       stubs: {
-        Dialog: { template: '<div><slot /></div>' },
-        InputGroup: { template: '<div><slot /></div>' },
-        InputGroupAddon: { template: '<div><slot /></div>' },
-        InputText: { props: ['value'], template: '<input data-testid="key" :value="value" />' },
-        Button: {
-          props: ['disabled'],
-          template: '<button data-testid="copy" :disabled="disabled"><slot /></button>',
-        },
+        LuiDialog: { template: '<div><slot /></div>' },
       },
     },
   })
@@ -67,16 +60,20 @@ describe('SecretModal', () => {
     const wrapper = await mountModal()
 
     expect(mocks.getSecretById).toHaveBeenCalledWith('org-1', 'orbit-1', 'secret-1')
-    expect(wrapper.get<HTMLInputElement>('[data-testid="key"]').element.value).toBe(SECRET_MASK)
-    expect(wrapper.get<HTMLButtonElement>('[data-testid="copy"]').element.disabled).toBe(true)
+    expect(wrapper.get<HTMLInputElement>('input[readonly]').element.value).toBe(SECRET_MASK)
+    expect(
+      wrapper.get<HTMLButtonElement>('button[aria-label="Copy secret"]').element.disabled,
+    ).toBe(true)
   })
 
   it('shows the value and enables copying when the backend returns one', async () => {
     mocks.getSecretById.mockResolvedValue({ ...secret, value: 'sk-1' })
     const wrapper = await mountModal()
 
-    expect(wrapper.get<HTMLInputElement>('[data-testid="key"]').element.value).toBe('sk-1')
-    expect(wrapper.get<HTMLButtonElement>('[data-testid="copy"]').element.disabled).toBe(false)
+    expect(wrapper.get<HTMLInputElement>('input[readonly]').element.value).toBe('sk-1')
+    expect(
+      wrapper.get<HTMLButtonElement>('button[aria-label="Copy secret"]').element.disabled,
+    ).toBe(false)
   })
 
   it('clears the value and disables copying on close', async () => {
@@ -85,8 +82,10 @@ describe('SecretModal', () => {
 
     await wrapper.setProps({ visible: false })
 
-    expect(wrapper.get<HTMLInputElement>('[data-testid="key"]').element.value).toBe(SECRET_MASK)
-    expect(wrapper.get<HTMLButtonElement>('[data-testid="copy"]').element.disabled).toBe(true)
+    expect(wrapper.get<HTMLInputElement>('input[readonly]').element.value).toBe(SECRET_MASK)
+    expect(
+      wrapper.get<HTMLButtonElement>('button[aria-label="Copy secret"]').element.disabled,
+    ).toBe(true)
   })
 
   it('clears the previous value when a different secret fails to load', async () => {
@@ -98,8 +97,10 @@ describe('SecretModal', () => {
     await flushPromises()
 
     expect(mocks.getSecretById).toHaveBeenLastCalledWith('org-1', 'orbit-1', 'secret-2')
-    expect(wrapper.get<HTMLInputElement>('[data-testid="key"]').element.value).toBe(SECRET_MASK)
-    expect(wrapper.get<HTMLButtonElement>('[data-testid="copy"]').element.disabled).toBe(true)
+    expect(wrapper.get<HTMLInputElement>('input[readonly]').element.value).toBe(SECRET_MASK)
+    expect(
+      wrapper.get<HTMLButtonElement>('button[aria-label="Copy secret"]').element.disabled,
+    ).toBe(true)
     expect(mocks.toastAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' }))
   })
 
@@ -119,8 +120,10 @@ describe('SecretModal', () => {
     resolveSecret({ value: 'outdated-test-secret' })
     await flushPromises()
 
-    expect(wrapper.get<HTMLInputElement>('[data-testid="key"]').element.value).toBe(SECRET_MASK)
-    expect(wrapper.get<HTMLButtonElement>('[data-testid="copy"]').element.disabled).toBe(true)
+    expect(wrapper.get<HTMLInputElement>('input[readonly]').element.value).toBe(SECRET_MASK)
+    expect(
+      wrapper.get<HTMLButtonElement>('button[aria-label="Copy secret"]').element.disabled,
+    ).toBe(true)
   })
 
   it('ignores an outdated failure while a different secret is loading', async () => {
@@ -142,12 +145,12 @@ describe('SecretModal', () => {
     rejectSecret(new Error('Denied'))
     await flushPromises()
 
-    expect(wrapper.get<HTMLInputElement>('[data-testid="key"]').element.value).toBe('Loading...')
+    expect(wrapper.get<HTMLInputElement>('input[readonly]').element.value).toBe('Loading...')
     expect(mocks.toastAdd).not.toHaveBeenCalled()
 
     resolveSecret({ value: 'current-test-secret' })
     await flushPromises()
-    expect(wrapper.get<HTMLInputElement>('[data-testid="key"]').element.value).toBe(
+    expect(wrapper.get<HTMLInputElement>('input[readonly]').element.value).toBe(
       'current-test-secret',
     )
   })
@@ -156,6 +159,6 @@ describe('SecretModal', () => {
     mocks.getSecretById.mockResolvedValue({ value: 'test-secret' })
     const wrapper = await mountModal(true)
 
-    expect(wrapper.get<HTMLInputElement>('[data-testid="key"]').element.value).toBe('test-secret')
+    expect(wrapper.get<HTMLInputElement>('input[readonly]').element.value).toBe('test-secret')
   })
 })

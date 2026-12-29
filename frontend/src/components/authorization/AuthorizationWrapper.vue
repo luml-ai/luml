@@ -12,20 +12,19 @@
         <template v-if="services && !hideSso">
           <span class="line">or</span>
           <div class="services">
-            <d-button
+            <LuiButton
               v-for="service in services"
               :key="service.id"
               variant="outlined"
               class="button-plain"
-              link
               @click="() => service.action()"
             >
               <span class="service-label">{{ service.label }}</span>
               <img :src="service.icon" alt="" width="24" height="24" class="icon" />
-            </d-button>
-            <d-message v-if="servicesError" severity="error" size="small" variant="simple">
+            </LuiButton>
+            <LuiMessage v-if="servicesError" severity="error" size="small" variant="simple">
               {{ servicesError }}
-            </d-message>
+            </LuiMessage>
           </div>
         </template>
 
@@ -41,6 +40,7 @@
 </template>
 
 <script setup lang="ts">
+import { LuiButton, LuiMessage } from '@luml/lui'
 import type { IAuthorizationService, TAuthorizationWrapperProps } from './interfaces'
 import GoogleIcon from '@/assets/img/authorization-services/google.svg'
 import MicrosoftIcon from '@/assets/img/authorization-services/microsoft.svg'

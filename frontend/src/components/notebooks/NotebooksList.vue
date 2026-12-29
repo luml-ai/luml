@@ -1,83 +1,109 @@
 <template>
-  <DataTable
-    v-model:expandedRows="expandedRows"
-    dataKey="name"
-    :value="notebooksStore.notebooks"
-    tableStyle="min-width: 50rem;"
-    class="notebooks-table"
-  >
-    <template #empty>
-      <div class="placeholder">
-        You don’t have any notebook instances yet. Click “Create instance” to launch one.
-      </div>
-    </template>
-    <Column expander style="width: 56px; text-align: center" />
-    <Column field="fullname" header="Instance name" style="width: 25%"></Column>
-    <Column field="createdAt" header="Created">
-      <template #body="slot">
-        <div>{{ new Date(slot.data.createdAt).toLocaleString() }}</div>
-      </template>
-    </Column>
-    <Column
-      field="name"
-      header="Link"
-      style="width: 200px"
-      :pt="{ headerCell: { style: 'padding-left: 36px' } }"
-    >
-      <template #body="slot">
-        <Button as="a" variant="text" target="_blank" :href="getLink(slot.data.name)">
-          <span>JupyterLab</span>
-          <ExternalLink :size="14" />
-        </Button>
-      </template>
-    </Column>
-    <Column style="width: 67px">
-      <template #body="slot">
-        <NotebookListActions :notebook="slot.data"></NotebookListActions>
-      </template>
-    </Column>
-    <template #expansion="slotProps">
-      <NotebooksModelsTable :files="slotProps.data.files"></NotebooksModelsTable>
-    </template>
-  </DataTable>
+  <div class="notebooks-table">
+    <table>
+      <thead>
+        <tr>
+          <th style="width: 56px"></th>
+          <th style="width: 25%">Instance name</th>
+          <th>Created</th>
+          <th style="width: 200px; padding-left: 36px">Link</th>
+          <th style="width: 67px"></th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-if="!notebooksStore.notebooks?.length">
+          <td colspan="5" class="placeholder">
+            You don’t have any notebook instances yet. Click “Create instance” to launch one.
+          </td>
+        </tr>
+        <template v-for="instance in notebooksStore.notebooks" :key="instance.name">
+          <tr>
+            <td>
+              <LuiButton
+                variant="text"
+                severity="secondary"
+                rounded
+                :aria-label="'Models for ' + (instance.fullname ?? instance.name)"
+                :aria-expanded="expanded.has(instance.name)"
+                @click="toggle(instance.name)"
+              >
+                <template #icon>
+                  <ChevronDown v-if="expanded.has(instance.name)" :size="14" />
+                  <ChevronRight v-else :size="14" />
+                </template>
+              </LuiButton>
+            </td>
+            <td>{{ instance.fullname }}</td>
+            <td>
+              {{ instance.createdAt != null ? new Date(instance.createdAt).toLocaleString() : '' }}
+            </td>
+            <td>
+              <LuiButton variant="text" target="_blank" :href="getLink(instance.name)">
+                <span>JupyterLab</span>
+                <ExternalLink :size="14" />
+              </LuiButton>
+            </td>
+            <td><NotebookListActions :notebook="instance" /></td>
+          </tr>
+          <tr v-if="expanded.has(instance.name)">
+            <td colspan="5" class="expanded">
+              <NotebooksModelsTable :files="instance.files ?? []" />
+            </td>
+          </tr>
+        </template>
+      </tbody>
+    </table>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { DataTable, Column, Button } from 'primevue'
-import { ExternalLink } from '@lucide/vue'
+import { reactive } from 'vue'
+import { LuiButton } from '@luml/lui'
+import { ChevronDown, ChevronRight, ExternalLink } from '@lucide/vue'
 import { useNotebooksStore } from '@/stores/notebooks'
 import NotebookListActions from './NotebookListActions.vue'
 import NotebooksModelsTable from './NotebooksModelsTable.vue'
 
 const notebooksStore = useNotebooksStore()
+const expanded = reactive(new Set<string>())
 
-const expandedRows = ref({})
+function toggle(name: string): void {
+  if (expanded.has(name)) expanded.delete(name)
+  else expanded.add(name)
+}
 
-const getLink = computed(
-  () => (databaseName: string) =>
-    import.meta.env.BASE_URL + 'jupyter/lab/index.html?instanceId=' + databaseName,
-)
+function getLink(databaseName: string): string {
+  return import.meta.env.BASE_URL + 'jupyter/lab/index.html?instanceId=' + databaseName
+}
 </script>
 
 <style scoped>
-.buttons {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+.notebooks-table {
+  overflow-x: auto;
 }
-
-.placeholder {
+table {
+  min-width: 50rem;
+}
+.notebooks-table :deep(table) {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+.notebooks-table :deep(th),
+.notebooks-table :deep(td) {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--p-datatable-body-cell-border-color);
+}
+.notebooks-table :deep(th) {
+  font-weight: 500;
+  color: var(--p-datatable-header-cell-color);
+  background: var(--p-datatable-header-cell-background);
+}
+.notebooks-table .placeholder {
   padding: 22px 16px;
 }
-</style>
-
-<style>
-.notebooks-table.p-datatable tr {
-  background-color: var(--p-card-background);
-}
-
-.notebooks-table tr.p-datatable-row-expansion {
-  background-color: var(--p-datatable-header-cell-background);
+.notebooks-table .expanded {
+  padding: 16px 16px 16px 57px;
+  background: var(--p-datatable-header-cell-background);
 }
 </style>

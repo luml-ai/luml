@@ -1,24 +1,23 @@
 <template>
   <div v-if="loadError" role="alert">
     {{ loadError }}
-    <Button label="Retry" text @click="loadRole" />
+    <LuiButton label="Retry" variant="text" @click="loadRole" />
   </div>
   <UiPageLoader v-else-if="saved === null" />
   <template v-else>
-    <Textarea
+    <LuiTextarea
       v-model="draft"
       name="role"
       aria-label="Role"
       :placeholder="readOnly ? 'No Role' : 'Describe what this agent does and how it should work'"
       class="role"
-      auto-resize
       fluid
       :readonly="readOnly || saving"
       :disabled="importing"
     />
     <div v-if="!readOnly" class="role-actions">
       <input ref="picker" hidden type="file" accept=".md,.txt" @change="selectFile" />
-      <Button
+      <LuiButton
         :label="importing ? 'Importing' : 'Import file'"
         :loading="importing"
         :disabled="importing || saving"
@@ -26,36 +25,38 @@
         @click="picker?.click()"
       >
         <template v-if="!importing" #icon><Upload :size="14" /></template>
-      </Button>
-      <Button
+      </LuiButton>
+      <LuiButton
         label="Save changes"
         :loading="saving"
         :disabled="!changed || importing || saving"
         @click="saveRole"
       />
     </div>
-    <Dialog
+    <LuiDialog
       v-if="pendingFile"
       :visible="true"
       header="Import over your changes?"
-      modal
-      :draggable="false"
       :style="{ width: 'min(348px, calc(100vw - 32px))' }"
       @update:visible="pendingFile = null"
     >
       <p>The file replaces the text in the field. Changes you have not saved are lost.</p>
       <template #footer>
-        <Button label="Cancel" @click="pendingFile = null" />
-        <Button label="Import" severity="warn" outlined @click="importFile(pendingFile)" />
+        <LuiButton label="Cancel" @click="pendingFile = null" />
+        <LuiButton
+          label="Import"
+          severity="warn"
+          variant="outlined"
+          @click="importFile(pendingFile)"
+        />
       </template>
-    </Dialog>
-    <Toast group="agent-role" />
+    </LuiDialog>
   </template>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { Button, Dialog, Textarea, Toast, useToast } from 'primevue'
+import { LuiButton, LuiDialog, LuiTextarea, useToast } from '@luml/lui'
 import { Upload } from '@lucide/vue'
 import { api } from '@/lib/api'
 import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
@@ -85,7 +86,7 @@ async function loadRole(): Promise<void> {
 }
 
 function notify(severity: 'success' | 'error', summary: string, detail: string): void {
-  if (mounted) toast.add({ group: 'agent-role', severity, summary, detail, life: 3000 })
+  if (mounted) toast.add({ severity, summary, detail, life: 3000 })
 }
 
 async function saveRole(): Promise<void> {
@@ -148,6 +149,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .role {
+  field-sizing: content;
   min-height: 240px;
   max-height: 560px;
   overflow-y: auto;

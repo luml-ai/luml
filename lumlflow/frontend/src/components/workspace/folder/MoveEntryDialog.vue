@@ -1,37 +1,31 @@
 <template>
-  <Dialog
+  <LuiDialog
     visible
-    modal
-    header="Move to"
-    dismissable-mask
-    :draggable="false"
-    :pt="ENTRY_DIALOG_PT"
+    :dismissable-mask="!busy"
+    class="w-[600px]! rounded-lg!"
     :closable="!busy"
     :close-on-escape="!busy"
     @update:visible="(visible) => !visible && !busy && emit('close')"
   >
+    <template #header><span class="uppercase">Move to</span></template>
     <form id="workspace-move-form" @submit.prevent="move">
       <label for="move-folder" class="block mb-2"
         >Move <strong>{{ item.name }}</strong> to</label
       >
       <p class="text-xs text-muted-color break-all mb-2">{{ directory }}</p>
-      <Select
-        input-id="move-folder"
+      <LuiSelect
+        id="move-folder"
         fluid
         placeholder="Choose a folder"
         :options="options"
-        option-label="name"
-        option-value="path"
-        option-disabled="disabled"
         :model-value="destination"
         :loading="loading"
         :disabled="loading || busy"
-        @update:model-value="browse($event)"
+        @update:model-value="typeof $event === 'string' && browse($event)"
       >
-        <template #value>{{ destination ?? 'Choose a folder' }}</template>
         <template #empty>No folders in this directory</template>
-      </Select>
-      <Button
+      </LuiSelect>
+      <LuiButton
         v-if="nextOffset !== null"
         label="Show more folders"
         variant="text"
@@ -42,7 +36,7 @@
       <p v-if="item.type === 'file'" class="text-xs text-muted-color mt-2">{{ FILE_PATH_NOTE }}</p>
     </form>
     <template #footer>
-      <Button
+      <LuiButton
         type="submit"
         label="Move"
         :disabled="!destination || loading || busy"
@@ -52,17 +46,17 @@
         rounded
       />
     </template>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { Button, Dialog, Select, useToast } from 'primevue'
+import { LuiButton, LuiDialog, LuiSelect, useToast } from '@luml/lui'
 import { parentDirectory } from '@/helpers/path'
 import { workspaceApi } from '@/api/slices/workspace/workspace.api'
 import type { WorkspaceFolder } from '@/api/slices/workspace/workspace.interface'
 import { errorToast } from '@/toasts'
-import { ENTRY_DIALOG_PT, FILE_PATH_NOTE, operationError } from './operations'
+import { FILE_PATH_NOTE, operationError } from './operations'
 import type { IWorkspaceFolderItem } from './interface'
 
 const props = defineProps<{
@@ -82,8 +76,12 @@ const loading = ref(false)
 const options = computed(() => {
   const parent = parentDirectory(directory.value)
   return [
-    ...(parent ? [{ name: '↑ Parent folder', path: parent, disabled: false }] : []),
-    ...folders.value.map(({ name, path }) => ({ name, path, disabled: path === props.item.path })),
+    ...(parent ? [{ label: '↑ Parent folder', value: parent, disabled: false }] : []),
+    ...folders.value.map(({ name, path }) => ({
+      label: name,
+      value: path,
+      disabled: path === props.item.path,
+    })),
   ]
 })
 

@@ -5,7 +5,7 @@ import { INITIAL_PARAMS } from '../evals.data'
 import { useAnnotationsStore } from '../../annotations'
 import { useEvalsStore } from '..'
 
-vi.mock('primevue', () => ({ useToast: () => ({ add: vi.fn() }) }))
+vi.mock('@luml/lui', () => ({ useToast: () => ({ add: vi.fn() }) }))
 
 const annotation = { id: 'a1', name: 'correct', value: true }
 

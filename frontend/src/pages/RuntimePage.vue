@@ -17,12 +17,12 @@
 
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { useConfirm } from 'primevue/useconfirm'
+import { useConfirm } from '@luml/lui'
 import UploadData from '@/components/runtime/UploadData.vue'
 import TabularDashboard from '@/components/runtime/dashboard/tabular/index.vue'
 import { useFnnxModel } from '@/hooks/useFnnxModel'
 import { useRouteLeaveConfirm } from '@/hooks/useRouteLeaveConfirm'
-import { leavePageConfirmOptions } from '@/lib/primevue/data/confirm'
+import { leavePageConfirmOptions } from '@/constants/confirm'
 
 const confirm = useConfirm()
 const { currentTag, model, createModelFromFile, removeModel } = useFnnxModel()

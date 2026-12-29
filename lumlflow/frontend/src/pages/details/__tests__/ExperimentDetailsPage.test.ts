@@ -46,12 +46,9 @@ vi.mock('@/hooks/useExperimentProvider', async () => {
     }),
   }
 })
-vi.mock('primevue', () => ({
+vi.mock('@luml/lui', async (original) => ({
+  ...(await original<typeof import('@luml/lui')>()),
   useToast: () => ({ add: harness.toastAdd }),
-  Skeleton: { render: () => null },
-  Tag: { props: ['value'], template: '<span>{{ value }}</span>' },
-  Button: { props: ['label'], template: '<a>{{ label }}</a>' },
-  Message: { template: '<div><slot /></div>' },
 }))
 vi.mock('@luml/experiments', () => ({
   useEvalsStore: () => ({ resetProvider: vi.fn() }),
@@ -151,13 +148,13 @@ describe('ExperimentDetailsPage', () => {
     expect(note.find('a').exists()).toBe(false)
     const parent = note.get('span')
     expect(parent.text()).toBe('tts-ft-v2')
-    await parent.trigger('mouseenter')
+    await parent.trigger('pointermove')
     await vi.waitFor(() => {
       expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(
         'This experiment is not in this tracker',
       )
     })
-    await parent.trigger('mouseleave')
+    await parent.trigger('pointerleave')
   })
 
   it('pauses stale panels, recovers after a disconnect and reads the final flush', async () => {

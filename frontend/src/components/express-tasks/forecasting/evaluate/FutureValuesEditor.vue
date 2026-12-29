@@ -36,10 +36,11 @@
                 type="number"
                 step="any"
                 class="cell-input"
-                :class="{ invalid: !isFilled(date, col) }"
+                :class="{ invalid: touched.has(`${date}-${col}`) && !isFilled(date, col) }"
                 :value="cellValue(date, col)"
                 :data-testid="`cell-${date}-${col}`"
                 @input="onInput(date, col, $event)"
+                @blur="touched.add(`${date}-${col}`)"
               />
             </td>
           </tr>
@@ -70,6 +71,7 @@ const props = defineProps<Props>()
 const emit = defineEmits<{ change: [{ complete: boolean; future: ForecastingRecord[] }] }>()
 
 const csvInput = ref<HTMLInputElement | null>(null)
+const touched = ref(new Set<string>())
 const values = ref<Record<string, Record<string, number | null>>>({})
 
 function rebuild(): void {

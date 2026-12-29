@@ -4,12 +4,12 @@
       <span class="group">{{ group }}</span>
       <MEllipsis class="title" :text="title" />
     </div>
-    <Tag :value="getSeverityLabel(severity)" :severity="getSeverityTagSeverity(severity)" />
+    <LuiTag :value="getSeverityLabel(severity)" :severity="getSeverityTagSeverity(severity)" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { Tag } from 'primevue'
+import { LuiTag } from '@luml/lui'
 import { getSeverityLabel, getSeverityTagSeverity } from '@/utils/alerts'
 import MEllipsis from '@/components/MEllipsis.vue'
 

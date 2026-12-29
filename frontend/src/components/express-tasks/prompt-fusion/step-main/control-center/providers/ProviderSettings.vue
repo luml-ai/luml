@@ -1,5 +1,5 @@
 <template>
-  <d-dialog
+  <LuiDialog
     :visible="modelValue"
     modal
     style="width: 100%; max-width: 597px"
@@ -17,18 +17,16 @@
         <label :for="setting.id" class="label" :class="{ required: setting.required }">{{
           setting.label
         }}</label>
-        <d-select
+        <LuiSelect
           v-if="setting.id === 'apiFormat'"
-          :input-id="setting.id"
+          :id="setting.id"
           :aria-label="setting.label"
           v-model="setting.value"
           :options="apiFormats"
-          option-label="label"
-          option-value="value"
           :placeholder="setting.placeholder"
           fluid
         />
-        <d-input-text
+        <LuiInput
           v-else
           :id="setting.id"
           v-model.trim="setting.value"
@@ -43,16 +41,17 @@
       </div>
     </div>
     <div class="save-key">
-      <d-checkbox v-model="saveApiKey" inputId="saveKey" class="checkbox" binary />
+      <LuiCheckbox v-model="saveApiKey" id="saveKey" class="checkbox" />
       <label for="saveKey" class="label">Allow storing API key in browser's local storage</label>
     </div>
     <template #footer>
-      <d-button label="Save" :disabled="invalidUrl" @click="onSave" />
+      <LuiButton label="Save" :disabled="invalidUrl" @click="onSave" />
     </template>
-  </d-dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
+import { LuiButton, LuiCheckbox, LuiDialog, LuiInput, LuiSelect } from '@luml/lui'
 import type { ProviderSetting } from '@/lib/promt-fusion/prompt-fusion.interfaces'
 import { apiFormats, isValidBaseUrl } from '@/lib/promt-fusion/prompt-fusion.data'
 import { computed, ref, watch } from 'vue'

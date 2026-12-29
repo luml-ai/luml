@@ -1,11 +1,9 @@
 <template>
-  <Dialog
+  <LuiDialog
     :visible="true"
     header="Add skills"
-    modal
-    :draggable="false"
     :closable="!saving"
-    :pt="dialogPt"
+    style="width: min(500px, calc(100vw - 32px)); --p-dialog-header-padding: 28px"
     @update:visible="emit('close')"
   >
     <UiPageLoader v-if="skills === null && !loadError" />
@@ -13,16 +11,15 @@
     <form v-else class="form" @submit.prevent="save">
       <div class="field">
         <label id="assign-skills-label" for="assign-skills">Skills of the organization</label>
-        <MultiSelect
+        <LuiSelect
+          multiple
           v-if="options.length"
           v-model="selectedIds"
-          input-id="assign-skills"
+          id="assign-skills"
           aria-labelledby="assign-skills-label"
-          :options="options"
-          option-label="name"
-          option-value="id"
+          :options="options.map((item) => ({ label: item.name, value: item.id }))"
           placeholder="Select skills"
-          filter
+          searchable
           fluid
           :disabled="saving"
         />
@@ -53,7 +50,7 @@
         </div>
       </div>
       <p v-if="saveError" role="alert">{{ saveError }}</p>
-      <Button
+      <LuiButton
         label="Add"
         type="submit"
         fluid
@@ -62,12 +59,12 @@
         :disabled="!canSubmit || saving"
       />
     </form>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { Button, Dialog, MultiSelect, type DialogPassThroughOptions } from 'primevue'
+import { LuiButton, LuiDialog, LuiSelect } from '@luml/lui'
 import { api } from '@/lib/api'
 import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
 import type { Skill, SkillVersion } from '@/lib/api/organization-skills/interfaces'
@@ -78,12 +75,6 @@ import SkillVersionSelect from '@/components/skills/SkillVersionSelect.vue'
 
 const props = defineProps<{ agent: OrganizationAgent; given: string[] }>()
 const emit = defineEmits<{ close: []; added: [] }>()
-
-const dialogPt: DialogPassThroughOptions = {
-  root: { style: 'width: min(500px, calc(100vw - 32px))' },
-  header: { style: 'padding: 28px; text-transform: uppercase' },
-  content: { style: 'padding: 0 28px 28px' },
-}
 
 const skills = ref<Skill[] | null>(null)
 const loadError = ref('')

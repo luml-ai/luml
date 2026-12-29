@@ -20,10 +20,6 @@ describe('attachment preview header styles', () => {
         filePath: 'reports/report.csv',
         isDownloading: false,
       },
-      global: {
-        stubs: { Button: true },
-        directives: { tooltip: {} },
-      },
     })
     const scopeId = Object.keys(wrapper.attributes()).find((key) => key.startsWith('data-v-'))!
     const { descriptor } = parse(headerSource)

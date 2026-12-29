@@ -1,6 +1,7 @@
 <template>
-  <Button
+  <LuiButton
     v-if="showRefreshButton"
+    aria-label="Refresh experiment"
     variant="outlined"
     severity="secondary"
     class="w-9 h-10"
@@ -10,11 +11,11 @@
     <template #icon>
       <RotateCcw :size="14" color="var(--p-button-outlined-plain-color)" />
     </template>
-  </Button>
+  </LuiButton>
 </template>
 
 <script setup lang="ts">
-import { Button, useToast } from 'primevue'
+import { LuiButton, useToast } from '@luml/lui'
 import { RotateCcw } from '@lucide/vue'
 import { useRoute } from 'vue-router'
 import { computed, ref } from 'vue'

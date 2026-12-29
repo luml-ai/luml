@@ -2,7 +2,7 @@
   <p v-if="!declared" class="muted">The client of {{ agent.name }} does not support secrets.</p>
   <div v-else-if="loadError" role="alert">
     {{ loadError }}
-    <Button label="Retry" text @click="load" />
+    <LuiButton label="Retry" variant="text" @click="load" />
   </div>
   <UiPageLoader v-else-if="given === null || own === null" />
   <template v-else>
@@ -18,16 +18,16 @@
     >
       <!-- Taking a secret away is allowed on a retired agent too. -->
       <template #actions="{ row }">
-        <Button
+        <LuiButton
           v-if="organizationAdmin"
           v-tooltip.top="`Remove from ${agent.name}`"
           severity="secondary"
-          text
+          variant="text"
           :aria-label="`Remove ${row.name} from ${agent.name}`"
           @click="confirmTake(row)"
         >
           <template #icon><X :size="14" /></template>
-        </Button>
+        </LuiButton>
       </template>
     </AgentSecretsBlock>
     <AgentSecretsBlock
@@ -42,26 +42,26 @@
     >
       <template #actions="{ row }">
         <template v-if="ownManageable">
-          <Button
+          <LuiButton
             v-if="active"
             v-tooltip.top="'Secret settings'"
             severity="secondary"
-            text
+            variant="text"
             :aria-label="`Settings of ${row.name}`"
             @click="editing = row"
           >
             <template #icon><Bolt :size="14" /></template>
-          </Button>
+          </LuiButton>
           <!-- Deleting is allowed on a retired agent too. -->
-          <Button
+          <LuiButton
             v-tooltip.top="'Delete secret'"
             severity="secondary"
-            text
+            variant="text"
             :aria-label="`Delete ${row.name}`"
             @click="confirmDelete(row)"
           >
             <template #icon><Trash2 :size="14" /></template>
-          </Button>
+          </LuiButton>
         </template>
       </template>
     </AgentSecretsBlock>
@@ -94,13 +94,13 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { Button, useConfirm, useToast } from 'primevue'
+import { LuiButton, useConfirm, useToast } from '@luml/lui'
 import { Bolt, Trash2, X } from '@lucide/vue'
 import { api } from '@/lib/api'
 import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
 import type { GivenSecret, OwnSecret } from '@/lib/api/agent-secrets/interfaces'
 import { namesOnlyNote } from '@/lib/agent-secrets/secrets'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import UiPageLoader from '@/components/ui/UiPageLoader.vue'
 import CreateSecretDialog from '@/components/agent-secrets/CreateSecretDialog.vue'

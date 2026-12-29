@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import ToastService from 'primevue/toastservice'
 import type {
   AssetTracker,
   CellSummary,
@@ -66,7 +65,7 @@ let flow: ReturnType<typeof useFlowStore>
 function open(content: CellTabContent) {
   wrapper = mount(CellOutputTabContent, {
     props: { content, slug: 'train', output: 'run' },
-    global: { plugins: [ToastService], stubs: { teleport: true } },
+    global: { stubs: { teleport: { template: '<div><slot /></div>' } } },
   })
   flow = useFlowStore()
 }
@@ -106,7 +105,7 @@ it('reads all steps beside saved blocks and exports distributions without layout
   expect(wrapper.findAll('[aria-label="Panel menu"]')).toHaveLength(1)
   await wrapper.get('[aria-label="Panel menu"]').trigger('click')
   await settle()
-  const items = wrapper.findAll('[role="menuitem"] a')
+  const items = wrapper.findAll('[role="menuitem"]')
   expect(items.map((item) => item.text())).toEqual(['Export PNG', 'Export SVG', 'Export CSV'])
   await items[1]!.trigger('click')
   await flushPromises()
@@ -114,7 +113,7 @@ it('reads all steps beside saved blocks and exports distributions without layout
     expect.objectContaining({ data: [expect.objectContaining({ type: 'heatmap' })] }),
     expect.objectContaining({ format: 'svg' }),
   )
-  wrapper.getComponent({ name: 'SelectButton' }).vm.$emit('update:modelValue', 'grid')
+  wrapper.getComponent({ name: 'LuiSegmentedControl' }).vm.$emit('update:modelValue', 'grid')
   await settle()
   expect(wrapper.text()).toContain('10001')
   expect(JSON.parse(localStorage.getItem('luml.experiments.view.g1')!).media[media.key].view).toBe(
@@ -291,7 +290,7 @@ it('links the media sliders without carrying samples over missing steps', async 
   const sections = wrapper.findAll('section')
   expect(sections[0]!.text()).toContain('Not logged at step 20')
   expect(sections[1]!.text()).not.toContain('Not logged')
-  wrapper.getComponent({ name: 'Slider' }).vm.$emit('update:modelValue', 0)
+  wrapper.getComponent({ name: 'LuiSlider' }).vm.$emit('update:modelValue', 0)
   await settle()
   expect(sections[0]!.text()).not.toContain('Not logged')
   expect(sections[1]!.text()).toContain('Not logged at step 10')

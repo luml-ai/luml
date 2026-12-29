@@ -1,7 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
-import PrimeVue from 'primevue/config'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import TrackBreadcrumbs from '@/components/tracks/TrackBreadcrumbs.vue'
 import CollectionBreadcrumb from '@/components/orbits/tabs/registry/collection/CollectionBreadcrumb.vue'
@@ -51,9 +50,9 @@ async function mountBreadcrumb(path: string, track = false) {
   const wrapper = track
     ? mount(TrackBreadcrumbs, {
         props: { trackName: 'Iris Classifier', trackId: 'track-1' },
-        global: { plugins: [router, PrimeVue] },
+        global: { plugins: [router] },
       })
-    : mount(CollectionBreadcrumb, { global: { plugins: [router, PrimeVue] } })
+    : mount(CollectionBreadcrumb, { global: { plugins: [router] } })
   return { wrapper, router }
 }
 

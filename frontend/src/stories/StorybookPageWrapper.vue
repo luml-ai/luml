@@ -14,22 +14,16 @@
           </div>
           <h2>Artifact details</h2>
 
-          <Tabs :value="$route.name as string">
-            <TabList :pt="tabsListPT">
-              <Tab
-                v-for="tab in items"
-                :key="tab.label"
-                :value="tab.routeName"
-                :disabled="tab.disabled"
-                class="tab"
-                @click="$router.push({ name: tab.routeName })"
-                :pt="tabPT"
-              >
-                <component :is="tab.icon" :size="14" />
-                <span>{{ tab.label }}</span>
-              </Tab>
-            </TabList>
-          </Tabs>
+          <LuiTabs
+            :items="items"
+            :model-value="$route.name as string"
+            @update:model-value="$router.push({ name: String($event) })"
+          >
+            <template #tab="{ item }">
+              <component :is="item.icon" :size="14" />
+              <span>{{ item.label }}</span>
+            </template>
+          </LuiTabs>
         </div>
 
         <div class="page-content">
@@ -43,7 +37,7 @@
 <script setup lang="ts">
 import LayoutHeader from '@/components/layout/LayoutHeader.vue'
 import LayoutSidebar from '@/components/layout/LayoutSidebar.vue'
-import { Tabs, TabList, Tab, type TabPassThroughOptions } from 'primevue'
+import { LuiTabs } from '@luml/lui'
 import { LayoutDashboard, FolderDot, ScanEye } from '@lucide/vue'
 import { computed } from 'vue'
 
@@ -54,27 +48,22 @@ type Props = {
 
 defineProps<Props>()
 
-const tabsListPT = {
-  tabList: { style: 'border-left: none; border-top: none; border-right: none;' },
-}
-const tabPT: TabPassThroughOptions = {}
-
 const items = computed(() => [
   {
     label: 'Overview',
-    routeName: 'model',
+    value: 'model',
     icon: LayoutDashboard,
     disabled: true,
   },
   {
     label: 'Model card',
-    routeName: 'artifact-card',
+    value: 'artifact-card',
     icon: FolderDot,
     disabled: true,
   },
   {
     label: 'Experiment snapshot',
-    routeName: 'experiment-snapshot',
+    value: 'experiment-snapshot',
     icon: ScanEye,
   },
 ])
@@ -103,13 +92,6 @@ const items = computed(() => [
   display: flex;
   flex-direction: column;
   gap: 10px;
-}
-
-.tab {
-  border: none;
-  display: flex;
-  align-items: center;
-  gap: 7px;
 }
 
 .breadcrumbs {

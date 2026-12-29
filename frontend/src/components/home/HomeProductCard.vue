@@ -2,11 +2,10 @@
   <article class="card">
     <div class="main">
       <div class="details">
-        <Tag :value="product.tag" rounded class="tag" />
+        <LuiTag :value="product.tag" rounded class="tag" />
         <h3 class="name">{{ product.name }}</h3>
         <p class="description">{{ product.description }}</p>
-        <d-button
-          as="a"
+        <LuiButton
           :href="product.learnMoreLink"
           target="_blank"
           rel="noopener noreferrer"
@@ -28,8 +27,8 @@
 </template>
 
 <script setup lang="ts">
+import { LuiButton, LuiTag } from '@luml/lui'
 import type { Component } from 'vue'
-import { Tag } from 'primevue'
 
 export type HomeProduct = {
   tag: string

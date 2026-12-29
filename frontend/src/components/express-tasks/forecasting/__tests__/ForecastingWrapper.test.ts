@@ -22,7 +22,10 @@ const {
   },
 }))
 
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAddMock }) }))
+vi.mock('@luml/lui', async (original) => ({
+  ...(await original<typeof import('@luml/lui')>()),
+  useToast: () => ({ add: toastAddMock }),
+}))
 vi.mock('@/hooks/useRouteLeaveConfirm', () => ({
   useRouteLeaveConfirm: () => ({ setGuard: vi.fn() }),
 }))
@@ -63,23 +66,7 @@ vi.mock('@/hooks/useDataTable', async () => {
 
 import ForecastingWrapper from '../ForecastingWrapper.vue'
 
-const passthrough = (name: string) => ({ name, template: '<div><slot /></div>' })
-
 const stubs = {
-  Stepper: {
-    name: 'Stepper',
-    props: ['value'],
-    emits: ['update:value'],
-    template: '<div><slot /></div>',
-  },
-  StepList: passthrough('StepList'),
-  Step: passthrough('Step'),
-  StepPanels: passthrough('StepPanels'),
-  StepPanel: {
-    name: 'StepPanel',
-    props: ['value'],
-    template: '<div><slot :activate-callback="() => {}" /></div>',
-  },
   UploadData: true,
   UiTraining: true,
   ForecastSetup: {
@@ -130,13 +117,6 @@ const stubs = {
   },
 }
 
-const DButton = {
-  name: 'DButton',
-  props: ['label', 'disabled', 'severity'],
-  emits: ['click'],
-  template: `<button :disabled="disabled" @click="$emit('click')"><slot>{{ label }}</slot></button>`,
-}
-
 const trainSuccess = {
   status: 'success' as const,
   model_id: 'model-1',
@@ -150,12 +130,12 @@ const trainSuccess = {
 function mountWrapper() {
   return mount(ForecastingWrapper, {
     props: { steps: forecastingSteps, task: Tasks.FORECASTING },
-    global: { components: { DButton }, stubs },
+    global: { stubs },
   })
 }
 
 async function reachSetupStep(wrapper: VueWrapper) {
-  await wrapper.findComponent({ name: 'Stepper' }).vm.$emit('update:value', 2)
+  await wrapper.get('[data-testid="forecasting-continue"]').trigger('click')
   await flushPromises()
 }
 

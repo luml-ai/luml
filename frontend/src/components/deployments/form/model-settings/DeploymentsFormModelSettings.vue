@@ -17,86 +17,71 @@
         :collection-id="collectionId || null"
         :initial-model-id="initialModelId"
       ></ModelSelect>
-      <Accordion
+      <LuiAccordion
         v-if="secretDynamicAttributes.length || secretEnvs.length"
-        :multiple="true"
-        v-model:value="secretsAccordion"
+        v-model="secretsAccordion"
+        :items="[{ label: 'Secrets', value: '0' }]"
+        multiple
+        class="accordion"
         style="margin-bottom: 12px"
       >
-        <template #expandicon>
-          <ChevronDown :size="20"></ChevronDown>
+        <template #header>
+          <div class="accordion-title">
+            Secrets
+            <HelpCircle :size="12" color="var(--p-button-text-secondary-color)"></HelpCircle>
+          </div>
         </template>
-        <template #collapseicon>
-          <ChevronUp :size="20"></ChevronUp>
+        <div class="accordion-body">
+          <LuiField
+            v-slot="{ field }"
+            v-for="(secret, index) in secretEnvs"
+            :key="secret.key"
+            :name="`secretEnvs[${index}].value`"
+            class="field"
+          >
+            <label :for="field.id" class="label">{{ secret.label }} (env variables)</label>
+            <SecretsSelect v-bind="field" :secrets-list="secretsStore.secretsList"></SecretsSelect>
+          </LuiField>
+          <LuiField
+            v-slot="{ field }"
+            v-for="(secret, index) in secretDynamicAttributes"
+            :key="secret.key"
+            :name="`secretDynamicAttributes[${index}].value`"
+            class="field"
+          >
+            <label :for="field.id" class="label">{{ secret.label }} (dynamic attributes)</label>
+            <SecretsSelect v-bind="field" :secrets-list="secretsStore.secretsList"></SecretsSelect>
+          </LuiField>
+        </div>
+      </LuiAccordion>
+      <LuiAccordion
+        v-if="notSecretEnvs.length"
+        v-model="envAccordion"
+        :items="[{ label: 'Env variables (non-secret)', value: '0' }]"
+        multiple
+        class="accordion"
+      >
+        <template #header>
+          <div class="accordion-title">
+            Env variables (non-secret)
+            <HelpCircle :size="12" color="var(--p-button-text-secondary-color)"></HelpCircle>
+          </div>
         </template>
-        <AccordionPanel value="0">
-          <AccordionHeader>
-            <div class="accordion-title">
-              Secrets
-              <HelpCircle :size="12" color="var(--p-button-text-secondary-color)"></HelpCircle>
-            </div>
-          </AccordionHeader>
-          <AccordionContent>
-            <FormField
-              v-for="(secret, index) in secretEnvs"
-              :key="secret.key"
-              :name="`secretEnvs.${index}.value`"
-              class="field"
-            >
-              <label class="label">{{ secret.label }} (env variables)</label>
-              <SecretsSelect
-                v-model="secret.value"
-                :secrets-list="secretsStore.secretsList"
-              ></SecretsSelect>
-            </FormField>
-            <FormField
-              v-for="(secret, index) in secretDynamicAttributes"
-              :key="secret.key"
-              :name="`secretDynamicAttributes.${index}.value`"
-              class="field"
-            >
-              <label class="label">{{ secret.label }} (dynamic attributes)</label>
-              <SecretsSelect
-                v-model="secret.value"
-                :secrets-list="secretsStore.secretsList"
-              ></SecretsSelect>
-            </FormField>
-          </AccordionContent>
-        </AccordionPanel>
-      </Accordion>
-      <Accordion v-if="notSecretEnvs.length" v-model:value="envAccordion" :multiple="true">
-        <template #expandicon>
-          <ChevronDown :size="20"></ChevronDown>
-        </template>
-        <template #collapseicon>
-          <ChevronUp :size="20"></ChevronUp>
-        </template>
-        <AccordionPanel value="0">
-          <AccordionHeader>
-            <div class="accordion-title">
-              Env variables (non-secret)
-              <HelpCircle :size="12" color="var(--p-button-text-secondary-color)"></HelpCircle>
-            </div>
-          </AccordionHeader>
-          <AccordionContent>
-            <FormField
-              v-for="(variable, index) in notSecretEnvs"
-              :key="variable.key"
-              :name="`notSecretEnvs.${index}.value`"
-              class="field"
-            >
-              <label class="label">{{ variable.label }}</label>
-              <InputText
-                v-model="variable.value"
-                placeholder="Enter value"
-                size="small"
-              ></InputText>
-            </FormField>
-          </AccordionContent>
-        </AccordionPanel>
-      </Accordion>
+        <div class="accordion-body">
+          <LuiField
+            v-slot="{ field }"
+            v-for="(variable, index) in notSecretEnvs"
+            :key="variable.key"
+            :name="`notSecretEnvs[${index}].value`"
+            class="field"
+          >
+            <label :for="field.id" class="label">{{ variable.label }}</label>
+            <LuiInput v-bind="field" placeholder="Enter value" size="small"></LuiInput>
+          </LuiField>
+        </div>
+      </LuiAccordion>
 
-      <Button
+      <LuiButton
         label="Add custom variable"
         variant="text"
         style="align-self: flex-start; padding: 8px"
@@ -105,7 +90,7 @@
         <template #icon>
           <Plus :size="14" />
         </template>
-      </Button>
+      </LuiButton>
 
       <div v-if="customVariables.length" class="custom-variables">
         <div class="accordion-title">
@@ -114,48 +99,35 @@
         </div>
         <div class="custom-variables__content">
           <div v-for="(item, index) in customVariables" :key="index" class="custom-variables__item">
-            <FormField
-              v-slot="$field"
-              :name="`customVariables.${index}.key`"
-              :validate-on-blur="true"
-            >
-              <InputText
-                v-model="item.key"
-                :invalid="$field.invalid"
+            <LuiField v-slot="{ field }" :name="`customVariables[${index}].key`">
+              <LuiInput
+                v-bind="field"
+                aria-label="Custom variable key"
                 placeholder="Enter key"
                 size="small"
                 fluid
-              ></InputText>
-              <Message v-if="$field.invalid" severity="error" size="small" variant="simple">
-                {{ $field.error?.message }}
-              </Message>
-            </FormField>
-            <FormField
-              v-slot="$field"
-              :name="`customVariables.${index}.value`"
-              :validate-on-blur="true"
-            >
-              <InputText
-                v-model="item.value"
-                :invalid="$field.invalid"
+              ></LuiInput>
+            </LuiField>
+            <LuiField v-slot="{ field }" :name="`customVariables[${index}].value`">
+              <LuiInput
+                v-bind="field"
+                aria-label="Custom variable value"
                 placeholder="Enter value"
                 size="small"
                 fluid
-              ></InputText>
-              <Message v-if="$field.invalid" severity="error" size="small" variant="simple">
-                {{ $field.error?.message }}
-              </Message>
-            </FormField>
-            <Button
+              ></LuiInput>
+            </LuiField>
+            <LuiButton
               severity="secondary"
               variant="text"
               size="small"
+              aria-label="Remove custom variable"
               @click="removeCustomVariable(index)"
             >
               <template #icon>
                 <Trash2 :size="14"></Trash2>
               </template>
-            </Button>
+            </LuiButton>
           </div>
         </div>
       </div>
@@ -186,24 +158,14 @@ import type { FieldInfo } from '../../deployments.interfaces'
 import type { ModelArtifact } from '@/lib/api/artifacts/interfaces'
 import type { Manifest, Var } from '@fnnx-ai/common/dist/interfaces'
 import { getErrorMessage } from '@/helpers/helpers'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 import { useCollectionsStore } from '@/stores/collections'
 import { useArtifactsStore } from '@/stores/artifacts'
-import {
-  useToast,
-  Accordion,
-  AccordionPanel,
-  AccordionHeader,
-  AccordionContent,
-  InputText,
-  Message,
-  Button,
-} from 'primevue'
+import { useToast, LuiAccordion, LuiInput, LuiField, LuiButton } from '@luml/lui'
 import { computed, onBeforeMount, ref, watch } from 'vue'
-import { HelpCircle, ChevronDown, ChevronUp, Plus, BellRing, Trash2 } from '@lucide/vue'
+import { HelpCircle, Plus, BellRing, Trash2 } from '@lucide/vue'
 import { useSecretsStore } from '@/stores/orbit-secrets'
 import { FnnxService } from '@/lib/fnnx/FnnxService'
-import { FormField } from '@primevue/forms'
 import { useRoute } from 'vue-router'
 import SecretsSelect from '../../form/SecretsSelect.vue'
 import ModelCollectionSelect from './ModelCollectionSelect.vue'
@@ -267,7 +229,7 @@ async function getSecrets() {
 }
 
 function addCustomVariable() {
-  customVariables.value?.push({ key: '', value: '' })
+  customVariables.value = [...customVariables.value, { key: '', value: '' }]
 }
 
 async function onModelIdChange(newModelId: string | null | undefined) {
@@ -394,15 +356,6 @@ onBeforeMount(async () => {
   gap: 7px;
 }
 
-.textarea {
-  resize: none;
-  height: 72px;
-}
-
-:deep(.p-disabled .p-select-dropdown) {
-  display: none;
-}
-
 .accordion-title {
   display: flex;
   align-items: center;
@@ -414,23 +367,20 @@ onBeforeMount(async () => {
   color: var(--p-text-color);
 }
 
-:deep(.p-accordionheader) {
-  padding: 12px;
+.accordion {
+  --p-accordion-header-padding: 12px;
+  --p-accordion-panel-border-width: 0;
 }
 
-:deep(.p-accordionpanel) {
-  border: none;
-}
-
-:deep(.p-accordioncontent-content) {
+.accordion-body {
   display: flex;
   flex-direction: column;
   gap: 16px;
   border-radius: 0 0 8px 8px;
-  padding: 6px 12px 12px;
+  padding-top: 6px;
 }
 
-:deep(.p-accordioncontent-content) .label {
+.accordion-body .label {
   font-size: 12px;
   line-height: 1.75;
 }

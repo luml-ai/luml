@@ -1,32 +1,34 @@
 <template>
-  <MultiSelect
-    :input-id="inputId"
+  <LuiSelect
+    multiple
+    :id="inputId"
     :model-value="modelValue"
-    :options="agents"
-    option-label="name"
-    option-value="id"
+    :options="options"
     placeholder="Select agents"
-    filter
+    searchable
     fluid
-    @update:model-value="emit('update:modelValue', $event)"
+    @update:model-value="emit('update:modelValue', $event as string[])"
   >
-    <template #value="{ placeholder }">
-      <AgentList v-if="selected.length" :agents="selected" :width="320" class="selected" />
-      <span v-else class="placeholder">{{ placeholder }}</span>
+    <template #selection>
+      <AgentList :agents="selected" :width="320" class="selected" />
     </template>
-    <template #option="{ option }: { option: OrganizationAgent }">
-      <span class="agent-option">
-        <AgentName :agent="option" />
-        <span class="muted">{{ option.harness }}</span>
-        <AgentLevel v-if="option.level !== 'organization'" :agent="option" class="level" />
+    <template #option="{ option: { value } }">
+      <span v-if="byId[value]" class="agent-option">
+        <AgentName :agent="byId[value]" />
+        <span class="muted">{{ byId[value].harness }}</span>
+        <AgentLevel
+          v-if="byId[value].level !== 'organization'"
+          :agent="byId[value]"
+          class="level"
+        />
       </span>
     </template>
-  </MultiSelect>
+  </LuiSelect>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { MultiSelect } from 'primevue'
+import { LuiSelect } from '@luml/lui'
 import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
 import AgentList from '@/components/agents/AgentList.vue'
 import AgentName from '@/components/agents/AgentName.vue'
@@ -35,6 +37,10 @@ import AgentLevel from '@/components/agents/AgentLevel.vue'
 const props = defineProps<{ inputId: string; agents: OrganizationAgent[]; modelValue: string[] }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string[]] }>()
 
+const options = computed(() =>
+  props.agents.map((agent) => ({ label: agent.name, value: agent.id })),
+)
+const byId = computed(() => Object.fromEntries(props.agents.map((agent) => [agent.id, agent])))
 const selected = computed(() => props.agents.filter((agent) => props.modelValue.includes(agent.id)))
 </script>
 
@@ -47,10 +53,8 @@ const selected = computed(() => props.agents.filter((agent) => props.modelValue.
   width: 100%;
 }
 .selected {
-  width: 100%;
-}
-.placeholder {
-  color: var(--p-multiselect-placeholder-color);
+  min-width: 0;
+  flex: 1 1 60%;
 }
 .muted {
   color: var(--p-text-muted-color);

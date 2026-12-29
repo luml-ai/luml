@@ -2,29 +2,28 @@
   <div class="table-preview">
     <div v-if="error" class="error">{{ error }}</div>
 
-    <Skeleton v-else-if="loading" height="calc(100vh - 500px)" />
+    <LuiSkeleton v-else-if="loading" height="calc(100vh - 500px)" />
 
-    <DataTable
+    <template
       v-else-if="tableData && (tableData.rows.length || (binaryTable && tableData.headers.length))"
-      :value="tableData.rows"
-      :paginator="true"
-      :rows="10"
-      :rows-per-page-options="[10, 20, 50]"
-      :total-records="tableData.rows.length"
-      size="small"
     >
-      <Column
-        v-for="(column, index) in tableData.headers"
-        :key="index"
-        :field="tableData.positional ? String(index) : column"
-        :header="column"
-      >
-        <template v-if="binaryTable" #body="{ data }">{{
-          displayCell(data[tableData.positional ? index : column])
-        }}</template>
-      </Column>
-      <template #empty>No data to display</template>
-    </DataTable>
+      <LuiTable :name="fileName" :columns="columns" :rows="pageRows" :pinned-columns="0">
+        <template #empty>No data to display</template>
+      </LuiTable>
+      <div class="pagination">
+        <LuiPaginator
+          v-model:first="first"
+          :rows="pageSize"
+          :total-records="tableData.rows.length"
+        />
+        <LuiSelect
+          v-model="pageSize"
+          aria-label="Rows per page"
+          :options="pageSizes"
+          class="page-size"
+        />
+      </div>
+    </template>
 
     <div v-else class="empty">No data to display</div>
 
@@ -34,10 +33,10 @@
 
 <script setup lang="ts">
 import type { TablePreviewProps } from '../../interfaces/interfaces'
-import { computed, toRef } from 'vue'
+import { computed, ref, toDisplayString, toRef, watch } from 'vue'
 import { useTablePreview } from '../../hooks/useTable'
 import { getFileExtension } from '../../utils/fileTypes'
-import { DataTable, Column, Skeleton } from 'primevue'
+import { LuiPaginator, LuiSelect, LuiSkeleton, LuiTable } from '@luml/lui'
 
 const props = defineProps<TablePreviewProps>()
 const binaryTable = computed(() => ['arrow', 'parquet'].includes(getFileExtension(props.fileName)))
@@ -47,6 +46,26 @@ const { tableData, error, loading } = useTablePreview({
   parquetFile: toRef(() => props.parquetFile),
   totalRows: toRef(() => props.totalRows),
   truncated: toRef(() => props.contentTruncated),
+})
+
+const first = ref(0)
+const pageSize = ref(10)
+const pageSizes = [10, 20, 50].map((value) => ({ label: String(value), value }))
+watch([tableData, pageSize], () => {
+  first.value = 0
+})
+const pageRows = computed(
+  () => tableData.value?.rows.slice(first.value, first.value + pageSize.value) ?? [],
+)
+const columns = computed(() => {
+  const table = tableData.value
+  if (!table) return []
+  return table.headers.map((label, index) => ({
+    key: table.positional ? String(index) : label,
+    label,
+    format: binaryTable.value ? displayCell : toDisplayString,
+    text: true,
+  }))
 })
 
 const footer = computed(() => {
@@ -73,8 +92,15 @@ function displayCell(value: unknown): string {
   flex: 1;
 }
 
-:deep(.p-datatable-paginator-bottom) {
-  border: none;
+.pagination {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.page-size {
+  width: 5rem;
 }
 
 .row-count {

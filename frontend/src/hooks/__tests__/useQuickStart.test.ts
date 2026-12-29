@@ -3,7 +3,6 @@ import type { OrbitCollection } from '@/lib/api/orbit-collections/interfaces'
 import { createPinia, setActivePinia } from 'pinia'
 import { effectScope, nextTick, reactive } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
-import PrimeVue from 'primevue/config'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -32,7 +31,7 @@ vi.mock('vue-router', () => ({
   useRouter: () => ({ push: mocks.push }),
   useRoute: () => ({ params: {} }),
 }))
-vi.mock('primevue', async (importOriginal) => ({
+vi.mock('@luml/lui', async (importOriginal) => ({
   ...((await importOriginal()) as Record<string, unknown>),
   useToast: () => ({ add: mocks.toastAdd }),
 }))
@@ -82,15 +81,16 @@ function mountCollectionCreator(quickStart: ReturnType<typeof useQuickStart>) {
       afterCreate: quickStart.onCollectionCreated,
     },
     global: {
-      plugins: [PrimeVue],
-      stubs: { Dialog: { template: '<div><slot /></div>' } },
+      stubs: { LuiDialog: { template: '<div><slot /></div>' } },
     },
   })
 }
 
 async function submitCollection(wrapper: ReturnType<typeof mountCollectionCreator>) {
+  const calls = mocks.toastAdd.mock.calls.length
   await wrapper.get('#name').setValue('First collection')
   await wrapper.get('form').trigger('submit')
+  await vi.waitFor(() => expect(mocks.toastAdd.mock.calls.length).toBeGreaterThan(calls))
   await flushPromises()
 }
 

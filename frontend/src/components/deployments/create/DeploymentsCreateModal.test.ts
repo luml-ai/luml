@@ -1,12 +1,24 @@
-import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import DeploymentsCreateModal from './DeploymentsCreateModal.vue'
 import { getInitialFormData } from '../deployments.const'
 import type { CreateDeploymentForm } from '../deployments.interfaces'
 import type { CreateDeploymentPayload } from '@/lib/api/deployments/interfaces'
 
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+})
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+const push = vi.fn()
+const addToast = vi.fn()
+vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
+
 const deploymentsStore = {
+  deployments: [],
   createDeployment: vi.fn(),
 }
 
@@ -20,17 +32,10 @@ vi.mock('@/stores/deployments', () => ({
   useDeploymentsStore: () => deploymentsStore,
 }))
 
-vi.mock('primevue', async (importOriginal) => {
+vi.mock('@luml/lui', async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>
-  return { ...actual, useToast: () => ({ add: vi.fn() }) }
+  return { ...actual, useToast: () => ({ add: addToast }) }
 })
-
-const formStub = {
-  name: 'Form',
-  props: ['initialValues', 'resolver'],
-  emits: ['submit'],
-  template: '<form data-testid="deployment-form"><slot /></form>',
-}
 
 const modelSettingsStub = {
   name: 'DeploymentsFormModelSettings',
@@ -49,13 +54,11 @@ const satelliteSettingsStub = {
 
 function mountModal() {
   return mount(DeploymentsCreateModal, {
-    props: { visible: true },
+    props: { visible: true, initialCollectionId: 'collection-1' },
     global: {
       stubs: {
-        Dialog: { template: '<div><slot name="header" /><slot /></div>' },
-        Button: { props: ['label'], template: '<button>{{ label }}</button>' },
-        Form: formStub,
-        DeploymentsFormBasicsSettings: true,
+        LuiDialog: { template: '<div><slot name="header" /><slot /></div>' },
+        LuiButton: { props: ['label'], template: '<button>{{ label }}</button>' },
         DeploymentsFormModelSettings: modelSettingsStub,
         DeploymentsFormSatelliteSettings: satelliteSettingsStub,
       },
@@ -65,16 +68,17 @@ function mountModal() {
 
 async function submitWithFields(fields: Record<string, unknown>[]) {
   const wrapper = mountModal()
+  await wrapper.get('input[name="name"]').setValue('My deployment')
   const modelSettings = wrapper.getComponent(modelSettingsStub)
   modelSettings.vm.$emit('update:modelId', 'model-1')
   await nextTick()
   modelSettings.vm.$emit('modelChanged', { id: 'model-1' })
   const settings = wrapper.getComponent(satelliteSettingsStub)
   settings.vm.$emit('update:satelliteId', 'satellite-1')
-  settings.vm.seededFields = fields
+  settings.vm.seededFields = fields.map((field) => ({ validators: [], required: false, ...field }))
   await settings.get('[data-testid="seed-fields"]').trigger('click')
-  wrapper.getComponent(formStub).vm.$emit('submit', { valid: true })
-  await flushPromises()
+  await wrapper.get('form').trigger('submit')
+  await vi.runAllTimersAsync()
 }
 
 describe('DeploymentsCreateModal satellite parameters', () => {
@@ -99,6 +103,22 @@ describe('DeploymentsCreateModal satellite parameters', () => {
     )
   })
 
+  it('rejects invalid parameters declared by the selected satellite', async () => {
+    await submitWithFields([
+      { key: 'replicas', value: 0, required: true, validators: [{ type: 'min', value: 1 }] },
+    ])
+    expect(deploymentsStore.createDeployment).not.toHaveBeenCalled()
+  })
+
+  it('offers navigation to the deployment list after a successful creation', async () => {
+    await submitWithFields([])
+    const { action, detail } = addToast.mock.calls[0][0]
+    expect(detail).toBe('Deployment My deployment was successfully created.')
+    expect(action.label).toBe('Go to Deployments')
+    action.onClick()
+    expect(push).toHaveBeenCalledWith({ name: 'orbit-deployments' })
+  })
+
   it('omits an untouched field from an old declaration without a default', async () => {
     await submitWithFields([{ key: 'legacy_setting', value: null }])
 
@@ -112,20 +132,14 @@ describe('DeploymentsCreateModal satellite parameters', () => {
 
 function mountModalWithModelSettings() {
   return mount(DeploymentsCreateModal, {
-    props: { visible: true },
+    props: { visible: true, initialCollectionId: 'collection-1' },
     global: {
       stubs: {
-        Dialog: { template: '<div><slot name="header" /><slot /></div>' },
-        Form: {
-          name: 'Form',
-          data: () => ({ valid: true }),
-          template: '<form><slot /></form>',
-        },
-        Button: {
+        LuiDialog: { template: '<div><slot name="header" /><slot /></div>' },
+        LuiButton: {
           props: ['label', 'disabled'],
           template: '<button :disabled="disabled">{{ label }}</button>',
         },
-        DeploymentsFormBasicsSettings: true,
         DeploymentsFormModelSettings: {
           name: 'DeploymentsFormModelSettings',
           props: ['modelId'],
@@ -144,6 +158,7 @@ function mountModalWithModelSettings() {
 describe('DeploymentsCreateModal', () => {
   it('clears the satellite and disables Deploy when the model changes', async () => {
     const wrapper = mountModalWithModelSettings()
+    await wrapper.get('input[name="name"]').setValue('New deployment')
     const modelSettings = wrapper.getComponent({ name: 'DeploymentsFormModelSettings' })
     const satelliteSettings = wrapper.getComponent({ name: 'DeploymentsFormSatelliteSettings' })
     const deployButton = () => wrapper.get('button[type="submit"]')
@@ -152,9 +167,11 @@ describe('DeploymentsCreateModal', () => {
     await nextTick()
     modelSettings.vm.$emit('model-changed', { id: 'model-a' })
     satelliteSettings.vm.$emit('update:satelliteId', 'satellite-a')
-    satelliteSettings.vm.$emit('update:fields', [{ key: 'field', value: 'old-value' }])
+    satelliteSettings.vm.$emit('update:fields', [
+      { key: 'field', value: 'old-value', validators: [], required: false },
+    ])
     satelliteSettings.vm.$emit('update:monitoringEnabled', true)
-    await nextTick()
+    await vi.runAllTimersAsync()
 
     expect(satelliteSettings.props('satelliteId')).toBe('satellite-a')
     expect(deployButton().attributes('disabled')).toBeUndefined()

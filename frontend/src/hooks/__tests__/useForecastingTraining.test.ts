@@ -8,7 +8,10 @@ const { toastAddMock, downloadMock } = vi.hoisted(() => ({
   downloadMock: vi.fn(),
 }))
 
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAddMock }) }))
+vi.mock('@luml/lui', async (original) => ({
+  ...(await original<typeof import('@luml/lui')>()),
+  useToast: () => ({ add: toastAddMock }),
+}))
 vi.mock('@/helpers/helpers', async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>
   return { ...actual, downloadFileFromBlob: downloadMock }

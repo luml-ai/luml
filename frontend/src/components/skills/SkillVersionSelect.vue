@@ -1,37 +1,32 @@
 <template>
-  <Select
-    :input-id="inputId"
-    :model-value="modelValue"
-    :options="groups"
-    option-label="label"
-    option-value="key"
-    option-group-label="label"
-    option-group-children="items"
+  <LuiSelect
+    :id="inputId"
+    :model-value="hasChoice ? modelValue : null"
+    :options="options"
     :aria-label="ariaLabel"
     :disabled="disabled"
-    placeholder="Select a version"
+    :placeholder="current ? undefined : 'Select a version'"
     fluid
-    @update:model-value="emit('update:modelValue', $event)"
+    @update:model-value="emit('update:modelValue', $event as ChoiceKey)"
   >
-    <template #value="{ placeholder }">
+    <template #value>
       <SkillVersionLabel v-if="current" v-bind="current" />
-      <span v-else class="placeholder">{{ placeholder }}</span>
     </template>
-    <template #optiongroup="{ option }">
-      <span class="group">{{ option.label }}</span>
+    <template v-if="current && !hasChoice" #prefix>
+      <SkillVersionLabel v-bind="current" />
     </template>
     <template #option="{ option }">
       <SkillVersionLabel
-        :follows="option.kind === 'stage' ? option.label : null"
-        :version="option.version"
+        :follows="String(option.value).startsWith('stage:') ? option.label : null"
+        :version="versionsByKey.get(String(option.value)) ?? null"
       />
     </template>
-  </Select>
+  </LuiSelect>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Select } from 'primevue'
+import { LuiSelect } from '@luml/lui'
 import type { TrackStage } from '@/lib/api/orbit-tracks/interfaces'
 import type { SkillVersion } from '@/lib/api/organization-skills/interfaces'
 import { describeChoice, versionGroups, type ChoiceKey } from '@/lib/skills/skill-versions'
@@ -49,7 +44,15 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: ChoiceKey] }>()
 
-const groups = computed(() => versionGroups(props.versions, props.stages))
+const options = computed(() =>
+  versionGroups(props.versions, props.stages).flatMap((group) =>
+    group.items.map((choice) => ({ ...choice, value: choice.key, group: group.label })),
+  ),
+)
+const versionsByKey = computed(
+  () => new Map<string, number>(options.value.map((option) => [option.value, option.version])),
+)
+const hasChoice = computed(() => options.value.some((option) => option.value === props.modelValue))
 const current = computed(() => {
   if (!props.modelValue) return props.fallback ?? null
   const described = describeChoice(props.modelValue, props.versions, props.stages)
@@ -57,14 +60,3 @@ const current = computed(() => {
   return props.fallback ?? null
 })
 </script>
-
-<style scoped>
-.group {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--p-text-muted-color);
-}
-.placeholder {
-  color: var(--p-select-placeholder-color);
-}
-</style>

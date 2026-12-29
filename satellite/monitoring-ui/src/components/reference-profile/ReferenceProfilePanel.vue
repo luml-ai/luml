@@ -1,6 +1,6 @@
 <template>
   <div class="panel">
-    <Button
+    <LuiButton
       v-if="profile.document"
       class="maximize-button"
       variant="text"
@@ -11,7 +11,7 @@
       <template #icon>
         <Maximize2 :size="14" />
       </template>
-    </Button>
+    </LuiButton>
     <div class="panel-content" :class="{ loading }" :aria-busy="loading">
       <ReferenceProfileTabs v-model="view" />
       <ReferenceProfileSummary :items="summary" />
@@ -34,9 +34,9 @@
 </template>
 
 <script setup lang="ts">
+import { LuiButton } from '@luml/lui'
 import { computed, ref } from 'vue'
 import { Maximize2 } from '@lucide/vue'
-import Button from 'primevue/button'
 import type { ReferenceProfileResponse } from '@/api/monitoring/interfaces'
 import { REFERENCE_PROFILE_CONTENT_HEIGHT } from '@/constants/reference-profile'
 import { ReferenceProfileView } from '@/types/reference-profile'
@@ -80,7 +80,7 @@ const contentHeight = `${REFERENCE_PROFILE_CONTENT_HEIGHT}px`
   right: 8px;
   z-index: 1;
   width: 35px;
-  padding-block: 10px;
+  height: 42px;
 }
 
 .panel-content {

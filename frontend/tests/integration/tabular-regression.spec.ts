@@ -1,10 +1,7 @@
 import { test, expect } from './fixtures/test'
 import { workerFn } from './fixtures/worker-mocks'
 import { USER_FIXTURE } from './fixtures/data'
-import {
-  makeRegressionTrainingResult,
-  makeTrainingError,
-} from './fixtures/worker-fixtures'
+import { makeRegressionTrainingResult, makeTrainingError } from './fixtures/worker-fixtures'
 import { WEBWORKER_ROUTES_ENUM } from '../../src/lib/data-processing/interfaces'
 
 const PAGE_URL = '/regression'
@@ -16,30 +13,24 @@ test.describe('Tabular Regression', () => {
     await apiMocks.get('**/v1/users/me/invitations', [])
   })
 
-  test('happy path: upload sample → train → see dashboard', async ({
-    page,
-    workerMocks,
-  }) => {
-    await workerMocks.onRoute(
-      WEBWORKER_ROUTES_ENUM.TABULAR_TRAIN,
-      makeRegressionTrainingResult(),
-    )
+  test('happy path: upload sample → train → see dashboard', async ({ page, workerMocks }) => {
+    await workerMocks.onRoute(WEBWORKER_ROUTES_ENUM.TABULAR_TRAIN, makeRegressionTrainingResult())
 
     await page.goto(PAGE_URL)
 
-    await expect(
-      page.getByRole('heading', { name: /upload your data/i }),
-    ).toBeVisible({ timeout: 15000 })
+    await expect(page.getByRole('heading', { name: /upload your data/i })).toBeVisible({
+      timeout: 15000,
+    })
 
     await page.getByRole('button', { name: /use sample/i }).click()
-    
+
     await expect(page.getByText(/insurance\.csv/i)).toBeVisible({ timeout: 10000 })
     await page.getByRole('button', { name: /continue/i }).click()
     await page.getByRole('button', { name: /continue/i }).click()
 
-    await expect(
-      page.getByRole('heading', { name: /model evaluation dashboard/i }),
-    ).toBeVisible({ timeout: 15000 })
+    await expect(page.getByRole('heading', { name: /model evaluation dashboard/i })).toBeVisible({
+      timeout: 15000,
+    })
 
     await expect(page.getByRole('heading', { name: /top 5 features/i })).toBeVisible()
     await expect(page.getByRole('columnheader', { name: 'feature_a' })).toBeVisible()
@@ -63,7 +54,10 @@ test.describe('Tabular Regression', () => {
     )
   })
 
-  test('shows Clockwork while training and respects reduced motion', async ({ page, workerMocks }) => {
+  test('shows Clockwork while training and respects reduced motion', async ({
+    page,
+    workerMocks,
+  }) => {
     await workerMocks.onRoute(
       WEBWORKER_ROUTES_ENUM.TABULAR_TRAIN,
       workerFn(() => new Promise(() => {})),
@@ -140,7 +134,9 @@ test.describe('Tabular Regression', () => {
     await expect(limit).toHaveCount(0)
     await page.getByRole('button', { name: /continue/i }).click()
 
-    await expect(page.getByText(/numerical target required/i)).toBeVisible({
+    await expect(
+      page.locator('[data-severity="error"]').getByText(/numerical target required/i),
+    ).toBeVisible({
       timeout: 10000,
     })
     expect(await workerMocks.getCalls()).toContainEqual(
@@ -162,10 +158,7 @@ test.describe('Tabular Regression', () => {
     page,
     workerMocks,
   }) => {
-    await workerMocks.onRoute(
-      WEBWORKER_ROUTES_ENUM.TABULAR_TRAIN,
-      makeRegressionTrainingResult(),
-    )
+    await workerMocks.onRoute(WEBWORKER_ROUTES_ENUM.TABULAR_TRAIN, makeRegressionTrainingResult())
 
     await page.goto(PAGE_URL)
     await page.getByRole('button', { name: /use sample/i }).click()
@@ -201,9 +194,9 @@ test.describe('Tabular Regression', () => {
     await page.getByRole('menuitem', { name: 'Remove from groups' }).click()
     await next.click()
 
-    await expect(
-      page.getByRole('heading', { name: /model evaluation dashboard/i }),
-    ).toBeVisible({ timeout: 15000 })
+    await expect(page.getByRole('heading', { name: /model evaluation dashboard/i })).toBeVisible({
+      timeout: 15000,
+    })
 
     expect(await workerMocks.getCalls()).toContainEqual(
       expect.objectContaining({

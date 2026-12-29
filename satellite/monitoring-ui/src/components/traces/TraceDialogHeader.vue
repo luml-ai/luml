@@ -6,7 +6,7 @@
       <MCopyButton :text="eventId" label="request ID" />
     </div>
     <div v-if="trace" class="request" data-testid="trace-request-facts">
-      <Tag :value="getOutcomeLabel(trace.status)" :severity="getTraceStatusSeverity(trace)" />
+      <LuiTag :value="getOutcomeLabel(trace.status)" :severity="getTraceStatusSeverity(trace)" />
       <span class="fact">HTTP {{ trace.status_code }}</span>
       <span class="fact">{{ formatMs(trace.latency_ms) }}</span>
       <span class="fact muted">{{ formatTimestamp(trace.ts) }}</span>
@@ -15,8 +15,8 @@
 </template>
 
 <script setup lang="ts">
+import { LuiTag } from '@luml/lui'
 import { computed } from 'vue'
-import { Tag } from 'primevue'
 import type { TraceDetail } from '@/api/monitoring/interfaces'
 import { getTraceStatusSeverity, shortenId } from '@/utils/traces'
 import { getOutcomeLabel } from '@/utils/runtime'

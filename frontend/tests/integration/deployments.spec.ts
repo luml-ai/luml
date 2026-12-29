@@ -9,6 +9,7 @@ import {
   ARTIFACT_ID,
   DEPLOYMENT_ID,
   DEPLOYMENT_ID_2,
+  SATELLITE_ID,
   USER_FIXTURE,
   DeploymentStatus,
   makeOrganization,
@@ -17,6 +18,7 @@ import {
   makeOrbit,
   makeOrbitDetails,
   makeBucketSecret,
+  makeCollection,
   makeArtifact,
   makeDeployment,
 } from './fixtures/data'
@@ -163,6 +165,86 @@ test.describe('Deployments', () => {
   })
 
 
+  test('keeps the deployment draft during exit and clears it before reopening', async ({
+    page,
+    apiMocks,
+  }) => {
+    await apiMocks.get('**/collections?*', { items: [], cursor: null })
+    await page.goto(deploymentsUrl)
+    const create = page.getByRole('button', { name: 'Create deployment' })
+    await create.click()
+    const dialog = page.getByRole('dialog')
+    const name = dialog.getByLabel('Name', { exact: true })
+    await name.fill('Draft')
+    await page.addStyleTag({
+      content: '[role="dialog"][data-state="closed"] { animation-play-state: paused !important }',
+    })
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog).toHaveAttribute('data-state', 'closed')
+    await expect(name).toHaveValue('Draft')
+    await dialog.evaluate((el) => el.getAnimations().forEach((animation) => animation.finish()))
+    await expect(dialog).toHaveCount(0)
+    await create.click()
+    await expect(name).toHaveValue('')
+  })
+
+  test('validates custom variables and submits satellite defaults and monitoring', async ({
+    page,
+    apiMocks,
+  }) => {
+    const orbit = `**/v1/organizations/${ORG_ID}/orbits/${ORBIT_ID}`
+    await apiMocks.get(`${orbit}/collections?*`, { items: [makeCollection()], cursor: null })
+    await apiMocks.get(`${orbit}/artifacts?*`, { items: [makeArtifact()], cursor: null })
+    await apiMocks.get(`${orbit}/satellites`, [{
+      id: SATELLITE_ID,
+      name: 'Available target',
+      present_capabilities: ['deploy', 'monitoring'],
+      capabilities: {
+        deploy: {
+          supported_variants: ['tabular'],
+          extra_fields_form_spec: [
+            { name: 'replicas', type: 'number', default: 2, required: true, validators: [] },
+          ],
+        },
+        monitoring: { features: [] },
+      },
+    }])
+    await apiMocks.post(`${orbit}/deployments`, makeDeployment({
+      id: DEPLOYMENT_ID_2,
+      name: 'New deployment',
+    }))
+    await page.goto(deploymentsUrl)
+    await page.getByRole('button', { name: 'Create deployment' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('Name', { exact: true }).fill('New deployment')
+    for (const [label, option] of [
+      ['Collection', 'Main Collection'],
+      ['Model', 'model-v1'],
+      ['Satellite', 'Available target'],
+    ]) {
+      await dialog.getByLabel(label, { exact: true }).click()
+      await page.getByRole('option', { name: option }).click()
+    }
+    await dialog.getByRole('switch', { name: 'Live monitoring' }).click()
+    await dialog.getByRole('button', { name: 'Add custom variable' }).click()
+    const deploy = dialog.getByRole('button', { name: 'Deploy', exact: true })
+    await dialog.getByLabel('Custom variable key').fill('LOG_LEVEL')
+    await expect(deploy).toBeDisabled()
+    await dialog.getByLabel('Custom variable value').fill('debug')
+    const request = page.waitForRequest(
+      (req) => req.method() === 'POST' && req.url().endsWith('/deployments'),
+    )
+    await deploy.click()
+    expect((await request).postDataJSON()).toMatchObject({
+      artifact_id: ARTIFACT_ID,
+      satellite_id: SATELLITE_ID,
+      monitoring_mode: 'full',
+      satellite_parameters: { replicas: 2 },
+      env_variables: { LOG_LEVEL: 'debug' },
+    })
+    await expect(page.getByRole('button', { name: 'Go to Deployments' })).toBeVisible()
+  })
+
   test.describe('Edit deployment', () => {
     test('renames an active deployment via Editor', async ({ page, apiMocks }) => {
       let patchPayload: unknown = null
@@ -177,10 +259,8 @@ test.describe('Deployments', () => {
       await page.goto(deploymentsUrl)
 
       await expect(page.getByText('prod-deployment')).toBeVisible({ timeout: 15000 })
-      const row = page
-        .locator('.p-datatable-tbody tr')
-        .filter({ hasText: 'prod-deployment' })
-      await row.getByRole('button').last().click()
+      const row = page.getByRole('row', { name: /prod-deployment/ })
+      await row.getByRole('button', { name: 'Deployment settings' }).click()
 
       const dialog = page
         .getByRole('dialog')
@@ -194,7 +274,7 @@ test.describe('Deployments', () => {
         name: 'renamed-deployment',
       })
       await expect(
-        page.getByText('Deployment changes saved successfully.'),
+        page.locator('[data-severity="success"]').getByText('Deployment changes saved successfully.'),
       ).toBeVisible()
     })
 
@@ -214,10 +294,8 @@ test.describe('Deployments', () => {
 
       await page.goto(deploymentsUrl)
       await expect(page.getByText('prod-deployment')).toBeVisible({ timeout: 15000 })
-      const row = page
-        .locator('.p-datatable-tbody tr')
-        .filter({ hasText: 'prod-deployment' })
-      await row.getByRole('button').last().click()
+      const row = page.getByRole('row', { name: /prod-deployment/ })
+      await row.getByRole('button', { name: 'Deployment settings' }).click()
 
       const dialog = page
         .getByRole('dialog')
@@ -230,7 +308,7 @@ test.describe('Deployments', () => {
       })
       expect(patchPayload).not.toHaveProperty('description')
       await expect(
-        page.getByText('Deployment changes saved successfully.'),
+        page.locator('[data-severity="success"]').getByText('Deployment changes saved successfully.'),
       ).toBeVisible()
     })
 
@@ -247,10 +325,8 @@ test.describe('Deployments', () => {
 
         await page.goto(deploymentsUrl)
         await expect(page.getByText('prod-deployment')).toBeVisible({ timeout: 15000 })
-        const row = page
-          .locator('.p-datatable-tbody tr')
-          .filter({ hasText: 'prod-deployment' })
-        await row.getByRole('button').last().click()
+        const row = page.getByRole('row', { name: /prod-deployment/ })
+        await row.getByRole('button', { name: 'Deployment settings' }).click()
 
         const dialog = page
           .getByRole('dialog')
@@ -282,10 +358,8 @@ test.describe('Deployments', () => {
       await page.goto(deploymentsUrl)
       await expect(page.getByText('prod-deployment')).toBeVisible({ timeout: 15000 })
 
-      const row = page
-        .locator('.p-datatable-tbody tr')
-        .filter({ hasText: 'prod-deployment' })
-      await row.getByRole('button').last().click()
+      const row = page.getByRole('row', { name: /prod-deployment/ })
+      await row.getByRole('button', { name: 'Deployment settings' }).click()
 
       const editor = page
         .getByRole('dialog')
@@ -302,7 +376,7 @@ test.describe('Deployments', () => {
 
       await expect.poll(() => deleteCalled).toBe(true)
       await expect(
-        page.getByText(/is shutting down\./i),
+        page.locator('[data-severity="success"]').getByText(/is shutting down\./i),
       ).toBeVisible()
     })
   })
@@ -327,10 +401,8 @@ test.describe('Deployments', () => {
       await page.goto(deploymentsUrl)
       await expect(page.getByText('prod-deployment')).toBeVisible({ timeout: 15000 })
 
-      const row = page
-        .locator('.p-datatable-tbody tr')
-        .filter({ hasText: 'prod-deployment' })
-      await row.getByRole('button').last().click()
+      const row = page.getByRole('row', { name: /prod-deployment/ })
+      await row.getByRole('button', { name: 'Deployment settings' }).click()
 
       const editor = page
         .getByRole('dialog')
@@ -354,10 +426,7 @@ test.describe('Deployments', () => {
       await page.goto(deploymentsUrl)
       await expect(page.getByText('prod-deployment')).toBeVisible({ timeout: 15000 })
 
-      await page
-        .locator('button.tab')
-        .filter({ hasText: 'Secrets' })
-        .click()
+      await page.getByRole('tab', { name: 'Secrets' }).click()
 
       await expect(page.getByRole('button', { name: /Create secret/i })).toBeVisible()
     })
@@ -524,13 +593,13 @@ test.describe('Deployment batch actions', () => {
     })
     await page.goto(deploymentsUrl)
     await expect(page.getByText('prod-deployment')).toBeVisible()
-    await page.getByRole('checkbox').first().check()
+    await page.getByRole('checkbox', { name:'Select all deployments' }).check()
     await expect(page.getByText('2 Selected')).toBeVisible()
     await page.getByTestId('batch-stop').click()
     const request = page.waitForRequest((req) => req.method() === 'POST' && req.url().endsWith('/deployments/batch'))
     await page.getByRole('alertdialog').getByRole('button', { name: 'Stop', exact: true }).click()
     expect((await request).postDataJSON()).toEqual({ deployment_ids: [DEPLOYMENT_ID, DEPLOYMENT_ID_2], action: 'undeploy' })
-    await expect(page.getByText('Deployment "prod-deployment" is stopping')).toBeVisible()
+    await expect(page.locator('[data-severity="success"]').getByText('Deployment "prod-deployment" is stopping')).toBeVisible()
     await expect(page.getByTestId('batch-results')).toContainText('blocked-deployment')
     await expect(page.getByTestId('batch-results')).toContainText('Deployment deletion already pending')
     await expect(page.getByTestId('batch-results')).not.toContainText('prod-deployment')
@@ -544,11 +613,11 @@ test.describe('Deployment batch actions', () => {
     await apiMocks.post(`**/v1/organizations/${ORG_ID}/orbits/${ORBIT_ID}/deployments/batch`, { succeeded: [DEPLOYMENT_ID], failed: [] })
     await page.goto(deploymentsUrl)
     await expect(page.getByText('prod-deployment')).toBeVisible()
-    await page.getByRole('checkbox').first().check()
+    await page.getByRole('checkbox', { name:'Select all deployments' }).check()
     await page.getByTestId('batch-delete').click()
     await page.getByPlaceholder('delete', { exact: true }).fill('delete')
     await page.getByRole('dialog').getByRole('button', { name: 'force delete', exact: true }).click()
-    await expect(page.getByText('Deployment "prod-deployment" deleted')).toBeVisible()
+    await expect(page.locator('[data-severity="success"]').getByText('Deployment "prod-deployment" deleted')).toBeVisible()
     await expect(page.getByTestId('batch-results')).toHaveCount(0)
     await expect(page.getByText('Add new Deployment')).toBeVisible()
   })

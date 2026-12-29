@@ -175,8 +175,7 @@ const endProgress = computed(() => spanProgress(props.data.end_time_unix_nano, 1
   margin-bottom: 8px;
 }
 
-/* Plain elements styled like PrimeVue's ProgressBar: rows remount on every scroll, and
-   the component costs far more to mount. */
+/* Virtualized rows remount on scroll. Keep the two waterfall offsets inexpensive. */
 .progress {
   position: relative;
   overflow: hidden;

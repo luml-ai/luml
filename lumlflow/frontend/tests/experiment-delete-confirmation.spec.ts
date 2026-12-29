@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { ConfirmationOptions } from 'primevue/confirmationoptions'
+import type { ConfirmationOptions } from '@luml/lui'
 
 import { deleteExperimentConfirmOptions } from '@/confirm/confirm'
 import { useDeleteExperiments } from '@/hooks/useDeleteExperiments'
@@ -13,7 +13,7 @@ const { getReruns, confirm, deleteExperiments } = vi.hoisted(() => ({
 
 vi.mock('@/api/api.service', () => ({ apiService: { getReruns } }))
 vi.mock('@/store/experiments', () => ({ useExperimentsStore: () => ({ deleteExperiments }) }))
-vi.mock('primevue', () => ({
+vi.mock('@luml/lui', () => ({
   useConfirm: () => ({ require: confirm }),
   useToast: () => ({ add: vi.fn() }),
 }))

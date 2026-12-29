@@ -2,84 +2,77 @@
   <div class="wrapper">
     <div class="user-buttons">
       <UserInvitations></UserInvitations>
-      <d-button severity="help" class="user-open-button" @click="toggleMenu">
-        <d-avatar
-          :label="getUserAvatar ? undefined : mainButtonLabel[0]"
-          :image="getUserAvatar"
-          shape="circle"
-        ></d-avatar>
-        <span>{{ mainButtonLabel }}</span>
-        <chevron-down :size="14" />
-      </d-button>
+      <LuiPopover v-model:open="isDialogVisible" align="end" :arrow="false" aria-label="User menu">
+        <template #trigger
+          ><LuiButton severity="help" class="user-open-button">
+            <LuiAvatar
+              :label="getUserAvatar ? undefined : mainButtonLabel[0]"
+              :image="getUserAvatar"
+              shape="circle"
+            ></LuiAvatar>
+            <span>{{ mainButtonLabel }}</span>
+            <chevron-down :size="14" /> </LuiButton
+        ></template>
+        <div class="content">
+          <header class="header">
+            <LuiAvatar
+              :label="getUserAvatar ? undefined : getUserFullName?.[0] || getUserEmail?.[0]"
+              :image="getUserAvatar"
+              shape="circle"
+              size="large"
+            ></LuiAvatar>
+            <div class="user-info">
+              <div class="user-name">{{ getUserFullName }}</div>
+              <div class="user-email">{{ getUserEmail }}</div>
+            </div>
+          </header>
+          <nav class="buttons">
+            <template v-for="item in menuItems" :key="item.label">
+              <a
+                v-if="item.link"
+                :href="item.link.href"
+                :target="item.link.target"
+                class="menu-item"
+                >{{ item.label }}</a
+              >
+              <button v-else type="button" class="menu-item" @click="item.action">
+                {{ item.label }}
+              </button>
+            </template>
+          </nav>
+          <footer class="footer">
+            <button type="button" class="logout-button" @click="onButtonLogoutClick">
+              Log out
+            </button>
+          </footer>
+        </div>
+      </LuiPopover>
     </div>
-    <d-dialog
-      v-model:visible="isDialogVisible"
-      position="topright"
-      :closable="false"
-      :draggable="false"
-      modal
-      dismissableMask
-      :style="{ marginTop: '85px' }"
-      class="modal-transparent-mask"
-    >
-      <template #header>
-        <header class="header">
-          <d-avatar
-            :label="getUserAvatar ? undefined : getUserFullName?.[0] || getUserEmail?.[0]"
-            :image="getUserAvatar"
-            shape="circle"
-            size="large"
-          ></d-avatar>
-          <div class="user-info">
-            <div class="user-name">{{ getUserFullName }}</div>
-            <div class="user-email">{{ getUserEmail }}</div>
-          </div>
-        </header>
-      </template>
-      <d-menu
-        :model="menuItems"
-        :style="{ backgroundColor: 'transparent', border: 'none', padding: '0', minWidth: '228px' }"
-      >
-        <template #item="{ item, props }">
-          <a v-if="item.link" :href="item.link.href" :target="item.link.target" class="menu-item">
-            <span>{{ item.label }}</span>
-          </a>
-          <button v-else type="button" class="menu-item" v-bind="props.action" @click="item.action">
-            <span>{{ item.label }}</span>
-          </button>
-        </template>
-      </d-menu>
-      <template #footer>
-        <footer class="footer">
-          <button type="button" class="logout-button" @click="onButtonLogoutClick">Log out</button>
-        </footer>
-      </template>
-    </d-dialog>
   </div>
-  <d-dialog v-model:visible="isSettingsPopupVisible" modal :style="{ width: '37rem' }">
+  <LuiDialog v-model:visible="isSettingsPopupVisible" modal :style="{ width: '37rem' }">
     <template #header>
-      <h2 style="font-weight: 600; font-size: 20px">ACCOUNT SETTINGS</h2>
+      <span style="font-weight: 600; font-size: 20px">ACCOUNT SETTINGS</span>
     </template>
     <user-settings
       @show-change-password="onShowChangePassword"
       @show-change-email="onShowChangeEmail"
       @close="isSettingsPopupVisible = !isSettingsPopupVisible"
     />
-  </d-dialog>
-  <d-dialog v-model:visible="isChangePasswordPopupVisible" modal :style="{ width: '37rem' }">
+  </LuiDialog>
+  <LuiDialog v-model:visible="isChangePasswordPopupVisible" modal :style="{ width: '37rem' }">
     <template #header>
-      <h2 style="font-weight: 600; font-size: 20px">CHANGE PASSWORD</h2>
+      <span style="font-weight: 600; font-size: 20px">CHANGE PASSWORD</span>
     </template>
     <user-change-password @success="onChangePasswordSuccess" />
-  </d-dialog>
-  <d-dialog
+  </LuiDialog>
+  <LuiDialog
     v-model:visible="isChangeEmailPopupVisible"
     modal
     header="Change email"
     :style="{ width: '37rem' }"
   >
     <UserChangeEmail />
-  </d-dialog>
+  </LuiDialog>
   <ApiKeyModal v-model:show="isApiKeyVisible" />
 </template>
 
@@ -93,8 +86,8 @@ import UserChangePassword from './UserChangePassword.vue'
 import UserChangeEmail from './UserChangeEmail.vue'
 import { ChevronDown } from '@lucide/vue'
 import { useAuthStore } from '@/stores/auth'
-import { useToast } from 'primevue/usetoast'
-import { passwordChangedSuccessToast } from '@/lib/primevue/data/toasts'
+import { LuiAvatar, LuiButton, LuiDialog, LuiPopover, useToast } from '@luml/lui'
+import { passwordChangedSuccessToast } from '@/constants/toasts'
 import UserInvitations from './UserInvitations.vue'
 import ApiKeyModal from './ApiKeyModal.vue'
 
@@ -118,6 +111,7 @@ const menuItems = ref([
   {
     label: 'Account',
     action: () => {
+      isDialogVisible.value = false
       isSettingsPopupVisible.value = true
     },
   },
@@ -138,6 +132,7 @@ const menuItems = ref([
   {
     label: 'API key',
     action: () => {
+      isDialogVisible.value = false
       isApiKeyVisible.value = true
     },
   },
@@ -161,10 +156,6 @@ watch(isApiKeyVisible, (isVisible) => {
 const isSettingsPopupVisible = ref(false)
 const isChangePasswordPopupVisible = ref(false)
 const isChangeEmailPopupVisible = ref(false)
-
-const toggleMenu = () => {
-  isDialogVisible.value = !isDialogVisible.value
-}
 
 const onButtonLogoutClick = async () => {
   await authStore.logout()
@@ -202,7 +193,6 @@ const onChangePasswordSuccess = () => {
 }
 
 .user-open-button {
-  font-size: 0.875rem;
   font-weight: 500;
   padding: 7px 8px;
   display: flex;
@@ -217,15 +207,12 @@ const onChangePasswordSuccess = () => {
 
 .content {
   padding: 24px 16px;
-  border-radius: 8px;
-  border: 1px solid var(--p-content-border-color);
-  background-color: var(--p-card-background);
   display: flex;
   flex-direction: column;
   gap: 24px;
   width: 260px;
-  margin-top: 24px;
-  box-shadow: var(--card-shadow);
+  max-width: calc(100vw - 40px);
+  overflow-wrap: anywhere;
 }
 
 .header {
@@ -263,6 +250,11 @@ const onChangePasswordSuccess = () => {
   display: block;
   color: inherit;
   text-decoration: none;
+  cursor: pointer;
+}
+
+.menu-item:hover {
+  background: var(--p-menu-item-focus-background);
 }
 
 .appearance {

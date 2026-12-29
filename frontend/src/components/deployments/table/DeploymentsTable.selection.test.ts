@@ -1,7 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
-import PrimeVue from 'primevue/config'
 import {
   DeploymentStatusEnum,
   MonitoringMode,
@@ -22,8 +21,8 @@ const orbitStore = reactive({
 
 vi.mock('@/stores/orbits', () => ({ useOrbitsStore: () => orbitStore }))
 vi.mock('@/stores/deployments', () => ({ useDeploymentsStore: () => ({ batchAction }) }))
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useConfirm: () => ({ require: confirmRequire }),
   useToast: () => ({ add: toastAdd }),
 }))
@@ -65,14 +64,13 @@ function mountTable(data = [deployment(1), deployment(2)]) {
   return mount(DeploymentsTable, {
     props: { data },
     global: {
-      plugins: [PrimeVue],
       directives: { tooltip: () => undefined },
       stubs: {
         RouterLink: { template: '<a><slot /></a>' },
         DeploymentsEditor: true,
         DeploymentErrorModal: true,
         UiId: true,
-        Dialog: {
+        LuiDialog: {
           props: ['visible'],
           template:
             '<div v-if="visible"><slot name="header" /><slot /><slot name="footer" /></div>',
@@ -113,21 +111,20 @@ describe('DeploymentsTable selection and batch actions', () => {
     expect(counter(wrapper)).toBe('0 Selected')
     expect(wrapper.get('[data-testid="batch-stop"]').attributes('disabled')).toBeDefined()
     expect(wrapper.get('[data-testid="batch-delete"]').attributes('disabled')).toBeDefined()
-    await wrapper.findAll('input[type="checkbox"]')[1].setValue(true)
+    await wrapper.findAll('[role="checkbox"]')[1].trigger('click')
     expect(counter(wrapper)).toBe('1 Selected')
     expect(wrapper.get('[data-testid="batch-stop"]').attributes('disabled')).toBeUndefined()
-    await wrapper.findAll('input[type="checkbox"]')[2].setValue(true)
+    await wrapper.findAll('[role="checkbox"]')[2].trigger('click')
     expect(counter(wrapper)).toBe('2 Selected')
-    await wrapper.findAll('input[type="checkbox"]')[1].setValue(false)
+    await wrapper.findAll('[role="checkbox"]')[1].trigger('click')
     expect(counter(wrapper)).toBe('1 Selected')
   })
 
   it('renders every row without pagination and keeps the selection after a status refresh', async () => {
     const data = Array.from({ length: 12 }, (_, index) => deployment(index))
     const wrapper = mountTable(data)
-    expect(wrapper.find('.p-paginator').exists()).toBe(false)
     expect(wrapper.findAll('tbody tr')).toHaveLength(12)
-    await wrapper.findAll('input[type="checkbox"]')[0].setValue(true)
+    await wrapper.findAll('[role="checkbox"]')[0].trigger('click')
     expect(counter(wrapper)).toBe('12 Selected')
     await wrapper.setProps({
       data: data.map((row) => ({ ...row, status: DeploymentStatusEnum.not_responding })),
@@ -135,11 +132,34 @@ describe('DeploymentsTable selection and batch actions', () => {
     expect(counter(wrapper)).toBe('12 Selected')
     expect(
       wrapper
-        .findAll('input[type="checkbox"]')
+        .findAll('[role="checkbox"]')
         .slice(1)
-        .every((input) => (input.element as HTMLInputElement).checked),
+        .every((input) => input.attributes('aria-checked') === 'true'),
     ).toBe(true)
   }, 15000)
+
+  it('sorts by the displayed model and selects only matches when filtering', async () => {
+    const wrapper = mountTable([
+      { ...deployment(1), artifact_name: 'Zoo model' },
+      { ...deployment(2), artifact_name: 'Another model' },
+    ])
+    await wrapper.get('th button.sort').trigger('click')
+    expect(wrapper.get('tbody tr').text()).toContain('Another model')
+    expect(wrapper.get('th[aria-sort]').attributes('aria-sort')).toBe('ascending')
+    await wrapper.get('th button.sort').trigger('click')
+    expect(wrapper.get('tbody tr').text()).toContain('Zoo model')
+    const input = wrapper.get('input[placeholder="Search"]')
+    await input.setValue('another')
+    expect(wrapper.findAll('tbody tr')).toHaveLength(1)
+    await wrapper.get('[aria-label="Select all deployments"]').trigger('click')
+    await input.setValue('')
+    expect(counter(wrapper)).toBe('1 Selected')
+    expect(wrapper.get('[aria-label="Select Deployment 2"]').attributes('aria-checked')).toBe(
+      'true',
+    )
+    await input.setValue('missing')
+    expect(wrapper.get('tbody').text()).toBe('Deployments not found...')
+  })
 
   it('stops the selection after confirmation and reports refusals', async () => {
     batchAction.mockResolvedValue({
@@ -154,7 +174,7 @@ describe('DeploymentsTable selection and batch actions', () => {
       ],
     })
     const wrapper = mountTable()
-    await wrapper.findAll('input[type="checkbox"]')[0].setValue(true)
+    await wrapper.findAll('[role="checkbox"]')[0].trigger('click')
     await wrapper.get('[data-testid="batch-stop"]').trigger('click')
     expect(batchAction).not.toHaveBeenCalled()
     expect(confirmRequire).toHaveBeenCalledWith(
@@ -187,7 +207,7 @@ describe('DeploymentsTable selection and batch actions', () => {
       deployment(1, DeploymentStatusEnum.failed),
       deployment(2, DeploymentStatusEnum.not_responding),
     ])
-    await wrapper.findAll('input[type="checkbox"]')[0].setValue(true)
+    await wrapper.findAll('[role="checkbox"]')[0].trigger('click')
     await wrapper.get('[data-testid="batch-delete"]').trigger('click')
     expect(batchAction).not.toHaveBeenCalled()
     await wrapper.get('[data-testid="force-confirm"]').trigger('click')
@@ -212,7 +232,7 @@ it('hides deployment mutations from viewers even when the URL opens settings', a
   const wrapper = mountTable()
   expect(wrapper.find('[data-testid="batch-stop"]').exists()).toBe(false)
   expect(wrapper.find('[data-testid="batch-delete"]').exists()).toBe(false)
-  expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false)
+  expect(wrapper.find('[role="checkbox"]').exists()).toBe(false)
   expect(wrapper.find('[aria-label="Deployment settings"]').exists()).toBe(false)
   expect(wrapper.findComponent({ name: 'DeploymentsEditor' }).exists()).toBe(false)
   wrapper.unmount()
@@ -236,7 +256,7 @@ it('separates deployment editing from deletion and closes editing after access i
 
 it('checks delete permission again before accepting a pending stop confirmation', async () => {
   const wrapper = mountTable()
-  await wrapper.findAll('input[type="checkbox"]')[1].setValue(true)
+  await wrapper.findAll('[role="checkbox"]')[1].trigger('click')
   await wrapper.get('[data-testid="batch-stop"]').trigger('click')
   orbitStore.getCurrentOrbitPermissions = { deployment: ['update'] }
   confirmRequire.mock.calls[0][0].accept()

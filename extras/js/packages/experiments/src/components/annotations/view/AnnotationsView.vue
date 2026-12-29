@@ -33,8 +33,8 @@
 import type { AddAnnotationPayload } from '../annotations.interface'
 import { computed, ref } from 'vue'
 import { useAnnotationsStore } from '@/store/annotations'
-import { useToast } from 'primevue'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { useToast } from '@luml/lui'
+import { simpleErrorToast, simpleSuccessToast } from '@/lib/data/toasts'
 import { getErrorMessage, isEmpty } from '@/helpers/helpers'
 import AnnotationsViewHeader from './AnnotationsViewHeader.vue'
 import AnnotationsViewList from './AnnotationsViewList.vue'
@@ -89,11 +89,11 @@ const traceAnnotationsSummary = computed(() => {
   return annotationsStore.tracesAnnotationsSummary
 })
 
-function onAddDialogVisibleUpdate(visible: boolean) {
+function onAddDialogVisibleUpdate(visible: boolean): void {
   if (!visible) annotationsStore.closeAddDialog()
 }
 
-function openAddDialog() {
+function openAddDialog(): void {
   try {
     if (!isEmpty(props.evalId)) {
       if (isEmpty(props.artifactId) || isEmpty(props.datasetId) || isEmpty(props.evalId)) {
@@ -119,12 +119,12 @@ function openAddDialog() {
   }
 }
 
-function close() {
+function close(): void {
   emit('close')
   annotationsStore.closeAddDialog()
 }
 
-async function addAnnotation(data: AddAnnotationPayload) {
+async function addAnnotation(data: AddAnnotationPayload): Promise<void> {
   if (loading.value) return
   loading.value = true
   try {

@@ -1,0 +1,28 @@
+<!doctype html>
+<style>
+  body {
+    font:
+      var(--p-app-font-size) / 1.5 'Inter Variable',
+      sans-serif;
+    color: var(--p-text-color);
+  }
+  * {
+    animation-play-state: paused !important;
+  }
+</style>
+<div id="app"></div>
+<div id="tags" style="width: 240px"></div>
+<script type="module">
+  import '@fontsource-variable/inter'
+  import { createApp } from 'vue'
+  import { LuiServices, LuiTagsInput } from '../src'
+  import ComponentGallery from '../dev/ComponentGallery.vue'
+
+  createApp(ComponentGallery).use(LuiServices).mount('#app')
+  createApp(LuiTagsInput, {
+    'aria-label': 'Model tags',
+    items: ['baseline', 'trial'],
+    suggestOnInput: true,
+    searchable: true,
+  }).mount('#tags')
+</script>

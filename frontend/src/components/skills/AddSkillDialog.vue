@@ -1,11 +1,9 @@
 <template>
-  <Dialog
+  <LuiDialog
     :visible="true"
     :header="header"
-    modal
-    :draggable="false"
     :closable="!loading"
-    :pt="dialogPt"
+    style="max-width: 500px; width: 100%; --p-dialog-header-padding: 28px"
     @update:visible="emit('close')"
   >
     <form @submit.prevent="submit">
@@ -24,14 +22,14 @@
       />
       <div v-if="loading" class="upload-section">
         <p class="upload-description">Uploading</p>
-        <ProgressBar
+        <LuiProgressBar
           :value="progress ?? undefined"
           :mode="progress === null ? 'indeterminate' : 'determinate'"
           aria-label="Upload progress"
           show-value
         />
       </div>
-      <Button
+      <LuiButton
         label="Add"
         type="submit"
         fluid
@@ -40,16 +38,16 @@
         :disabled="!artifact || fileError || loading"
       />
     </form>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Button, Dialog, ProgressBar, useToast, type DialogPassThroughOptions } from 'primevue'
+import { LuiButton, LuiDialog, LuiProgressBar, useToast } from '@luml/lui'
 import FileInput from '@/components/ui/FileInput.vue'
 import { readSkillArtifact, useSkillUpload, type SkillArtifactFile } from '@/hooks/useSkillUpload'
 import type { Skill, SkillScope, SkillVersion } from '@/lib/api/organization-skills/interfaces'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 
 const props = defineProps<{
@@ -58,12 +56,6 @@ const props = defineProps<{
   skillId?: string
 }>()
 const emit = defineEmits<{ close: []; added: [result: Skill | SkillVersion] }>()
-
-const dialogPt: DialogPassThroughOptions = {
-  root: { style: 'max-width: 500px; width: 100%;' },
-  header: { style: 'padding: 28px; text-transform: uppercase; font-size: 20px;' },
-  content: { style: 'padding: 0 28px 28px;' },
-}
 
 const toast = useToast()
 const { progress, addSkill, addVersion } = useSkillUpload()

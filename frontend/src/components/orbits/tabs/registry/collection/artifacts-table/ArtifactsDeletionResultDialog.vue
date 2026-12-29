@@ -1,12 +1,14 @@
 <template>
-  <Dialog
-    :pt="ARTIFACTS_DELETION_RESULT_DIALOG_PT"
+  <LuiDialog
+    style="width: 450px; --p-dialog-title-font-size: 16px"
     :visible="visible"
     modal
     :draggable="false"
     @update:visible="onUpdateVisible"
   >
-    <template #header>{{ title }}</template>
+    <template #header
+      ><span style="text-transform: uppercase">{{ title }}</span></template
+    >
     <div class="artifacts-list">
       <div v-for="failure in failures" :key="failure.artifact_id" class="artifact">
         <div class="artifact-name">Artifact: {{ failure.name ?? failure.artifact_id }}</div>
@@ -48,18 +50,18 @@
       </div>
     </div>
     <template #footer>
-      <Button :disabled="loading" @click="close">Close</Button>
-      <Button
+      <LuiButton :disabled="loading" @click="close">Close</LuiButton>
+      <LuiButton
         v-if="storageFailures.length"
         severity="warn"
-        outlined
+        variant="outlined"
         :disabled="loading"
         @click="forceConfirmationVisible = true"
       >
         Force delete
-      </Button>
+      </LuiButton>
     </template>
-  </Dialog>
+  </LuiDialog>
   <ForceDeleteConfirmDialog
     v-model:visible="forceConfirmationVisible"
     :title="forceDeleteTitle"
@@ -72,13 +74,12 @@
 <script setup lang="ts">
 import type { ArtifactDeleteFailure } from '@/lib/api/artifacts/interfaces'
 import { getErrorMessage } from '@/helpers/helpers'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import { useArtifactsStore } from '@/stores/artifacts'
-import { Button, Dialog, useToast } from 'primevue'
+import { LuiButton, LuiDialog, useToast } from '@luml/lui'
 import { computed, ref } from 'vue'
 import { RouterLink, useRoute, type RouteLocationRaw } from 'vue-router'
 import ForceDeleteConfirmDialog from '@/components/ui/dialogs/ForceDeleteConfirmDialog.vue'
-import { ARTIFACTS_DELETION_RESULT_DIALOG_PT } from './models-table.data'
 
 const FORCE_DELETE_TEXT =
   'Force delete removes the artifact from the registry and leaves the file in the bucket. To force delete, type "delete" below.'

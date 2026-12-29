@@ -3,7 +3,7 @@
     <MErrorState v-if="error" :error="error" @retry="reload" />
     <MEmpty v-else-if="emptyState" :title="emptyState.title" :detail="emptyState.detail" />
     <div v-else class="traces">
-      <Button
+      <LuiButton
         v-if="newCount"
         class="new-traces"
         :label="newTracesLabel"
@@ -14,97 +14,57 @@
         <template #icon>
           <ArrowUp :size="14" />
         </template>
-      </Button>
-      <MTableCard>
-        <DataTable
-          :value="data?.rows ?? []"
-          data-key="event_id"
-          :class="{ 'table-empty': !data?.rows.length }"
-          lazy
-          scrollable
-          :paginator="hasRows"
-          :paginator-template="TRACES_PAGINATOR_TEMPLATE"
-          :current-page-report-template="TRACES_PAGE_REPORT_TEMPLATE"
-          :row-class="getRowClass"
-          :loading="loading"
-          :rows="TRACES_PAGE_SIZE"
-          :first="first"
-          :total-records="data?.total ?? 0"
-          :sort-field="sortField"
-          :sort-order="sortOrder"
-          :table-style="{
-            tableLayout: 'fixed',
-            width: '100%',
-            minWidth: `${tableMinWidth}px`,
-          }"
-          @page="onPage"
-          @sort="onSort"
-        >
-          <Column
-            field="ts"
-            header="Time"
-            sortable
-            :style="getColumnStyle(TRACES_COLUMN_WIDTHS.ts)"
+      </LuiButton>
+      <MTableCard label="Traces" :columns="columns" :sort="sort" :loading="loading" @sort="onSort">
+        <tbody>
+          <tr v-if="!data?.rows.length" class="table-empty">
+            <td :colspan="columns.length" />
+          </tr>
+          <tr
+            v-for="row in data?.rows"
+            :key="row.event_id"
+            :class="{ 'row--fresh': freshIds.has(row.event_id) }"
           >
-            <template #body="{ data: row }">
+            <td>
               <MEllipsis :text="formatTimestamp(row.ts)" />
-            </template>
-          </Column>
-          <Column
-            field="event_id"
-            header="Request"
-            :style="getColumnStyle(TRACES_COLUMN_WIDTHS.request)"
-          >
-            <template #body="{ data: row }">
+            </td>
+            <td>
               <div class="request">
                 <button type="button" class="request-id" @click="openTrace(row.event_id)">
                   <MEllipsis :text="row.event_id" />
                 </button>
                 <MCopyButton :text="row.event_id" label="request ID" :icon-size="14" />
               </div>
-            </template>
-          </Column>
-          <Column
-            field="features_summary"
-            header="Features"
-            :style="getColumnStyle(TRACES_COLUMN_WIDTHS.features)"
-          >
-            <template #body="{ data: row }">
+            </td>
+            <td>
               <MEllipsis :text="row.features_summary ?? '—'" />
-            </template>
-          </Column>
-          <Column
-            field="prediction"
-            header="Prediction"
-            :style="getColumnStyle(TRACES_COLUMN_WIDTHS.prediction)"
-          >
-            <template #body="{ data: row }">
+            </td>
+            <td>
               <MEllipsis :text="row.prediction ?? '—'" />
-            </template>
-          </Column>
-          <Column
-            field="status"
-            header="Status"
-            sortable
-            :style="getColumnStyle(TRACES_COLUMN_WIDTHS.status)"
-          >
-            <template #body="{ data: row }">
-              <Tag :value="getOutcomeLabel(row.status)" :severity="getTraceStatusSeverity(row)" />
-            </template>
-          </Column>
-          <Column
-            field="latency_ms"
-            header="Latency"
-            sortable
-            :style="getColumnStyle(TRACES_COLUMN_WIDTHS.latency)"
-            header-class="numeric"
-            body-class="numeric"
-          >
-            <template #body="{ data: row }">
+            </td>
+            <td>
+              <LuiTag
+                :value="getOutcomeLabel(row.status)"
+                :severity="getTraceStatusSeverity(row)"
+              />
+            </td>
+            <td class="numeric">
               <MEllipsis :text="formatMs(row.latency_ms)" />
-            </template>
-          </Column>
-        </DataTable>
+            </td>
+          </tr>
+        </tbody>
+        <template #footer>
+          <div v-if="data?.total" class="pagination">
+            <LuiPaginator
+              :first="first"
+              :total-records="data.total"
+              :rows="TRACES_PAGE_SIZE"
+              :disabled="loading"
+              @page="onPage"
+            />
+            <span aria-live="polite">{{ pageReport }}</span>
+          </div>
+        </template>
       </MTableCard>
     </div>
     <TraceDialog v-model:visible="traceVisible" :event-id="traceEventId" />
@@ -113,18 +73,11 @@
 
 <script setup lang="ts">
 import { computed, shallowRef } from 'vue'
-import {
-  Button,
-  Column,
-  DataTable,
-  Tag,
-  type DataTablePageEvent,
-  type DataTableSortEvent,
-} from 'primevue'
+import { LuiButton, LuiPaginator, LuiTag, type PageState } from '@luml/lui'
 import { useSessionStorage } from '@vueuse/core'
 import { ArrowUp } from '@lucide/vue'
 import { api } from '@/api'
-import type { Dimensions, TraceRow, TracesResponse } from '@/api/monitoring/interfaces'
+import type { Dimensions, TracesResponse } from '@/api/monitoring/interfaces'
 import { useMonitoringData } from '@/composables/useMonitoringData'
 import { useFiltersStore } from '@/store/filters'
 import MErrorState from '@/components/MErrorState.vue'
@@ -139,9 +92,7 @@ import {
   DEFAULT_TRACES_SORT_FIELD,
   DEFAULT_TRACES_SORT_ORDER,
   TRACES_COLUMN_WIDTHS,
-  TRACES_PAGE_REPORT_TEMPLATE,
   TRACES_PAGE_SIZE,
-  TRACES_PAGINATOR_TEMPLATE,
   TRACES_SORT_STORAGE_KEY,
 } from '@/constants/traces'
 import {
@@ -159,9 +110,16 @@ import {
   toTraceSortKey,
   type TracesQuery,
 } from '@/utils/traces'
-import { getColumnStyle, getTableMinWidth } from '@/utils/table'
+import type { TableSort } from '@/utils/table'
 
-const tableMinWidth = getTableMinWidth(TRACES_COLUMN_WIDTHS)
+const columns = [
+  { label: 'Time', field: 'ts', width: TRACES_COLUMN_WIDTHS.ts },
+  { label: 'Request', width: TRACES_COLUMN_WIDTHS.request },
+  { label: 'Features', width: TRACES_COLUMN_WIDTHS.features },
+  { label: 'Prediction', width: TRACES_COLUMN_WIDTHS.prediction },
+  { label: 'Status', field: 'status', width: TRACES_COLUMN_WIDTHS.status },
+  { label: 'Latency', field: 'latency_ms', width: TRACES_COLUMN_WIDTHS.latency, numeric: true },
+]
 
 const filtersStore = useFiltersStore()
 
@@ -191,8 +149,6 @@ const first = computed(() => {
   if (pageState.value.dimensions !== filtersStore.dimensions) return 0
   return clampTracesOffset(pageState.value.first, knownTotal.value)
 })
-const sortField = computed(() => sort.value.field)
-const sortOrder = computed(() => sort.value.order)
 
 const { data, loading, error, reload } = useMonitoringData(
   async (dims) => {
@@ -219,7 +175,10 @@ const { data, loading, error, reload } = useMonitoringData(
   () => [first.value, sort.value],
 )
 
-const hasRows = computed(() => (data.value?.total ?? 0) > 0)
+const pageReport = computed(() => {
+  const total = data.value?.total ?? 0
+  return `${first.value + 1}–${Math.min(first.value + TRACES_PAGE_SIZE, total)} of ${total}`
+})
 
 const emptyState = computed(() => (data.value ? getTracesEmptyState(data.value) : null))
 
@@ -253,26 +212,22 @@ async function peekNewTraces(dims: Dimensions, id: number) {
   if (id === traceRequestId) newCount.value = countNewTraces(latest.rows, latestTopId)
 }
 
-function getRowClass(row: TraceRow) {
-  return freshIds.value.has(row.event_id) ? 'row--fresh' : undefined
-}
-
-function showLatest() {
+function showLatest(): void {
   storedSort.value = { field: DEFAULT_TRACES_SORT_FIELD, order: DEFAULT_TRACES_SORT_ORDER }
   pageState.value = { first: 0, dimensions: filtersStore.dimensions }
 }
 
-function openTrace(eventId: string) {
+function openTrace(eventId: string): void {
   traceEventId.value = eventId
   traceVisible.value = true
 }
 
-function onPage(event: DataTablePageEvent) {
+function onPage(event: PageState): void {
   pageState.value = { first: event.first, dimensions: filtersStore.dimensions }
 }
 
-function onSort(event: DataTableSortEvent) {
-  storedSort.value = getNextTraceSort(sort.value, event.sortField, event.sortOrder)
+function onSort(event: TableSort<string>): void {
+  storedSort.value = getNextTraceSort(sort.value, event.field, event.order)
   pageState.value = { first: 0, dimensions: filtersStore.dimensions }
 }
 </script>
@@ -288,7 +243,7 @@ function onSort(event: DataTableSortEvent) {
   align-self: flex-start;
 }
 
-:deep(.row--fresh) {
+.row--fresh {
   animation: fresh-row 3s ease-out;
 }
 
@@ -298,8 +253,16 @@ function onSort(event: DataTableSortEvent) {
   }
 }
 
-.table-empty :deep(.p-datatable-tbody) {
+.table-empty {
   height: 300px;
+}
+
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  color: var(--p-paginator-color);
 }
 
 .request {

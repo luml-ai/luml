@@ -2,8 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent, markRaw, ref } from 'vue'
-import PrimeVue from 'primevue/config'
-import Tooltip from 'primevue/tooltip'
 import { automatic, type PanelSource, type LayoutCopy } from '@/panels/layout'
 import { openView, saveView } from '@/panels/storage'
 import { makeLayoutLink, readLayoutLink } from '@/panels/link'
@@ -14,8 +12,8 @@ import { plotlyService } from '@/services/PlotlyService'
 import { FakeBucketSource, points, type ExperimentPoints } from './helpers/fakeBucketSource'
 import { createPlotlyMock, installIntersectionObserver, settle } from './helpers/plotlyMock'
 
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: notify }),
 }))
 
@@ -98,14 +96,13 @@ async function mountMetrics(
       ),
     },
     global: {
-      plugins: [[PrimeVue, { unstyled: true }]],
-      directives: { tooltip: Tooltip },
+      directives: { tooltip: {} },
       provide: { [ThemeKey]: theme },
       stubs: {
         DynamicMetricsItemContent: ContentStub,
-        ProgressSpinner: true,
-        teleport: true,
-        Dialog: { template: '<div><slot /><slot name="footer" /></div>' },
+        LuiProgressSpinner: true,
+        teleport: { template: '<div><slot /></div>' },
+        LuiDialog: { template: '<div><slot /><slot name="footer" /></div>' },
       },
     },
   })
@@ -305,7 +302,7 @@ function titles(view: VueWrapper) {
 }
 
 async function click(view: VueWrapper, label: string) {
-  const button = view.findAll('button, [role="menuitem"] a').find((node) => node.text() === label)
+  const button = view.findAll('button, [role="menuitem"]').find((node) => node.text() === label)
   if (!button) throw new Error(`Missing ${label} in ${view.text()}`)
   await button.trigger('click')
   await settle()
@@ -624,11 +621,12 @@ describe('own and group layouts', () => {
     await store.refresh()
     await settle()
     await click(view, 'Hidden · 1')
+    await vi.waitFor(() => expect(view.find('.hidden-list').exists()).toBe(true))
     await click(view, 'Show')
     await action(view, 'Full width')
     await action(view, 'Log scale')
     await action(view, 'Add metric…')
-    await view.get('.picker-row input').setValue(true)
+    await view.get('.picker-row [role="checkbox"]').trigger('click')
     await settle()
     await view.get('[aria-label^="Remove "]').trigger('click')
     await settle()
@@ -684,7 +682,7 @@ describe('own and group layouts', () => {
   it('keeps the view settings of an own layout apart from the group', async () => {
     const { open } = tracker()
     const smooth = (view: VueWrapper, value: number) =>
-      view.getComponent({ name: 'Slider' }).vm.$emit('update:modelValue', value)
+      view.getComponent({ name: 'LuiSlider' }).vm.$emit('update:modelValue', value)
     const shown = (view: VueWrapper) => view.get('.setting-value').text()
 
     const { wrapper: first } = await open('m1')
@@ -792,11 +790,11 @@ describe('line chart settings', () => {
     await settle()
     await action(view, 'Log scale')
     expect(mock.lastCall(first).layout.yaxis).toMatchObject({ type: 'log' })
-    view.getComponent({ name: 'Slider' }).vm.$emit('update:modelValue', 60)
+    view.getComponent({ name: 'LuiSlider' }).vm.$emit('update:modelValue', 60)
     await settle()
     expect(mock.lastCall(first).traces[0]?.opacity).toBe(0.3)
     expect(mock.lastCall(first).traces[1]?.y).toEqual([null, 1, 1.4, 2.04, 2.824, 3.6944])
-    view.getComponent({ name: 'Select' }).vm.$emit('update:modelValue', 'time')
+    view.getComponent({ name: 'LuiSelect' }).vm.$emit('update:modelValue', 'time')
     await settle()
     expect(source.bucketCalls.at(-1)?.include_time).toBe(true)
     expect(view.text()).toContain(
@@ -805,7 +803,7 @@ describe('line chart settings', () => {
     view.unmount()
     const { wrapper: reopened } = await mountMetrics(sample, undefined, artifact)
     expect(reopened.get('.setting-value').text()).toBe('0.6')
-    expect(reopened.getComponent({ name: 'Select' }).props('modelValue')).toBe('time')
+    expect(reopened.getComponent({ name: 'LuiSelect' }).props('modelValue')).toBe('time')
     expect(
       reopened.findAllComponents(DynamicMetricsItem).map((item) => item.props('logScale')),
     ).toEqual([true, false, false])
@@ -831,7 +829,7 @@ describe('line chart settings', () => {
     await action(view, 'Add metric…', 1)
     await view.get('[placeholder="Search metrics"]').setValue('TRAIN')
     expect(view.findAll('.picker-row').map((row) => row.text())).toEqual(['train/loss'])
-    await view.get('.picker-row input').setValue(true)
+    await view.get('.picker-row [role="checkbox"]').trigger('click')
     await settle()
     const combined = view.findAllComponents(DynamicMetricsItem)[1]!
     expect(combined.props('added')).toEqual(['train/loss'])
@@ -963,12 +961,12 @@ describe('media panels', () => {
         panelSource: { kind: 'collection', name: 'test', id: 'test' },
       },
       global: {
-        plugins: [[PrimeVue, { unstyled: true }]],
+        directives: { tooltip: {} },
         provide: { [ThemeKey]: theme },
         stubs: {
           DynamicMetricsItemContent: ContentStub,
-          teleport: true,
-          Dialog: {
+          teleport: { template: '<div><slot /></div>' },
+          LuiDialog: {
             props: ['visible', 'header'],
             template: '<div v-if="visible">{{header}}<slot/></div>',
           },
@@ -1002,7 +1000,7 @@ describe('media panels', () => {
     expect(view.find('video').exists()).toBe(true)
     const slider = view
       .findAllComponents({ name: 'MediaPanel' })[1]!
-      .getComponent({ name: 'Slider' })
+      .getComponent({ name: 'LuiSlider' })
     slider.vm.$emit('update:modelValue', 1)
     await settle()
     expect(view.findAll('img')).toHaveLength(2)
@@ -1026,7 +1024,7 @@ describe('media panels', () => {
   it('keeps grid gaps for linked steps, limits picks to four, and restores view and picks', async () => {
     const { view } = await mountMedia()
     const panel = view.findAllComponents({ name: 'MediaPanel' })[0]!
-    const mode = panel.getComponent({ name: 'SelectButton' })
+    const mode = panel.getComponent({ name: 'LuiSegmentedControl' })
     mode.vm.$emit('update:modelValue', 'grid')
     await settle()
     const cells = panel
@@ -1096,9 +1094,12 @@ it('compares distributions at exact steps, switches range, and exports the panel
       panelSource: { kind: 'collection', name: 'test', id: 'distributions' },
     },
     global: {
-      plugins: [[PrimeVue, { unstyled: true }]],
+      directives: { tooltip: {} },
       provide: { [ThemeKey]: theme },
-      stubs: { DynamicMetricsItemContent: ContentStub, teleport: true },
+      stubs: {
+        DynamicMetricsItemContent: ContentStub,
+        teleport: { template: '<div><slot /></div>' },
+      },
     },
   }))
   await settle()

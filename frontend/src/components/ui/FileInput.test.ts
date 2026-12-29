@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 import FileInput from './FileInput.vue'
 
 const toast = vi.hoisted(() => ({ add: vi.fn() }))
-vi.mock('primevue', async (original) => ({
-  ...(await original<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (original) => ({
+  ...(await original<typeof import('@luml/lui')>()),
   useToast: () => toast,
 }))
 

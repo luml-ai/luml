@@ -1,14 +1,6 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { LuiServices } from '@luml/lui'
+import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import PrimeVue from 'primevue/config'
-import { Form } from '@primevue/forms'
-import Button from 'primevue/button'
-import FloatLabel from 'primevue/floatlabel'
-import IconField from 'primevue/iconfield'
-import InputIcon from 'primevue/inputicon'
-import InputText from 'primevue/inputtext'
-import Message from 'primevue/message'
-import Password from 'primevue/password'
 import SignInPage from './SignInPage.vue'
 import SignUpPage from './SignUpPage.vue'
 import ChangePasswordPage from './ChangePasswordPage.vue'
@@ -29,7 +21,6 @@ vi.mock('vue-router', () => ({
   useRouter: () => ({ push: vi.fn() }),
   useRoute: () => ({ query: {} }),
 }))
-vi.mock('primevue', () => ({ useToast: () => ({ add: vi.fn() }) }))
 
 describe.each([
   {
@@ -70,26 +61,18 @@ describe.each([
   let wrapper: ReturnType<typeof mount> | undefined
 
   afterEach(() => {
+    vi.useRealTimers()
     wrapper?.unmount()
     window.history.replaceState({}, '', '/')
     sessionStorage.clear()
   })
 
   it.each([128, 129])('validates length %i before sending a request', async (length) => {
+    vi.useFakeTimers()
     window.history.replaceState({}, '', '/change-password?token=test-reset-link')
     wrapper = mount(page, {
       global: {
-        plugins: [PrimeVue],
-        components: {
-          DForm: Form,
-          DButton: Button,
-          DFloatLabel: FloatLabel,
-          DIconField: IconField,
-          DInputIcon: InputIcon,
-          DInputText: InputText,
-          DMessage: Message,
-          DPassword: Password,
-        },
+        plugins: [LuiServices],
         stubs: {
           AuthorizationWrapper: {
             template: '<div><slot name="form" /><slot name="footer" /></div>',
@@ -107,15 +90,15 @@ describe.each([
     }
 
     await wrapper.get('form').trigger('submit')
-    await flushPromises()
+    await vi.runAllTimersAsync()
 
     if (length === 129) {
-      expect(wrapper.findAllComponents(Message).map((message) => message.text())).toEqual(
+      expect(wrapper.findAll('[role="alert"]').map((message) => message.text())).toEqual(
         fields.map(() => 'Password must be between 8 and 128 characters'),
       )
       expect(request).not.toHaveBeenCalled()
     } else {
-      expect(wrapper.findAllComponents(Message)).toHaveLength(0)
+      expect(wrapper.findAll('[role="alert"]')).toHaveLength(0)
       expect(request).toHaveBeenCalledExactlyOnceWith(...payload(password))
     }
   })

@@ -1,10 +1,8 @@
+import { LuiServices } from '@luml/lui'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { defineComponent, ref, shallowRef } from 'vue'
-import PrimeVue from 'primevue/config'
-import ToastService from 'primevue/toastservice'
-import Tooltip from 'primevue/tooltip'
 import { captureFrame } from '@/helpers/videoFrame'
 import { useMediaSteps } from '@/hooks/useMediaSteps'
 import { PanelProviderKey } from '@/hooks/usePanelProvider'
@@ -71,12 +69,12 @@ async function mountPanel(kind: MediaKind, steps: number[], view: MediaSettings[
   wrapper = mount(Host, {
     attachTo: document.body,
     global: {
-      plugins: [createPinia(), [PrimeVue, { unstyled: true }], ToastService],
+      plugins: [createPinia(), LuiServices],
       provide: { [PanelProviderKey]: provider as unknown as ExperimentSnapshotProvider },
-      directives: { tooltip: Tooltip },
+      directives: { tooltip: {} },
       stubs: {
         DynamicMetricsItemContent: { template: '<div><slot name="actions" /><slot /></div>' },
-        Dialog: {
+        LuiDialog: {
           props: ['visible', 'header'],
           template: '<div v-if="visible" class="dialog">{{ header }}<slot /></div>',
         },
@@ -98,45 +96,23 @@ async function mountPanel(kind: MediaKind, steps: number[], view: MediaSettings[
 const shownStep = (view: VueWrapper) => Number(view.get('.slider > span').text())
 
 describe('step slider', () => {
-  function track(view: VueWrapper) {
-    const element = view.get('[data-pc-name="slider"]').element as HTMLElement
-    vi.spyOn(element, 'offsetWidth', 'get').mockReturnValue(200)
-    vi.spyOn(element, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0 } as DOMRect)
-  }
-  async function move(x: number) {
-    document.dispatchEvent(new MouseEvent('mousemove', { clientX: x }))
-    await settle(1)
-  }
-
-  it('switches between two steps while dragging, without reaching the very end', async () => {
+  it('selects only logged steps, including the end points of a sparse run', async () => {
     const { view } = await mountPanel('audio', [1100, 1200])
-    track(view)
+    const slider = view.get('input[type="range"]')
+    expect(slider.attributes('max')).toBe('1')
     expect(shownStep(view)).toBe(1200)
-    await view.get('[role="slider"]').trigger('mousedown')
-    await move(120)
-    expect(shownStep(view)).toBe(1200)
-    await move(20)
+    await slider.setValue('0')
     expect(shownStep(view)).toBe(1100)
-    await move(190)
-    expect(shownStep(view)).toBe(1200)
-    document.dispatchEvent(new MouseEvent('mouseup'))
-    await move(0)
+    await slider.setValue('1')
     expect(shownStep(view)).toBe(1200)
   })
 
-  it('walks through every one of many steps by drag and by keyboard', async () => {
+  it('walks through every index of a multi-step run', async () => {
     const steps = Array.from({ length: 11 }, (_, i) => i * 50)
     const { view } = await mountPanel('audio', steps)
-    track(view)
-    const thumb = view.get('[role="slider"]')
-    await thumb.trigger('mousedown')
+    const slider = view.get('input[type="range"]')
     for (const [index, step] of steps.entries()) {
-      await move(index * 20 + (index ? -4 : 4))
-      expect(shownStep(view)).toBe(step)
-    }
-    document.dispatchEvent(new MouseEvent('mouseup'))
-    for (const step of steps.slice(0, -1).reverse()) {
-      await thumb.trigger('keydown', { code: 'ArrowLeft' })
+      await slider.setValue(String(index))
       expect(shownStep(view)).toBe(step)
     }
   })
@@ -175,9 +151,9 @@ describe('linked step sliders', () => {
     wrapper = mount(Host, {
       attachTo: document.body,
       global: {
-        plugins: [createPinia(), [PrimeVue, { unstyled: true }], ToastService],
+        plugins: [createPinia(), LuiServices],
         provide: { [PanelProviderKey]: provider as unknown as ExperimentSnapshotProvider },
-        directives: { tooltip: Tooltip },
+        directives: { tooltip: {} },
         stubs: {
           DynamicMetricsItemContent: {
             template: '<div><slot name="actions" /><slot /></div>',
@@ -192,9 +168,11 @@ describe('linked step sliders', () => {
       view,
       panel,
       shown: (name: string) => Number(panel(name).get('.slider > span').text()),
-      max: (name: string) => Number(panel(name).get('[role="slider"]').attributes('aria-valuemax')),
-      left: (name: string) =>
-        panel(name).get('[role="slider"]').trigger('keydown', { code: 'ArrowLeft' }),
+      max: (name: string) => Number(panel(name).get('input[type="range"]').attributes('max')),
+      left: (name: string) => {
+        const input = panel(name).get<HTMLInputElement>('input[type="range"]')
+        return input.setValue(String(input.element.valueAsNumber - 1))
+      },
     }
   }
 
@@ -317,7 +295,7 @@ describe('audio playback', () => {
     const { view, readAttachment } = await mountPanel('audio', [1100, 1200])
     const [old] = players(view)
     const source = old!.src
-    view.getComponent({ name: 'Slider' }).vm.$emit('update:modelValue', 0)
+    view.getComponent({ name: 'LuiSlider' }).vm.$emit('update:modelValue', 0)
     await settle()
     expect(old!.isConnected).toBe(false)
     expect(URL.revokeObjectURL).toHaveBeenCalledWith(source)
@@ -332,7 +310,7 @@ describe('video grid', () => {
     const cells = view.findAll('.media-tile')
     expect(cells).toHaveLength(6)
     expect(readAttachment).not.toHaveBeenCalled()
-    expect(cells[0]!.find('[data-pc-name="skeleton"]').exists()).toBe(true)
+    expect(cells[0]!.find('.lui-skeleton').exists()).toBe(true)
 
     viewport.setVisible(cells[0]!.element, true)
     await settle()

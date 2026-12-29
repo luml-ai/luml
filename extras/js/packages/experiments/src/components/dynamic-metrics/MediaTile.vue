@@ -20,10 +20,10 @@
     >
       <img v-if="frame" :src="frame" alt="" />
       <span v-else-if="frameFailed">Could not load preview</span>
-      <Skeleton v-else width="100%" height="100%" />
+      <LuiSkeleton v-else width="100%" height="100%" />
       <span class="badge"><Play :size="12" /></span>
     </button>
-    <Button
+    <LuiButton
       v-else-if="compact && kind === 'audio'"
       severity="secondary"
       variant="outlined"
@@ -32,7 +32,7 @@
       @click="opened = true"
     >
       <template #icon><Play :size="14" /></template>
-    </Button>
+    </LuiButton>
     <button
       v-else-if="kind === 'image' || (step === undefined && kind === 'video')"
       type="button"
@@ -51,18 +51,17 @@
       />
     </button>
     <MediaPreview v-else-if="url" :type="kind" :content-url="url" />
-    <Dialog
+    <LuiDialog
       v-if="opened"
       v-model:visible="opened"
       :header="title"
       modal
-      block-scroll
-      class="p-dialog-maximized"
+      style="width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh"
     >
       <div class="preview">
         <header>
           <span>{{ fileName }}</span>
-          <Button
+          <LuiButton
             label="Download"
             severity="secondary"
             variant="outlined"
@@ -71,25 +70,25 @@
             @click="download"
           >
             <template #icon><Download :size="14" /></template>
-          </Button>
+          </LuiButton>
         </header>
         <div class="body">
           <span v-if="failed" role="alert">Could not load media</span>
-          <Skeleton v-else-if="stale" width="60%" height="60%" aria-label="Loading" />
+          <LuiSkeleton v-else-if="stale" width="60%" height="60%" aria-label="Loading" />
           <template v-else-if="url">
             <ImagePreview v-if="kind === 'image'" :content-url="url" :file-name="title" />
             <MediaPreview v-else :type="kind" :content-url="url" />
           </template>
         </div>
       </div>
-    </Dialog>
+    </LuiDialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useElementVisibility } from '@vueuse/core'
-import { Button, Dialog, Skeleton } from 'primevue'
+import { LuiButton, LuiDialog, LuiSkeleton } from '@luml/lui'
 import { Download, Play } from '@lucide/vue'
 import ImagePreview from '../../../../attachments/src/components/preview/ImagePreview.vue'
 import MediaPreview from '../../../../attachments/src/components/preview/MediaPreview.vue'

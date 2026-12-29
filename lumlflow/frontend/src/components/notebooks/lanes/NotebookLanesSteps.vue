@@ -1,78 +1,71 @@
 <template>
-  <Accordion class="accordion border-t border-surface">
-    <AccordionPanel value="1" class="border-none!">
-      <AccordionHeader class="bg-transparent!" :pt="ACCORDION_HEADER_PT">
-        <div class="header">
-          <History :size="14" color="var(--p-text-muted-color)" />
-          <span class="text-color">Steps</span>
-          <span class="text-muted-color">({{ flowStore.currentBranchSteps.length }})</span>
-          <span v-if="flowStore.isBehindLaneHead" class="behind-badge">
-            on step {{ flowStore.currentHeadStep }}
-          </span>
-        </div>
-      </AccordionHeader>
-      <AccordionContent :pt="ACCORDION_CONTENT_PT">
-        <NotebookLanesBehindMessage class="mb-2" :rewinding-step="rewindingStep" @back="rewind" />
-        <p v-if="!flowStore.currentBranchSteps.length" class="empty">Nothing on this lane yet</p>
-        <ol v-else class="steps">
-          <li
-            v-for="step in flowStore.currentBranchSteps"
-            :key="step.step"
-            class="step"
-            :class="{
-              'step--current': step.step === flowStore.currentHeadStep,
-              'step--busy': rewindingStep === step.step,
-            }"
-            :aria-current="step.step === flowStore.currentHeadStep ? 'step' : undefined"
-            :tabindex="step.step === flowStore.currentHeadStep ? -1 : 0"
-            :data-step="step.step"
-            @click="confirmRewind(step.step)"
-            @keydown.enter.self="confirmRewind(step.step)"
+  <LuiAccordion
+    class="border-t border-surface [--p-accordion-panel-border-width:0px]"
+    :items="[{ value: 'steps', label: 'Steps' }]"
+  >
+    <template #header="{ item }">
+      <div class="header">
+        <History :size="14" color="var(--p-text-muted-color)" />
+        <span class="text-color">{{ item.label }}</span>
+        <span class="text-muted-color">({{ flowStore.currentBranchSteps.length }})</span>
+        <span v-if="flowStore.isBehindLaneHead" class="behind-badge">
+          on step {{ flowStore.currentHeadStep }}
+        </span>
+      </div>
+    </template>
+    <NotebookLanesBehindMessage class="mb-2" :rewinding-step="rewindingStep" @back="rewind" />
+    <p v-if="!flowStore.currentBranchSteps.length" class="empty">Nothing on this lane yet</p>
+    <ol v-else class="steps">
+      <li
+        v-for="step in flowStore.currentBranchSteps"
+        :key="step.step"
+        class="step"
+        :class="{
+          'step--current': step.step === flowStore.currentHeadStep,
+          'step--busy': rewindingStep === step.step,
+        }"
+        :aria-current="step.step === flowStore.currentHeadStep ? 'step' : undefined"
+        :tabindex="step.step === flowStore.currentHeadStep ? -1 : 0"
+        :data-step="step.step"
+        @click="confirmRewind(step.step)"
+        @keydown.enter.self="confirmRewind(step.step)"
+      >
+        <Flag v-if="flowStore.currentBranchPoints.has(step.step)" :size="16" class="point-icon" />
+        <div class="step-info">
+          <div class="step-intent" v-overflow-tooltip.top="stepTitle(step)">
+            {{ stepTitle(step) }}
+          </div>
+          <div
+            v-if="flowStore.currentBranchPoints.has(step.step)"
+            class="step-point-intent"
+            v-overflow-tooltip.top="step.intent"
           >
-            <Flag
-              v-if="flowStore.currentBranchPoints.has(step.step)"
-              :size="16"
-              class="point-icon"
-            />
-            <div class="step-info">
-              <div class="step-intent" v-overflow-tooltip.top="stepTitle(step)">
-                {{ stepTitle(step) }}
-              </div>
-              <div
-                v-if="flowStore.currentBranchPoints.has(step.step)"
-                class="step-point-intent"
-                v-overflow-tooltip.top="step.intent"
-              >
-                {{ step.intent }}
-              </div>
-              <div class="step-meta">
-                step {{ step.step }} · {{ formatUpdatedAgo(step.ts) }} · {{ step.actor }}
-              </div>
-            </div>
-            <NotebookLanesCreatePoint
-              v-if="!flowStore.currentBranchPoints.has(step.step)"
-              :step="step.step"
-              class="step-point"
-            />
-          </li>
-        </ol>
-      </AccordionContent>
-    </AccordionPanel>
-  </Accordion>
+            {{ step.intent }}
+          </div>
+          <div class="step-meta">
+            step {{ step.step }} · {{ formatUpdatedAgo(step.ts) }} · {{ step.actor }}
+          </div>
+        </div>
+        <NotebookLanesCreatePoint
+          v-if="!flowStore.currentBranchPoints.has(step.step)"
+          :step="step.step"
+          class="step-point"
+        />
+      </li>
+    </ol>
+  </LuiAccordion>
 </template>
 
 <script setup lang="ts">
 import type { JournalTransaction } from '@/api/slices/workspace/workspace.interface'
-import { Accordion, AccordionContent, AccordionHeader, AccordionPanel, useConfirm } from 'primevue'
+import { LuiAccordion, useConfirm, useToast } from '@luml/lui'
 import { Flag, History } from '@lucide/vue'
 import { ref } from 'vue'
-import { useToast } from 'primevue/usetoast'
 import { errorToast, successToast } from '@/toasts'
 import { useFlowStore } from '@/store/flow'
 import { moveLaneConfirmOptions } from '@/confirm/confirm'
 import { useDiscardConfirm } from '@/composables/useDiscardConfirm'
 import { formatUpdatedAgo } from '@/helpers/date'
-import { ACCORDION_CONTENT_PT, ACCORDION_HEADER_PT } from '@/prime-vue/pass-through/accordion.pt'
 import NotebookLanesCreatePoint from './NotebookLanesCreatePoint.vue'
 import NotebookLanesBehindMessage from './NotebookLanesBehindMessage.vue'
 
@@ -131,9 +124,6 @@ async function rewind(step: number) {
 }
 .behind-badge {
   @apply ml-1 text-xs text-(--p-message-warn-color) truncate;
-}
-.accordion :deep(.p-collapsible-leave-active) {
-  @apply pointer-events-none;
 }
 .head-point {
   @apply max-w-48 truncate text-muted-color;

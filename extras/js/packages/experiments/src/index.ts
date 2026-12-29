@@ -265,7 +265,7 @@ export {
   metricStepRange,
   metricStepRanges,
 }
-export { MarkdownRendererKey } from './helpers/texts'
+export { MarkdownRendererKey } from '@luml/lui'
 export type { PanelLayout, PanelSource, LayoutCopy } from './panels/layout'
 export { default as LineChartSettings } from './components/dynamic-metrics/LineChartSettings.vue'
 export { openView, saveView, type PanelView } from './panels/storage'

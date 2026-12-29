@@ -1,200 +1,260 @@
 <template>
   <div>
-    <DataTable :value="data" v-model:filters="filters" v-model:selection="selection" data-key="id">
-      <template #header>
+    <div class="table-card">
+      <div class="table-header">
         <div v-if="canDelete" class="toolbar">
-          <div class="counter">{{ selection.length }} Selected</div>
-          <Button
+          <div class="counter">{{ selectedDeployments.length }} Selected</div>
+          <LuiButton
             variant="text"
             severity="secondary"
             aria-label="Stop"
             v-tooltip="'Stop'"
-            :disabled="loading || !selection.length"
+            :disabled="loading || !selectedDeployments.length"
             data-testid="batch-stop"
             @click="onStopClick"
           >
             <template #icon>
               <CircleStop :size="14" />
             </template>
-          </Button>
-          <Button
+          </LuiButton>
+          <LuiButton
             variant="text"
             severity="secondary"
             aria-label="Force delete"
             v-tooltip="'Force delete'"
-            :disabled="loading || !selection.length"
+            :disabled="loading || !selectedDeployments.length"
             data-testid="batch-delete"
             @click="forceVisible = true"
           >
             <template #icon>
               <Trash2 :size="14" />
             </template>
-          </Button>
+          </LuiButton>
         </div>
-        <IconField class="search">
-          <InputText v-model="filters['global'].value" size="small" placeholder="Search" />
-          <InputIcon>
-            <Search :size="12" />
-          </InputIcon>
-        </IconField>
-      </template>
-      <template #empty>Deployments not found...</template>
-      <Column v-if="canDelete" selection-mode="multiple" />
-      <Column header="Deployment name" field="name">
-        <template #body="{ data }">
-          <div class="cell cell--name">{{ data.name }}</div>
-          <div class="id-row">
-            <span class="id-text">Id: </span>
-            <UiId :id="data.id" class="id-value"></UiId>
-          </div>
-        </template>
-      </Column>
-      <Column header="Model" sortable field="model_artifact_name">
-        <template #body="{ data }">
-          <div class="cell">
-            <RouterLink
-              :to="{
-                name: 'artifact',
-                params: { collectionId: data.collection_id, artifactId: data.artifact_id },
-              }"
-              class="link"
-            >
-              {{ data.artifact_name }}
-            </RouterLink>
-          </div>
-        </template>
-      </Column>
-      <Column header="Satellite" sortable field="satellite_name">
-        <template #body="{ data }">
-          <div class="cell">{{ data.satellite_name }}</div>
-        </template>
-      </Column>
-      <Column header="Status" sortable field="status">
-        <template #body="{ data }">
-          <div class="cell">
-            <Tag v-if="data.status === DeploymentStatusEnum.active" severity="success">Active</Tag>
-            <Tag v-if="data.status === DeploymentStatusEnum.deletion_failed" severity="danger">
-              Deletion failed
-            </Tag>
-            <Tag v-if="data.status === DeploymentStatusEnum.pending" severity="warn"> Pending </Tag>
-            <div v-if="data.status === DeploymentStatusEnum.failed" class="tag-with-icon">
-              <Tag severity="danger">Failed</Tag>
-              <button
-                v-if="data.error_message"
-                v-tooltip.top="'Show error'"
-                type="button"
-                class="error-button"
-                aria-label="Show error"
-                @click="error = data.error_message"
+        <LuiInput
+          v-model="search"
+          class="search"
+          size="small"
+          placeholder="Search"
+          aria-label="Search deployments"
+        >
+          <template #suffix><Search :size="12" /></template>
+        </LuiInput>
+      </div>
+      <div class="table-scroll">
+        <table aria-label="Deployments">
+          <thead>
+            <tr>
+              <th v-if="canDelete">
+                <LuiCheckbox
+                  v-model="allSelected"
+                  aria-label="Select all deployments"
+                  :disabled="loading || !rows.length"
+                />
+              </th>
+              <th>Deployment name</th>
+              <th
+                v-for="column in sortableColumns"
+                :key="column.key"
+                :aria-sort="sort?.key === column.key ? sort.direction : undefined"
               >
-                <TriangleAlert :size="14" color="var(--p-tag-danger-color)" />
-              </button>
-            </div>
-            <div v-if="data.status === DeploymentStatusEnum.not_responding" class="tag-with-icon">
-              <Tag severity="danger">Not Responding</Tag>
-              <button
-                v-if="data.error_message"
-                v-tooltip.top="'Show error'"
-                type="button"
-                class="error-button"
-                aria-label="Show error"
-                @click="error = data.error_message"
-              >
-                <TriangleAlert :size="14" color="var(--p-tag-danger-color)" />
-              </button>
-            </div>
-            <Tag v-if="data.status === DeploymentStatusEnum.deletion_pending" severity="warn">
-              Shutting down
-            </Tag>
-            <span
-              v-if="showProgressNote(data)"
-              class="progress-note"
-              data-testid="deployment-progress-note"
-            >
-              {{ data.progress_note }}
-            </span>
-          </div>
-        </template></Column
-      >
-      <Column header="Creation time" sortable field="created_at">
-        <template #body="{ data }">
-          <div class="cell">{{ new Date(data.created_at).toLocaleString() }}</div>
-        </template>
-      </Column>
-      <Column header="Created by" sortable field="created_by_user">
-        <template #body="{ data }">
-          <div class="cell">{{ data.created_by_user }}</div>
-        </template>
-      </Column>
-      <Column header="Tags" field="tags">
-        <template #body="{ data }">
-          <div class="cell">
-            <div class="tags">
-              <Tag v-for="(tag, index) in data.tags" :key="index">{{ tag }}</Tag>
-            </div>
-          </div>
-        </template>
-      </Column>
-      <Column>
-        <template #body="{ data }">
-          <div class="actions">
-            <router-link
-              v-if="data.schemas && !!Object.keys(data.schemas).length"
-              v-tooltip.top="'View schema'"
-              :to="{ name: 'deployment-schema', params: { deploymentId: data.id } }"
-              class="icon-link"
-            >
-              <Braces :size="16" />
-            </router-link>
-            <span v-else v-tooltip.top="'No schema'" class="icon-link icon-link--disabled">
-              <Braces :size="16" />
-            </span>
-            <router-link
-              v-if="data.monitoring_mode !== MonitoringMode.off"
-              v-tooltip.top="'View monitoring'"
-              :to="{ name: 'deployment-monitoring', params: { deploymentId: data.id } }"
-              class="icon-link"
-            >
-              <Activity :size="16" />
-            </router-link>
-            <span v-else v-tooltip.top="'Monitoring is off'" class="icon-link icon-link--disabled">
-              <Activity :size="16" />
-            </span>
-            <Button
-              v-if="canEdit"
-              aria-label="Deployment settings"
-              severity="secondary"
-              variant="text"
-              @click="onSettingsClick(data)"
-            >
-              <template #icon>
-                <Bolt :size="14"></Bolt>
-              </template>
-            </Button>
-          </div>
-        </template>
-      </Column>
-    </DataTable>
+                <button type="button" class="sort" @click="toggleSort(column.key)">
+                  {{ column.label }}
+                  <ArrowUpDown v-if="sort?.key !== column.key" :size="14" />
+                  <ArrowUp v-else-if="sort.direction === 'ascending'" :size="14" />
+                  <ArrowDown v-else :size="14" />
+                </button>
+              </th>
+              <th>Tags</th>
+              <th aria-label="Actions" />
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-if="!rows.length">
+              <td :colspan="canDelete ? 9 : 8">Deployments not found...</td>
+            </tr>
+            <tr v-for="data in rows" :key="data.id" :class="{ selected: selectedIds.has(data.id) }">
+              <td v-if="canDelete">
+                <LuiCheckbox
+                  :model-value="selectedIds.has(data.id)"
+                  :disabled="loading"
+                  :aria-label="'Select ' + data.name"
+                  @update:model-value="toggleSelection(data)"
+                />
+              </td>
+              <td>
+                <div class="cell cell--name">{{ data.name }}</div>
+                <div class="id-row">
+                  <span class="id-text">Id: </span>
+                  <UiId :id="data.id" class="id-value"></UiId>
+                </div>
+              </td>
+              <td>
+                <div class="cell">
+                  <RouterLink
+                    :to="{
+                      name: 'artifact',
+                      params: { collectionId: data.collection_id, artifactId: data.artifact_id },
+                    }"
+                    class="link"
+                  >
+                    {{ data.artifact_name }}
+                  </RouterLink>
+                </div>
+              </td>
+              <td>
+                <div class="cell">{{ data.satellite_name }}</div>
+              </td>
+              <td>
+                <div class="cell">
+                  <LuiTag
+                    class="tag"
+                    v-if="data.status === DeploymentStatusEnum.active"
+                    severity="success"
+                    >Active</LuiTag
+                  >
+                  <LuiTag
+                    class="tag"
+                    v-if="data.status === DeploymentStatusEnum.deletion_failed"
+                    severity="danger"
+                  >
+                    Deletion failed
+                  </LuiTag>
+                  <LuiTag
+                    class="tag"
+                    v-if="data.status === DeploymentStatusEnum.pending"
+                    severity="warn"
+                  >
+                    Pending
+                  </LuiTag>
+                  <div v-if="data.status === DeploymentStatusEnum.failed" class="tag-with-icon">
+                    <LuiTag class="tag" severity="danger">Failed</LuiTag>
+                    <button
+                      v-if="data.error_message"
+                      v-tooltip.top="'Show error'"
+                      type="button"
+                      class="error-button"
+                      aria-label="Show error"
+                      @click="error = data.error_message"
+                    >
+                      <TriangleAlert :size="14" color="var(--p-tag-danger-color)" />
+                    </button>
+                  </div>
+                  <div
+                    v-if="data.status === DeploymentStatusEnum.not_responding"
+                    class="tag-with-icon"
+                  >
+                    <LuiTag class="tag" severity="danger">Not Responding</LuiTag>
+                    <button
+                      v-if="data.error_message"
+                      v-tooltip.top="'Show error'"
+                      type="button"
+                      class="error-button"
+                      aria-label="Show error"
+                      @click="error = data.error_message"
+                    >
+                      <TriangleAlert :size="14" color="var(--p-tag-danger-color)" />
+                    </button>
+                  </div>
+                  <LuiTag
+                    class="tag"
+                    v-if="data.status === DeploymentStatusEnum.deletion_pending"
+                    severity="warn"
+                  >
+                    Shutting down
+                  </LuiTag>
+                  <span
+                    v-if="showProgressNote(data)"
+                    class="progress-note"
+                    data-testid="deployment-progress-note"
+                  >
+                    {{ data.progress_note }}
+                  </span>
+                </div>
+              </td>
+              <td>
+                <div class="cell">{{ new Date(data.created_at).toLocaleString() }}</div>
+              </td>
+              <td>
+                <div class="cell">{{ data.created_by_user }}</div>
+              </td>
+              <td>
+                <div class="cell">
+                  <div class="tags">
+                    <LuiTag class="tag" v-for="(tag, index) in data.tags" :key="index">{{
+                      tag
+                    }}</LuiTag>
+                  </div>
+                </div>
+              </td>
+              <td>
+                <div class="actions">
+                  <router-link
+                    v-if="data.schemas && !!Object.keys(data.schemas).length"
+                    v-tooltip.top="'View schema'"
+                    :to="{ name: 'deployment-schema', params: { deploymentId: data.id } }"
+                    class="icon-link"
+                  >
+                    <Braces :size="16" />
+                  </router-link>
+                  <span v-else v-tooltip.top="'No schema'" class="icon-link icon-link--disabled">
+                    <Braces :size="16" />
+                  </span>
+                  <router-link
+                    v-if="data.monitoring_mode !== MonitoringMode.off"
+                    v-tooltip.top="'View monitoring'"
+                    :to="{ name: 'deployment-monitoring', params: { deploymentId: data.id } }"
+                    class="icon-link"
+                  >
+                    <Activity :size="16" />
+                  </router-link>
+                  <span
+                    v-else
+                    v-tooltip.top="'Monitoring is off'"
+                    class="icon-link icon-link--disabled"
+                  >
+                    <Activity :size="16" />
+                  </span>
+                  <LuiButton
+                    v-if="canEdit"
+                    aria-label="Deployment settings"
+                    severity="secondary"
+                    variant="text"
+                    @click="onSettingsClick(data)"
+                  >
+                    <template #icon>
+                      <Bolt :size="14"></Bolt>
+                    </template>
+                  </LuiButton>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
     <ForceDeleteConfirmDialog
       v-if="canDelete"
       v-model:visible="forceVisible"
       :title="
-        selection.length > 1
-          ? `Force delete ${selection.length} deployments?`
+        selectedDeployments.length > 1
+          ? `Force delete ${selectedDeployments.length} deployments?`
           : 'Force delete this deployment?'
       "
       text='This removes deployment records without shutting down satellite workloads. Active deployments must be stopped first. Records with dependencies cannot be deleted. Type "delete" to confirm.'
       :loading="loading"
       @confirm="runBatchAction('delete')"
     />
-    <Dialog
-      :pt="BATCH_RESULT_DIALOG_PT"
+    <LuiDialog
+      style="width: 450px; --p-dialog-title-font-size: 16px; --p-dialog-title-font-weight: 600"
       :visible="!!failures.length"
       modal
       :draggable="false"
       @update:visible="failures = []"
     >
-      <template #header>{{ failuresTitle }}</template>
+      <template #header
+        ><span style="text-transform: uppercase">{{ failuresTitle }}</span></template
+      >
       <div class="failures" data-testid="batch-results">
         <div v-for="failure in failures" :key="failure.deployment_id">
           <div class="failure-name">Deployment: {{ failure.name ?? failure.deployment_id }}</div>
@@ -202,9 +262,9 @@
         </div>
       </div>
       <template #footer>
-        <Button @click="failures = []">Close</Button>
+        <LuiButton @click="failures = []">Close</LuiButton>
       </template>
-    </Dialog>
+    </LuiDialog>
     <DeploymentsEditor
       v-if="canEdit && editableDeployment"
       :visible="!!editableDeployment"
@@ -223,23 +283,29 @@
 
 <script setup lang="ts">
 import {
-  DataTable,
-  Column,
-  IconField,
-  InputIcon,
-  InputText,
-  Tag,
-  Button,
-  Dialog,
+  LuiCheckbox,
+  LuiInput,
+  LuiTag,
+  LuiButton,
+  LuiDialog,
   useConfirm,
   useToast,
-} from 'primevue'
-import type { DialogPassThroughOptions } from 'primevue'
-import { FilterMatchMode } from '@primevue/core/api'
+} from '@luml/lui'
 import { useOrbitsStore } from '@/stores/orbits'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import { computed, onBeforeMount, ref, watch } from 'vue'
-import { Search, Bolt, TriangleAlert, Braces, Activity, CircleStop, Trash2 } from '@lucide/vue'
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Search,
+  Bolt,
+  TriangleAlert,
+  Braces,
+  Activity,
+  CircleStop,
+  Trash2,
+} from '@lucide/vue'
 import {
   DeploymentStatusEnum,
   MonitoringMode,
@@ -254,13 +320,18 @@ import DeploymentErrorModal from '../error/DeploymentErrorModal.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useDeploymentsStore } from '@/stores/deployments'
 import ForceDeleteConfirmDialog from '@/components/ui/dialogs/ForceDeleteConfirmDialog.vue'
-import { stopDeploymentsConfirmOptions } from '@/lib/primevue/data/confirm'
-import { simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { stopDeploymentsConfirmOptions } from '@/constants/confirm'
+import { simpleSuccessToast } from '@/constants/toasts'
 
-const BATCH_RESULT_DIALOG_PT: DialogPassThroughOptions = {
-  root: { style: 'width: 450px;' },
-  header: { style: 'text-transform: uppercase; font-size: 16px; font-weight: 600;' },
-}
+const sortableColumns = [
+  { key: 'artifact_name', label: 'Model' },
+  { key: 'satellite_name', label: 'Satellite' },
+  { key: 'status', label: 'Status' },
+  { key: 'created_at', label: 'Creation time' },
+  { key: 'created_by_user', label: 'Created by' },
+] as const
+
+type SortKey = (typeof sortableColumns)[number]['key']
 
 type Props = {
   data: Deployment[]
@@ -277,7 +348,37 @@ const canDelete = computed(
 const route = useRoute()
 const router = useRouter()
 
-const filters = ref()
+const search = ref('')
+const sort = ref<{ key: SortKey; direction: 'ascending' | 'descending' }>()
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+const rows = computed(() => {
+  const query = search.value.trim().toLowerCase()
+  const filtered = props.data.filter(
+    (row) =>
+      !query ||
+      [
+        row.name,
+        row.id,
+        row.artifact_name,
+        row.satellite_name,
+        row.status,
+        row.created_at,
+        row.created_by_user,
+        ...(row.tags ?? []),
+      ].some((value) => value?.toLowerCase().includes(query)),
+  )
+  if (!sort.value) return filtered
+  const { key, direction } = sort.value
+  return filtered.sort(
+    (a, b) => collator.compare(a[key], b[key]) * (direction === 'ascending' ? 1 : -1),
+  )
+})
+
+function toggleSort(key: SortKey): void {
+  const descending = sort.value?.key === key && sort.value.direction === 'ascending'
+  sort.value = { key, direction: descending ? 'descending' : 'ascending' }
+}
+
 const editableDeployment = ref<Deployment | null>(null)
 const error = ref<DeploymentErrorMessage | null>(null)
 
@@ -295,12 +396,21 @@ const failuresTitle = computed(() => {
     ? `Deployment was not ${verb}`
     : `Some deployments were not ${verb}`
 })
-const selection = computed({
-  get: () => selectedDeployments.value,
-  set: (value: Deployment[]) => {
-    if (!loading.value) selectedDeployments.value = value
+const selectedIds = computed(() => new Set(selectedDeployments.value.map((row) => row.id)))
+const allSelected = computed({
+  get: () => !!rows.value.length && rows.value.every((row) => selectedIds.value.has(row.id)),
+  set: (checked: boolean) => {
+    const visibleIds = new Set(rows.value.map((row) => row.id))
+    const hidden = selectedDeployments.value.filter((row) => !visibleIds.has(row.id))
+    selectedDeployments.value = checked ? [...hidden, ...rows.value] : hidden
   },
 })
+
+function toggleSelection(deployment: Deployment): void {
+  selectedDeployments.value = selectedIds.value.has(deployment.id)
+    ? selectedDeployments.value.filter(({ id }) => id !== deployment.id)
+    : [...selectedDeployments.value, deployment]
+}
 
 watch(
   () => props.data,
@@ -325,15 +435,18 @@ watch(canEdit, (value) => {
 })
 
 function onStopClick() {
-  if (!canDelete.value || loading.value || !selection.value.length) return
+  if (!canDelete.value || loading.value || !selectedDeployments.value.length) return
   confirm.require(
-    stopDeploymentsConfirmOptions(() => runBatchAction('undeploy'), selection.value.length),
+    stopDeploymentsConfirmOptions(
+      () => runBatchAction('undeploy'),
+      selectedDeployments.value.length,
+    ),
   )
 }
 
 async function runBatchAction(action: DeploymentBatchAction) {
-  if (!canDelete.value || loading.value || !selection.value.length) return
-  const selected = [...selection.value]
+  if (!canDelete.value || loading.value || !selectedDeployments.value.length) return
+  const selected = [...selectedDeployments.value]
   const names = new Map(selected.map(({ id, name }) => [id, name]))
   const organizationId = route.params.organizationId as string
   const orbitId = route.params.id as string
@@ -375,12 +488,6 @@ function successMessage(
     : `${ids.length} deployments are stopping`
 }
 
-const initFilters = () => {
-  filters.value = {
-    global: { value: null, matchMode: FilterMatchMode.CONTAINS },
-  }
-}
-
 function onSettingsClick(deployment: Deployment) {
   if (!canEdit.value) return
   editableDeployment.value = deployment
@@ -411,15 +518,14 @@ function onUpdateEditorVisible() {
   })
 }
 
-initFilters()
-
 onBeforeMount(() => {
   checkDeploymentInQuery()
 })
 </script>
 
 <style scoped>
-:deep(.p-datatable-header) {
+.table-header {
+  padding: 0 0 16px 12px;
   display: flex;
   gap: 20px;
   justify-content: space-between;
@@ -460,17 +566,7 @@ onBeforeMount(() => {
   line-height: 1.5;
 }
 
-:deep(.p-iconfield .p-inputicon:last-child) {
-  inset-inline-end: 9px;
-}
-
-:deep(.p-datatable-header) {
-  border: none;
-  background-color: transparent;
-  padding: 0 0 16px 12px;
-}
-
-:deep(.p-datatable) {
+.table-card {
   padding: 12px;
   border-radius: 8px;
   border: 1px solid var(--p-content-border-color);
@@ -478,13 +574,51 @@ onBeforeMount(() => {
 }
 
 @media (min-width: 769px) {
-  :deep(.p-datatable) {
+  .table-card {
     margin: 0 -87px;
   }
 }
 
-:deep(.p-datatable-tbody > tr) {
-  background-color: transparent;
+.table-scroll {
+  overflow-x: auto;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: left;
+}
+
+th,
+td {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--p-datatable-body-cell-border-color);
+}
+
+th {
+  background: var(--p-datatable-header-cell-background);
+  color: var(--p-datatable-header-cell-color);
+  font-weight: var(--p-datatable-column-title-font-weight);
+  white-space: nowrap;
+}
+
+.sort {
+  display: flex;
+  align-items: center;
+  gap: var(--p-datatable-header-cell-gap);
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+th[aria-sort] {
+  background: var(--p-datatable-header-cell-selected-background);
+  color: var(--p-datatable-header-cell-selected-color);
+}
+
+.selected {
+  background: var(--p-datatable-row-selected-background);
+  color: var(--p-datatable-row-selected-color);
 }
 
 .cell {
@@ -504,7 +638,7 @@ onBeforeMount(() => {
   gap: 4px;
 }
 
-:deep(.p-tag) {
+.tag {
   padding: 2px 4px;
 }
 

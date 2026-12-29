@@ -1,18 +1,18 @@
 <template>
-  <UiMultiTypeText v-if="!media" :title="title" :text="value" />
+  <LuiValueView v-if="!media" :title="title" :text="value" />
   <div v-else class="item">
     <header>
       <h4>{{ title }}</h4>
-      <Button
+      <LuiButton
         v-tooltip.left="'Download'"
-        aria-label="Download"
+        :aria-label="'Download ' + title"
         severity="secondary"
         variant="text"
         :disabled="!url"
         @click="download"
       >
         <template #icon><Download :size="14" /></template>
-      </Button>
+      </LuiButton>
     </header>
     <span v-if="failed" role="alert">Could not load media</span>
     <template v-else-if="url">
@@ -24,11 +24,10 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Button } from 'primevue'
+import { LuiButton, LuiValueView } from '@luml/lui'
 import { Download } from '@lucide/vue'
 import ImagePreview from '../../../../../attachments/src/components/preview/ImagePreview.vue'
 import MediaPreview from '../../../../../attachments/src/components/preview/MediaPreview.vue'
-import UiMultiTypeText from '../../ui/UiMultiTypeText.vue'
 import { useEvalsStore } from '@/store/evals'
 import { useMediaAttachment } from '@/hooks/useMediaAttachment'
 import { isEvalMedia } from '../evalMedia'

@@ -29,10 +29,6 @@ html {
   font-size: 16px;
 }
 
-.p-datatable-tbody .p-row-even {
-  background-color: var(--p-card-background);
-}
-
 * {
   scrollbar-width: thin;
   scrollbar-color: #64748b80 transparent;

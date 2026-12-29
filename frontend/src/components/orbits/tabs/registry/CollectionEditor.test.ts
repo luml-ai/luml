@@ -4,6 +4,7 @@ import {
   OrbitCollectionTypeEnum,
   type OrbitCollection,
 } from '@/lib/api/orbit-collections/interfaces'
+import UiDialogRight from '@/components/ui/dialogs/UiDialogRight.vue'
 import CollectionEditor from './CollectionEditor.vue'
 
 const mocks = vi.hoisted(() => ({
@@ -28,7 +29,7 @@ vi.mock('@/stores/collections', () => ({
 
 vi.mock('@/stores/orbits', () => ({ useOrbitsStore: () => orbits }))
 
-vi.mock('primevue', async (importOriginal) => {
+vi.mock('@luml/lui', async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>
   return {
     ...actual,
@@ -41,7 +42,7 @@ const collection: OrbitCollection = {
   id: 'collection-1',
   orbit_id: 'orbit-1',
   name: 'Models',
-  description: 'a'.repeat(1500),
+  description: 'Description',
   type: OrbitCollectionTypeEnum.model,
   tags: [],
   total_artifacts: 0,
@@ -54,13 +55,10 @@ function mountEditor() {
     props: { data: collection, visible: true },
     global: {
       stubs: {
-        UiDialogRight: { template: '<div><slot /></div>' },
-        Form: {
-          template: '<form @submit.prevent="$emit(\'submit\', { valid: true })"><slot /></form>',
-        },
-        InputText: true,
-        Textarea: true,
-        AutoComplete: true,
+        UiDialogRight: { props: ['footerActions'], template: '<div><slot /></div>' },
+        LuiInput: true,
+        LuiTextarea: true,
+        LuiTagsInput: true,
       },
     },
   })
@@ -91,11 +89,12 @@ describe('CollectionEditor', () => {
     const wrapper = mountEditor()
 
     await wrapper.get('form').trigger('submit')
+    await vi.waitFor(() => expect(mocks.toastAdd).toHaveBeenCalledOnce())
     await flushPromises()
 
     expect(mocks.updateCollection).toHaveBeenCalledWith('collection-1', {
       name: 'Models',
-      description: 'a'.repeat(1500),
+      description: 'Description',
       tags: [],
     })
     expect(mocks.toastAdd).toHaveBeenCalledWith({
@@ -113,50 +112,19 @@ describe('CollectionEditor in a read-only organization', () => {
     orbits.getCurrentOrbitPermissions = undefined
   })
 
-  function mountWithFooter() {
-    orbits.getCurrentOrbitPermissions = { collection: ['delete'] }
-    return mount(CollectionEditor, {
-      props: { data: collection, visible: true },
-      global: {
-        directives: {
-          tooltip: (el: HTMLElement, binding: { value: string | null }) => {
-            if (binding.value) el.setAttribute('data-tooltip', binding.value)
-          },
-        },
-        stubs: {
-          Dialog: { template: '<div><slot /><slot name="footer" /></div>' },
-          Button: {
-            props: ['label', 'disabled'],
-            template: '<button :disabled="disabled">{{ label }}</button>',
-          },
-          InputText: true,
-          Textarea: true,
-          AutoComplete: true,
-        },
-      },
-    })
-  }
+  it.each(['The organization is read-only', null])(
+    'keeps saving and deletion available when readOnlyReason is %s',
+    (reason) => {
+      organization.readOnlyReason = reason
+      orbits.getCurrentOrbitPermissions = { collection: ['delete'] }
+      const wrapper = mountEditor()
+      const actions = wrapper.getComponent(UiDialogRight).props('footerActions')
 
-  function button(wrapper: ReturnType<typeof mount>, label: string) {
-    const found = wrapper.findAll('button').find((item) => item.text() === label)
-    if (!found) throw new Error(`No button ${label}`)
-    return found
-  }
-
-  it('keeps saving and deletion available', () => {
-    organization.readOnlyReason = 'The organization is read-only'
-    const wrapper = mountWithFooter()
-
-    const save = button(wrapper, 'Save changes')
-    expect(save.attributes()).not.toHaveProperty('disabled')
-    expect(save.attributes('data-tooltip')).toBeUndefined()
-    expect(button(wrapper, 'Delete collection').attributes()).not.toHaveProperty('disabled')
-  })
-
-  it('keeps saving available when the organization is not read-only', () => {
-    const save = button(mountWithFooter(), 'Save changes')
-
-    expect(save.attributes()).not.toHaveProperty('disabled')
-    expect(save.attributes('data-tooltip')).toBeUndefined()
-  })
+      expect(actions?.rightButton?.props).toMatchObject({ label: 'Save changes', disabled: false })
+      expect(actions?.rightButton?.tooltip).toBeFalsy()
+      expect(actions?.leftButton?.props.label).toBe('Delete collection')
+      expect(actions?.leftButton?.props.disabled).toBeFalsy()
+      wrapper.unmount()
+    },
+  )
 })

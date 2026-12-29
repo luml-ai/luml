@@ -1,21 +1,13 @@
 <template>
-  <Button label="Reference profile" severity="secondary" variant="outlined" @click="open" />
-  <Dialog
-    v-model:visible="visible"
-    modal
-    block-scroll
-    dismissable-mask
-    :draggable="false"
-    :style="dialogStyle"
-    :pt="dialogPt"
-  >
+  <LuiButton label="Reference profile" severity="secondary" variant="outlined" @click="open" />
+  <LuiDialog v-model:visible="visible" class="monitoring-dialog" flush dismissable-mask>
     <template #header>
       <div class="header">
         <MEllipsis class="title" :text="feature" />
-        <Tag v-if="kind" class="kind" :value="kind" severity="secondary" />
+        <LuiTag v-if="kind" class="kind" :value="kind" severity="secondary" />
       </div>
     </template>
-    <div class="content" :class="{ loading }" :aria-busy="loading">
+    <div class="monitoring-dialog-content content" :class="{ loading }" :aria-busy="loading">
       <FeatureReferenceLoader v-if="loading && !profile" />
       <MErrorState v-else-if="error" :error="error" @retry="load" />
       <MEmpty v-else-if="emptyState" :title="emptyState.title" :detail="emptyState.detail" />
@@ -41,12 +33,12 @@
         />
       </template>
     </div>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, shallowRef } from 'vue'
-import { Button, Dialog, Tag } from 'primevue'
+import { LuiButton, LuiDialog, LuiTag } from '@luml/lui'
 import { api } from '@/api'
 import type { ReferenceProfileResponse } from '@/api/monitoring/interfaces'
 import { useFiltersStore } from '@/store/filters'
@@ -66,8 +58,6 @@ import FeatureReferenceSummary from '@/components/feature-drift/FeatureReference
 import FeatureReferenceProbability from '@/components/feature-drift/FeatureReferenceProbability.vue'
 import FeatureReferenceNote from '@/components/feature-drift/FeatureReferenceNote.vue'
 
-const DIALOG_GAP = 15
-
 interface Props {
   feature: string
 }
@@ -81,19 +71,6 @@ const loading = ref(false)
 const profile = shallowRef<ReferenceProfileResponse | null>(null)
 const error = shallowRef<Error | null>(null)
 let requestId = 0
-
-const dialogStyle = {
-  width: `calc(100vw - ${2 * DIALOG_GAP}px)`,
-  height: `calc(100vh - ${2 * DIALOG_GAP}px)`,
-  maxWidth: 'none',
-  maxHeight: 'none',
-}
-
-const dialogPt = {
-  mask: { style: { '--px-mask-background': 'transparent' } },
-  header: { class: 'feature-reference-profile-dialog-header' },
-  content: { class: 'feature-reference-profile-dialog-content' },
-}
 
 const referenceFeature = computed(() => profile.value?.feature ?? null)
 
@@ -172,6 +149,7 @@ function open() {
 }
 
 .content {
+  border-top: 1px solid var(--p-content-border-color);
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -200,17 +178,5 @@ function open() {
   display: flex;
   flex-direction: column;
   gap: 16px;
-}
-</style>
-
-<style>
-.feature-reference-profile-dialog-header {
-  border-bottom: 1px solid var(--p-content-border-color);
-  padding-top: 9px;
-  padding-bottom: 9px;
-}
-
-.feature-reference-profile-dialog-content {
-  padding-top: 16px;
 }
 </style>

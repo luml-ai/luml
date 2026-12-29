@@ -3,15 +3,15 @@
   <div v-else class="flex flex-col gap-2 nowheel nodrag">
     <div class="flex justify-end gap-2">
       <template v-if="isEditing">
-        <Button
-          text
+        <LuiButton
+          variant="text"
           severity="secondary"
           label="Cancel"
           size="small"
           :disabled="isSaving"
           @click="onCancel"
         />
-        <Button
+        <LuiButton
           label="Save"
           size="small"
           :loading="isSaving"
@@ -19,19 +19,32 @@
           @click="onSave"
         />
       </template>
-      <Button v-else text severity="secondary" label="Edit" size="small" @click="onEdit">
+      <LuiButton
+        v-else
+        variant="text"
+        severity="secondary"
+        label="Edit"
+        size="small"
+        @click="onEdit"
+      >
         <template #icon>
           <Pencil :size="14" />
         </template>
-      </Button>
+      </LuiButton>
     </div>
 
-    <Message v-if="isConflicted" severity="warn" size="small" data-testid="edit-conflict">
+    <LuiMessage
+      v-if="isConflicted"
+      severity="warn"
+      size="small"
+      data-testid="edit-conflict"
+      class="block!"
+    >
       This cell changed after you started to edit it.
       <div class="flex gap-2 mt-2">
-        <Button label="Overwrite" size="small" :disabled="isSaving" @click="onOverwrite" />
-        <Button
-          text
+        <LuiButton label="Overwrite" size="small" :disabled="isSaving" @click="onOverwrite" />
+        <LuiButton
+          variant="text"
           severity="secondary"
           label="Keep theirs"
           size="small"
@@ -39,15 +52,15 @@
           @click="onKeepTheirs"
         />
       </div>
-    </Message>
+    </LuiMessage>
 
-    <UiCodeEditor
+    <LuiCodeView
       v-if="isEditing"
       v-model="draftSource"
       :aria-label="`source of ${props.slug}`"
       :max-height="props.fullHeight ? 'none' : '18rem'"
     />
-    <UiCodeEditor
+    <LuiCodeView
       v-else
       :model-value="source"
       readonly
@@ -68,14 +81,12 @@
 <script setup lang="ts">
 import type { NotebookCodeProps } from '@/components/notebooks/cell/cell.interface'
 import { computed, onUnmounted, ref, useId, watch } from 'vue'
-import { Button, Message } from 'primevue'
-import { useToast } from 'primevue/usetoast'
+import { LuiButton, LuiMessage, LuiCodeView, useToast } from '@luml/lui'
 import { Pencil } from '@lucide/vue'
 import { errorToast, successToast } from '@/toasts'
 import { useFlowStore, type CellEditContext } from '@/store/flow'
 import { useCellPanelPayload } from '@/composables/useCellPanelPayload'
 import { WorkspaceRefusedError } from '@/api/slices/workspace/workspace.api'
-import UiCodeEditor from '@/components/ui/code-editor/UiCodeEditor.vue'
 import CreateLaneDialog from '@/components/notebooks/lanes/CreateLaneDialog.vue'
 import { useDiscardConfirm } from '@/composables/useDiscardConfirm'
 

@@ -28,7 +28,6 @@ vi.mock('@luml/attachments', () => ({
     }
   },
 }))
-vi.mock('primevue', () => ({ Skeleton: { render: () => null } }))
 
 const FILES = [
   { name: 'attachments.tar', size: 1024 },

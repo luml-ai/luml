@@ -1,9 +1,7 @@
+import { LuiServices, vTooltip } from '@luml/lui'
 import { cleanup, fireEvent, render, screen } from '@testing-library/vue'
 import { flushPromises } from '@vue/test-utils'
 import { createPinia } from 'pinia'
-import PrimeVue from 'primevue/config'
-import ToastService from 'primevue/toastservice'
-import Tooltip from 'primevue/tooltip'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import AgentProfilePage from '@/pages/organization/AgentProfilePage.vue'
@@ -89,8 +87,8 @@ async function renderProfile(current: OrganizationAgent) {
   render(AgentProfilePage, {
     props: { organizationId: organization.id, agentId: current.id },
     global: {
-      plugins: [pinia, router, [PrimeVue, { unstyled: true }], ToastService],
-      directives: { tooltip: Tooltip },
+      plugins: [pinia, router, LuiServices],
+      directives: { tooltip: vTooltip },
       stubs: { UiPageLoader: true, UiId: true },
     },
   })
@@ -152,7 +150,7 @@ it('shows the user of a personal agent its orbits without Add to orbit or Remove
     owner_name: 'Priya Nair',
     permissions: allAgentPermissions.filter((permission) => permission !== 'orbits'),
   })
-  await fireEvent.click(screen.getByRole('tab', { name: 'Orbits' }))
+  await fireEvent.mouseDown(screen.getByRole('tab', { name: 'Orbits' }))
   await flushPromises()
   expect(screen.getByRole('row', { name: /Churn prediction/ })).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Add to orbit' })).toBeNull()
@@ -172,7 +170,7 @@ it.each<{ permissions: AgentPermission[] }>([
         organizationAdmin: true,
       },
       global: {
-        plugins: [[PrimeVue, { unstyled: true }]],
+        plugins: [LuiServices],
         stubs: { UiPageLoader: true, RouterLink: true },
       },
     })

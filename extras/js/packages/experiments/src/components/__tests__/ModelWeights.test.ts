@@ -1,7 +1,14 @@
+import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
-import PrimeVue from 'primevue/config'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import ModelWeights from '../ModelWeights.vue'
+import { stubVirtualViewport } from '../../../../../tests/virtualViewport'
+
+beforeEach(stubVirtualViewport)
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
 
 const weight = {
   name: 'decoder.proj.weight',
@@ -26,13 +33,14 @@ const bias = {
 function render(layers = [weight, bias]) {
   return mount(ModelWeights, {
     props: { summary: { layers } },
-    global: { plugins: [PrimeVue] },
+    global: { directives: { tooltip: {} } },
   })
 }
 
 describe('Saved model weights', () => {
   it('shows named tensors and opens, replaces and closes the selected histogram', async () => {
     const wrapper = render()
+    await nextTick()
     const rows = wrapper.findAll('tbody tr')
     expect(rows).toHaveLength(2)
     expect(
@@ -71,7 +79,7 @@ describe('Saved model weights', () => {
     const open = (layers: (typeof weight)[]) =>
       mount(ModelWeights, {
         props: { summary: { layers }, graph, initialView: 'Graph' },
-        global: { plugins: [PrimeVue], stubs: { ModelGraph: true } },
+        global: { stubs: { ModelGraph: true } },
       })
     const wrapper = open([weight])
     expect(wrapper.find('model-graph-stub').exists()).toBe(true)
@@ -79,6 +87,28 @@ describe('Saved model weights', () => {
     const bare = open([])
     expect(bare.find('model-graph-stub').exists()).toBe(true)
     expect(bare.text()).not.toContain('Layers')
+  })
+
+  it('sorts numerically and keeps the selected histogram with its layer', async () => {
+    const wrapper = render()
+    await nextTick()
+    await wrapper.get('tr.data button').trigger('click')
+    const sort = wrapper.get('th[aria-label="Parameters"] button')
+    await sort.trigger('click')
+    expect(wrapper.findAll('tbody tr').map((row) => row.get('button,h4').text())).toEqual([
+      bias.name,
+      weight.name,
+      weight.name,
+    ])
+    await sort.trigger('click')
+    expect(wrapper.findAll('tbody tr').map((row) => row.get('button,h4').text())).toEqual([
+      weight.name,
+      weight.name,
+      bias.name,
+    ])
+    await wrapper.get('input[aria-label="Search layers"]').setValue('bias')
+    expect(wrapper.find('h4').exists()).toBe(false)
+    expect(wrapper.get('tr.data button').text()).toBe(bias.name)
   })
 
   it('omits an empty table', () => {

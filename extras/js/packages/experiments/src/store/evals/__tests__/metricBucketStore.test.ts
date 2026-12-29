@@ -7,8 +7,8 @@ import {
   points,
 } from '@/components/dynamic-metrics/__tests__/helpers/fakeBucketSource'
 
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: vi.fn() }),
 }))
 

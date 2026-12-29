@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import type { VirtualScrollerLazyEvent } from 'primevue'
+import type { VirtualListRange } from '@luml/lui'
 import { useExperimentsStore } from '@/store/experiments'
 import { useGroupsStore } from '@/store/groups'
 
@@ -9,7 +9,7 @@ const { toast, apiService } = vi.hoisted(() => ({
   apiService: { getExperiments: vi.fn(), getGroups: vi.fn() },
 }))
 
-vi.mock('primevue', () => ({ useToast: () => toast }))
+vi.mock('@luml/lui', () => ({ useToast: () => toast }))
 vi.mock('@/api/api.service', () => ({ apiService }))
 
 const page = (prefix: string, count: number, cursor: string | null) => ({
@@ -17,7 +17,7 @@ const page = (prefix: string, count: number, cursor: string | null) => ({
   cursor,
 })
 
-const lazyEvent = { first: 0, last: 20 } as VirtualScrollerLazyEvent
+const lazyEvent = { first: 0, last: 20 } as VirtualListRange
 
 describe.each([
   {

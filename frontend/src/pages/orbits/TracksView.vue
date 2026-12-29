@@ -1,8 +1,8 @@
 <template>
   <div>
     <div v-if="initialLoading" class="loading-container">
-      <Skeleton style="height: 27.5px" />
-      <Skeleton v-for="i in 10" :key="i" style="height: 102px" />
+      <LuiSkeleton style="height: 27.5px" />
+      <LuiSkeleton v-for="i in 10" :key="i" style="height: 102px" />
     </div>
 
     <TracksWelcome v-else-if="isEmpty" />
@@ -15,7 +15,7 @@
         @update:types="setTypesQuery"
       />
       <div v-if="isLoading" class="loading-container">
-        <Skeleton v-for="i in 10" :key="i" style="height: 102px" />
+        <LuiSkeleton v-for="i in 10" :key="i" style="height: 102px" />
       </div>
 
       <TracksList v-else-if="tracksList.length" :list="tracksList" @lazy-load="onLazyLoad" />
@@ -36,8 +36,8 @@ import { useTracksList } from '@/hooks/useTracksList'
 import { ref, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useDebounceFn } from '@vueuse/core'
-import { Skeleton, useToast } from 'primevue'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { LuiSkeleton, useToast } from '@luml/lui'
+import { simpleErrorToast } from '@/constants/toasts'
 import TracksToolbar from '@/components/tracks/TracksToolbar.vue'
 import TracksCreator from '@/components/tracks/TracksCreator.vue'
 import TrackEditor from '@/components/tracks/TrackEditor.vue'

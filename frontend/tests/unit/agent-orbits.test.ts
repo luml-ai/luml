@@ -1,5 +1,5 @@
+import { LuiServices } from '@luml/lui'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/vue'
-import PrimeVue from 'primevue/config'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import AgentOrbits from '@/components/agents/AgentOrbits.vue'
 import { api } from '@/lib/api'
@@ -35,7 +35,7 @@ function showOrbits(
   return render(AgentOrbits, {
     props: { agent: { ...orbie, status }, manageableOrbits, organizationAdmin },
     global: {
-      plugins: [[PrimeVue, { unstyled: true }]],
+      plugins: [LuiServices],
       stubs: { UiPageLoader: true, RouterLink: { template: '<a><slot /></a>' } },
     },
   })
@@ -56,13 +56,13 @@ it('keeps added orbits and retries only the unfinished selections after a partia
   const dialog = within(await screen.findByRole('dialog', { name: 'Add to orbit' }))
   const submit = dialog.getByRole<HTMLButtonElement>('button', { name: 'Add' })
   expect(submit.disabled).toBe(true)
-  await fireEvent.click(dialog.getByText('Select orbits'))
+  await fireEvent.click(dialog.getByPlaceholderText('Select orbits'))
   expect(screen.queryByRole('option', { name: churn.name })).toBeNull()
   await fireEvent.click(await screen.findByRole('option', { name: fraud.name }))
   await fireEvent.click(screen.getByRole('option', { name: pricing.name }))
   await fireEvent.click(submit)
   expect((await dialog.findByRole('alert')).textContent).toBe('Pricing temporarily unavailable')
-  expect(await screen.findByRole('row', { name: /Fraud detection/ })).toBeTruthy()
+  expect(await screen.findByTitle(fraud.name)).toBeTruthy()
   await fireEvent.click(submit)
   await screen.findByRole('heading', { name: 'Orbits (3)' })
   expect(add.mock.calls.map((args) => args[2])).toEqual(['fraud', 'pricing', 'pricing'])

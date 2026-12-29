@@ -1,9 +1,9 @@
+import { LuiServices } from '@luml/lui'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, nextTick, type Component } from 'vue'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import PrimeVue from 'primevue/config'
 import { installExtensions, type AppExtension } from '@/extensions'
 import { api } from '@/lib/api'
 import type { Organization, OrganizationDetails, OwnershipTransfer } from '@/lib/api/api.interfaces'
@@ -28,8 +28,8 @@ vi.mock('@/hooks/useArtifactUpload', async () => {
 vi.mock('@/hooks/useArtifactsTags', () => ({
   useArtifactsTags: () => ({ loadTags: vi.fn(), getTagsByQuery: () => [] }),
 }))
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: vi.fn() }),
   useConfirm: () => ({ require: vi.fn() }),
 }))
@@ -117,13 +117,13 @@ async function mountInOrganization(
     props,
     global: {
       plugins: [
-        PrimeVue,
+        LuiServices,
         pinia,
         { install: (app) => installExtensions(app, router, pinia, extensions) },
         router,
       ],
       directives: { tooltip },
-      stubs: { Dialog: DialogStub, Select: true, OrganizationBucketDialog: true },
+      stubs: { LuiDialog: DialogStub, LuiSelect: true, OrganizationBucketDialog: true },
     },
   })
   mounted.push(wrapper)

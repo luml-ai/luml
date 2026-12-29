@@ -1,17 +1,18 @@
 <template>
   <div class="navigation">
-    <d-button severity="secondary" @click="onBackClick">
+    <LuiButton severity="secondary" @click="onBackClick">
       <arrow-left :size="14" />
       <span>Back</span>
-    </d-button>
-    <d-button severity="secondary" @click="onFinishClick">
+    </LuiButton>
+    <LuiButton severity="secondary" @click="onFinishClick">
       <span>Exit</span>
       <log-out width="14" height="14" />
-    </d-button>
+    </LuiButton>
   </div>
 </template>
 
 <script setup lang="ts">
+import { LuiButton } from '@luml/lui'
 import { AnalyticsService, AnalyticsTrackKeysEnum } from '@/lib/analytics/AnalyticsService'
 import { ArrowLeft, LogOut } from '@lucide/vue'
 import { useRoute, useRouter } from 'vue-router'

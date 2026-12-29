@@ -3,8 +3,8 @@ import { createPinia, setActivePinia } from 'pinia'
 
 import type { CellSummary } from '@/api/slices/workspace/workspace.interface'
 
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: () => undefined }),
 }))
 

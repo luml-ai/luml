@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { shallowMount } from '@vue/test-utils'
+import { mount } from '@vue/test-utils'
 import { nextTick, reactive } from 'vue'
 import type { GetExperimentsParams, PaginatedResponse } from '@/api/api.interface'
 import type { Experiment } from '@/store/experiments/experiments.interface'
@@ -17,17 +17,6 @@ describe('ExperimentTable loading', () => {
 
   const mountingOptions = {
     props: { groupsIds: [], dynamicMetrics: [] },
-    global: {
-      directives: { tooltip: {} },
-      stubs: {
-        DataTable: {
-          name: 'DataTable',
-          props: ['loading', 'pt'],
-          inheritAttrs: false,
-          template: '<div />',
-        },
-      },
-    },
   }
 
   it('clears the table spinner and shows the empty state after an initial request fails', async () => {
@@ -52,10 +41,9 @@ describe('ExperimentTable loading', () => {
       store as unknown as ReturnType<typeof useExperimentsStore>,
     )
     const request = pagination.getInitialPage()
-    const wrapper = shallowMount(ExperimentTable, mountingOptions)
-    const table = wrapper.findComponent({ name: 'DataTable' })
-    expect(table.props('loading')).toBe(true)
-    expect(table.props('pt').emptyMessage).toBe('hidden')
+    const wrapper = mount(ExperimentTable, mountingOptions)
+    expect(wrapper.find('[role=progressbar]').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('No experiments found.')
 
     const error = new Error('request failed')
     const assertion = expect(request).rejects.toBe(error)
@@ -63,8 +51,8 @@ describe('ExperimentTable loading', () => {
     await assertion
     await nextTick()
 
-    expect(table.props('loading')).toBe(false)
-    expect(table.props('pt').emptyMessage).toBe('')
+    expect(wrapper.find('[role=progressbar]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('No experiments found.')
     wrapper.unmount()
   })
 
@@ -109,13 +97,14 @@ describe('ExperimentTable loading', () => {
     vi.mocked(useExperimentsStore).mockReturnValue(
       store as unknown as ReturnType<typeof useExperimentsStore>,
     )
-    const wrapper = shallowMount(ExperimentTable, mountingOptions)
+    const wrapper = mount(ExperimentTable, mountingOptions)
     await pagination.getInitialPage()
     const request = pagination.getNextPage()
     await nextTick()
 
     expect(pagination.isLoading.value).toBe(true)
-    expect(wrapper.findComponent({ name: 'DataTable' }).props('loading')).toBe(false)
+    expect(wrapper.find('[role=progressbar]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('No experiments found.')
 
     resolve({ items: [], cursor: null })
     await request

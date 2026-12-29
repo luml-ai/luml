@@ -1,4 +1,4 @@
-import { flushPromises, shallowMount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, expect, it, vi } from 'vitest'
 import OwnershipTransferInvitations from './OwnershipTransferInvitations.vue'
@@ -21,8 +21,8 @@ vi.mock('@/stores/organization', () => ({
 vi.mock('@/hooks/useOrganizationSwitch', () => ({
   useOrganizationSwitch: () => ({ switchOrganization: mocks.switch }),
 }))
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: mocks.toast }),
 }))
 const request = {
@@ -33,14 +33,10 @@ const request = {
   expires_at: new Date(Date.now() + 604800000).toISOString(),
 }
 function setup() {
-  return shallowMount(OwnershipTransferInvitations, {
+  return mount(OwnershipTransferInvitations, {
     global: {
       stubs: {
-        Button: {
-          props: ['label', 'disabled'],
-          template: '<button :disabled="disabled">{{ label }}</button>',
-        },
-        Dialog: {
+        LuiDialog: {
           props: ['visible'],
           template: '<div v-if="visible"><slot /><slot name="footer" /></div>',
         },

@@ -10,7 +10,8 @@
       <div class="file-path-row">
         <span class="file-path">{{ filePath }}</span>
         <div class="file-path-actions">
-          <Button
+          <LuiButton
+            aria-label="Copy path"
             class="icon-wrapper"
             variant="text"
             severity="secondary"
@@ -20,8 +21,9 @@
             <template #icon>
               <Copy class="icon-btn" />
             </template>
-          </Button>
-          <Button
+          </LuiButton>
+          <LuiButton
+            aria-label="Download"
             class="icon-wrapper"
             variant="text"
             severity="secondary"
@@ -32,7 +34,7 @@
             <template #icon>
               <Download class="icon-btn" />
             </template>
-          </Button>
+          </LuiButton>
         </div>
       </div>
     </div>
@@ -43,7 +45,7 @@
 import type { FilePreviewHeaderProps, FilePreviewHeaderEmits } from '../../interfaces/interfaces'
 import { Copy, Download } from '@lucide/vue'
 import { formatFileSize } from '../../utils/fileTypes'
-import { Button } from 'primevue'
+import { LuiButton, vTooltip } from '@luml/lui'
 
 defineProps<FilePreviewHeaderProps>()
 defineEmits<FilePreviewHeaderEmits>()
@@ -100,13 +102,15 @@ defineEmits<FilePreviewHeaderEmits>()
   color: var(--primary-color);
 }
 
-.icon-wrapper {
+.file-path-actions .icon-wrapper {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   padding: 2px;
   width: auto;
+  height: 27px;
+  aspect-ratio: auto;
 }
 
 .icon-btn {

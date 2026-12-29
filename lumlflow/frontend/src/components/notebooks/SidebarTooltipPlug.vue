@@ -1,6 +1,6 @@
 <template>
   <div class="not-last:border-b! border-surface">
-    <Button
+    <LuiButton
       variant="text"
       severity="secondary"
       v-tooltip.bottom="tooltip"
@@ -8,14 +8,14 @@
       :aria-label="label"
     >
       <component :is="icon ?? CircleQuestionMark" :size="14" />
-    </Button>
+    </LuiButton>
   </div>
 </template>
 
 <script setup lang="ts">
 import type { SidebarTooltipPlugProps } from '@/components/notebooks/notebooks.interface'
 import { CircleQuestionMark } from '@lucide/vue'
-import { Button } from 'primevue'
+import { LuiButton } from '@luml/lui'
 
 defineProps<SidebarTooltipPlugProps>()
 </script>

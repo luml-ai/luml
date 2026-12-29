@@ -2,7 +2,7 @@
   <div>
     <GroupsComparisonBreadcrumbs />
     <h1 class="text-2xl font-medium pt-5 mb-7">Groups Comparison</h1>
-    <Skeleton v-if="loading" class="h-[calc(100vh-200px)]" height="calc(100vh-200px)"></Skeleton>
+    <LuiSkeleton v-if="loading" class="h-[calc(100vh-200px)]" height="calc(100vh-200px)" />
     <ExperimentWrapper
       v-else-if="groupsIds"
       :groups-ids="groupsIds"
@@ -15,7 +15,7 @@
 <script setup lang="ts">
 import { computed, onBeforeMount, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { useToast, Skeleton } from 'primevue'
+import { useToast, LuiSkeleton } from '@luml/lui'
 import { errorToast } from '@/toasts'
 import { useExperimentsStore } from '@/store/experiments'
 import GroupsComparisonBreadcrumbs from '@/components/groups-comparison/GroupsComparisonBreadcrumbs.vue'

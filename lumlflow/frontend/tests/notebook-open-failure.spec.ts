@@ -4,11 +4,10 @@ import { createPinia, setActivePinia } from 'pinia'
 
 const added = vi.fn()
 
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: added }),
 }))
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: added }) }))
 
 import { WorkspaceRefusedError, workspaceApi } from '@/api/slices/workspace/workspace.api'
 import type {

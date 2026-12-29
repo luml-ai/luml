@@ -20,7 +20,7 @@ function mountWrapper() {
         LineageStateControls: true,
         LineageActions: true,
         LineageArea: true,
-        ProgressSpinner: true,
+        LuiProgressSpinner: true,
       },
     },
   })

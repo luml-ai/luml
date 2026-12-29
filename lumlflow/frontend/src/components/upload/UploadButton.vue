@@ -1,5 +1,5 @@
 <template>
-  <Button
+  <LuiButton
     :label="props.artifactKind ? `Upload ${props.artifactKind} to LUML` : 'Upload to LUML'"
     :size="props.artifactKind ? 'small' : undefined"
     severity="secondary"
@@ -9,13 +9,13 @@
     <template #icon>
       <CloudUploadIcon :size="14" />
     </template>
-  </Button>
+  </LuiButton>
   <UploadModal v-model:visible="visible" v-bind="props" />
 </template>
 
 <script setup lang="ts">
 import type { UploadModalProps } from './upload.interface'
-import { Button, useToast } from 'primevue'
+import { LuiButton, useToast } from '@luml/lui'
 import { CloudUploadIcon } from '@lucide/vue'
 import { ref } from 'vue'
 import { useAuthStore } from '@/store/auth'

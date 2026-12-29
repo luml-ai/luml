@@ -1,12 +1,10 @@
 <template>
-  <Breadcrumb :model="breadcrumbs" :pt="{ root: { style: 'padding-left: 0' } }" class="breadcrumbs">
-    <template #item="{ item, props: itemProps }">
-      <RouterLink v-if="item.route" v-slot="{ href, navigate }" :to="item.route" custom>
-        <a :href="href" v-bind="itemProps.action" @click="navigate">{{ item.label }}</a>
-      </RouterLink>
-      <span v-else v-bind="itemProps.action">{{ item.label }}</span>
+  <LuiBreadcrumb :items="breadcrumbs" class="breadcrumbs">
+    <template #item="{ item }">
+      <RouterLink v-if="item.route" :to="item.route">{{ item.label }}</RouterLink>
+      <span v-else>{{ item.label }}</span>
     </template>
-  </Breadcrumb>
+  </LuiBreadcrumb>
   <div class="deployment-schema-page">
     <UiPageLoader v-if="loading" />
     <OpenApi v-else-if="schema" :content="schema" :server-url="serverUrl" />
@@ -17,8 +15,8 @@
 <script setup lang="ts">
 import type { Deployment } from '@/lib/api/deployments/interfaces'
 import { computed, onMounted, ref } from 'vue'
-import { Breadcrumb, useToast } from 'primevue'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { LuiBreadcrumb, useToast } from '@luml/lui'
+import { simpleErrorToast } from '@/constants/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import { useRoute } from 'vue-router'
 import { useDeploymentsStore } from '@/stores/deployments'
@@ -130,6 +128,7 @@ async function getServerUrl(deployment: Deployment) {
 
 <style scoped>
 .breadcrumbs {
+  padding-left: 0;
   padding-top: 18px;
 }
 

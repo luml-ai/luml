@@ -1,68 +1,67 @@
 <template>
   <div class="loader">
     <div class="cards">
-      <Card v-for="index in CARDS_COUNT" :key="index" class="card">
+      <MPanel v-for="index in CARDS_COUNT" :key="index" class="card">
         <template #title>
-          <Skeleton width="60%" height="12px" />
+          <LuiSkeleton width="60%" height="12px" />
         </template>
         <template #content>
-          <Skeleton width="40%" height="28px" />
+          <LuiSkeleton width="40%" height="28px" />
         </template>
         <template #footer>
-          <Skeleton width="70%" height="12px" />
+          <LuiSkeleton width="70%" height="12px" />
         </template>
-      </Card>
+      </MPanel>
     </div>
-    <Card class="card">
+    <MPanel class="card">
       <template #content>
         <template v-for="index in ALERTS_COUNT" :key="index">
-          <Divider v-if="index > 1" :dt="{ horizontal: { margin: '8px 0' } }" />
+          <hr v-if="index > 1" class="divider" />
           <div class="alert">
             <div class="alert-title">
-              <Skeleton shape="circle" size="14px" />
-              <Skeleton width="140px" height="14px" />
+              <LuiSkeleton shape="circle" size="14px" />
+              <LuiSkeleton width="140px" height="14px" />
             </div>
-            <Skeleton width="220px" height="12px" />
+            <LuiSkeleton width="220px" height="12px" />
           </div>
         </template>
       </template>
-    </Card>
+    </MPanel>
     <div class="charts">
       <div v-for="index in CHARTS_COUNT" :key="index" class="chart">
         <div class="chart-header">
           <div class="chart-titles">
-            <Skeleton width="140px" height="14px" />
-            <Skeleton width="180px" height="12px" />
+            <LuiSkeleton width="140px" height="14px" />
+            <LuiSkeleton width="180px" height="12px" />
           </div>
-          <Skeleton size="20px" />
+          <LuiSkeleton size="20px" />
         </div>
-        <Skeleton :height="`${CHART_HEIGHT}px`" />
+        <LuiSkeleton :height="`${CHART_HEIGHT}px`" />
       </div>
     </div>
-    <Card class="card">
+    <MPanel class="card">
       <template #content>
         <div class="features-header">
-          <Skeleton width="160px" height="14px" />
-          <Skeleton width="200px" height="12px" />
+          <LuiSkeleton width="160px" height="14px" />
+          <LuiSkeleton width="200px" height="12px" />
         </div>
         <div class="features">
           <div v-for="index in FEATURES_COUNT" :key="index" class="feature">
             <div class="feature-head">
-              <Skeleton width="80px" height="14px" />
-              <Skeleton width="70px" height="14px" />
+              <LuiSkeleton width="80px" height="14px" />
+              <LuiSkeleton width="70px" height="14px" />
             </div>
-            <Skeleton height="6px" border-radius="6px" />
+            <LuiSkeleton height="6px" border-radius="6px" />
           </div>
         </div>
       </template>
-    </Card>
+    </MPanel>
   </div>
 </template>
 
 <script setup lang="ts">
-import Card from 'primevue/card'
-import Divider from 'primevue/divider'
-import Skeleton from 'primevue/skeleton'
+import MPanel from '@/components/MPanel.vue'
+import { LuiSkeleton } from '@luml/lui'
 import { CHART_HEIGHT } from '@/constants/charts'
 
 const CARDS_COUNT = 6
@@ -90,10 +89,6 @@ const CHARTS_COUNT = 3
 }
 
 .card {
-  border: 1px solid var(--p-content-border-color);
-}
-
-.card :deep(.p-card-body) {
   gap: 8px;
 }
 

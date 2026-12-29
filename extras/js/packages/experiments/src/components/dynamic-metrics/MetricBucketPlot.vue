@@ -6,7 +6,7 @@
       <span>Switch the X axis to Step to see it.</span>
     </div>
     <div v-else-if="!shown.length && loading" class="plot-overlay">
-      <ProgressSpinner style="width: 48px; height: 48px" />
+      <LuiProgressSpinner style="width: 48px; height: 48px" />
     </div>
     <div v-else-if="!shown.length && failed" class="plot-overlay plot-message">
       Data could not be loaded.
@@ -55,7 +55,7 @@ import type {
   MetricBucketStore,
 } from '@/metric-buckets/MetricBucketStore'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, unref, watch } from 'vue'
-import { ProgressSpinner } from 'primevue'
+import { LuiProgressSpinner } from '@luml/lui'
 import { X } from '@lucide/vue'
 import { from } from 'arquero'
 import { downloadFileFromBlob, spreadsheetText } from '@/helpers/files'

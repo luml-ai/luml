@@ -7,15 +7,15 @@
       <MCompareFilter class="compare" />
     </div>
     <div v-if="customRangeLabel || compareLabel" class="filters-row tags-row">
-      <Tag v-if="customRangeLabel" :value="`Period: ${customRangeLabel}`" />
-      <Tag v-if="compareLabel" :value="`Compared with: ${compareLabel}`" severity="warn" />
+      <LuiTag v-if="customRangeLabel" :value="`Period: ${customRangeLabel}`" />
+      <LuiTag v-if="compareLabel" :value="`Compared with: ${compareLabel}`" severity="warn" />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { LuiTag } from '@luml/lui'
 import { computed } from 'vue'
-import Tag from 'primevue/tag'
 import { Compare } from '@/api/monitoring/interfaces'
 import { useFiltersStore } from '@/store/filters'
 import MWindowFilter from './MWindowFilter.vue'

@@ -1,20 +1,18 @@
 <template>
   <div class="chart-settings">
     <span class="setting-label">X axis</span>
-    <Select
+    <LuiSelect
       aria-label="X axis"
       :model-value="view.xAxis ?? 'step'"
-      @update:model-value="emit('change', { xAxis: $event })"
+      @update:model-value="emit('change', { xAxis: $event === 'time' ? 'time' : 'step' })"
       :options="[
         { label: 'Step', value: 'step' },
         { label: 'Time from start', value: 'time' },
       ]"
-      option-label="label"
-      option-value="value"
       size="small"
     />
     <span class="setting-label">Smoothing</span>
-    <Slider
+    <LuiSlider
       aria-label="Smoothing"
       class="smoothing-track"
       :model-value="Math.round((view.smoothing ?? 0) * 100)"
@@ -27,7 +25,7 @@
 </template>
 
 <script setup lang="ts">
-import { Select, Slider } from 'primevue'
+import { LuiSelect, LuiSlider } from '@luml/lui'
 import type { PanelView } from '@/panels/storage'
 
 type Settings = Pick<PanelView, 'xAxis' | 'smoothing'>

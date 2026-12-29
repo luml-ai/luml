@@ -12,7 +12,6 @@ const peers = Object.keys({ ...peerDependencies, ...dependencies })
 // readers) alongside the preview, so a host supplies only the globals below.
 const bundledForBrowser = new Set([
   ...peers.filter((peer) => peer.startsWith('@codemirror/')),
-  '@lezer/highlight',
   '@lucide/vue',
   'jsonc-parser',
   'js-yaml',
@@ -55,8 +54,7 @@ export default defineConfig(({ mode }) => {
         output: {
           globals: {
             vue: 'Vue',
-            primevue: 'PrimeVue',
-            pinia: 'Pinia',
+            '@luml/lui': 'Lui',
             arquero: 'aq',
             'apache-arrow': 'Arrow',
             'js-yaml': 'jsyaml',

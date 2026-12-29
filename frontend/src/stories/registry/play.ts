@@ -6,13 +6,12 @@ async function openOverlay(canvas: HTMLElement, field: Element): Promise<void> {
 }
 
 export async function openFilter(canvas: HTMLElement, placeholder: string): Promise<void> {
-  const label = await within(canvas).findByText(placeholder, { selector: '.p-placeholder' })
-  await openOverlay(canvas, label.closest('.p-multiselect')!)
+  await openOverlay(canvas, await within(canvas).findByPlaceholderText(placeholder))
 }
 
 export async function openFieldSelect(dialog: HTMLElement, fieldId: string): Promise<void> {
   const field = dialog.querySelector(`label[for="${fieldId}"]`)?.parentElement
-  const select = field?.querySelector('.p-select')
+  const select = field?.querySelector('[role="combobox"]')
   if (!select) throw new Error(`Missing select for ${fieldId}`)
   await openOverlay(dialog, select)
 }

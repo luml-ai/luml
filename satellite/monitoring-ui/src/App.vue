@@ -10,7 +10,7 @@
     <template v-else>
       <div v-if="headerStore.title" class="title-row">
         <h2 class="title">{{ headerStore.title }}</h2>
-        <Tag
+        <LuiTag
           v-if="headerStore.status"
           :value="getDeploymentStatusLabel(headerStore.status)"
           :severity="getDeploymentStatusSeverity(headerStore.status)"
@@ -24,7 +24,7 @@
         :error="headerStore.error"
         @retry="headerStore.loadHeader"
       />
-      <Message
+      <LuiMessage
         v-else-if="headerStore.isContextMissing"
         severity="warn"
         class="header-notice"
@@ -40,9 +40,9 @@
             until it loads.
           </span>
         </div>
-      </Message>
+      </LuiMessage>
       <MWorkerStatus :health="headerStore.workerHealth" />
-      <Message
+      <LuiMessage
         v-if="headerStore.isPlaceholderProfile"
         severity="warn"
         class="header-notice"
@@ -59,18 +59,18 @@
             approximate until it is generated.
           </span>
         </div>
-      </Message>
+      </LuiMessage>
       <MTabs />
       <MFilters />
       <MTabsContent v-if="settingsStore.isReady" />
     </template>
-    <Toast />
+    <LuiToast />
   </main>
 </template>
 
 <script setup lang="ts">
+import { LuiMessage, LuiTag, LuiToast } from '@luml/lui'
 import { onMounted } from 'vue'
-import { Message, Tag, Toast } from 'primevue'
 import { Info, TriangleAlert } from '@lucide/vue'
 import { isSessionExpired } from './api'
 import MEmpty from './components/MEmpty.vue'

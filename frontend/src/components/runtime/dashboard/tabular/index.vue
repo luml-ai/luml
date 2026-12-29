@@ -2,7 +2,7 @@
   <div class="wrapper">
     <header class="header">
       <h1 class="title">Runtime</h1>
-      <d-button label="exit" @click="$emit('finish')" />
+      <LuiButton label="exit" @click="$emit('finish')" />
     </header>
     <div class="board">
       <div class="card">
@@ -25,7 +25,7 @@
           Get predictions by entering data manually or uploading a dataset
         </div>
         <div class="predict-wrapper">
-          <select-button v-model="predictType" :options="['Manual', 'Upload file']" />
+          <LuiSegmentedControl v-model="predictType" :options="predictionModes" />
           <predict-manual
             v-if="predictType === 'Manual'"
             :input-names="inputNames"
@@ -43,6 +43,8 @@
 </template>
 
 <script setup lang="ts">
+import { LuiButton, LuiSegmentedControl } from '@luml/lui'
+import { predictionModes } from '@/components/predict/usePredictionFields'
 import {
   type ClassificationMetrics,
   type RegressionMetrics,
@@ -50,7 +52,6 @@ import {
 } from '@/lib/data-processing/interfaces'
 import { computed, onBeforeMount, ref } from 'vue'
 import { Info } from '@lucide/vue'
-import { SelectButton } from 'primevue'
 import PredictManual from './PredictManual.vue'
 import PredictFile from './PredictFile.vue'
 import ModelPerformance from './ModelPerformance.vue'

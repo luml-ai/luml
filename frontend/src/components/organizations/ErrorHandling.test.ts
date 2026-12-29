@@ -46,8 +46,8 @@ vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { id: 'org', organizationId: 'org' }, matched: [], name: 'orbits' }),
   useRouter: () => ({ push: mocks.push }),
 }))
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: mocks.toast }),
 }))
 enableAutoUnmount(afterEach)
@@ -81,13 +81,13 @@ it('reports an organization switch failure without navigating', async () => {
   const wrapper = mount(OrganizationManagePopover, {
     global: {
       stubs: {
-        'd-button': true,
+        RouterLink: true,
         UiId: true,
         OrganizationLeavePopover: true,
         OrganizationCreator: true,
-        Avatar: true,
-        Dialog: true,
-        Popover: { template: '<div><slot /></div>' },
+        LuiAvatar: true,
+        LuiDialog: true,
+        LuiPopover: { template: '<div><slot /></div>' },
       },
     },
   })

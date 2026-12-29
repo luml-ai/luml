@@ -1,4 +1,4 @@
-import { useConfirm, useToast } from 'primevue'
+import { useConfirm, useToast } from '@luml/lui'
 import { apiService } from '@/api/api.service'
 import { deleteExperimentConfirmOptions } from '@/confirm/confirm'
 import { useExperimentsStore } from '@/store/experiments'

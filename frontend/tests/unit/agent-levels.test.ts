@@ -1,5 +1,5 @@
+import { LuiServices } from '@luml/lui'
 import { enableAutoUnmount, flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
-import PrimeVue from 'primevue/config'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import AgentLevel from '@/components/agents/AgentLevel.vue'
 import AddAgentDialog from '@/components/organizations/AddAgentDialog.vue'
@@ -31,10 +31,10 @@ const orbits = [
 ]
 const users = [{ id: 'priya', name: 'Priya Nair' }]
 const SelectStub = {
-  name: 'Select',
-  props: ['modelValue', 'options', 'inputId'],
+  name: 'LuiSelect',
+  props: ['modelValue', 'options', 'id'],
   emits: ['update:modelValue'],
-  template: '<select :id="inputId" />',
+  template: '<select :id="id" />',
 }
 
 function levelText(agent: Pick<OrganizationAgent, 'level' | 'owner_name'>) {
@@ -67,7 +67,7 @@ it('shows a Level column between Agent and Status, also for retired agents', asy
       readOnly: false,
     },
     global: {
-      plugins: [[PrimeVue, { unstyled: true }]],
+      plugins: [LuiServices],
       stubs: { RouterLink: RouterLinkStub },
     },
   })
@@ -93,8 +93,8 @@ describe('Add agent', () => {
     return mount(AddAgentDialog, {
       props: { buckets: [bucket], orbits, users, saving: false },
       global: {
-        plugins: [[PrimeVue, { unstyled: true }]],
-        stubs: { Dialog: { template: '<div><slot /></div>' }, Select: SelectStub },
+        plugins: [LuiServices],
+        stubs: { LuiDialog: { template: '<div><slot /></div>' }, LuiSelect: SelectStub },
       },
     })
   }
@@ -105,13 +105,13 @@ describe('Add agent', () => {
     await levelButton!.trigger('click')
     const bucketSelect = wrapper
       .findAllComponents(SelectStub)
-      .find((select) => select.props('inputId') === 'agent-bucket')
+      .find((select) => select.props('id') === 'agent-bucket')
     bucketSelect!.vm.$emit('update:modelValue', bucket.id)
     await flushPromises()
   }
 
   function ownerSelect(wrapper: ReturnType<typeof openAdd>, id: string) {
-    return wrapper.findAllComponents(SelectStub).find((select) => select.props('inputId') === id)
+    return wrapper.findAllComponents(SelectStub).find((select) => select.props('id') === id)
   }
 
   function create(wrapper: ReturnType<typeof openAdd>) {
@@ -147,7 +147,9 @@ describe('Add agent', () => {
     await fill(wrapper, 'Orbit')
     expect(wrapper.text()).toContain('Belongs to one orbit. Its admins can configure it too.')
     const orbitSelect = ownerSelect(wrapper, 'agent-orbit')!
-    expect(orbitSelect.props('options')).toEqual(orbits)
+    expect(orbitSelect.props('options')).toEqual(
+      orbits.map(({ id, name }) => ({ value: id, label: name })),
+    )
     expect(wrapper.find('label[for="agent-orbit"]').text()).toBe('Orbit *')
     expect(create(wrapper).attributes('disabled')).toBeDefined()
     await wrapper.get('form').trigger('submit')
@@ -171,7 +173,9 @@ describe('Add agent', () => {
     )
     expect(ownerSelect(wrapper, 'agent-orbit')).toBeUndefined()
     const userSelect = ownerSelect(wrapper, 'agent-user')!
-    expect(userSelect.props('options')).toEqual(users)
+    expect(userSelect.props('options')).toEqual(
+      users.map(({ id, name }) => ({ value: id, label: name })),
+    )
     expect(create(wrapper).attributes('disabled')).toBeDefined()
     userSelect.vm.$emit('update:modelValue', 'priya')
     await flushPromises()
@@ -186,8 +190,8 @@ describe('Add agent', () => {
     const wrapper = mount(AddAgentDialog, {
       props: { agent: orbitAgent, saving: false },
       global: {
-        plugins: [[PrimeVue, { unstyled: true }]],
-        stubs: { Dialog: { template: '<div><slot /></div>' }, Select: SelectStub },
+        plugins: [LuiServices],
+        stubs: { LuiDialog: { template: '<div><slot /></div>' }, LuiSelect: SelectStub },
       },
     })
     expect(wrapper.text()).not.toContain('Level')

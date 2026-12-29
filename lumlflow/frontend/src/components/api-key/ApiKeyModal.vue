@@ -1,29 +1,31 @@
 <template>
-  <Dialog
+  <LuiDialog
     :visible="visible"
-    header="LUML API key"
-    modal
     dismissable-mask
-    :draggable="false"
-    :pt="DIALOG_PT"
+    class="w-[600px]! rounded-lg!"
     @update:visible="onVisibleChange"
   >
+    <template #header><span class="uppercase">LUML API key</span></template>
     <div class="mb-6 text-muted-color" v-html="textContent"></div>
     <div>
-      <InputText v-model="apiKey" placeholder="Enter api key" fluid :invalid="!!error" />
-      <Message v-if="error" severity="error" size="small" variant="simple" class="mt-2">
-        {{ error }}
-      </Message>
+      <LuiInput
+        v-model="apiKey"
+        placeholder="Enter api key"
+        fluid
+        :invalid="!!error"
+        @blur="touched = visible"
+      />
+      <LuiFieldError :message="error" class="mt-2" />
     </div>
     <template #footer>
-      <Button :label="buttonLabel" :loading="loading" @click="add" />
+      <LuiButton :label="buttonLabel" :loading="loading" @click="add" />
     </template>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
-import { Dialog, InputText, Button, Message, useToast } from 'primevue'
-import { API_KEY_SCHEMA, DIALOG_PT } from './data'
+import { LuiDialog, LuiInput, LuiButton, LuiFieldError, useToast } from '@luml/lui'
+import { API_KEY_SCHEMA } from './data'
 import { computed, ref, watch } from 'vue'
 import { useAuthStore } from '@/store/auth'
 import { AxiosError } from 'axios'
@@ -39,7 +41,11 @@ const visible = computed(() => authStore.apiKeyModalVisible)
 
 const apiKey = ref<string | null>(null)
 const loading = ref<boolean>(false)
-const error = ref<string | null>(null)
+const touched = ref(false)
+const serverError = ref<string | null>(null)
+const error = computed(() =>
+  touched.value && !apiKey.value ? 'API key is required' : serverError.value,
+)
 
 const settingsLink = `<a href="${LUML_API_KEY_URL}" target="_blank" class="text-primary underline">LUML account settings</a>`
 
@@ -69,11 +75,9 @@ const buttonLabel = computed(() => {
 })
 
 async function add() {
-  resetError()
-  if (!apiKey.value) {
-    error.value = 'API key is required'
-    return
-  }
+  touched.value = true
+  serverError.value = null
+  if (!apiKey.value) return
   loading.value = true
   try {
     API_KEY_SCHEMA.parse(apiKey.value)
@@ -83,27 +87,24 @@ async function add() {
     toast.add(successToast('Authorization with the AРI key was successful!'))
   } catch (e) {
     if (e instanceof z.ZodError) {
-      error.value = e.issues[0].message
+      serverError.value = e.issues[0].message
     } else if (e instanceof AxiosError) {
-      error.value = getErrorMessage(e)
+      serverError.value = getErrorMessage(e)
     }
   } finally {
     loading.value = false
   }
 }
 
-function resetError() {
-  error.value = null
-}
-
 watch(apiKey, () => {
-  error.value = null
+  serverError.value = null
 })
 
 watch(visible, (v) => {
   if (!v) {
     apiKey.value = null
-    error.value = null
+    touched.value = false
+    serverError.value = null
   }
 })
 

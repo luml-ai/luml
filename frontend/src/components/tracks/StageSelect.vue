@@ -1,32 +1,28 @@
 <template>
-  <div class="field">
-    <label for="stage_name" class="label">Stage</label>
-    <Select
-      labelId="stage_name"
-      :name="props.name"
-      :show-clear="props.showClear"
+  <LuiField v-slot="{ field }" :name="name" label="Stage">
+    <LuiSelect
+      v-bind="{
+        ...field,
+        'onUpdate:modelValue': (value: unknown) => field['onUpdate:modelValue'](value ?? undefined),
+      }"
+      :clearable="showClear"
       fluid
       placeholder="Select stage"
-      :options="options"
-      option-label="name"
-      option-value="id"
+      :options="options.map((stage) => ({ label: stage.name, value: stage.id }))"
     >
-      <template #value="{ value, placeholder }">
-        <Tag v-if="value" :severity="getStageTagSeverity(getStageNameById(value) ?? '')">
-          {{ getStageNameById(value) }}
-        </Tag>
-        <div v-else class="placeholder">{{ placeholder }}</div>
+      <template #value="{ option }">
+        <LuiTag :severity="getStageTagSeverity(option.label)">{{ option.label }}</LuiTag>
       </template>
       <template #option="{ option }">
-        <Tag :severity="getStageTagSeverity(option.name)">{{ option.name }}</Tag>
+        <LuiTag :severity="getStageTagSeverity(option.label)">{{ option.label }}</LuiTag>
       </template>
-    </Select>
-  </div>
+    </LuiSelect>
+  </LuiField>
 </template>
 
 <script setup lang="ts">
 import type { TrackStage } from '@/lib/api/orbit-tracks/interfaces'
-import { Select, Tag } from 'primevue'
+import { LuiField, LuiSelect, LuiTag } from '@luml/lui'
 import { getStageTagSeverity } from './tracks.const'
 
 interface Props {
@@ -35,13 +31,7 @@ interface Props {
   showClear?: boolean
 }
 
-const props = withDefaults(defineProps<Props>(), {
+withDefaults(defineProps<Props>(), {
   name: 'stage_id',
 })
-
-function getStageNameById(id: string) {
-  return props.options.find((stage) => stage.id === id)?.name
-}
 </script>
-
-<style scoped></style>

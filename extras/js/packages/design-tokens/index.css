@@ -1,2 +1,74 @@
 @import './light-theme.css';
 @import './dark-theme.css';
+
+:root {
+  color-scheme: light;
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+body .markdown-body {
+  color-scheme: inherit;
+  --fgColor-default: var(--p-text-color);
+  --fgColor-muted: var(--p-text-muted-color);
+  --fgColor-accent: var(--p-code-function);
+  --fgColor-attention: var(--p-message-warn-color);
+  --fgColor-danger: var(--p-message-error-color);
+  --fgColor-success: var(--p-message-success-color);
+  --fgColor-done: var(--p-code-keyword);
+  --bgColor-default: var(--p-content-background);
+  --bgColor-muted: var(--p-code-background);
+  --bgColor-neutral-muted: var(--p-content-hover-background);
+  --bgColor-attention-muted: var(--p-message-warn-background);
+  --borderColor-default: var(--p-content-border-color);
+  --borderColor-muted: var(--p-content-border-color);
+}
+
+body {
+  --p-transparent: transparent;
+  --p-font-family-mono: ui-monospace, monospace;
+  --p-button-line-height: 20px;
+  --p-inputtext-font-size: 16px;
+  --p-code-max-height: 18rem;
+  --p-code-background: var(--p-surface-50);
+  --p-code-border-color: var(--p-surface-200);
+  --p-code-active: color-mix(in srgb, var(--p-surface-900) 4%, transparent);
+  --p-code-selection: color-mix(in srgb, var(--p-primary-color) 18%, transparent);
+  --p-code-bracket: color-mix(in srgb, var(--p-primary-color) 20%, transparent);
+  --p-code-keyword: var(--p-violet-600);
+  --p-code-string: var(--p-emerald-700);
+  --p-code-number: var(--p-amber-700);
+  --p-code-function: var(--p-blue-600);
+  --p-code-type: var(--p-cyan-700);
+  --p-code-property: var(--p-teal-700);
+  --p-code-builtin: var(--p-orange-700);
+  --p-code-meta: var(--p-yellow-700);
+  --p-code-invalid: var(--p-red-600);
+  --p-transition-duration: 0.2s;
+  --p-menu-transition-duration: var(--p-transition-duration);
+  --p-tabs-tab-padding: 1rem 1.125rem;
+  --p-text-link-hover-color: var(--p-primary-hover-color);
+  --p-toast-blur: 1.5px;
+  --p-tooltip-padding: 0.5rem 0.75rem;
+  --p-tooltip-font-size: 14px;
+}
+
+[data-theme='dark'] body {
+  --p-code-background: var(--p-surface-800);
+  --p-code-border-color: var(--p-surface-700);
+  --p-code-active: color-mix(in srgb, var(--p-text-color) 5%, transparent);
+  --p-code-selection: color-mix(in srgb, var(--p-blue-400) 24%, transparent);
+  --p-code-bracket: color-mix(in srgb, var(--p-blue-400) 25%, transparent);
+  --p-code-keyword: var(--p-violet-300);
+  --p-code-string: var(--p-emerald-300);
+  --p-code-number: var(--p-amber-300);
+  --p-code-function: var(--p-blue-300);
+  --p-code-type: var(--p-cyan-300);
+  --p-code-property: var(--p-teal-300);
+  --p-code-builtin: var(--p-orange-300);
+  --p-code-meta: var(--p-amber-300);
+  --p-code-invalid: var(--p-red-300);
+  --p-toast-blur: 10px;
+}

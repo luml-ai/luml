@@ -1,17 +1,15 @@
 <template>
-  <Dialog
+  <LuiDialog
     :visible="true"
     :header="agent ? 'Edit agent' : 'Add agent'"
-    modal
-    :draggable="false"
-    :pt="dialogPt"
+    style="width: min(500px, calc(100vw - 32px)); --p-dialog-header-padding: 28px"
     :closable="!saving"
     :close-on-escape="!saving"
     @update:visible="emit('close')"
   >
     <form class="form" @submit.prevent="submit">
       <label for="agent-name">Name <span>*</span></label>
-      <InputText
+      <LuiInput
         id="agent-name"
         v-model="name"
         placeholder="Name your agent"
@@ -66,26 +64,22 @@
         </fieldset>
         <template v-if="level === 'orbit'">
           <label id="agent-orbit-label" for="agent-orbit">Orbit <span>*</span></label>
-          <Select
-            input-id="agent-orbit"
+          <LuiSelect
+            id="agent-orbit"
             aria-labelledby="agent-orbit-label"
             v-model="orbitId"
-            :options="orbits"
-            option-label="name"
-            option-value="id"
+            :options="orbits.map((item) => ({ label: item.name, value: item.id }))"
             placeholder="Select an orbit"
             aria-required="true"
           />
         </template>
         <template v-else-if="level === 'personal'">
           <label id="agent-user-label" for="agent-user">User <span>*</span></label>
-          <Select
-            input-id="agent-user"
+          <LuiSelect
+            id="agent-user"
             aria-labelledby="agent-user-label"
             v-model="userId"
-            :options="users"
-            option-label="name"
-            option-value="id"
+            :options="users.map((item) => ({ label: item.name, value: item.id }))"
             placeholder="Select a user"
             aria-required="true"
           />
@@ -94,18 +88,16 @@
       <label id="agent-bucket-label" for="agent-bucket"
         >Bucket for memory checkpoints <span>*</span></label
       >
-      <Select
+      <LuiSelect
         v-if="!agent"
-        input-id="agent-bucket"
+        id="agent-bucket"
         aria-labelledby="agent-bucket-label"
         v-model="bucketId"
-        :options="buckets"
-        option-label="bucket_name"
-        option-value="id"
+        :options="buckets.map((item) => ({ label: item.bucket_name, value: item.id }))"
         placeholder="Select a bucket"
         aria-required="true"
       />
-      <InputText
+      <LuiInput
         v-else
         id="agent-bucket"
         :model-value="
@@ -114,7 +106,7 @@
         disabled
       />
       <p class="hint">Can't be changed later.</p>
-      <Button
+      <LuiButton
         type="submit"
         :label="agent ? 'Save changes' : 'Create'"
         rounded
@@ -122,12 +114,12 @@
         :loading="saving"
       />
     </form>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { Button, Dialog, InputText, Select } from 'primevue'
+import { LuiButton, LuiDialog, LuiInput, LuiSelect } from '@luml/lui'
 import AgentAvatar from '@/components/agents/AgentAvatar.vue'
 import { api } from '@/lib/api'
 import type { BucketSecret } from '@/lib/api/bucket-secrets/interfaces'
@@ -195,11 +187,6 @@ const valid = computed(() => {
   if (original) return Object.keys(changes.value).length > 0
   return ownerChosen.value && props.buckets.some((bucket) => bucket.id === bucketId.value)
 })
-const dialogPt = {
-  root: { style: 'width: min(500px, calc(100vw - 32px))' },
-  header: { style: 'padding: 28px; text-transform: uppercase' },
-  content: { style: 'padding: 0 28px 28px' },
-}
 
 onMounted(async () => {
   const agent = props.agent
@@ -270,7 +257,7 @@ legend span {
   gap: 4px;
   padding: 4px;
   border-radius: 8px;
-  background: var(--p-selectbutton-background, var(--p-content-hover-background));
+  background: var(--p-content-hover-background);
 }
 .segments button {
   flex: 1;

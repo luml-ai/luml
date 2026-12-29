@@ -75,23 +75,26 @@
       </nav>
       <UiThemeToggle v-model="theme" :icon-only="!isSidebarOpened" />
       <div class="divider"></div>
-      <d-button
+      <LuiButton
         severity="contrast"
         variant="text"
         rounded
         class="toggle-width-button"
+        :aria-label="isSidebarOpened ? 'Collapse sidebar' : 'Expand sidebar'"
+        :aria-expanded="isSidebarOpened"
         :class="{ closed: !isSidebarOpened }"
         @click="toggleSidebar"
       >
         <template #icon>
           <arrow-left-to-line :size="14" color="var(--p-button-text-plain-color)" />
         </template>
-      </d-button>
+      </LuiButton>
     </div>
   </aside>
 </template>
 
 <script setup lang="ts">
+import { LuiButton } from '@luml/lui'
 import type { Theme } from '@/stores/theme'
 import { ArrowLeftToLine, Star } from '@lucide/vue'
 import { GithubIcon } from '@/components/icons/github-icon'

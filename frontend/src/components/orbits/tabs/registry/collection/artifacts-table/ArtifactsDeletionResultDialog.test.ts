@@ -35,7 +35,7 @@ vi.mock('vue-router', async (importOriginal) => {
   }
 })
 
-vi.mock('primevue', async (importOriginal) => {
+vi.mock('@luml/lui', async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>
   return { ...actual, useToast: () => ({ add: toastAdd }) }
 })
@@ -85,8 +85,8 @@ function mountDialog(failures: ArtifactDeleteFailure[]) {
   return mount(ArtifactsDeletionResultDialog, {
     global: {
       stubs: {
-        Dialog: DialogStub,
-        Button: ButtonStub,
+        LuiDialog: DialogStub,
+        LuiButton: ButtonStub,
         RouterLink: RouterLinkStub,
         ForceDeleteConfirmDialog: ForceDeleteConfirmDialogStub,
       },

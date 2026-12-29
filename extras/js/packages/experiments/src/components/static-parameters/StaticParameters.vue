@@ -1,11 +1,11 @@
 <template>
   <UiCard title="Model parameters">
     <template #header-right>
-      <Button severity="secondary" variant="text" @click="scaled = true">
+      <LuiButton severity="secondary" variant="text" @click="scaled = true">
         <template #icon>
           <Maximize2 :size="14" />
         </template>
-      </Button>
+      </LuiButton>
     </template>
     <UiScalable v-model="scaled" title="Model parameters">
       <div class="parameters-in-card">
@@ -20,7 +20,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Button } from 'primevue'
+import { LuiButton } from '@luml/lui'
 import { Maximize2 } from '@lucide/vue'
 import UiCard from '../ui/UiCard.vue'
 import UiScalable from '../ui/UiScalable.vue'

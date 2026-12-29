@@ -1,9 +1,5 @@
+import { LuiServices, vTooltip, LuiConfirmDialog } from '@luml/lui'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/vue'
-import PrimeVue from 'primevue/config'
-import ConfirmationService from 'primevue/confirmationservice'
-import ConfirmDialog from 'primevue/confirmdialog'
-import ToastService from 'primevue/toastservice'
-import Tooltip from 'primevue/tooltip'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -77,12 +73,12 @@ function showSecrets(
       agent: { ...orbie, capabilities: declared, ...agent },
       organizationAdmin,
     }),
-    h(ConfirmDialog),
+    h(LuiConfirmDialog),
   ])
   return render(host, {
     global: {
-      plugins: [router, [PrimeVue, { unstyled: true }], ToastService, ConfirmationService],
-      directives: { tooltip: Tooltip },
+      plugins: [router, LuiServices],
+      directives: { tooltip: vTooltip },
       stubs: { UiPageLoader: true },
     },
   })
@@ -192,7 +188,7 @@ it('adds the organization secrets the agent does not have yet', async () => {
   await loaded()
   await fireEvent.click(screen.getByRole('button', { name: /Add secret/ }))
   await screen.findByText('Secrets of the organization')
-  await fireEvent.click(document.querySelector('[data-pc-name="multiselect"]')!)
+  await fireEvent.click(screen.getByPlaceholderText('Select secrets'))
   expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
     'SLACK_WEBHOOK',
   ])

@@ -2,10 +2,10 @@
   <div class="projection">
     <div class="header">
       <h3 class="title">Multivariate drift (PCA)</h3>
-      <Tag
+      <LuiTag
         :value="getSeverityLabel(multivariate.status)"
         :severity="getSeverityTagSeverity(multivariate.status)"
-        :dt="STATUS_TAG_TOKENS"
+        :style="STATUS_TAG_STYLE"
       />
     </div>
     <FeatureDriftChart
@@ -20,10 +20,10 @@
 </template>
 
 <script setup lang="ts">
+import { LuiTag } from '@luml/lui'
 import { computed } from 'vue'
-import { Tag } from 'primevue'
 import type { MultivariatePanel } from '@/api/monitoring/interfaces'
-import { STATUS_TAG_TOKENS } from '@/constants/drift'
+import { STATUS_TAG_STYLE } from '@/constants/drift'
 import { getSeverityLabel, getSeverityTagSeverity } from '@/utils/alerts'
 import FeatureDriftChart from '@/components/feature-drift/FeatureDriftChart.vue'
 import PcaProjectionChart from '@/components/feature-drift/PcaProjectionChart.vue'

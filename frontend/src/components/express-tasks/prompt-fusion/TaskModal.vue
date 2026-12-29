@@ -1,5 +1,5 @@
 <template>
-  <d-dialog
+  <LuiDialog
     :visible="modelValue"
     modal
     style="width: 100%; max-width: 604px; margin: 0 15px"
@@ -16,15 +16,15 @@
         <p class="prompt-menu-item-description">
           Zero-shot prompt optimization based on the pipeline structure and the task description.
         </p>
-        <d-button asChild severity="secondary" v-slot="slotProps">
-          <router-link
-            :to="{ name: 'prompt-fusion' }"
+        <RouterLink custom :to="{ name: 'prompt-fusion' }" v-slot="{ href, navigate }">
+          <LuiButton
+            :href="href"
+            severity="secondary"
+            label="Select option"
             class="prompt-menu-item-button"
-            :class="slotProps.class"
-            @click="() => onLinkClick('free_form')"
-            >Select option</router-link
-          >
-        </d-button>
+            @click="onLinkClick('free_form', navigate, $event)"
+          />
+        </RouterLink>
       </li>
       <li class="prompt-menu-item">
         <h3 class="prompt-menu-item-title">Data-Driven Optimization</h3>
@@ -32,21 +32,26 @@
           Multi-iteration prompt optimization incorporating both the pipeline structure and the
           labelled data.
         </p>
-        <d-button asChild severity="secondary" v-slot="slotProps">
-          <router-link
-            :to="{ name: 'prompt-fusion', params: { mode: 'data-driven' } }"
+        <RouterLink
+          custom
+          :to="{ name: 'prompt-fusion', params: { mode: 'data-driven' } }"
+          v-slot="{ href, navigate }"
+        >
+          <LuiButton
+            :href="href"
+            severity="secondary"
+            label="Select option"
             class="prompt-menu-item-button"
-            :class="slotProps.class"
-            @click="() => onLinkClick('data_driven')"
-            >Select option</router-link
-          >
-        </d-button>
+            @click="onLinkClick('data_driven', navigate, $event)"
+          />
+        </RouterLink>
       </li>
     </ul>
-  </d-dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
+import { LuiButton, LuiDialog } from '@luml/lui'
 import { AnalyticsService, AnalyticsTrackKeysEnum } from '@/lib/analytics/AnalyticsService'
 
 type Props = {
@@ -59,8 +64,13 @@ type Emits = {
 defineProps<Props>()
 defineEmits<Emits>()
 
-function onLinkClick(option: string) {
+function onLinkClick(
+  option: string,
+  navigate: (event: MouseEvent) => void,
+  event: MouseEvent,
+): void {
   AnalyticsService.track(AnalyticsTrackKeysEnum.select_prompt_optimization, { option })
+  navigate(event)
 }
 </script>
 

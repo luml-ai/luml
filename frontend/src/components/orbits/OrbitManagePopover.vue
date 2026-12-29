@@ -1,11 +1,20 @@
 <template>
   <div class="orbit-popover-wrapper">
-    <d-button variant="text" class="menu-link" @click="toggle">
-      <Orbit :size="14" class="icon" />
-      <span class="label">{{ orbitsStore.currentOrbit?.name ?? 'Orbit' }}</span>
-      <ChevronDown :size="20" class="icon" />
-    </d-button>
-    <Popover ref="popover" appendTo="self" class="popover-without-arrow" style="width: 330px">
+    <LuiPopover
+      v-model:open="open"
+      append-to="self"
+      :arrow="false"
+      align="start"
+      style="width: min(330px, calc(100vw - 32px))"
+      aria-label="Switch to Orbit"
+    >
+      <template #trigger>
+        <LuiButton variant="text" class="menu-link">
+          <Orbit :size="14" class="icon" />
+          <span class="label">{{ orbitsStore.currentOrbit?.name ?? 'Orbit' }}</span>
+          <ChevronDown :size="20" class="icon" />
+        </LuiButton>
+      </template>
       <div class="popover-content">
         <header v-if="orbitsStore.currentOrbit" class="header">
           <div class="header-content">
@@ -36,7 +45,7 @@
             <button class="menu-item" @click="onOrbitClick(orbit.id)">
               {{ orbit.name }}
             </button>
-            <d-button
+            <LuiButton
               v-if="
                 orbit.id === orbitsStore.currentOrbit?.id &&
                 orbitsStore.currentOrbitDetails?.permissions?.orbit?.includes(PermissionEnum.update)
@@ -44,12 +53,14 @@
               variant="text"
               severity="secondary"
               size="small"
+              class="settings"
+              aria-label="Orbit settings"
               @click.stop="onSettingsClick"
             >
               <template #icon>
                 <Bolt :size="14" />
               </template>
-            </d-button>
+            </LuiButton>
           </div>
         </div>
         <div v-else class="empty">
@@ -57,7 +68,7 @@
           <p class="empty-text">Start by creating an Orbit to organize your team's work</p>
         </div>
         <footer class="footer">
-          <d-button
+          <LuiButton
             v-if="canManageMembers"
             severity="secondary"
             class="create-button"
@@ -65,8 +76,8 @@
           >
             <UserCog :size="14" />
             <span>Manage Orbit Members</span>
-          </d-button>
-          <d-button
+          </LuiButton>
+          <LuiButton
             v-if="createAvailable"
             severity="secondary"
             :disabled="isOrbitLimitReached || !!organizationStore.readOnlyReason"
@@ -79,10 +90,10 @@
           >
             <Plus :size="14" />
             <span>New orbit</span>
-          </d-button>
+          </LuiButton>
         </footer>
       </div>
-    </Popover>
+    </LuiPopover>
     <OrbitCreator
       v-if="organizationStore.currentOrganization"
       v-model:visible="isCreateMode"
@@ -105,7 +116,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Orbit, ChevronDown, Plus, Bolt, UserCog } from '@lucide/vue'
-import { Popover } from 'primevue'
+import { LuiButton, LuiPopover } from '@luml/lui'
 import { useOrbitsStore } from '@/stores/orbits'
 import { useOrganizationStore } from '@/stores/organization'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
@@ -122,15 +133,15 @@ const route = useRoute()
 const orbitsStore = useOrbitsStore()
 const organizationStore = useOrganizationStore()
 const isSettingsMode = ref(false)
+const open = ref(false)
 const managingMembers = ref(false)
 const canManageMembers = computed(() =>
   orbitsStore.currentOrbitDetails?.permissions?.orbit_user?.includes(PermissionEnum.create),
 )
-function openMembers() {
-  popover.value.hide()
+function openMembers(): void {
+  open.value = false
   managingMembers.value = true
 }
-const popover = ref()
 const isCreateMode = ref(false)
 
 const isOrbitLimitReached = computed(() => {
@@ -144,10 +155,6 @@ const createAvailable = computed(
     organizationStore.currentOrganization?.permissions?.orbit?.includes(PermissionEnum.create) ??
     false,
 )
-
-function toggle(event: Event) {
-  popover.value.toggle(event)
-}
 
 async function onOrbitClick(orbitId: string) {
   const orgId = organizationStore.currentOrganization?.id
@@ -168,16 +175,16 @@ async function onOrbitClick(orbitId: string) {
     orbitsStore.setCurrentOrbitId(orbitId, orgId)
   }
 
-  popover.value.hide()
+  open.value = false
 }
 
 function onSettingsClick() {
-  popover.value.hide()
+  open.value = false
   isSettingsMode.value = true
 }
 
 function onCreateClick() {
-  popover.value.hide()
+  open.value = false
   isCreateMode.value = true
 }
 </script>
@@ -331,13 +338,7 @@ function onCreateClick() {
   width: 100%;
 }
 
-:deep(.p-popover) {
-  top: calc(100% + 4px) !important;
-  left: 0 !important;
-  transform: none !important;
-}
-
-.orbit-item :deep(.p-button) {
+.settings {
   flex-shrink: 0;
   min-width: 32px;
 }
@@ -347,12 +348,6 @@ function onCreateClick() {
 }
 
 @media (max-width: 768px) {
-  :deep(.p-popover) {
-    left: auto !important;
-    right: 0 !important;
-    max-width: calc(100vw - 32px);
-  }
-
   .menu-link {
     width: 100%;
   }

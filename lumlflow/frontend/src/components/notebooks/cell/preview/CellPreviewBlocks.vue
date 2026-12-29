@@ -9,7 +9,7 @@
       <header v-if="section.title || actionsOf(section, index).length" class="section-header">
         <span class="section-title">{{ section.title }}</span>
         <div class="section-actions">
-          <Button
+          <LuiButton
             v-if="clamped(section)"
             v-tooltip.top="'Expand'"
             variant="outlined"
@@ -21,17 +21,14 @@
             <template #icon>
               <Maximize2 :size="14" />
             </template>
-          </Button>
-          <Button
+          </LuiButton>
+          <LuiMenu
             v-if="section.kind === 'lines'"
-            aria-label="Panel menu"
-            severity="secondary"
-            variant="text"
-            size="small"
-            @click="openExport($event, charts[index]?.exportChart)"
-          >
-            <template #icon><EllipsisVertical :size="14" /></template>
-          </Button>
+            :model="exportItems((format) => charts[index]?.exportChart(format))"
+            ><template #trigger
+              ><LuiButton aria-label="Panel menu" severity="secondary" variant="text" size="small">
+                <template #icon><EllipsisVertical :size="14" /></template> </LuiButton></template
+          ></LuiMenu>
           <CellChartFilter
             v-if="filterable(section)"
             v-model:hidden="hiddenBySection[index]"
@@ -63,16 +60,17 @@
           :rerun="catalog?.rerun"
         >
           <template #actions="{ exportChart }">
-            <Button
-              aria-label="Panel menu"
-              severity="secondary"
-              variant="text"
-              size="small"
-              :disabled="!!panelMessage"
-              @click="openExport($event, exportChart)"
-            >
-              <template #icon><EllipsisVertical :size="14" /></template>
-            </Button>
+            <LuiMenu :model="exportItems(exportChart)" :disabled="!!panelMessage"
+              ><template #trigger
+                ><LuiButton
+                  aria-label="Panel menu"
+                  severity="secondary"
+                  variant="text"
+                  size="small"
+                  :disabled="!!panelMessage"
+                >
+                  <template #icon><EllipsisVertical :size="14" /></template> </LuiButton></template
+            ></LuiMenu>
           </template>
         </DistributionPanel>
       </template>
@@ -99,7 +97,6 @@
       <CellMarkdownBlock v-else-if="section.kind === 'markdown'" :block="section.block" />
       <CellFileBlock v-else :block="section.block" />
     </section>
-    <Menu ref="exportMenu" :model="exportItems" popup />
     <p v-if="truncated" class="text-sm text-muted-color">Preview truncated.</p>
   </div>
 </template>
@@ -122,7 +119,7 @@ import {
   type MediaKind,
   type PanelView,
 } from '@luml/experiments'
-import { Button, Menu, useToast } from 'primevue'
+import { LuiButton, LuiMenu, useToast, type MenuItem } from '@luml/lui'
 import { EllipsisVertical, Maximize2 } from '@lucide/vue'
 import { apiService } from '@/api/api.service'
 import { useThemeStore } from '@/store/theme'
@@ -134,9 +131,9 @@ import CellChart from './CellChart.vue'
 import CellChartFilter from './CellChartFilter.vue'
 import CellTableBlock from './CellTableBlock.vue'
 import CellPlotImage from './CellPlotImage.vue'
-import CellMarkdownBlock from './CellMarkdownBlock.vue'
 import CellKeyValueBlock from './CellKeyValueBlock.vue'
 import CellFileBlock from './CellFileBlock.vue'
+import CellMarkdownBlock from './CellMarkdownBlock.vue'
 
 const props = defineProps<CellPreviewBlocksProps>()
 
@@ -144,24 +141,20 @@ const flowStore = useFlowStore()
 
 const toast = useToast()
 const charts: Record<number, InstanceType<typeof CellChart> | null> = {}
-const exportMenu = ref<InstanceType<typeof Menu>>()
-let selected: ((format: 'png' | 'svg' | 'csv') => Promise<void>) | undefined
-
-function openExport(event: Event, exportChart: typeof selected) {
-  selected = exportChart
-  exportMenu.value?.toggle(event)
+function exportItems(
+  exportChart: (format: 'png' | 'svg' | 'csv') => Promise<void> | undefined,
+): MenuItem[] {
+  return (['png', 'svg', 'csv'] as const).map((format) => ({
+    label: 'Export ' + format.toUpperCase(),
+    command: async () => {
+      try {
+        await exportChart(format)
+      } catch (error) {
+        toast.add(errorToast(error, 'Failed to export chart'))
+      }
+    },
+  }))
 }
-
-const exportItems = (['png', 'svg', 'csv'] as const).map((format) => ({
-  label: 'Export ' + format.toUpperCase(),
-  command: async () => {
-    try {
-      await selected?.(format)
-    } catch (error) {
-      toast.add(errorToast(error, 'Failed to export chart'))
-    }
-  },
-}))
 
 const EMPTY = new Set<number>()
 

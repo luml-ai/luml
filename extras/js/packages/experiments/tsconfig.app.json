@@ -4,6 +4,7 @@
     "env.d.ts",
     "src/**/*",
     "src/**/*.vue",
+    "benchmark/**/*",
     "../attachments/src/components/preview/ImagePreview.vue",
     "../attachments/src/components/preview/MediaPreview.vue",
     "../attachments/src/interfaces/interfaces.ts"

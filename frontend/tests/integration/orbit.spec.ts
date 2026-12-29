@@ -17,7 +17,6 @@ import {
   makeBucketSecret,
 } from './fixtures/data'
 
-
 async function mockAuthenticatedBaseline(apiMocks: ApiMocks) {
   await apiMocks.get('**/v1/auth/users/me', USER_FIXTURE)
   await apiMocks.get('**/v1/users/me/organizations', [makeOrganization()])
@@ -35,19 +34,13 @@ async function mockAuthenticatedBaseline(apiMocks: ApiMocks) {
     }),
   )
 
-  await apiMocks.get(
-    `**/v1/organizations/${ORG_ID}/orbits/${ORBIT_ID}`,
-    makeOrbitDetails(),
-  )
+  await apiMocks.get(`**/v1/organizations/${ORG_ID}/orbits/${ORBIT_ID}`, makeOrbitDetails())
   await apiMocks.get(
     `**/v1/organizations/${ORG_ID}/orbits/${ORBIT_ID_2}`,
     makeOrbitDetails({ id: ORBIT_ID_2, name: 'Secondary Orbit' }),
   )
 
-  await apiMocks.get(
-    `**/v1/organizations/${ORG_ID}/bucket-secrets`,
-    [makeBucketSecret()],
-  )
+  await apiMocks.get(`**/v1/organizations/${ORG_ID}/bucket-secrets`, [makeBucketSecret()])
 }
 
 async function openOrbitPopover(page: import('@playwright/test').Page, orbitName: string) {
@@ -99,10 +92,7 @@ test.describe('Orbits', () => {
       await expect(page.getByText('Switch to Orbit')).toBeHidden()
     })
 
-    test('switches active orbit and updates URL to the same tab', async ({
-      page,
-      apiMocks,
-    }) => {
+    test('switches active orbit and updates URL to the same tab', async ({ page, apiMocks }) => {
       await apiMocks.get(`**/v1/organizations/${ORG_ID}/orbits`, [
         makeOrbit(),
         makeOrbit({ id: ORBIT_ID_2, name: 'Secondary Orbit' }),
@@ -116,23 +106,23 @@ test.describe('Orbits', () => {
         .getByRole('button', { name: 'Secondary Orbit' })
         .click()
 
-      await expect(page).toHaveURL(
-        new RegExp(`/organization/${ORG_ID}/orbit/${ORBIT_ID_2}$`),
+      await expect(page).toHaveURL(new RegExp(`/organization/${ORG_ID}/orbit/${ORBIT_ID_2}$`))
+      await expect(page.locator('.orbit-popover-wrapper .menu-link')).toContainText(
+        'Secondary Orbit',
       )
-      await expect(
-        page.locator('.orbit-popover-wrapper .menu-link'),
-      ).toContainText('Secondary Orbit')
     })
   })
-
 
   test.describe('Create orbit', () => {
     test('creates an orbit with valid name and bucket', async ({ page, apiMocks }) => {
       let createPayload: unknown = null
-      await apiMocks.post(`**/v1/organizations/${ORG_ID}/orbits`, (req: { postDataJSON: () => unknown }) => {
-        createPayload = req.postDataJSON()
-        return makeOrbit({ id: ORBIT_ID_2, name: 'New Orbit' })
-      })
+      await apiMocks.post(
+        `**/v1/organizations/${ORG_ID}/orbits`,
+        (req: { postDataJSON: () => unknown }) => {
+          createPayload = req.postDataJSON()
+          return makeOrbit({ id: ORBIT_ID_2, name: 'New Orbit' })
+        },
+      )
 
       await page.goto(`/organization/${ORG_ID}/orbit/${ORBIT_ID}`)
 
@@ -144,16 +134,18 @@ test.describe('Orbits', () => {
 
       await dialog.getByLabel('Orbit name').fill('New Orbit')
 
-      await dialog.getByLabel('Bucket').click()
+      await dialog.getByRole('combobox', { name: 'Bucket' }).click()
       await page.getByRole('option', { name: 'main-bucket' }).click()
 
       await dialog.getByRole('button', { name: 'Create', exact: true }).click()
 
-      await expect.poll(() => createPayload).toMatchObject({
-        name: 'New Orbit',
-        bucket_secret_id: BUCKET_ID,
-      })
-      await expect(page.getByText('Orbit created')).toBeVisible()
+      await expect
+        .poll(() => createPayload)
+        .toMatchObject({
+          name: 'New Orbit',
+          bucket_secret_id: BUCKET_ID,
+        })
+      await expect(page.getByText('Orbit created', { exact: true })).toBeVisible()
     })
 
     test('blocks create when name is empty', async ({ page, apiMocks }) => {
@@ -171,14 +163,11 @@ test.describe('Orbits', () => {
       const dialog = page.getByRole('dialog', { name: /CREATE A NEW ORBIT/i })
       await dialog.getByRole('button', { name: 'Create', exact: true }).click()
 
-      await page.waitForTimeout(500)
+      await expect(dialog.getByLabel('Orbit name')).toHaveAttribute('aria-invalid', 'true')
       expect(createCalled).toBe(false)
     })
 
-    test('blocks create with a name already taken by another orbit', async ({
-      page,
-      apiMocks,
-    }) => {
+    test('blocks create with a name already taken by another orbit', async ({ page, apiMocks }) => {
       let createCalled = false
       await apiMocks.post(`**/v1/organizations/${ORG_ID}/orbits`, () => {
         createCalled = true
@@ -191,18 +180,17 @@ test.describe('Orbits', () => {
 
       const dialog = page.getByRole('dialog', { name: /CREATE A NEW ORBIT/i })
       await dialog.getByLabel('Orbit name').fill('Main Orbit')
-      await dialog.getByLabel('Bucket').click()
+      await dialog.getByRole('combobox', { name: 'Bucket' }).click()
       await page.getByRole('option', { name: 'main-bucket' }).click()
       await dialog.getByRole('button', { name: 'Create', exact: true }).click()
 
-      await page.waitForTimeout(500)
+      await expect(dialog.getByLabel('Orbit name')).toHaveAccessibleDescription(
+        'An Orbit with this name already exists',
+      )
       expect(createCalled).toBe(false)
     })
 
-    test('create button is disabled when orbit limit is reached', async ({
-      page,
-      apiMocks,
-    }) => {
+    test('create button is disabled when orbit limit is reached', async ({ page, apiMocks }) => {
       await apiMocks.get(
         `**/v1/organizations/${ORG_ID}`,
         makeOrganizationDetails({
@@ -222,7 +210,14 @@ test.describe('Orbits', () => {
     test('creates an orbit with a person and a role-free agent', async ({ page, apiMocks }) => {
       const agentId = '3d9c47a2-6b1e-4f08-9c52-a17e04d6b8f3'
       await apiMocks.get(`**/v1/organizations/${ORG_ID}/agents`, [
-        { id: agentId, name: 'Orbie', status: 'offline', character: 'orbie', color: 'blue', harness: 'mock' },
+        {
+          id: agentId,
+          name: 'Orbie',
+          status: 'offline',
+          character: 'orbie',
+          color: 'blue',
+          harness: 'mock',
+        },
       ])
       const SECOND_MEMBER_USER = {
         ...USER_FIXTURE,
@@ -243,10 +238,13 @@ test.describe('Orbits', () => {
       )
 
       let createPayload: unknown = null
-      await apiMocks.post(`**/v1/organizations/${ORG_ID}/orbits`, (req: { postDataJSON: () => unknown }) => {
-        createPayload = req.postDataJSON()
-        return makeOrbit({ id: ORBIT_ID_2, name: 'With Members' })
-      })
+      await apiMocks.post(
+        `**/v1/organizations/${ORG_ID}/orbits`,
+        (req: { postDataJSON: () => unknown }) => {
+          createPayload = req.postDataJSON()
+          return makeOrbit({ id: ORBIT_ID_2, name: 'With Members' })
+        },
+      )
 
       await page.goto(`/organization/${ORG_ID}/orbit/${ORBIT_ID}`)
 
@@ -256,36 +254,25 @@ test.describe('Orbits', () => {
       const dialog = page.getByRole('dialog', { name: /CREATE A NEW ORBIT/i })
       await dialog.getByLabel('Orbit name').fill('With Members')
 
-      await dialog.getByText('Select users and agents to add to this Orbit').click()
-
-      const memberOption = page
-        .locator('.p-multiselect-overlay, .p-multiselect-panel, [role="listbox"]')
-        .getByText('Second Member', { exact: true })
-        .first()
-      await memberOption.waitFor({ state: 'visible', timeout: 5000 })
-      await memberOption.click()
+      await dialog.getByLabel('Members', { exact: true }).click()
+      await page.getByRole('option', { name: 'Second Member' }).click()
       await page.getByRole('option', { name: /Orbie/ }).click()
       await page.keyboard.press('Escape')
 
-      const bucketField = dialog.locator('#bucket')
-      await bucketField.click()
-      const bucketOption = page
-        .locator('.p-select-overlay, .p-select-panel, [role="listbox"]')
-        .getByText('main-bucket', { exact: true })
-        .first()
-      await bucketOption.waitFor({ state: 'visible', timeout: 5000 })
-      await bucketOption.click()
+      await dialog.getByRole('combobox', { name: 'Bucket' }).click()
+      await page.getByRole('option', { name: 'main-bucket' }).click()
 
       await dialog.getByRole('button', { name: 'Create', exact: true }).click()
 
-      await expect.poll(() => createPayload).toMatchObject({
-        name: 'With Members',
-        members: [{ user_id: USER_ID_2, role: OrbitRole.member }],
-        agent_ids: [agentId],
-      })
+      await expect
+        .poll(() => createPayload)
+        .toMatchObject({
+          name: 'With Members',
+          members: [{ user_id: USER_ID_2, role: OrbitRole.member }],
+          agent_ids: [agentId],
+        })
     })
   })
-
 
   test.describe('Edit orbit', () => {
     test('updates orbit name', async ({ page, apiMocks }) => {
@@ -312,25 +299,23 @@ test.describe('Orbits', () => {
       await dialog.getByLabel('Name').fill('Renamed Orbit')
       await dialog.getByRole('button', { name: 'Save changes' }).click()
 
-      await expect.poll(() => patchPayload).toMatchObject({
-        id: ORBIT_ID,
-        name: 'Renamed Orbit',
-      })
-      await expect(page.getByText('Orbit info successfully updated')).toBeVisible()
+      await expect
+        .poll(() => patchPayload)
+        .toMatchObject({
+          id: ORBIT_ID,
+          name: 'Renamed Orbit',
+        })
+      await expect(page.getByText('Orbit info successfully updated', { exact: true })).toBeVisible()
     })
   })
-
 
   test.describe('Delete orbit', () => {
     test('deletes the orbit after confirm dialog', async ({ page, apiMocks }) => {
       let deleteCalled = false
-      await apiMocks.delete(
-        `**/v1/organizations/${ORG_ID}/orbits/${ORBIT_ID}`,
-        () => {
-          deleteCalled = true
-          return { detail: 'ok' }
-        },
-      )
+      await apiMocks.delete(`**/v1/organizations/${ORG_ID}/orbits/${ORBIT_ID}`, () => {
+        deleteCalled = true
+        return { detail: 'ok' }
+      })
 
       await page.goto(`/organization/${ORG_ID}/orbit/${ORBIT_ID}`)
 
@@ -348,7 +333,7 @@ test.describe('Orbits', () => {
       await confirmBtn.click()
 
       await expect.poll(() => deleteCalled).toBe(true)
-      await expect(page.getByText('Orbit successfully deleted')).toBeVisible()
+      await expect(page.getByText('Orbit successfully deleted', { exact: true })).toBeVisible()
     })
   })
 })

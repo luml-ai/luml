@@ -29,11 +29,11 @@
       </div>
       <div class="progress">
         <div class="progress-offset" :style="{ width: `${bar.start}%` }" />
-        <ProgressBar
+        <LuiProgressBar
           :value="bar.end"
           :show-value="false"
           class="progress-bar"
-          :pt="{ value: { style: { background: spanType.color } } }"
+          :style="{ '--p-progressbar-value-background': spanType.color }"
         />
       </div>
     </div>
@@ -54,8 +54,8 @@
 </template>
 
 <script setup lang="ts">
+import { LuiProgressBar } from '@luml/lui'
 import { computed } from 'vue'
-import { ProgressBar } from 'primevue'
 import { ChevronDown, ChevronRight } from '@lucide/vue'
 import type { TraceSpan, TraceSpanNode } from '@/api/monitoring/interfaces'
 import type { TraceSpanRange } from '@/types/traces'

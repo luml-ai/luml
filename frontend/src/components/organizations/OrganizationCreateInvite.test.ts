@@ -10,8 +10,8 @@ const organization = vi.hoisted(() => ({
 
 vi.mock('@/stores/organization', () => ({ useOrganizationStore: () => organization }))
 vi.mock('@/stores/invitations', () => ({ useInvitationsStore: () => ({ createInvite: vi.fn() }) }))
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: vi.fn() }),
 }))
 
@@ -30,8 +30,8 @@ function inviteButton() {
         },
       },
       stubs: {
-        Dialog: true,
-        Button: {
+        LuiDialog: true,
+        LuiButton: {
           props: ['disabled'],
           template: '<button :disabled="disabled"><slot /></button>',
         },

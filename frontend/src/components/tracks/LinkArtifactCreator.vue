@@ -1,13 +1,18 @@
 <template>
-  <Dialog
+  <LuiDialog
     :visible="artifactLinksStore.creatorVisible"
-    header="Link a new ARTIFACT"
+    header="LINK A NEW ARTIFACT"
     modal
     :draggable="false"
-    :pt="DIALOG_PT"
+    style="
+      width: 500px;
+      height: 737px;
+      --p-dialog-header-padding: 28px;
+      --p-dialog-title-font-size: 20px;
+    "
     @update:visible="onVisibleChange"
   >
-    <Form id="link-artifact-form" :initial-values="initialValues">
+    <form id="link-artifact-form" @submit.prevent="onSubmit">
       <div class="fields">
         <CollectionSelect
           v-if="orbitsStore.currentOrbit"
@@ -18,12 +23,14 @@
         />
         <div class="field">
           <label for="artifact-search" class="label"> Artifact </label>
-          <IconField class="artifact-search-field">
-            <InputText v-model="artifactSearch" fluid placeholder="Search artifacts" />
-            <InputIcon>
-              <Search :size="12" />
-            </InputIcon>
-          </IconField>
+          <LuiInput
+            id="artifact-search"
+            v-model="artifactSearch"
+            fluid
+            placeholder="Search artifacts"
+          >
+            <template #suffix><Search :size="12" /></template>
+          </LuiInput>
         </div>
         <ArtifactsList
           :list="artifactsList"
@@ -34,9 +41,9 @@
           @lazy-load="onLazyLoad"
         />
       </div>
-    </Form>
+    </form>
     <template #footer>
-      <Button
+      <LuiButton
         label="Link"
         fluid
         rounded
@@ -44,45 +51,25 @@
         form="link-artifact-form"
         :loading="loading"
         :disabled="!initialValues.artifact"
-        @click="onSubmit"
       />
     </template>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
-import { Form } from '@primevue/forms'
-import { Button, Dialog, IconField, InputIcon, InputText, useToast } from 'primevue'
+import { LuiButton, LuiDialog, LuiInput, useToast } from '@luml/lui'
 import { computed, ref, watch } from 'vue'
 import { useArtifactLinksStore } from '@/stores/artifact-links/artifact-links'
 import { useOrbitsStore } from '@/stores/orbits'
 import { Search } from '@lucide/vue'
 import { useArtifactsList } from '@/hooks/useArtifactsList'
 import { useRoute } from 'vue-router'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import { useTracksStore } from '@/stores/tracks'
 import CollectionSelect from '@/components/orbits/tabs/registry/CollectionSelect.vue'
 import ArtifactsList from '@/components/orbits/tabs/registry/collection/artifact/ArtifactsList.vue'
 import type { Track } from '@/lib/api/orbit-tracks/interfaces'
-
-const DIALOG_PT = {
-  root: {
-    style: 'width: 100%; max-width: 500px; height: 737px;',
-  },
-  header: {
-    style: 'padding: 28px;',
-  },
-  title: {
-    style: 'font-size: 20px; text-transform: uppercase;',
-  },
-  content: {
-    style: 'padding: 0 28px;',
-  },
-  footer: {
-    style: 'padding: 28px;',
-  },
-}
 
 const toast = useToast()
 const artifactLinksStore = useArtifactLinksStore()
@@ -212,11 +199,5 @@ watch(artifactSearch, setSearchQuery)
   flex-direction: column;
   align-items: flex-start;
   gap: 7px;
-}
-.artifact-search-field {
-  width: 100%;
-}
-:deep(.p-iconfield .p-inputicon:last-child) {
-  inset-inline-end: 14px;
 }
 </style>

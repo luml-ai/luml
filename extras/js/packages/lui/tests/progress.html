@@ -1,0 +1,10 @@
+<!doctype html>
+<div id="app" style="width: 300px"></div>
+<script type="module">
+  import '@luml/design-tokens/index.css'
+  import { createApp, h } from 'vue'
+  import { LuiProgressBar } from '../src'
+
+  const label = ({ value }) => h('span', value + '%')
+  createApp(() => h(LuiProgressBar, { value: 1 }, label)).mount('#app')
+</script>

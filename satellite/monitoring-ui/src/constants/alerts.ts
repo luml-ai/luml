@@ -34,9 +34,9 @@ export const SEVERITY_TAG_SEVERITIES: Record<Severity, TagSeverity> = {
 export const UNKNOWN_SEVERITY_TAG_SEVERITY: TagSeverity = 'secondary'
 
 export const SEVERITY_COLORS: Record<Severity, string> = {
-  [Severity.OK]: '{primary.color}',
-  [Severity.WARNING]: '{orange.500}',
-  [Severity.CRITICAL]: '{red.500}',
+  [Severity.OK]: 'var(--p-primary-color)',
+  [Severity.WARNING]: 'var(--p-orange-500)',
+  [Severity.CRITICAL]: 'var(--p-red-500)',
 }
 
 export const SEVERITY_CARD_SEVERITIES: Record<Severity, CardSeverity | null> = {
@@ -86,5 +86,3 @@ export const ALERT_CHART_COLORS: Record<Severity, string> = {
   [Severity.WARNING]: '--p-orange-500',
   [Severity.CRITICAL]: '--p-red-500',
 }
-
-export const ALERT_DIALOG_GAP = 15

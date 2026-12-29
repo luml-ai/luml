@@ -40,8 +40,8 @@ vi.mock('@/stores/lineage', async () => {
   })
   return { useLineageStore: () => harness.store }
 })
-vi.mock('primevue', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('primevue')>()
+vi.mock('@luml/lui', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@luml/lui')>()
   return { ...actual, useConfirm: () => ({ require: vi.fn() }) }
 })
 vi.mock('@vue-flow/core', async (importOriginal) => {

@@ -1,7 +1,7 @@
 <template>
   <div v-if="loadError" role="alert">
     {{ loadError }}
-    <Button label="Retry" text @click="loadMemberships" />
+    <LuiButton label="Retry" variant="text" @click="loadMemberships" />
   </div>
   <UiPageLoader v-else-if="memberships === null" />
   <template v-else>
@@ -10,9 +10,14 @@
       <span v-if="agent.level === 'orbit' && agent.status !== 'retired'" class="muted">
         {{ agent.name }} belongs to this orbit and cannot be added to others.
       </span>
-      <Button v-else-if="manageable" severity="secondary" :disabled="saving" @click="adding = true">
+      <LuiButton
+        v-else-if="manageable"
+        severity="secondary"
+        :disabled="saving"
+        @click="adding = true"
+      >
         Add to orbit <Plus :size="14" />
-      </Button>
+      </LuiButton>
     </div>
     <div class="simple-table" role="table" aria-label="Agent orbits">
       <div class="simple-table__header" role="rowgroup">
@@ -37,44 +42,41 @@
           <div role="cell" class="name" :title="orbit.name">{{ orbit.name }}</div>
           <div role="cell">{{ new Date(orbit.added_at).toLocaleDateString() }}</div>
           <div role="cell">
-            <Button
+            <LuiButton
               v-if="manageable"
               severity="secondary"
-              text
+              variant="text"
               aria-label="Remove from orbit"
               title="Remove from orbit"
               :disabled="saving"
               @click="removing = orbit"
             >
               <template #icon><X :size="14" /></template>
-            </Button>
+            </LuiButton>
           </div>
         </div>
       </div>
     </div>
   </template>
-  <Dialog
+  <LuiDialog
     v-if="adding"
     :visible="true"
     header="Add to orbit"
-    modal
-    :draggable="false"
     :closable="!saving"
-    :pt="addDialogPt"
+    style="width: min(500px, calc(100vw - 32px)); --p-dialog-header-padding: 28px"
     @update:visible="closeDialog"
   >
     <form class="add-form" @submit.prevent="save">
       <label id="orbit-label" for="agent-orbit-select">Orbits</label>
-      <MultiSelect
+      <LuiSelect
+        multiple
         v-if="options.length"
-        input-id="agent-orbit-select"
+        id="agent-orbit-select"
         aria-labelledby="orbit-label"
         v-model="selected"
-        :options="options"
-        option-label="name"
-        option-value="id"
+        :options="options.map((item) => ({ label: item.name, value: item.id }))"
         placeholder="Select orbits"
-        filter
+        searchable
         fluid
         :disabled="saving"
       />
@@ -87,7 +89,7 @@
         >
       </p>
       <p v-if="saveError" role="alert">{{ saveError }}</p>
-      <Button
+      <LuiButton
         label="Add"
         type="submit"
         fluid
@@ -96,13 +98,11 @@
         :disabled="!canSubmit || saving"
       />
     </form>
-  </Dialog>
-  <Dialog
+  </LuiDialog>
+  <LuiDialog
     v-if="removing"
     :visible="true"
     :header="`Remove ${agent.name} from ${removing.name}?`"
-    modal
-    :draggable="false"
     :closable="!saving"
     :style="{ width: 'min(348px, calc(100vw - 32px))' }"
     @update:visible="closeDialog"
@@ -110,22 +110,22 @@
     <p>{{ agent.name }} can no longer be assigned tasks in {{ removing.name }}.</p>
     <p v-if="saveError" role="alert">{{ saveError }}</p>
     <template #footer>
-      <Button label="Cancel" :disabled="saving" @click="closeDialog" />
-      <Button
+      <LuiButton label="Cancel" :disabled="saving" @click="closeDialog" />
+      <LuiButton
         label="Remove"
         severity="warn"
-        outlined
+        variant="outlined"
         :loading="saving"
         :disabled="!canSubmit || saving"
         @click="save"
       />
     </template>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { Button, Dialog, MultiSelect } from 'primevue'
+import { LuiButton, LuiDialog, LuiSelect } from '@luml/lui'
 import { Plus, X } from '@lucide/vue'
 import { api } from '@/lib/api'
 import type { Orbit } from '@/lib/api/api.interfaces'
@@ -169,11 +169,6 @@ const canSubmit = computed(() => {
     selected.value.every((id) => options.value.some((orbit) => orbit.id === id))
   )
 })
-const addDialogPt = {
-  root: { style: 'width: min(500px, calc(100vw - 32px))' },
-  header: { style: 'padding: 28px; text-transform: uppercase' },
-  content: { style: 'padding: 0 28px 28px' },
-}
 
 async function loadMemberships(): Promise<void> {
   try {
@@ -255,7 +250,7 @@ onBeforeUnmount(() => {
 .add-form label {
   font-weight: 500;
 }
-.add-form .p-button {
+.add-form .lui-button {
   margin-top: 21px;
 }
 @media (max-width: 600px) {

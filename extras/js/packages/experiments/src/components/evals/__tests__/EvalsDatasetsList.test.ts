@@ -1,13 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import PrimeVue from 'primevue/config'
 import type { EvalsInfo, ExperimentSnapshotProvider } from '@/interfaces/interfaces'
 import { useEvalsStore } from '@/store/evals'
 import EvalsDatasetsList from '../EvalsDatasetsList.vue'
 
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: vi.fn() }),
 }))
 
@@ -41,7 +40,6 @@ async function mountListWithFailedSort() {
   const wrapper = mount(EvalsDatasetsList, {
     shallow: true,
     props: { modelsInfo: {}, loaderHeight: '10px' },
-    global: { plugins: [[PrimeVue, { unstyled: true }]] },
   })
   await flushPromises()
   const vm = wrapper.vm as unknown as {
@@ -116,7 +114,6 @@ function mountList() {
   const wrapper = mount(EvalsDatasetsList, {
     shallow: true,
     props: { modelsInfo: {}, loaderHeight: '10px' },
-    global: { plugins: [[PrimeVue, { unstyled: true }]] },
   })
   const vm = wrapper.vm as unknown as {
     getNextPage: (datasetId: string) => Promise<void>

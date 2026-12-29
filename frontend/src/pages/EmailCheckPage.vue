@@ -6,7 +6,7 @@
     :hide-sso="true"
   >
     <template #form>
-      <d-button type="submit" label="Use another account" rounded fluid @click="goToSignUp" />
+      <LuiButton type="submit" label="Use another account" rounded fluid @click="goToSignUp" />
     </template>
     <!--<template #footer>
       <span>Did not receive it?</span>
@@ -16,6 +16,7 @@
 </template>
 
 <script setup lang="ts">
+import { LuiButton } from '@luml/lui'
 import AuthorizationWrapper from '@/components/authorization/AuthorizationWrapper.vue'
 
 import MainImage from '@/assets/img/form-bg.webp'

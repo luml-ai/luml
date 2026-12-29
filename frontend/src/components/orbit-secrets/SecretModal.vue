@@ -1,34 +1,33 @@
 <template>
-  <Dialog v-model:visible="visible" header="Key" :pt="dialogPt" modal :draggable="false">
-    <div>
-      <InputGroup>
-        <InputText
-          :value="loading ? 'Loading...' : secretValue || SECRET_MASK"
-          :disabled="loading"
-          readonly
-        />
-        <InputGroupAddon>
-          <Button
-            variant="text"
-            severity="secondary"
-            style="height: 100%"
-            :disabled="!secretValue"
-            @click="copySecret"
-          >
-            <Copy :size="14" />
-          </Button>
-        </InputGroupAddon>
-      </InputGroup>
-    </div>
-  </Dialog>
+  <LuiDialog v-model:visible="visible" style="width: 600px; --p-dialog-header-padding: 36px">
+    <template #header><span style="text-transform: uppercase">Key</span></template>
+    <LuiInput
+      :model-value="loading ? 'Loading...' : secretValue || SECRET_MASK"
+      :disabled="loading"
+      aria-label="Secret key"
+      fluid
+      readonly
+    >
+      <template #suffix>
+        <LuiButton
+          variant="text"
+          severity="secondary"
+          aria-label="Copy secret"
+          :disabled="!secretValue"
+          @click="copySecret"
+        >
+          <template #icon><Copy :size="14" /></template>
+        </LuiButton>
+      </template>
+    </LuiInput>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { Dialog, InputText, InputGroup, InputGroupAddon, Button, useToast } from 'primevue'
-import type { DialogPassThroughOptions } from 'primevue'
+import { LuiDialog, LuiInput, LuiButton, useToast } from '@luml/lui'
 import { Copy } from '@lucide/vue'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import type { OrbitSecret } from '@/lib/api/orbit-secrets/interfaces'
 import { useSecretsStore } from '@/stores/orbit-secrets'
 import { useOrbitsStore } from '@/stores/orbits'
@@ -45,24 +44,6 @@ const secretsStore = useSecretsStore()
 const orbitsStore = useOrbitsStore()
 const secretValue = ref('')
 const loading = ref(false)
-
-const dialogPt: DialogPassThroughOptions = {
-  mask: {
-    style: 'padding: 15px;',
-  },
-  root: {
-    style: 'width: 600px;',
-  },
-  header: {
-    style: 'text-transform: uppercase; padding: 36px 36px 28px;',
-  },
-  content: {
-    style: 'padding: 0 36px 36px;',
-  },
-  footer: {
-    style: 'display: flex; justify-content: flex-end; padding: 0 36px 36px;',
-  },
-}
 
 watch(
   [visible, () => props.secret?.id],
@@ -93,7 +74,7 @@ watch(
   { immediate: true },
 )
 
-async function copySecret() {
+async function copySecret(): Promise<void> {
   if (!secretValue.value) return
   try {
     await navigator.clipboard.writeText(secretValue.value)

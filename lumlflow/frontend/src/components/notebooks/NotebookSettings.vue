@@ -1,65 +1,63 @@
 <template>
-  <Button
-    variant="outlined"
-    severity="secondary"
-    size="small"
-    class="settings-button"
-    @click="toggle"
-  >
-    <template #icon> <Bolt :size="12" /> </template>
-  </Button>
-  <Popover ref="popoverRef" :pt="POPOVER_WITHOUT_ARROW_PT" class="w-90">
+  <LuiPopover :arrow="false" class="w-90">
+    <template #trigger>
+      <LuiButton
+        variant="outlined"
+        severity="secondary"
+        size="small"
+        class="settings-button"
+        aria-label="Notebook settings"
+      >
+        <template #icon> <Bolt :size="12" /> </template>
+      </LuiButton>
+    </template>
     <div class="content">
       <div class="content-column">
         <label class="label">Reactivity</label>
-        <SelectButton
+        <LuiSegmentedControl
           :model-value="flowStore.reactivity"
           :options="NOTEBOOK_REACTIVITY_OPTIONS"
-          :allow-empty="false"
-          optionLabel="label"
-          optionValue="value"
+          aria-label="Reactivity"
           size="small"
-          @update:model-value="flowStore.setReactivity($event)"
+          @update:model-value="onReactivityChange"
         />
       </div>
       <div v-if="flowStore.reactivity === 'auto'" class="content-column">
         <label class="label">Auto below</label>
-        <InputNumber
+        <LuiNumberInput
           :model-value="flowStore.autoThresholdSeconds"
           :min="1"
           :max="3600"
           suffix=" (s)"
           size="small"
           placeholder="5 (s)"
-          input-class="w-full"
+          fluid
+          aria-label="Auto below (seconds)"
           @update:model-value="onThresholdChange"
         />
       </div>
     </div>
     <p class="text">{{ reactivityHint }}</p>
-  </Popover>
+  </LuiPopover>
 </template>
 
 <script setup lang="ts">
-import { Button, InputNumber, Popover, SelectButton } from 'primevue'
+import { LuiButton, LuiNumberInput, LuiSegmentedControl, LuiPopover } from '@luml/lui'
 import { Bolt } from '@lucide/vue'
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { useFlowStore } from '@/store/flow'
 import { NOTEBOOK_REACTIVITY_HINTS, NOTEBOOK_REACTIVITY_OPTIONS } from './notebooks.const'
-import { POPOVER_WITHOUT_ARROW_PT } from '@/prime-vue/pass-through/popover.pt'
 
 const flowStore = useFlowStore()
 
-const popoverRef = ref<InstanceType<typeof Popover>>()
-
 const reactivityHint = computed(() => NOTEBOOK_REACTIVITY_HINTS[flowStore.reactivity])
 
-const toggle = (event: Event) => {
-  popoverRef.value?.toggle(event)
+function onReactivityChange(value: unknown): void {
+  if (value === 'lazy' || value === 'auto') flowStore.setReactivity(value)
 }
 
-const onThresholdChange = (value: number | null) => {
-  if (value !== null) flowStore.setAutoThresholdSeconds(value)
+function onThresholdChange(value: number | null | undefined): void {
+  if (value != null) flowStore.setAutoThresholdSeconds(value)
 }
 </script>
 

@@ -8,14 +8,14 @@
     </div>
     <RouterView v-else />
   </OrganizationPreviewShell>
-  <ConfirmDialog style="width: 21.75rem" />
+  <LuiConfirmDialog style="width: 21.75rem" />
 </template>
 
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue'
 import { useRoute, useRouter, type RouteRecordRaw } from 'vue-router'
 import { spyOn } from 'storybook/test'
-import { ConfirmDialog } from 'primevue'
+import { LuiConfirmDialog } from '@luml/lui'
 import { SIDEBAR_SECTIONS } from '@/constants/constants'
 import { api } from '@/lib/api'
 import { PermissionEnum } from '@/lib/api/api.interfaces'

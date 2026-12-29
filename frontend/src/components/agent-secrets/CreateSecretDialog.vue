@@ -1,11 +1,9 @@
 <template>
-  <Dialog
+  <LuiDialog
     :visible="true"
     header="Create a new secret"
-    modal
-    :draggable="false"
     :closable="!saving"
-    :pt="dialogPt"
+    style="width: min(500px, calc(100vw - 32px)); --p-dialog-header-padding: 28px"
     @update:visible="emit('close')"
   >
     <form class="form" @submit.prevent="create">
@@ -18,7 +16,7 @@
         :agents="owner ? undefined : agentOptions"
         :known-tags="knownTags"
       />
-      <Button
+      <LuiButton
         type="submit"
         label="Create"
         class="submit"
@@ -28,17 +26,17 @@
         :disabled="!canCreate || saving"
       />
     </form>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Button, Dialog, useToast, type DialogPassThroughOptions } from 'primevue'
+import { LuiButton, LuiDialog, useToast } from '@luml/lui'
 import { api } from '@/lib/api'
 import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
 import type { OrganizationSecret, OwnSecret } from '@/lib/api/agent-secrets/interfaces'
 import { secretNameError, takesSecrets } from '@/lib/agent-secrets/secrets'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import SecretFields from './SecretFields.vue'
 
@@ -51,12 +49,6 @@ const props = defineProps<{
   knownTags?: string[]
 }>()
 const emit = defineEmits<{ close: []; created: [secret: OrganizationSecret | OwnSecret] }>()
-
-const dialogPt: DialogPassThroughOptions = {
-  root: { style: 'width: min(500px, calc(100vw - 32px))' },
-  header: { style: 'padding: 28px; text-transform: uppercase' },
-  content: { style: 'padding: 0 28px 28px' },
-}
 
 const toast = useToast()
 const name = ref('')

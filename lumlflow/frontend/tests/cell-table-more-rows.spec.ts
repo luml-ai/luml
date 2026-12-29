@@ -1,15 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import PrimeVue from 'primevue/config'
 
 import type { TableBlock } from '@/api/slices/workspace/workspace.interface'
 
 const assetPage = vi.hoisted(() => vi.fn())
 vi.mock('@/api/slices/workspace/workspace.api', () => ({ workspaceApi: { assetPage } }))
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: () => {} }) }))
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: () => {} }),
 }))
 
@@ -30,7 +28,6 @@ const preview: TableBlock = {
 function mountTable(props: Record<string, unknown> = { slug: 'articles', output: 'articles' }) {
   return mount(CellTableBlock, {
     props: { block: preview, ...props },
-    global: { plugins: [PrimeVue] },
   })
 }
 

@@ -1,103 +1,78 @@
 <template>
-  <div class="table-container">
-    <DataTable
-      v-if="datasetsStore.tableColumns.length"
-      ref="dataTableRef"
-      :value="datasetsStore.tableRows"
-      :rows="datasetsStore.rowsPerPage"
-      :total-records="totalRecords"
-      :loading="datasetsStore.loading"
-      paginator
-      lazy
-      show-gridlines
-      paginatorTemplate="FirstPageLink PrevPageLink CurrentPageReport NextPageLink LastPageLink"
-      currentPageReportTemplate="Show {first}-{last} of {totalRecords}"
-      scrollable
-      scrollHeight="calc(100vh - 535px)"
-      :virtualScrollerOptions="virtualScrollerOptions"
-      @page="onPageChange"
+  <div v-if="datasetsStore.tableColumns.length" class="table-container">
+    <PreviewRows
+      :key="pageKey"
+      aria-label="Dataset"
+      :aria-busy="datasetsStore.loading"
+      class="table"
+      :columns="datasetsStore.tableColumns"
+      :rows="datasetsStore.tableRows"
     >
-      <Column v-for="col of datasetsStore.tableColumns" :key="col" :field="col" :header="col">
-        <template #body="slotProps">
-          <DatasetDataTableCell :value="slotProps.data[col]" />
-        </template>
-      </Column>
-    </DataTable>
+      <template #cell="{ value }">
+        <DatasetDataTableCell :value="value" />
+      </template>
+    </PreviewRows>
+    <div v-if="datasetsStore.loading" class="loading">
+      <LuiProgressSpinner width="40" height="40" />
+    </div>
+    <div class="pagination">
+      <span>Show {{ firstRecord }}-{{ lastRecord }} of {{ totalRecords }}</span>
+      <LuiPaginator
+        :first="first"
+        :rows="datasetsStore.rowsPerPage"
+        :total-records="totalRecords"
+        @page="datasetsStore.setCurrentPage($event.page)"
+      />
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { LuiPaginator, LuiProgressSpinner } from '@luml/lui'
+import { computed, ref, watch } from 'vue'
 import { useDatasetsStore } from '@/stores/datasets'
-import { DataTable, Column, type DataTablePageEvent } from 'primevue'
-import { computed, nextTick, ref, watch } from 'vue'
+import PreviewRows from '@/components/table-view/PreviewRows.vue'
 import DatasetDataTableCell from './DatasetDataTableCell.vue'
 
-const ROW_HEIGHT = 45
-
 const datasetsStore = useDatasetsStore()
-
-const dataTableRef = ref()
-
-const totalRecords = computed(() => {
-  return datasetsStore.selectedSplit?.num_rows || 0
-})
-
-const virtualScrollerOptions = computed(() => ({
-  itemSize: ROW_HEIGHT,
-  lazy: false,
-  showLoader: false,
-}))
-
-function onPageChange(event: DataTablePageEvent) {
-  datasetsStore.setCurrentPage(event.page)
-}
-
-function resetScroll() {
-  const el = dataTableRef.value?.$el
-  const scrollBody = el?.querySelector('.p-datatable-table-container')
-  if (scrollBody) {
-    scrollBody.scrollTop = 0
-  }
-}
-
+// Remount the virtual list at the top after each successful chunk load.
+const pageKey = ref(0)
 watch(
   () => datasetsStore.tableRows,
-  async () => {
-    await nextTick()
-    resetScroll()
+  () => {
+    pageKey.value++
   },
+)
+const first = computed(() => (datasetsStore.currentPage ?? 0) * datasetsStore.rowsPerPage)
+const totalRecords = computed(() => datasetsStore.selectedSplit?.num_rows ?? 0)
+const firstRecord = computed(() => (totalRecords.value ? first.value + 1 : 0))
+const lastRecord = computed(() =>
+  Math.min(first.value + datasetsStore.rowsPerPage, totalRecords.value),
 )
 </script>
 
 <style scoped>
-:deep(.p-datatable-paginator-bottom) {
-  border: none;
+.table-container {
+  position: relative;
+}
+
+.table {
+  height: calc(100vh - 535px);
+}
+
+.loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background-color: var(--p-mask-background);
+}
+
+.pagination {
   padding-top: 12px;
-}
-
-:deep(.p-paginator) {
-  background-color: transparent;
+  display: flex;
+  align-items: center;
   justify-content: flex-end;
-}
-
-:deep(.p-datatable-header-cell) {
-  border-top: none;
-}
-
-:deep(td:first-child),
-:deep(th:first-child) {
-  border-left: none;
-}
-
-:deep(td:last-child),
-:deep(th:last-child) {
-  border-right: none;
-}
-
-:deep(.p-datatable-column-title) {
-  width: 248px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  flex-wrap: wrap;
 }
 </style>

@@ -1,6 +1,6 @@
+import { LuiServices } from '@luml/lui'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/vue'
 import { flushPromises } from '@vue/test-utils'
-import PrimeVue from 'primevue/config'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import AgentMemory from '@/components/agents/AgentMemory.vue'
 import { api } from '@/lib/api'
@@ -35,7 +35,7 @@ function renderMemory(changes: Partial<OrganizationAgent> = {}) {
   return render(AgentMemory, {
     props: { agent: { ...agent, ...changes } },
     global: {
-      plugins: [[PrimeVue, { unstyled: true }]],
+      plugins: [LuiServices],
       directives: { tooltip: {} },
       stubs: { UiPageLoader: true, RouterLink: { template: '<a><slot /></a>' } },
     },
@@ -51,7 +51,7 @@ it('persists the schedule and can turn backup off before the first checkpoint', 
   renderMemory()
   await screen.findByText('No checkpoints yet.')
   await fireEvent.click(screen.getByRole('combobox', { name: 'Backup schedule' }))
-  await fireEvent.mouseDown(await screen.findByRole('option', { name: 'Weekly' }))
+  await fireEvent.click(await screen.findByRole('option', { name: 'Weekly' }))
   await flushPromises()
   expect(configure).toHaveBeenCalledWith(agent.organization_id, agent.id, 'weekly')
   await fireEvent.click(screen.getByRole('switch', { name: 'Back up memory' }))
@@ -132,12 +132,10 @@ it('retries a failed backup and keeps the existing checkpoints', async () => {
 it('puts the switch back and keeps the error when turning backup off fails', async () => {
   vi.spyOn(api.agents, 'setBackup').mockRejectedValue(new Error('Bucket refused the change'))
   const { rerender } = renderMemory()
-  const toggle = await screen.findByRole<HTMLInputElement>('switch', { name: 'Back up memory' })
+  const toggle = await screen.findByRole('switch', { name: 'Back up memory' })
   await fireEvent.click(toggle)
   await flushPromises()
-  expect(screen.getByRole<HTMLInputElement>('switch', { name: 'Back up memory' }).checked).toBe(
-    true,
-  )
+  expect(toggle.getAttribute('aria-checked')).toBe('true')
   await rerender({ agent: { ...agent } })
   await flushPromises()
   expect(screen.getByText('Bucket refused the change')).toBeTruthy()
@@ -150,10 +148,10 @@ it('puts the schedule back and keeps the error when changing it fails', async ()
     .mockResolvedValue()
   const { rerender } = renderMemory()
   await fireEvent.click(await screen.findByRole('combobox', { name: 'Backup schedule' }))
-  await fireEvent.mouseDown(await screen.findByRole('option', { name: 'Weekly' }))
+  await fireEvent.click(await screen.findByRole('option', { name: 'Weekly' }))
   await flushPromises()
-  const schedule = screen.getByRole('combobox', { name: 'Backup schedule' })
-  expect(schedule.textContent).toBe('Daily')
+  const schedule = screen.getByRole<HTMLInputElement>('combobox', { name: 'Backup schedule' })
+  expect(schedule.value).toBe('Daily')
   await rerender({ agent: { ...agent } })
   await flushPromises()
   expect(screen.getByText('Bucket refused the change')).toBeTruthy()

@@ -1,4 +1,4 @@
-import type { ConfirmationOptions } from 'primevue/confirmationoptions'
+import type { ConfirmationOptions } from '@luml/lui'
 import type { Experiment } from '@/store/experiments/experiments.interface'
 
 const PERMANENT_ACTION_MESSAGE = 'This action is permanent and cannot be undone.'

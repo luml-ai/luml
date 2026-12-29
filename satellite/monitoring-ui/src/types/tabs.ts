@@ -10,6 +10,6 @@ export enum TabKey {
 }
 
 export interface TabItem {
-  key: TabKey
+  value: TabKey
   label: string
 }

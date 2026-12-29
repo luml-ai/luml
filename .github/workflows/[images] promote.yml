@@ -12,6 +12,7 @@ on:
       - satellite/implementations/kubernetes/**
       - satellite/monitoring-ui/**
       - extras/js/packages/design-tokens/**
+      - extras/js/packages/lui/**
       - package.json
       - package-lock.json
       - satellite/.env.example
@@ -84,6 +85,7 @@ jobs:
               satellite/implementations/kubernetes/**
               satellite/monitoring-ui/**
               extras/js/packages/design-tokens/**
+              extras/js/packages/lui/**
               package.json
               package-lock.json
               satellite/.env.example
@@ -101,6 +103,7 @@ jobs:
               satellite/implementations/kubernetes/**
               satellite/monitoring-ui/**
               extras/js/packages/design-tokens/**
+              extras/js/packages/lui/**
               package.json
               package-lock.json
               satellite/.env.example
@@ -118,6 +121,7 @@ jobs:
               satellite/implementations/kubernetes/**
               satellite/monitoring-ui/**
               extras/js/packages/design-tokens/**
+              extras/js/packages/lui/**
               package.json
               package-lock.json
               satellite/.env.example
@@ -135,6 +139,7 @@ jobs:
               satellite/implementations/kubernetes/**
               satellite/monitoring-ui/**
               extras/js/packages/design-tokens/**
+              extras/js/packages/lui/**
               package.json
               package-lock.json
               satellite/.env.example

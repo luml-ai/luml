@@ -8,6 +8,7 @@
 </template>
 
 <script setup lang="ts">
+import { vTooltip } from '@luml/lui'
 import { valueToString } from '@/helpers/texts'
 import { computed } from 'vue'
 import { isLargeText, previewText } from '../../ui/largeValue'

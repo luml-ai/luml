@@ -1,43 +1,25 @@
 <template>
   <div class="wrapper">
-    <ProgressBar
-      v-if="!positive && showProgress"
+    <LuiProgressBar
+      v-if="showProgress"
       :value="percentage"
       :show-value="false"
-      :pt="{
-        root: {
-          class: 'progressbar',
-        },
-        value: {
-          class: 'progressbar-value-error',
-        },
-      }"
-    ></ProgressBar>
+      class="progressbar"
+      :class="{ positive }"
+      :aria-label="title"
+    />
     <div class="main">
       <component :is="icon" :size="14" :color="color" />
       <span class="title">{{ title }}</span>
       <span class="secondary-text">{{ secondaryText }}</span>
     </div>
-    <ProgressBar
-      v-if="positive && showProgress"
-      :value="percentage"
-      :show-value="false"
-      :pt="{
-        root: {
-          class: 'progressbar',
-        },
-        value: {
-          class: 'progressbar-value-success',
-        },
-      }"
-    ></ProgressBar>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ThumbsDown, ThumbsUp } from '@lucide/vue'
 import { computed } from 'vue'
-import { ProgressBar } from 'primevue'
+import { LuiProgressBar } from '@luml/lui'
 
 interface Props {
   positive: boolean
@@ -88,20 +70,15 @@ const secondaryText = computed(() => {
   font-weight: 400;
 }
 
-.progressbar {
+.wrapper .progressbar {
+  --p-progressbar-value-background: v-bind(color);
   height: 4px;
   background: transparent;
   border-radius: 0;
   width: 107px;
 }
 
-:deep(.progressbar-value-error) {
-  background-color: var(--p-red-500);
-  border-radius: 0 4px 4px 0;
-}
-
-:deep(.progressbar-value-success) {
-  background-color: var(--p-green-500);
-  border-radius: 0 4px 4px 0;
+.progressbar.positive {
+  order: 1;
 }
 </style>

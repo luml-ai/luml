@@ -1,19 +1,18 @@
 <template>
   <div class="step-selector">
     <span class="label">Step:</span>
-    <SelectButton
+    <LuiSegmentedControl
+      joined
       :model-value="filtersStore.granularity"
       :options="GRANULARITY_OPTIONS"
-      option-label="label"
-      option-value="value"
-      :allow-empty="false"
-      @update:model-value="filtersStore.setGranularity"
+      @update:model-value="filtersStore.setGranularity($event as Granularity)"
     />
   </div>
 </template>
 
 <script setup lang="ts">
-import SelectButton from 'primevue/selectbutton'
+import { LuiSegmentedControl } from '@luml/lui'
+import type { Granularity } from '@/api/monitoring/interfaces'
 import { useFiltersStore } from '@/store/filters'
 import { GRANULARITY_OPTIONS } from '@/constants/filters'
 

@@ -2,25 +2,25 @@
   <UiPageLoader v-if="loading" />
   <p v-else-if="error" role="alert" class="view">{{ error }}</p>
   <div v-else-if="skill" class="view">
-    <Breadcrumb :model="breadcrumbs" :pt="{ root: { style: 'padding-left: 0' } }">
-      <template #item="{ item, props: itemProps }">
-        <RouterLink v-if="item.route" :to="item.route" v-bind="itemProps.action">
+    <LuiBreadcrumb :items="breadcrumbs" style="padding-left: 0">
+      <template #item="{ item }">
+        <RouterLink v-if="item.route" :to="item.route">
           {{ item.label }}
         </RouterLink>
         <span v-else aria-current="page">{{ item.label }}</span>
       </template>
-    </Breadcrumb>
+    </LuiBreadcrumb>
     <div class="header">
       <h1 class="title">{{ skill.name }}</h1>
-      <Button v-if="canEdit" label="Add version" class="add-version" @click="adding = true">
+      <LuiButton v-if="canEdit" label="Add version" class="add-version" @click="adding = true">
         <template #icon><Plus :size="14" /></template>
-      </Button>
+      </LuiButton>
     </div>
     <div class="content">
       <div class="toolbar">
         <div class="counter">{{ selected.length }} Selected</div>
         <template v-if="canEdit">
-          <Button
+          <LuiButton
             v-tooltip="'Delete'"
             variant="text"
             severity="secondary"
@@ -29,8 +29,8 @@
             @click="requestDelete(scope, skill, selected)"
           >
             <template #icon><Trash2 :size="14" /></template>
-          </Button>
-          <Button
+          </LuiButton>
+          <LuiButton
             v-tooltip="'Settings'"
             variant="text"
             severity="secondary"
@@ -39,77 +39,97 @@
             @click="editing = selected[0] ?? null"
           >
             <template #icon><Bolt :size="14" /></template>
-          </Button>
+          </LuiButton>
         </template>
       </div>
-      <DataTable
-        v-model:selection="selected"
-        :value="versions"
-        selection-mode="multiple"
-        data-key="id"
-        class="table-white"
-        :pt="TABLE_PT"
-        table-style="table-layout: fixed"
-      >
-        <template #empty><div class="placeholder">No versions yet.</div></template>
-        <Column selection-mode="multiple" :pt="{ headerCell: { style: 'width: 60px' } }" />
-        <Column header="Artifact ID" :pt="{ headerCell: { style: 'width: 180px' } }">
-          <template #body="{ data }: { data: SkillVersion }">
-            <RouterLink :to="versionRoute(data)" class="id">{{ data.artifact.id }}</RouterLink>
-          </template>
-        </Column>
-        <Column field="artifact.description" header="Description" sortable>
-          <template #body="{ data }: { data: SkillVersion }">
-            <div class="description-wrapper">
-              <div v-tooltip.top="data.artifact.description" class="description">
-                {{ data.artifact.description }}
-              </div>
-            </div>
-          </template>
-        </Column>
-        <Column
-          field="stage_name"
-          header="Stage"
-          sortable
-          :pt="{ headerCell: { style: 'width: 140px' } }"
-        >
-          <template #body="{ data }: { data: SkillVersion }">
-            <Tag v-if="data.stage_name" :severity="getStageTagSeverity(data.stage_name)">
-              {{ data.stage_name }}
-            </Tag>
-          </template>
-        </Column>
-        <Column
-          field="version"
-          header="Version"
-          sortable
-          :pt="{ headerCell: { style: 'width: 100px' } }"
-        >
-          <template #body="{ data }: { data: SkillVersion }">v{{ data.version }}</template>
-        </Column>
-        <Column
-          field="created_at"
-          header="Creation time"
-          sortable
-          :pt="{ headerCell: { style: 'width: 200px' } }"
-        >
-          <template #body="{ data }: { data: SkillVersion }">
-            {{ new Date(data.created_at).toLocaleString() }}
-          </template>
-        </Column>
-        <Column header="Used by" :pt="{ headerCell: { style: 'width: 250px' } }">
-          <template #body="{ data }: { data: SkillVersion }">
-            <div v-if="data.used_by.length" class="used-by">
-              <AgentList
-                :agents="data.used_by.map((agent) => listedAgent(agent, agents))"
-                :link-to="profileLink"
-                :width="230"
-              />
-              <small v-for="line in followerLines(data)" :key="line" class="via">{{ line }}</small>
-            </div>
-          </template>
-        </Column>
-      </DataTable>
+      <div class="versions">
+        <table aria-label="Skill versions">
+          <thead>
+            <tr>
+              <th scope="col">
+                <LuiCheckbox
+                  aria-label="Select all versions"
+                  :disabled="!versions.length"
+                  :model-value="allSelected"
+                  @update:model-value="toggleAll"
+                />
+              </th>
+              <th scope="col">Artifact ID</th>
+              <th
+                v-for="column in columns"
+                :key="column.key"
+                scope="col"
+                :aria-sort="sort?.key === column.key ? sort.direction : undefined"
+              >
+                <button class="sort" type="button" @click="toggleSort(column.key)">
+                  {{ column.label }}
+                  <component
+                    :is="
+                      sort?.key !== column.key
+                        ? ArrowUpDown
+                        : sort.direction === 'ascending'
+                          ? ArrowUp
+                          : ArrowDown
+                    "
+                    :size="14"
+                  />
+                </button>
+              </th>
+              <th scope="col">Used by</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-if="!versions.length">
+              <td colspan="7" class="placeholder">No versions yet.</td>
+            </tr>
+            <tr
+              v-for="data in sortedVersions"
+              :key="data.id"
+              :aria-selected="selectedIds.includes(data.id)"
+              @click="toggleVersion(data.id)"
+            >
+              <td @click.stop>
+                <LuiCheckbox
+                  v-model="selectedIds"
+                  :value="data.id"
+                  :aria-label="'Select version ' + data.version"
+                />
+              </td>
+              <td>
+                <RouterLink :to="versionRoute(data)" class="id" @click.stop>{{
+                  data.artifact.id
+                }}</RouterLink>
+              </td>
+              <td>
+                <div class="description-wrapper">
+                  <div v-tooltip.top="data.artifact.description" class="description">
+                    {{ data.artifact.description }}
+                  </div>
+                </div>
+              </td>
+              <td>
+                <LuiTag v-if="data.stage_name" :severity="getStageTagSeverity(data.stage_name)">
+                  {{ data.stage_name }}
+                </LuiTag>
+              </td>
+              <td>v{{ data.version }}</td>
+              <td>{{ new Date(data.created_at).toLocaleString() }}</td>
+              <td>
+                <div v-if="data.used_by.length" class="used-by" @click.stop>
+                  <AgentList
+                    :agents="data.used_by.map((agent) => listedAgent(agent, agents))"
+                    :link-to="profileLink"
+                    :width="230"
+                  />
+                  <small v-for="line in followerLines(data)" :key="line" class="via">{{
+                    line
+                  }}</small>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
     <AddSkillDialog
       v-if="adding"
@@ -153,15 +173,15 @@
 <script setup lang="ts">
 import { computed, ref, toRef } from 'vue'
 import { useRouter } from 'vue-router'
-import { Breadcrumb, Button, Column, DataTable, Tag, useToast } from 'primevue'
-import { Bolt, Plus, Trash2 } from '@lucide/vue'
+import { LuiBreadcrumb, LuiButton, LuiCheckbox, LuiTag, useToast } from '@luml/lui'
+import { ArrowDown, ArrowUp, ArrowUpDown, Bolt, Plus, Trash2 } from '@lucide/vue'
 import AgentList from '@/components/agents/AgentList.vue'
 import AgentSkillVersionDialog from '@/components/agents/AgentSkillVersionDialog.vue'
 import AddSkillDialog from '@/components/skills/AddSkillDialog.vue'
 import SkillSettingsDialog from '@/components/skills/SkillSettingsDialog.vue'
 import VersionSettingsDialog from '@/components/skills/VersionSettingsDialog.vue'
 import UiPageLoader from '@/components/ui/UiPageLoader.vue'
-import { getStageTagSeverity, TABLE_PT } from '@/components/tracks/tracks.const'
+import { getStageTagSeverity } from '@/components/tracks/tracks.const'
 import { useOrganizationSkill } from '@/hooks/useOrganizationSkill'
 import { useDeleteSkillVersions } from '@/hooks/useDeleteSkillVersions'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
@@ -169,7 +189,7 @@ import type { ListedAgent } from '@/lib/api/agents/interfaces'
 import type { SkillVersion } from '@/lib/api/organization-skills/interfaces'
 import { listedAgent, listNames } from '@/lib/skills/skill-versions'
 import { ownSkillOf, skillPageLinks } from '@/lib/skills/skill-pages'
-import { simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { simpleSuccessToast } from '@/constants/toasts'
 import { useOrganizationStore } from '@/stores/organization'
 
 const props = defineProps<{
@@ -186,7 +206,47 @@ const { scope, owner, skill, versions, agents, loading, error, reload } = useOrg
   toRef(props, 'skillId'),
   toRef(props, 'agentId'),
 )
-const selected = ref<SkillVersion[]>([])
+const selectedIds = ref<string[]>([])
+const selected = computed(() =>
+  versions.value.filter((version) => selectedIds.value.includes(version.id)),
+)
+const allSelected = computed(
+  () => !!versions.value.length && selected.value.length === versions.value.length,
+)
+const columns = [
+  { key: 'description', label: 'Description' },
+  { key: 'stage_name', label: 'Stage' },
+  { key: 'version', label: 'Version' },
+  { key: 'created_at', label: 'Creation time' },
+] as const
+type SortKey = (typeof columns)[number]['key']
+const sort = ref<{ key: SortKey; direction: 'ascending' | 'descending' }>()
+const sortedVersions = computed(() => {
+  if (!sort.value) return versions.value
+  const { key, direction } = sort.value
+  const order = direction === 'ascending' ? 1 : -1
+  return [...versions.value].sort((a, b) => {
+    if (key === 'version') return order * (a.version - b.version)
+    if (key === 'created_at') return order * (Date.parse(a.created_at) - Date.parse(b.created_at))
+    const left = key === 'description' ? a.artifact.description : a.stage_name
+    const right = key === 'description' ? b.artifact.description : b.stage_name
+    return order * (left ?? '').localeCompare(right ?? '')
+  })
+})
+
+function toggleSort(key: SortKey): void {
+  const descending = sort.value?.key === key && sort.value.direction === 'ascending'
+  sort.value = { key, direction: descending ? 'descending' : 'ascending' }
+}
+function toggleVersion(id: string): void {
+  selectedIds.value = selectedIds.value.includes(id)
+    ? selectedIds.value.filter((value) => value !== id)
+    : [...selectedIds.value, id]
+}
+function toggleAll(): void {
+  selectedIds.value = allSelected.value ? [] : versions.value.map((version) => version.id)
+}
+
 const adding = ref(false)
 const editing = ref<SkillVersion | null>(null)
 const skillSettings = ref(false)
@@ -198,7 +258,7 @@ const { requestDelete } = useDeleteSkillVersions({
   settingsTitle: () => settingsTitle.value,
   deleted: async (ids) => {
     editing.value = null
-    selected.value = selected.value.filter((version) => !ids.includes(version.id))
+    selectedIds.value = selectedIds.value.filter((id) => !ids.includes(id))
     await reload()
   },
 })
@@ -212,9 +272,9 @@ const canEdit = computed(() => {
   return !!store.currentOrganization?.permissions?.skill?.includes(PermissionEnum.update)
 })
 const breadcrumbs = computed(() => [
-  { label: store.currentOrganization?.name, route: `/organization/${props.organizationId}` },
-  links.value.parent,
-  { label: skill.value?.name },
+  { label: store.currentOrganization?.name ?? '', route: `/organization/${props.organizationId}` },
+  { ...links.value.parent, label: links.value.parent.label ?? '' },
+  { label: skill.value?.name ?? '', route: undefined },
 ])
 
 function versionRoute(version: SkillVersion) {
@@ -247,7 +307,7 @@ async function onAdded(): Promise<void> {
 
 async function onVersionSaved(): Promise<void> {
   editing.value = null
-  selected.value = []
+  selectedIds.value = []
   await reload()
 }
 
@@ -307,7 +367,46 @@ async function onSkillSaved(): Promise<void> {
   text-decoration: underline;
   display: inline-block;
 }
+.versions {
+  overflow-x: auto;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: left;
+}
+th,
+td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--p-content-border-color);
+}
+th {
+  font-weight: 500;
+  white-space: nowrap;
+}
+.sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+tbody tr[aria-selected] {
+  cursor: pointer;
+}
+tbody tr[aria-selected]:hover {
+  background: var(--p-content-hover-background);
+}
+tbody tr[aria-selected='true'] {
+  background: var(--p-highlight-background);
+}
 .description-wrapper {
+  min-width: 180px;
+  overflow-wrap: anywhere;
   height: 34px;
   display: flex;
   align-items: center;

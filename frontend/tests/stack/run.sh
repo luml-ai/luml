@@ -90,6 +90,7 @@ build_extras() {
   if [[ "${E2E_SKIP_BUILD:-0}" == 1 || $EXTRAS_BUILT == 1 ]]; then return; fi
   EXTRAS_BUILT=1
   log "building @luml/experiments and @luml/attachments"
+  (cd "$REPO/extras/js/packages/lui" && npm run build >"$LOGS/build-lui.log" 2>&1)
   (cd "$REPO/extras/js/packages/experiments" && npx vite build >"$LOGS/build-experiments.log" 2>&1)
   (cd "$REPO/extras/js/packages/attachments" && npx vite build >"$LOGS/build-attachments.log" 2>&1)
 }

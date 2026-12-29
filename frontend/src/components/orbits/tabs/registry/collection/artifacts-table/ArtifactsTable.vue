@@ -10,142 +10,108 @@
         @clear-selected-artifacts="resetSelectedArtifacts"
         @update-selected-artifacts="setSelectedArtifacts"
       ></TableToolbar>
-      <div>
-        <DataTable
-          :selection="selectedArtifacts"
-          :select-all="pickAll"
-          v-model:filters="filters"
-          filter-display="menu"
-          :value="list"
-          :pt="TABLE_PT"
-          selection-mode="multiple"
-          data-key="id"
-          class="table-white"
-          scrollable
-          scrollHeight="calc(100vh - 340px)"
-          :loading="showLoader"
-          :virtualScrollerOptions="virtualScrollerOptions"
-          @row-click="onRowClick"
-          @sort="onSort"
-          @update:selection="setSelectedArtifacts"
-          @select-all-change="onSelectAllChange"
-        >
-          <template #empty>
-            <div v-if="!isLoading" class="placeholder">
-              No artifacts to show. Add artifact to the table.
-            </div>
-          </template>
-          <Column selectionMode="multiple"></Column>
-          <Column
-            field="name"
-            header="Name"
-            sortable
-            :pt="{ columnHeaderContent: { style: 'width: 180px' } }"
-          >
-            <template #body="{ data }: { data: ArtifactListed }">
-              <NameColumnBody
-                :name="data.name"
-                :id="data.id"
-                :column-body-style="columnBodyStyle"
+      <div class="scroll">
+        <div role="table" aria-label="Artifacts" :aria-busy="isLoading" class="artifacts">
+          <div class="row heading" role="row">
+            <div role="columnheader">
+              <LuiCheckbox
+                aria-label="Select all artifacts"
+                :model-value="pickAll"
+                @update:model-value="onSelectAllChange($event === true)"
               />
-            </template>
-          </Column>
-          <Column
-            field="type"
-            header="Type"
-            :pt="TYPE_COLUMN_PT"
-            :show-filter-operator="true"
-            :show-filter-menu="showTypeFilter"
-          >
-            <template #body="{ data }: { data: ArtifactListed }">
-              <TypeColumnBody :data="data" />
-            </template>
-            <template #filterheader>
-              <TypeColumnFilter v-model="filters.type.value" />
-            </template>
-            <template #filter></template>
-          </Column>
-          <Column
-            field="created_at"
-            header="Creation time"
-            sortable
-            :pt="{ columnHeaderContent: { style: 'width: 180px' } }"
-          >
-            <template #body="{ data }: { data: ArtifactListed }">
-              <div :style="columnBodyStyle + 'width: 180px'">
-                {{ new Date(data.created_at).toLocaleString() }}
-              </div>
-            </template>
-          </Column>
-          <Column
-            field="description"
-            header="Description"
-            sortable
-            :pt="{ columnHeaderContent: { style: 'width: 203px' } }"
-          >
-            <template #body="{ data }: { data: ArtifactListed }">
-              <div
-                v-if="data.description"
-                v-tooltip="data.description"
-                class="description"
-                style="width: 203px"
+            </div>
+            <div
+              v-for="column in columns"
+              :key="column.key"
+              role="columnheader"
+              :aria-sort="
+                sort?.key === column.key
+                  ? sort.direction === 'asc'
+                    ? 'ascending'
+                    : 'descending'
+                  : undefined
+              "
+            >
+              <button v-if="column.sortable" type="button" class="sort" @click="onSort(column.key)">
+                <span>{{ column.label }}</span>
+                <ArrowUpDown v-if="sort?.key !== column.key" :size="14" />
+                <ArrowUp v-else-if="sort.direction === 'asc'" :size="14" />
+                <ArrowDown v-else :size="14" />
+              </button>
+              <template v-else>{{ column.label }}</template>
+              <LuiPopover
+                v-if="column.key === 'type' && showTypeFilter"
+                aria-label="Filter by type"
               >
-                {{ data.description }}
-              </div>
-              <div v-else>-</div>
-            </template></Column
+                <template #trigger>
+                  <LuiButton
+                    variant="text"
+                    size="small"
+                    aria-label="Filter by type"
+                    :severity="types.length ? 'primary' : 'secondary'"
+                  >
+                    <template #icon><ListFilter :size="14" /></template>
+                  </LuiButton>
+                </template>
+                <TypeColumnFilter v-model="types" />
+              </LuiPopover>
+            </div>
+          </div>
+          <LuiVirtualList
+            :items="list"
+            :item-size="62"
+            :item-key="(item) => item.id"
+            lazy
+            @lazy-load="onLazyLoad"
+            class="rows"
           >
-          <Column
-            field="status"
-            header="Status"
-            sortable
-            :pt="{ columnHeaderContent: { style: 'width: 150px' } }"
-          >
-            <template #body="{ data }: { data: ArtifactListed }">
-              <StatusColumnBody :status="data.status" />
+            <template #empty>
+              <LuiProgressSpinner v-if="showLoader" />
+              <div v-else class="placeholder">No artifacts to show. Add artifact to the table.</div>
             </template>
-          </Column>
-          <Column
-            field="tags"
-            header="Tags"
-            :pt="{ columnHeaderContent: { style: 'width: 203px' } }"
-          >
-            <template #body="{ data }: { data: ArtifactListed }">
-              <TagsList v-if="data.tags" :tags="data.tags" />
-            </template>
-          </Column>
-          <Column
-            field="size"
-            header="Size"
-            sortable
-            :pt="{ columnHeaderContent: { style: 'width: 100px' } }"
-          >
-            <template #body="{ data }: { data: ArtifactListed }">
-              <div :style="columnBodyStyle + 'width: 100px'">
-                {{ getSizeText(data.size) }}
-              </div>
-            </template>
-          </Column>
-          <Column
-            v-for="key in visibleMetrics"
-            :key="key"
-            :header="key"
-            :field="key"
-            sortable
-            :pt="{ columnHeaderContent: { style: 'width: 100px' } }"
-          >
-            <template #body="{ data }: { data: ArtifactListed }">
+            <template #item="{ item }">
               <div
-                v-if="data.extra_values"
-                v-tooltip="key in data.extra_values ? '' + data.extra_values[key] : null"
-                class="metric-column"
-                style="width: 100px"
+                class="row"
+                role="row"
+                :class="{ clickable: item.status === ArtifactStatusEnum.uploaded }"
+                @click="openArtifact(item, $event)"
               >
-                {{ key in data.extra_values ? data.extra_values[key] : '-' }}
+                <div role="cell" @click.stop>
+                  <LuiCheckbox
+                    :aria-label="'Select ' + item.name"
+                    :model-value="selectedIds.has(item.id)"
+                    @update:model-value="toggleArtifact(item)"
+                  />
+                </div>
+                <div role="cell">
+                  <NameColumnBody
+                    :name="item.name"
+                    :id="item.id"
+                    :column-body-style="columnBodyStyle"
+                  />
+                </div>
+                <div role="cell"><TypeColumnBody :data="item" /></div>
+                <div role="cell">{{ new Date(item.created_at).toLocaleString() }}</div>
+                <div role="cell">
+                  <div class="description" v-tooltip="item.description">
+                    {{ item.description || '-' }}
+                  </div>
+                </div>
+                <div role="cell"><StatusColumnBody :status="item.status" /></div>
+                <div role="cell"><TagsList v-if="item.tags" :tags="item.tags" /></div>
+                <div role="cell">{{ getSizeText(item.size) }}</div>
+                <div
+                  v-for="key in visibleMetrics"
+                  :key="key"
+                  role="cell"
+                  v-tooltip="String(item.extra_values?.[key] ?? '')"
+                >
+                  {{ item.extra_values?.[key] ?? '-' }}
+                </div>
               </div>
             </template>
-          </Column>
-        </DataTable>
+          </LuiVirtualList>
+        </div>
       </div>
     </div>
   </div>
@@ -153,29 +119,31 @@
 
 <script setup lang="ts">
 import {
+  LuiButton,
+  LuiCheckbox,
+  LuiPopover,
+  LuiProgressSpinner,
+  LuiVirtualList,
   useToast,
-  type DataTableRowClickEvent,
-  type DataTableSortEvent,
-  type DataTableSelectAllChangeEvent,
-  type VirtualScrollerProps,
-} from 'primevue'
-import { DataTable, Column } from 'primevue'
+  type TableSort,
+} from '@luml/lui'
+import { ArrowDown, ArrowUp, ArrowUpDown, ListFilter } from '@lucide/vue'
 import {
   ArtifactStatusEnum,
   type GetArtifactsListParams,
   type ArtifactListed,
+  type ArtifactTypeEnum,
 } from '@/lib/api/artifacts/interfaces'
-import { computed, onBeforeMount, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeMount, onUnmounted, ref, watch } from 'vue'
 import { useArtifactsStore } from '@/stores/artifacts'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 import { useRouter, useRoute } from 'vue-router'
 import { useCollectionsStore } from '@/stores/collections'
-import { columnBodyStyle, TABLE_PT, TYPE_COLUMN_PT } from './models-table.data'
+import { columnBodyStyle } from './models-table.data'
 import { useArtifactsList } from '@/hooks/useArtifactsList'
 import { getErrorMessage, getSizeText } from '@/helpers/helpers'
 import { until, useDebounceFn } from '@vueuse/core'
 import axios from 'axios'
-import { FilterMatchMode } from '@primevue/core/api'
 import { OrbitCollectionTypeEnum } from '@/lib/api/orbit-collections/interfaces'
 import TableToolbar from './TableToolbar.vue'
 import TagsList from './TagsList.vue'
@@ -210,9 +178,19 @@ const pickAll = ref(false)
 let selectionVersion = 0
 const allMetricsKeys = ref<string[]>([])
 const visibleMetrics = ref<string[]>([])
-const filters = reactive({
-  type: { value: [], matchMode: FilterMatchMode.CONTAINS },
-})
+const types = ref<ArtifactTypeEnum[]>([])
+const sort = ref<TableSort>()
+const selectedIds = computed(() => new Set(selectedArtifacts.value.map((item) => item.id)))
+const columns = computed(() => [
+  { key: 'name', label: 'Name', sortable: true },
+  { key: 'type', label: 'Type', sortable: false },
+  { key: 'created_at', label: 'Creation time', sortable: true },
+  { key: 'description', label: 'Description', sortable: true },
+  { key: 'status', label: 'Status', sortable: true },
+  { key: 'tags', label: 'Tags', sortable: false },
+  { key: 'size', label: 'Size', sortable: true },
+  ...visibleMetrics.value.map((key) => ({ key, label: key, sortable: true })),
+])
 
 const showLoader = computed(() => {
   return isLoading.value && list.value.length === 0
@@ -221,22 +199,19 @@ const showTypeFilter = computed(() => {
   return collectionsStore.currentCollection?.type === OrbitCollectionTypeEnum.mixed
 })
 
-const virtualScrollerOptions = ref<VirtualScrollerProps>({
-  lazy: true,
-  onLazyLoad: onLazyLoad,
-  itemSize: 62,
-  scrollHeight: 'calc(100vh - 330px)',
-})
+function toggleArtifact(item: ArtifactListed): void {
+  setSelectedArtifacts(
+    selectedIds.value.has(item.id)
+      ? selectedArtifacts.value.filter((artifact) => artifact.id !== item.id)
+      : [...selectedArtifacts.value, item],
+  )
+}
 
-function onRowClick(event: DataTableRowClickEvent) {
-  const target = event.originalEvent.target
-  if (!(target instanceof HTMLElement)) return
-  const artifactId = event.data.id
-  const isArtifactUploaded = event.data.status === ArtifactStatusEnum.uploaded
-  if (!target || !artifactId || !isArtifactUploaded) return
-  const rowIncludeCheckbox = !!target.querySelector('input[type="checkbox"]')
-  if (rowIncludeCheckbox) return
-  router.push({ name: 'artifact', params: { artifactId } })
+function openArtifact(item: ArtifactListed, event: MouseEvent): void {
+  if (event.target instanceof Element && event.target.closest('button, a')) return
+  if (item.id && item.status === ArtifactStatusEnum.uploaded) {
+    router.push({ name: 'artifact', params: { artifactId: item.id } })
+  }
 }
 
 function resetSelectedArtifacts() {
@@ -251,9 +226,9 @@ function setSelectedArtifacts(artifacts: ArtifactListed[]): void {
   selectedArtifacts.value = artifacts
 }
 
-async function onSelectAllChange(event: DataTableSelectAllChangeEvent): Promise<void> {
+async function onSelectAllChange(checked: boolean): Promise<void> {
   resetSelectedArtifacts()
-  if (!event.checked) return
+  if (!checked) return
   pickAll.value = true
   selectedArtifacts.value = [...list.value]
   const version = selectionVersion
@@ -311,12 +286,10 @@ const updateSelectedMetrics = useDebounceFn((metrics: string[] | undefined | nul
   visibleMetrics.value = metrics
 }, 500)
 
-function onSort(event: DataTableSortEvent) {
-  const sortData = {
-    sort_by: event.sortField as GetArtifactsListParams['sort_by'],
-    order: event.sortOrder === 1 ? 'asc' : ('desc' as GetArtifactsListParams['order']),
-  }
-  setSortData(sortData)
+function onSort(key: string): void {
+  const direction = sort.value?.key === key && sort.value.direction === 'asc' ? 'desc' : 'asc'
+  sort.value = { key, direction }
+  setSortData({ sort_by: key as GetArtifactsListParams['sort_by'], order: direction })
 }
 
 watch(list, (data) => {
@@ -326,17 +299,16 @@ watch(list, (data) => {
     (artifact) => artifactsById.get(artifact.id) || artifact,
   )
   if (pickAll.value) {
-    const selectedIds = new Set(selectedArtifacts.value.map((artifact) => artifact.id))
     selectedArtifacts.value = [
       ...selectedArtifacts.value,
-      ...data.filter((artifact) => !selectedIds.has(artifact.id)),
+      ...data.filter((artifact) => !selectedIds.value.has(artifact.id)),
     ]
   }
 })
 
-watch(filters, (newFilters) => {
+watch(types, (value) => {
   resetSelectedArtifacts()
-  setTypesQuery(newFilters.type.value)
+  setTypesQuery(value)
 })
 
 onBeforeMount(initList)
@@ -360,13 +332,63 @@ onUnmounted(resetSelectedArtifacts)
   overflow: hidden;
 }
 
-.metric-column {
+.scroll {
+  overflow-x: auto;
+}
+.artifacts {
+  width: max-content;
+  min-width: 100%;
+  font-size: 14px;
+}
+.rows {
+  height: calc(100vh - 340px);
+}
+.row {
+  display: grid;
+  grid-template-columns: 52px 212px 132px 212px 235px 182px 235px 132px;
+  grid-auto-columns: 132px;
+  grid-auto-flow: column;
+  align-items: center;
+  height: 62px;
+  border-bottom: 1px solid var(--p-content-border-color);
+}
+.row > div {
+  padding: 0 16px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-
-:deep(.p-datatable:has(.p-datatable-mask) .p-datatable-tbody) {
-  opacity: 0;
+.heading {
+  font-weight: 600;
+  height: 48px;
+}
+.heading > div,
+.sort {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sort {
+  font: inherit;
+  color: inherit;
+  max-width: 100%;
+  cursor: pointer;
+}
+.sort span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sort svg {
+  flex: none;
+}
+.clickable {
+  cursor: pointer;
+}
+.clickable:hover {
+  background: var(--p-content-hover-background);
+}
+.placeholder {
+  padding: 25px 16px;
 }
 
 @media (min-width: 768px) {

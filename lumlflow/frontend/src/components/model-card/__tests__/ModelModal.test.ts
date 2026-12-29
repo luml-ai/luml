@@ -12,8 +12,8 @@ const { apiService, token } = vi.hoisted(() => ({
 }))
 vi.mock('@/api/api.service', () => ({ apiService }))
 vi.mock('@/api/streams/flow', () => ({ streamToken: () => token.value }))
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: vi.fn() }),
 }))
 vi.mock('../model-card.utils', () => ({
@@ -48,7 +48,10 @@ async function open(model: object, card = true) {
     ],
   })
   wrapper = mount(ModelModal, {
-    global: { plugins: [router], stubs: { teleport: true, transition: false } },
+    global: {
+      plugins: [router],
+      stubs: { teleport: { template: '<div><slot /></div>' }, transition: false },
+    },
   })
   const store = useModelCardStore()
   await store.showModelCard('m')
@@ -71,12 +74,12 @@ it('opens on the card and loads the graph only when its tab is chosen', async ()
   expect(tabs()).toEqual(['Model card', 'Graph'])
   expect(wrapper.find('iframe').exists()).toBe(true)
   expect(apiService.getModelGraph).not.toHaveBeenCalled()
-  await wrapper.findAll('[role="tab"]')[1]!.trigger('click')
+  await wrapper.findAll('[role="tab"]')[1]!.trigger('mousedown')
   await flushPromises()
   expect(wrapper.find('iframe').exists()).toBe(false)
   expect(weights().props()).toEqual({ graph, summary: { layers: [] }, initialView: 'Graph' })
-  await wrapper.findAll('[role="tab"]')[0]!.trigger('click')
-  await wrapper.findAll('[role="tab"]')[1]!.trigger('click')
+  await wrapper.findAll('[role="tab"]')[0]!.trigger('mousedown')
+  await wrapper.findAll('[role="tab"]')[1]!.trigger('mousedown')
   expect(apiService.getModelGraph).toHaveBeenCalledTimes(1)
 })
 

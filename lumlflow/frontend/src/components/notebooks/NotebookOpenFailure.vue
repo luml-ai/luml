@@ -1,10 +1,10 @@
 <template>
-  <Message severity="warn" class="notebook-open-failure">
+  <LuiMessage severity="warn" class="notebook-open-failure block!">
     <div class="font-medium">{{ title }}</div>
     <div class="mt-1">{{ hint }}</div>
     <div class="mt-1 text-sm opacity-70 break-all">{{ failure.message }}</div>
     <div v-if="action" class="mt-3">
-      <Button
+      <LuiButton
         size="small"
         :label="action"
         :loading="busy"
@@ -13,12 +13,12 @@
         @click="act"
       />
     </div>
-  </Message>
+  </LuiMessage>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Button, Message } from 'primevue'
+import { LuiButton, LuiMessage } from '@luml/lui'
 import type { OpenFailure } from '@/store/flow'
 
 const props = defineProps<{ failure: OpenFailure; busy?: boolean }>()

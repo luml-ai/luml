@@ -97,6 +97,8 @@ def get_experiment_evals_for_comparison(
     limit: int = Query(default=20, ge=1),  # noqa: B008
     cursor: str | None = None,
     dataset_id: str | None = None,
+    score: str | None = None,
+    order: SortOrder = SortOrder.ASC,
     search: str | None = None,
     filters: list[str] = Query(default_factory=list),  # noqa: B008
 ) -> PaginatedBatchEvals:
@@ -113,6 +115,8 @@ def get_experiment_evals_for_comparison(
         limit=limit,
         cursor=cursor,
         dataset_id=dataset_id,
+        score=score,
+        order=order,
         search=search,
         filters=filters or None,
     )

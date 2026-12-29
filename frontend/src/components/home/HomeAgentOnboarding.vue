@@ -14,10 +14,9 @@
       </div>
     </div>
     <div class="actions">
-      <d-button
+      <LuiButton
         v-for="action in actions"
         :key="action.label"
-        as="a"
         :href="action.href"
         target="_blank"
         rel="noopener noreferrer"
@@ -27,12 +26,13 @@
       >
         <span>{{ action.label }}</span>
         <ArrowUpRight :size="14" />
-      </d-button>
+      </LuiButton>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
+import { LuiButton } from '@luml/lui'
 import { ArrowUpRight } from '@lucide/vue'
 import UiCopyButton from '@/components/ui/UiCopyButton.vue'
 

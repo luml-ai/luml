@@ -1,49 +1,52 @@
 <template>
-  <Tabs :value="route.name as string">
-    <TabList :pt="tabsListPT">
-      <OrganizationTab v-for="tab in items" :key="tab.label" v-bind="tab" />
+  <LuiTabs
+    :items="items"
+    :model-value="route.name as string"
+    aria-label="Organization settings"
+    @update:model-value="$router.push({ name: String($event) })"
+  >
+    <template #tab="{ item }">
+      <component :is="item.icon" :size="14" />
+      <span>{{ item.label }}</span>
+    </template>
+    <template #extra>
       <ExtensionOutlet
         v-if="organizationStore.currentOrganization"
         name="organization-page-tabs"
         :organization-id="organizationStore.currentOrganization.id"
       />
-    </TabList>
-  </Tabs>
+    </template>
+  </LuiTabs>
 </template>
 
 <script setup lang="ts">
-import { Tabs, TabList } from 'primevue'
+import { LuiTabs } from '@luml/lui'
 import { computed } from 'vue'
 import { Users, Orbit, FolderDot, RadioTower, Puzzle, Lock } from '@lucide/vue'
 import { useRoute } from 'vue-router'
 import { useOrganizationStore } from '@/stores/organization'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import ExtensionOutlet from '@/extensions/ExtensionOutlet.vue'
-import OrganizationTab from './OrganizationTab.vue'
-
-const tabsListPT = {
-  tabList: { style: 'border-left: none; border-top: none; border-right: none;' },
-}
 
 const baseItems = [
   {
     label: 'Members',
-    routeName: 'organization-members',
+    value: 'organization-members',
     icon: Users,
   },
   {
     label: 'Orbits',
-    routeName: 'organization-orbits',
+    value: 'organization-orbits',
     icon: Orbit,
   },
   {
     label: 'Buckets',
-    routeName: 'organization-buckets',
+    value: 'organization-buckets',
     icon: FolderDot,
   },
   {
     label: 'Relays',
-    routeName: 'organization-relays',
+    value: 'organization-relays',
     icon: RadioTower,
   },
 ]
@@ -56,10 +59,10 @@ const items = computed(() => {
   return [
     ...baseItems,
     ...(permissions?.skill?.includes(PermissionEnum.list)
-      ? [{ label: 'Skills', routeName: 'organization-skills', icon: Puzzle }]
+      ? [{ label: 'Skills', value: 'organization-skills', icon: Puzzle }]
       : []),
     ...(permissions?.agent_secret?.includes(PermissionEnum.list)
-      ? [{ label: 'Secrets', routeName: 'organization-secrets', icon: Lock }]
+      ? [{ label: 'Secrets', value: 'organization-secrets', icon: Lock }]
       : []),
   ]
 })

@@ -23,10 +23,7 @@ export const AssignSecret: Story = {
     await userEvent.click(within(canvasElement).getByRole('button', { name: /Add secret/ }))
     await page(canvasElement).findByText('Secrets of the organization')
     const dialog = await lastDialog(canvasElement)
-    await openListbox(
-      canvasElement,
-      (await within(dialog).findByText('Select secrets')).closest('.p-multiselect')!,
-    )
+    await openListbox(canvasElement, await within(dialog).findByPlaceholderText('Select secrets'))
     await pickOption(canvasElement, 'SLACK_WEBHOOK')
     await userEvent.keyboard('{Escape}')
   },

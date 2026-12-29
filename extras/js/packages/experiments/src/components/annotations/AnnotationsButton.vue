@@ -1,12 +1,12 @@
 <template>
-  <Button variant="outlined">
+  <LuiButton variant="outlined">
     {{ props.count }}
     <Pencil :size="14" />
-  </Button>
+  </LuiButton>
 </template>
 
 <script setup lang="ts">
-import { Button } from 'primevue'
+import { LuiButton } from '@luml/lui'
 import { Pencil } from '@lucide/vue'
 
 interface Props {

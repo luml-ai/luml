@@ -237,3 +237,41 @@ describe('ExperimentSnapshotApiProvider span payload', () => {
     ).rejects.toBe(notFound)
   })
 })
+
+it('keeps the first comparison model, score and filters on every page and refresh', async () => {
+  const getBatchExperimentEvals = vi.fn().mockResolvedValue({ items: [], cursor: 'next' })
+  const provider = new ExperimentSnapshotApiProvider({
+    getBatchExperimentEvals,
+  } as unknown as ApiServiceInterface)
+  const ids = ['z', 'a', 'b']
+  await provider.init({
+    artifacts: ids.map((id) => ({ id, dynamicMetrics: [], staticParams: {} })),
+  })
+  const params = {
+    dataset_id: 'sample',
+    search: 'query',
+    filters: ['scores.accuracy >= 0'],
+    limit: 20,
+    sort_by: 'accuracy',
+    order: 'desc' as const,
+  }
+  await provider.getNextEvalsByDatasetId(params)
+  await provider.getNextEvalsByDatasetId(params)
+  await provider.getFreshEvalsByDatasetId(params)
+  expect(getBatchExperimentEvals.mock.calls.map(([request]) => request.cursor)).toEqual([
+    undefined,
+    'next',
+    null,
+    'next',
+  ])
+  for (const [request] of getBatchExperimentEvals.mock.calls) {
+    expect(request).toMatchObject({
+      experiment_ids: ids,
+      dataset_id: 'sample',
+      score: 'accuracy',
+      order: 'desc',
+      search: 'query',
+      filters: params.filters,
+    })
+  }
+})

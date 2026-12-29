@@ -1,21 +1,21 @@
 <template>
   <div class="loader">
     <div class="tabs">
-      <Skeleton width="80px" height="16px" />
-      <Skeleton width="80px" height="16px" />
+      <LuiSkeleton width="80px" height="16px" />
+      <LuiSkeleton width="80px" height="16px" />
     </div>
     <div class="summary">
       <div v-for="index in SUMMARY_COUNT" :key="index" class="item">
-        <Skeleton width="90px" height="14px" />
-        <Skeleton width="70px" height="22px" />
+        <LuiSkeleton width="90px" height="14px" />
+        <LuiSkeleton width="70px" height="22px" />
       </div>
     </div>
-    <Skeleton :height="contentHeight" />
+    <LuiSkeleton :height="contentHeight" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { Skeleton } from 'primevue'
+import { LuiSkeleton } from '@luml/lui'
 import { REFERENCE_PROFILE_CONTENT_HEIGHT } from '@/constants/reference-profile'
 
 const SUMMARY_COUNT = 5

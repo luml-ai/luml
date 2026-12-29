@@ -1,8 +1,8 @@
 <template>
   <div v-if="tags.length" class="tags">
-    <Tag v-for="(tag, index) in visibleTags" :key="index" class="tag" :title="tag">
+    <LuiTag v-for="(tag, index) in visibleTags" :key="index" class="tag" :title="tag">
       <span class="tag-label">{{ tag }}</span>
-    </Tag>
+    </LuiTag>
     <span v-if="visibleTags.length < tags.length" class="more-tags">
       +{{ tags.length - visibleTags.length }}
     </span>
@@ -11,7 +11,7 @@
 </template>
 
 <script setup lang="ts">
-import { Tag } from 'primevue'
+import { LuiTag } from '@luml/lui'
 import { computed } from 'vue'
 
 const CELL_WIDTH = 203

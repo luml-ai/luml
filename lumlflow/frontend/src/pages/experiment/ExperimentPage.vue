@@ -1,8 +1,8 @@
 <template>
   <template v-if="loading">
-    <Skeleton height="49px" class="mb-2"></Skeleton>
-    <Skeleton height="27px" class="mb-2"></Skeleton>
-    <Skeleton class="h-[calc(100vh-200px)]" height="calc(100vh-200px)"></Skeleton>
+    <LuiSkeleton height="49px" class="mb-2" />
+    <LuiSkeleton height="27px" class="mb-2" />
+    <LuiSkeleton class="h-[calc(100vh-200px)]" height="calc(100vh-200px)" />
   </template>
   <div v-else>
     <ExperimentBreadcrumbs
@@ -24,7 +24,7 @@
 import { computed, onBeforeMount, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { errorToast } from '@/toasts'
-import { Skeleton, useToast } from 'primevue'
+import { LuiSkeleton, useToast } from '@luml/lui'
 import { useGroupsStore } from '@/store/groups'
 import { useExperimentsStore } from '@/store/experiments'
 import ExperimentBreadcrumbs from '@/components/experiments/experiment/ExperimentBreadcrumbs.vue'

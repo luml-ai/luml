@@ -1,30 +1,31 @@
 <template>
-  <Button
-    v-tooltip.top="'Choose metrics'"
-    variant="outlined"
-    severity="secondary"
-    class="section-action"
-    aria-label="Choose metrics"
-    @click="open"
-  >
-    <template #icon>
-      <Settings2 :size="14" />
+  <LuiPopover v-model:open="popoverOpen" :arrow="false" @show="resetDraft" class="nowheel nodrag">
+    <template #trigger>
+      <LuiButton
+        v-tooltip.top="'Choose metrics'"
+        variant="outlined"
+        severity="secondary"
+        class="section-action"
+        aria-label="Choose metrics"
+      >
+        <template #icon>
+          <Settings2 :size="14" />
+        </template>
+      </LuiButton>
     </template>
-  </Button>
-  <Popover ref="popover" :pt="POPOVER_WITHOUT_ARROW_PT" class="nowheel nodrag">
     <div class="filter">
       <ul class="filter-list">
         <li v-for="(metric, index) in metrics" :key="index" class="filter-row">
-          <ToggleSwitch
+          <LuiSwitch
             :model-value="!draft.has(index)"
-            :input-id="`metric-${uid}-${index}`"
+            :id="`metric-${uid}-${index}`"
             @update:model-value="(on: boolean) => toggle(index, on)"
           />
           <span class="filter-dot" :style="{ background: metric.color }" />
           <label :for="`metric-${uid}-${index}`" class="filter-name">{{ metric.name }}</label>
         </li>
       </ul>
-      <Button
+      <LuiButton
         label="Apply"
         size="small"
         class="filter-apply"
@@ -32,28 +33,26 @@
         @click="apply"
       />
     </div>
-  </Popover>
+  </LuiPopover>
 </template>
 
 <script setup lang="ts">
 import type { CellChartFilterProps } from './preview.interface'
-import { ref, useId, useTemplateRef } from 'vue'
-import { Button, Popover, ToggleSwitch } from 'primevue'
+import { ref, useId } from 'vue'
+import { LuiButton, LuiPopover, LuiSwitch } from '@luml/lui'
 import { Settings2 } from '@lucide/vue'
-import { POPOVER_WITHOUT_ARROW_PT } from '@/prime-vue/pass-through/popover.pt'
 
 defineProps<CellChartFilterProps>()
 
 const hidden = defineModel<Set<number>>('hidden', { required: true })
 
 const uid = useId()
-const popover = useTemplateRef<InstanceType<typeof Popover>>('popover')
 
+const popoverOpen = ref(false)
 const draft = ref(new Set<number>())
 
-function open(event: Event) {
+function resetDraft(): void {
   draft.value = new Set(hidden.value)
-  popover.value?.toggle(event)
 }
 
 function toggle(index: number, on: boolean) {
@@ -65,7 +64,7 @@ function toggle(index: number, on: boolean) {
 
 function apply() {
   hidden.value = new Set(draft.value)
-  popover.value?.hide()
+  popoverOpen.value = false
 }
 </script>
 

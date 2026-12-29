@@ -145,14 +145,14 @@ export async function applyFilter(
   filter: { field: string; operator: string; value: string },
 ) {
   await toolbar.getByRole('button', { name: 'Filters' }).click()
-  const popover = page.locator('.table-filter-popover')
+  const popover = page.getByRole('dialog', { name: 'Filters' })
   const field = popover.getByRole('combobox').nth(0)
   const operator = popover.getByRole('combobox').nth(1)
   await field.click()
-  await popover.getByRole('option', { name: filter.field, exact: true }).click()
+  await page.getByRole('option', { name: filter.field, exact: true }).click()
   await operator.click()
-  await popover.getByRole('option', { name: filter.operator, exact: true }).click()
-  await popover.locator('input#value').fill(filter.value)
+  await page.getByRole('option', { name: filter.operator, exact: true }).click()
+  await popover.getByPlaceholder('Put value').fill(filter.value)
   await popover.getByRole('button', { name: 'Apply' }).click()
   await expect(popover).toBeHidden()
 }

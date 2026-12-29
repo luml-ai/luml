@@ -27,7 +27,7 @@
           :aggregation-steps="aggregationSteps(scaledStatus)"
           :error="scaledStatus.error"
         />
-        <ProgressSpinner v-if="scaledStatus.loading" class="scaled-spinner" stroke-width="6" />
+        <LuiProgressSpinner v-if="scaledStatus.loading" class="scaled-spinner" stroke-width="6" />
       </div>
       <MetricBucketPlot
         v-bind="props"
@@ -45,7 +45,7 @@ import type { MetricBucketStore } from '@/metric-buckets/MetricBucketStore'
 import type { ExperimentMetricCatalog } from '@/metric-buckets/types'
 import type { StepRange } from '@/lib/metric-charts/bucketTraces'
 import { ref } from 'vue'
-import { ProgressSpinner } from 'primevue'
+import { LuiProgressSpinner } from '@luml/lui'
 import DynamicMetricsItemContent from './DynamicMetricsItemContent.vue'
 import type { ExportFormat, PlotStatus } from './dynamic-metrics.interface'
 import MetricBucketPlot from './MetricBucketPlot.vue'

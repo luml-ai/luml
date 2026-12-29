@@ -3,16 +3,21 @@
     <div class="label">
       Trace <span style="color: var(--p-text-muted-color)">({{ itemsCount }} items)</span>
     </div>
-    <Button severity="secondary" variant="outlined" @click="open = !open">
+    <LuiButton
+      severity="secondary"
+      variant="outlined"
+      :aria-label="open ? 'Collapse all spans' : 'Expand all spans'"
+      @click="open = !open"
+    >
       <template #icon>
         <component :is="open ? FoldVertical : UnfoldVertical" :size="14"></component>
       </template>
-    </Button>
+    </LuiButton>
   </header>
 </template>
 
 <script setup lang="ts">
-import { Button } from 'primevue'
+import { LuiButton } from '@luml/lui'
 import { FoldVertical, UnfoldVertical } from '@lucide/vue'
 
 type Props = {

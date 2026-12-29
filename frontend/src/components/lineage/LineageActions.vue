@@ -1,24 +1,24 @@
 <template>
   <div class="buttons">
-    <Button
+    <LuiButton
       severity="secondary"
       class="light-button"
       :disabled="!lineageStore.hasNodes || lineageStore.isLoading"
       @click="resetPositions"
     >
       Reset positions <RotateCcw :size="14" />
-    </Button>
-    <Button severity="secondary" class="light-button" @click="toggleMaximized">
+    </LuiButton>
+    <LuiButton severity="secondary" class="light-button" @click="toggleMaximized">
       <template #icon>
         <component :is="scaleIcon" :size="14" />
       </template>
-    </Button>
+    </LuiButton>
   </div>
 </template>
 
 <script setup lang="ts">
 import { Maximize2, Minimize2, RotateCcw } from '@lucide/vue'
-import { Button } from 'primevue'
+import { LuiButton } from '@luml/lui'
 import { computed } from 'vue'
 import { useLineageStore } from '@/stores/lineage'
 

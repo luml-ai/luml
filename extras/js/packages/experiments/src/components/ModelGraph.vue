@@ -1,19 +1,17 @@
 <template>
   <div class="graph-tools">
-    <IconField>
-      <InputIcon><Search :size="12" /></InputIcon>
-      <InputText
-        v-model="query"
-        v-tooltip.top="'Finds layers by name, by type such as Linear, and by parameter name.'"
-        placeholder="Search by name or type"
-        aria-label="Search layers by name or type"
-        size="small"
-        @keydown.enter="move(1)"
-      />
-    </IconField>
+    <LuiInput
+      v-model="query"
+      v-tooltip.top="'Finds layers by name, by type such as Linear, and by parameter name.'"
+      placeholder="Search by name or type"
+      aria-label="Search layers by name or type"
+      size="small"
+      @keydown.enter="move(1)"
+      ><template #prefix><Search :size="12" /></template
+    ></LuiInput>
     <template v-if="matches.length > 1">
       <span class="matches">{{ current + 1 }} of {{ matches.length }}</span>
-      <Button
+      <LuiButton
         severity="secondary"
         variant="text"
         size="small"
@@ -21,8 +19,8 @@
         @click="move(-1)"
       >
         <template #icon><ChevronUp :size="14" /></template>
-      </Button>
-      <Button
+      </LuiButton>
+      <LuiButton
         severity="secondary"
         variant="text"
         size="small"
@@ -30,14 +28,14 @@
         @click="move(1)"
       >
         <template #icon><ChevronDown :size="14" /></template>
-      </Button>
+      </LuiButton>
     </template>
     <span v-else-if="query.trim() && !matches.length" class="matches">No layers match</span>
     <span
       v-if="!allExpanded"
       v-tooltip.top="tooLarge ? 'Too many layers to show at once' : undefined"
     >
-      <Button
+      <LuiButton
         label="Expand all"
         severity="secondary"
         variant="text"
@@ -46,7 +44,7 @@
         @click="expandAll"
       />
     </span>
-    <Button
+    <LuiButton
       v-if="expanded.size"
       label="Collapse all"
       severity="secondary"
@@ -131,7 +129,7 @@ import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { Background } from '@vue-flow/background'
 import { BaseEdge, MarkerType, VueFlow, type VueFlowStore, type Edge } from '@vue-flow/core'
 import { ChevronDown, ChevronRight, ChevronUp, Search } from '@lucide/vue'
-import { Button, IconField, InputIcon, InputText } from 'primevue'
+import { LuiButton, LuiInput } from '@luml/lui'
 import { graphTree, layoutGraph, type GraphItem, type ModelGraphData } from '../lib/modelGraph'
 
 const props = defineProps<{ graph: ModelGraphData; layers: { name: string }[] }>()

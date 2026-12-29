@@ -1,5 +1,5 @@
 <template>
-  <VirtualScroller
+  <LuiVirtualList
     v-if="list.length > 0"
     :items="list"
     :itemSize="139"
@@ -21,7 +21,7 @@
         />
       </div>
     </template>
-  </VirtualScroller>
+  </LuiVirtualList>
   <div v-else class="empty-state">
     <p>No artifacts found</p>
   </div>
@@ -30,7 +30,7 @@
 <script setup lang="ts">
 import { type ArtifactListed } from '@/lib/api/artifacts/interfaces'
 import ArtifactCard from './ArtifactCard.vue'
-import { VirtualScroller, type VirtualScrollerLazyEvent } from 'primevue'
+import { LuiVirtualList, type VirtualListRange } from '@luml/lui'
 
 interface Props {
   list: ArtifactListed[]
@@ -41,7 +41,7 @@ interface Props {
 }
 
 interface Emits {
-  (e: 'lazy-load', event: VirtualScrollerLazyEvent): void
+  (e: 'lazy-load', event: VirtualListRange): void
   (e: 'add', id: string): void
 }
 
@@ -62,9 +62,5 @@ defineEmits<Emits>()
 
 .card-wrapper {
   margin-bottom: 8px;
-}
-
-:deep(.p-virtualscroller-content) {
-  max-width: 100%;
 }
 </style>

@@ -1,10 +1,8 @@
 <template>
-  <Dialog
+  <TraceDrawer
     v-model:visible="visible"
-    :draggable="false"
-    :pt="dialogPt"
-    :close-on-escape="openViewers === 0"
-    position="right"
+    title="Trace details"
+    max-width="calc(100vw - 140px)"
     modal
   >
     <TraceSpans
@@ -21,17 +19,15 @@
       :artifact-id="artifactId"
       :trace-id="traceId"
     ></TraceBody>
-  </Dialog>
+  </TraceDrawer>
 </template>
 
 <script setup lang="ts">
-import type { DialogPassThroughOptions } from 'primevue'
 import type { TraceSpan } from '@/interfaces/interfaces'
 import { ref, useTemplateRef } from 'vue'
-import { Dialog } from 'primevue'
 import TraceSpans from './TraceSpans.vue'
 import TraceBody from './body/TraceBody.vue'
-import { provideNestedViewers } from '../../../ui/nestedViewer'
+import TraceDrawer from '../TraceDrawer.vue'
 
 type Props = {
   tree: TraceSpan[]
@@ -44,24 +40,7 @@ type Props = {
 
 const props = defineProps<Props>()
 
-const dialogPt: DialogPassThroughOptions = {
-  mask: {
-    style: 'align-items: flex-start; padding: 64px 0 56px;',
-  },
-  root: {
-    style: 'width: calc(100vw - 140px); height: 100%; max-height: none;',
-  },
-  header: {
-    style: 'padding: 16px 20px; justify-content: flex-end;',
-  },
-  content: {
-    style: 'display: flex; padding: 0; overflow: hidden;',
-  },
-  pcCloseButton: {},
-}
-
 const visible = defineModel<boolean>('visible')
-const openViewers = provideNestedViewers()
 
 const selectedSpan = ref<TraceSpan>(props.tree[0] as TraceSpan)
 
@@ -73,10 +52,3 @@ function setSelectedSpan(span: TraceSpan) {
   selectedSpan.value = span
 }
 </script>
-
-<style scoped>
-.models {
-  flex: 1 1 auto;
-  overflow-x: auto;
-}
-</style>

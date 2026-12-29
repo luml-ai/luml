@@ -45,7 +45,7 @@ export const CreateOrbit: Story = {
       await body.findByPlaceholderText('e.g. Data Science Core, Growth Experiments'),
       'Forecast reviews',
     )
-    await userEvent.click(body.getByText('Select users and agents to add to this Orbit'))
+    await userEvent.click(body.getByRole('combobox', { name: 'Members' }))
     await userEvent.click(await body.findByRole('option', { name: 'Maya Chen' }))
     await userEvent.click(await body.findByRole('option', { name: /Orbie/ }))
     await userEvent.keyboard('{Escape}')

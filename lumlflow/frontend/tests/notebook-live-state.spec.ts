@@ -1,9 +1,6 @@
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import ToastService from 'primevue/toastservice'
-import ConfirmationService from 'primevue/confirmationservice'
 import { Workflow } from '@lucide/vue'
 
 import type { CellSummary } from '@/api/slices/workspace/workspace.interface'
@@ -30,18 +27,14 @@ vi.mock('@/api/slices/workspace/workspace.api', () => ({
 }))
 
 const toasts: unknown[] = []
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
-  useToast: () => ({ add: (toast: unknown) => toasts.push(toast) }),
-}))
-vi.mock('primevue/usetoast', () => ({
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: (toast: unknown) => toasts.push(toast) }),
 }))
 
 import NotebookCell from '@/components/notebooks/cell/NotebookCell.vue'
 import NotebookPairAgent from '@/components/notebooks/NotebookPairAgent.vue'
 import { AGENT_ACTIVE_MS, AGENT_COLORS, useFlowStore } from '@/store/flow'
-import { settle } from './fakes'
 
 const FLOW = '/p/churn.flow'
 
@@ -131,8 +124,7 @@ function card(slug: string, state: CellSummary['state'] = 'synced'): VueWrapper 
       cell: summary(slug),
     },
     global: {
-      plugins: [ToastService, ConfirmationService],
-      stubs: { NotebookCode: true, NotebookLogs: true },
+      stubs: { NotebookCode: true, NotebookLogs: true, NotebookOutput: true },
     },
   })
   mounted.push(wrapper)
@@ -312,6 +304,21 @@ describe('when the lane is moved under the agent', () => {
 })
 
 describe('the card', () => {
+  it('only mounts expanded panels and keeps an output named code separate from source', async () => {
+    const wrapper = card('train')
+    await wrapper.setProps({ cell: { ...summary('train'), kinds: { code: 'frame' } } })
+    const [source, logs, output] = wrapper.findAll('.live-body button[aria-expanded]')
+    expect(source!.attributes('aria-expanded')).toBe('true')
+    expect(logs!.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.find('notebook-output-stub').exists()).toBe(false)
+    await output!.trigger('click')
+    expect(wrapper.get('notebook-output-stub').attributes('name')).toBe('code')
+    expect(wrapper.find('notebook-code-stub').exists()).toBe(true)
+    await source!.trigger('click')
+    expect(wrapper.find('notebook-code-stub').exists()).toBe(false)
+    expect(wrapper.find('notebook-output-stub').exists()).toBe(true)
+  })
+
   it('shows nothing live by default', () => {
     const wrapper = card('train')
     expect(wrapper.attributes('data-live')).toBeUndefined()
@@ -390,7 +397,6 @@ describe('the pairing line', () => {
   function line(): VueWrapper {
     const wrapper = mount(NotebookPairAgent, {
       attachTo: document.body,
-      global: { plugins: [ToastService] },
     })
     mounted.push(wrapper)
     return wrapper
@@ -439,7 +445,7 @@ describe('the pairing line', () => {
     const wrapper = line()
 
     await wrapper.find('.agents-trigger').trigger('click')
-    await settle()
+    await vi.waitFor(() => expect(document.querySelector('.agents-row')).not.toBeNull())
     const rows = [...document.body.querySelectorAll<HTMLElement>('.agents-row')]
     expect(rows.map((row) => row.dataset.agent)).toEqual(['codex-7', 'claude-3'])
     expect(rows[0]?.textContent).toContain('editing')

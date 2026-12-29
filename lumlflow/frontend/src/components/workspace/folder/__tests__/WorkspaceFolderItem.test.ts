@@ -1,6 +1,5 @@
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import PrimeVue from 'primevue/config'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import type { IWorkspaceFolderItem } from '../interface'
@@ -20,8 +19,8 @@ function row(item: IWorkspaceFolderItem) {
     routes: [{ path: '/:all(.*)', component: { template: '<div />' } }],
   })
   return mount(WorkspaceFolderItem, {
-    props: { item, selected: false, busy: false },
-    global: { plugins: [PrimeVue, router] },
+    props: { item, selected: false, busy: false, renaming: false },
+    global: { plugins: [router] },
   })
 }
 

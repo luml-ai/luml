@@ -269,7 +269,7 @@ export interface EvalTraceInfo extends BaseTraceInfo {
 
 export interface GetEvalsByDatasetParams {
   limit?: number
-  sort_by: 'created_at'
+  sort_by: string
   order: 'asc' | 'desc'
   dataset_id: string
   search: string
@@ -312,6 +312,8 @@ export interface ValidateResponseItem {
 
 export interface GetBatchExperimentEvalsParams {
   experiment_ids: string[]
+  score?: string
+  order?: 'asc' | 'desc'
   limit?: number
   cursor?: string | null
   dataset_id?: string

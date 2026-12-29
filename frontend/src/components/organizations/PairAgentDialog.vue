@@ -1,24 +1,22 @@
 <template>
-  <Dialog
+  <LuiDialog
     :visible="true"
     :header="header"
-    modal
-    :draggable="false"
-    :pt="dialogPt"
+    style="width: min(600px, calc(100vw - 32px)); --p-dialog-header-padding: 28px"
     :closable="!loading"
     :close-on-escape="!loading"
     @update:visible="emit('close')"
   >
     <p class="description">Use the pairing key to connect your agent.</p>
-    <InputGroup>
-      <InputText
-        aria-label="Pairing key"
-        :value="copyFailed ? pairingKey : maskedKey"
-        readonly
-        :disabled="!pairingKey"
-      />
-      <InputGroupAddon v-if="pairingKey">
-        <Button
+    <LuiInput
+      aria-label="Pairing key"
+      :model-value="copyFailed ? pairingKey : maskedKey"
+      readonly
+      :disabled="!pairingKey"
+      fluid
+    >
+      <template v-if="pairingKey" #suffix>
+        <LuiButton
           variant="text"
           severity="secondary"
           size="small"
@@ -26,9 +24,9 @@
           @click="copy"
         >
           <component :is="copied ? CopyCheck : Copy" :size="14" />
-        </Button>
-      </InputGroupAddon>
-    </InputGroup>
+        </LuiButton>
+      </template>
+    </LuiInput>
     <p v-if="pairingKey" class="hint waiting">
       <AgentStatus status="not_paired" compact /> Waiting for {{ agent.name }} to connect.
     </p>
@@ -36,8 +34,8 @@
       For security reasons, this key is no longer visible. Generate a new one if needed.
     </p>
     <template #footer>
-      <Button v-if="pairingKey" label="Done" @click="emit('close')" />
-      <Button
+      <LuiButton v-if="pairingKey" label="Done" @click="emit('close')" />
+      <LuiButton
         v-else
         label="Regenerate key"
         :disabled="disabled || loading"
@@ -45,16 +43,16 @@
         @click="regenerate"
       />
     </template>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Button, Dialog, InputGroup, InputGroupAddon, InputText, useToast } from 'primevue'
+import { LuiButton, LuiDialog, LuiInput, useToast } from '@luml/lui'
 import { Copy, CopyCheck } from '@lucide/vue'
 import { api } from '@/lib/api'
 import { getErrorMessage } from '@/helpers/helpers'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 import AgentStatus from '@/components/agents/AgentStatus.vue'
 import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
 
@@ -78,12 +76,6 @@ const maskedKey = computed(() =>
     ? pairingKey.value.slice(0, 10) + '*******************' + pairingKey.value.slice(-10)
     : 'pair_***************************************',
 )
-const dialogPt = {
-  root: { style: 'width: min(600px, calc(100vw - 32px))' },
-  header: { style: 'text-transform: uppercase; padding: 36px 36px 12px' },
-  content: { style: 'padding: 0 36px' },
-  footer: { style: 'padding: 28px 36px 36px' },
-}
 
 async function copy() {
   if (!pairingKey.value) return

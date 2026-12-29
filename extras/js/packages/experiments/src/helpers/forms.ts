@@ -1,4 +1,4 @@
-import { ZodError } from 'zod'
+import type { ZodError } from 'zod'
 
 export function mapZodErrors<T>(error: ZodError<T>): Record<string, string> {
   const formatted: Record<string, string> = {}

@@ -20,10 +20,10 @@ vi.mock('@/stores/collections', () => ({
   useCollectionsStore: () => ({ getCollection: vi.fn() }),
 }))
 
-vi.mock('primevue', () => ({
-  Select: defineComponent({
-    name: 'PrimeSelectStub',
-    props: ['virtualScrollerOptions'],
+vi.mock('@luml/lui', () => ({
+  LuiSelect: defineComponent({
+    name: 'LuiSelect',
+    props: ['itemSize'],
     template: '<div />',
   }),
   useToast: () => ({ add: vi.fn() }),
@@ -49,8 +49,8 @@ describe('CollectionSelect', () => {
       id: `collection-${index}`,
     }))
 
-    const select = mountSelect().findComponent({ name: 'PrimeSelectStub' })
+    const select = mountSelect().findComponent({ name: 'LuiSelect' })
 
-    expect(select.props('virtualScrollerOptions')).toMatchObject({ itemSize: 109 })
+    expect(select.props('itemSize')).toBe(109)
   })
 })

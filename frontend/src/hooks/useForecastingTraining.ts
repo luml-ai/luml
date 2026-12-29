@@ -1,3 +1,4 @@
+import { useToast } from '@luml/lui'
 import {
   WEBWORKER_ROUTES_ENUM,
   type ForecastingChart,
@@ -13,8 +14,7 @@ import {
 } from '@/lib/data-processing/interfaces'
 import { DataProcessingWorker } from '@/lib/data-processing/DataProcessingWorker'
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { useToast } from 'primevue/usetoast'
-import { predictErrorToast, trainingErrorToast } from '@/lib/primevue/data/toasts'
+import { predictErrorToast, trainingErrorToast } from '@/constants/toasts'
 import { downloadFileFromBlob, getFormattedMetric, toPercent } from '@/helpers/helpers'
 
 export const useForecastingTraining = () => {

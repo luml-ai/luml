@@ -10,7 +10,7 @@ const apiMocks = vi.hoisted(() => ({
 const toast = vi.hoisted(() => ({ add: vi.fn() }))
 
 vi.mock('@/api/api.service', () => ({ apiService: apiMocks }))
-vi.mock('primevue', () => ({ useToast: () => toast }))
+vi.mock('@luml/lui', () => ({ useToast: () => toast }))
 
 import { useGroupsStore } from '../groups'
 import { useExperimentsStore } from '../experiments'

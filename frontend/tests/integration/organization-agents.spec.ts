@@ -150,6 +150,71 @@ test('admin creates an agent, copies its key once, and can replace a hidden key'
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(replacement)
 })
 
+test('validates a new secret, assigns it to a capable agent and never refills its value', async ({
+  page,
+  apiMocks,
+}) => {
+  await setupOrganization(apiMocks, 'admin')
+  const org = makeOrganization()
+  await apiMocks.get('**/v1/users/me/organizations', [
+    {
+      ...org,
+      role: 'admin',
+      permissions: { ...org.permissions, agent_secret: ['list', 'create', 'update'] },
+    },
+  ])
+  await apiMocks.get(agentsPath, [
+    { ...agent, status: 'offline', capabilities: { secrets: { version: 1 } } },
+    { ...agent, id: 'unsupported', name: 'Unsupported', status: 'online', capabilities: {} },
+  ])
+  const secret = {
+    id: 'secret-one',
+    name: 'DEMO_KEY',
+    tags: ['demo'],
+    agents: [{ ...agent, agent_id: agent.id, retired: false }],
+    created_at: agent.created_at,
+    updated_at: agent.created_at,
+  }
+  let payload: unknown
+  await apiMocks.get(orgPath + '/secrets', () => (payload ? [secret] : []))
+  await apiMocks.post(orgPath + '/secrets', (request: Request) => {
+    payload = request.postDataJSON()
+    return secret
+  })
+
+  await page.goto(`/organization/${ORG_ID}/secrets`)
+  await page.getByRole('button', { name: 'Create secret' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Create a new secret' })
+  const create = dialog.getByRole('button', { name: 'Create', exact: true })
+  const name = dialog.getByLabel('Name')
+  await name.fill('1-invalid')
+  await dialog.getByLabel('Secret key').fill('fake-test-value')
+  await expect(name).toHaveAttribute('aria-invalid', 'true')
+  await expect(create).toBeDisabled()
+  await name.fill(secret.name)
+  const tags = dialog.getByLabel('Tags')
+  await tags.fill('demo')
+  await tags.press('Enter')
+  await dialog.getByLabel('Agents').click()
+  await expect(page.getByRole('option', { name: 'Unsupported' })).toHaveCount(0)
+  await page.getByRole('option', { name: agent.name }).click()
+  await page.keyboard.press('Escape')
+  await expect(dialog.getByText(agent.name, { exact: true })).toBeVisible()
+  await create.click()
+  await expect(page.getByRole('row', { name: /DEMO_KEY.*Shiny 01/ })).toBeVisible()
+  expect(payload).toEqual({
+    name: secret.name,
+    value: 'fake-test-value',
+    tags: secret.tags,
+    agent_ids: [agent.id],
+  })
+  await page.getByRole('button', { name: 'Settings of DEMO_KEY' }).click()
+  const settings = page.getByRole('dialog', { name: 'Secret settings' })
+  await expect(settings.getByLabel('Secret key')).toHaveValue('')
+  await settings.getByRole('button', { name: 'Show password' }).click()
+  await expect(settings.getByLabel('Secret key')).toHaveValue('')
+})
+
 test('no bucket explains the disabled action; retired agents stay in their own collapsed group', async ({
   page,
   apiMocks,
@@ -385,7 +450,7 @@ test('failed creation preserves the form and leaves the agent slot free for retr
   await dialog.getByRole('combobox').click()
   await page.getByRole('option', { name: 'checkpoints' }).click()
   await dialog.getByRole('button', { name: 'Create', exact: true }).click()
-  await expect(page.getByText('Agent could not be created.')).toBeVisible()
+  await expect(page.getByText('Agent could not be created.', { exact: true })).toBeVisible()
   await expect(dialog.getByLabel('Name')).toHaveValue(agent.name)
   await expect(
     page.locator('.limits .item').filter({ hasText: 'agents limit per organization' }),
@@ -455,25 +520,29 @@ test('admin writes, imports, retries and clears the Role from the profile', asyn
   await roleTab.click()
   const editor = page.getByRole('textbox', { name: 'Role' })
   const save = page.getByRole('button', { name: 'Save changes' })
+  const importFile = page.getByRole('button', { name: 'Import file' })
   const file = page.locator('input[type=file]')
   await expect(page.getByRole('alert')).toHaveText(/Role unavailable/)
   await expect(editor).toHaveCount(0)
   await page.getByRole('button', { name: 'Retry' }).click()
-  await expect(editor).toHaveAttribute('placeholder', 'Describe what this agent does and how it should work')
+  await expect(editor).toHaveAttribute(
+    'placeholder',
+    'Describe what this agent does and how it should work',
+  )
   await expect(save).toBeDisabled()
   await editor.fill('Written in the editor')
   await page.getByRole('tab', { name: 'Overview' }).click()
   await roleTab.click()
   await expect(editor).toHaveValue('Written in the editor')
   await save.click()
-  await expect(page.getByText("Shiny 01's Role is saved.")).toBeVisible()
+  await expect(page.getByText("Shiny 01's Role is saved.", { exact: true })).toBeVisible()
   await expect(save).toBeDisabled()
 
   await editor.fill('Keep this draft')
   const imported = '# Instructions\n\nKeep the team’s notes.\n'
   const markdown = { name: 'agent.MD', mimeType: 'text/markdown', buffer: Buffer.from(imported) }
   const chooser = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: 'Import file' }).click()
+  await importFile.click()
   await (await chooser).setFiles(markdown)
   const confirm = page.getByRole('dialog', { name: 'Import over your changes?' })
   await confirm.getByRole('button', { name: 'Cancel' }).click()
@@ -484,9 +553,10 @@ test('admin writes, imports, retries and clears the Role from the profile', asyn
   expect(writes).toEqual(['Written in the editor'])
   rejectNextSave = true
   await save.click()
-  await expect(page.getByText('Try again')).toBeVisible()
+  await expect(page.getByText('Try again', { exact: true })).toBeVisible()
   await expect(editor).toHaveValue(imported)
   await save.click()
+  await expect(importFile).toBeEnabled()
   await expect(save).toBeDisabled()
   expect(saved).toBe(imported)
 
@@ -496,7 +566,9 @@ test('admin writes, imports, retries and clears the Role from the profile', asyn
     ['null.md', Buffer.from([65, 0, 66])],
   ] as const) {
     await file.setInputFiles({ name, mimeType: 'application/octet-stream', buffer })
-    await expect(page.getByText(`${name} is not a text file. Choose a .md or .txt file.`)).toBeVisible()
+    await expect(
+      page.getByText(`${name} is not a text file. Choose a .md or .txt file.`, { exact: true }),
+    ).toBeVisible()
     await expect(editor).toHaveValue(imported)
     await expect(save).toBeDisabled()
   }
@@ -506,12 +578,13 @@ test('admin writes, imports, retries and clears the Role from the profile', asyn
     mimeType: 'text/markdown',
     buffer: Buffer.alloc(1024 * 1024 + 1, 'a'),
   })
-  await expect(page.getByText('Choose a file of at most 1 MiB.')).toBeVisible()
+  await expect(page.getByText('Choose a file of at most 1 MiB.', { exact: true })).toBeVisible()
   await expect(editor).toHaveValue(imported)
 
   await file.setInputFiles({ name: 'clear.txt', mimeType: 'text/plain', buffer: Buffer.alloc(0) })
   await expect(editor).toHaveValue('')
   await save.click()
+  await expect(importFile).toBeEnabled()
   await expect(save).toBeDisabled()
   expect(writes).toEqual(['Written in the editor', imported, imported, ''])
 })
@@ -583,7 +656,7 @@ for (const orgRole of ['admin', 'member'] as const) {
     await page.getByRole('tab', { name: 'Orbits' }).click()
     await page.getByRole('button', { name: 'Add to orbit' }).click()
     const add = page.getByRole('dialog', { name: 'Add to orbit' })
-    await add.getByText('Select orbits', { exact: true }).click()
+    await add.getByRole('combobox').click()
     if (orgRole === 'member') {
       await expect(page.getByRole('option', { name: 'Research' })).toHaveCount(0)
     }
@@ -612,10 +685,8 @@ for (const orgRole of ['admin', 'member'] as const) {
         ? 'Search users and agents in organization'
         : 'Search agents in organization'
     await manage.getByPlaceholder(search).fill(agent.name)
-    await page
-      .getByRole('listbox', { name: 'Option List' })
-      .getByRole('option', { name: agent.name })
-      .click()
+    await page.getByRole('listbox').getByRole('option', { name: agent.name }).click()
+    await page.keyboard.press('Escape')
     await manage.getByRole('button', { name: 'Add members' }).click()
     const row = manage.locator('.table-row').filter({ hasText: agent.name })
     await expect(row).toBeVisible()

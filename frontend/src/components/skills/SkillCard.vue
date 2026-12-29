@@ -2,7 +2,7 @@
   <div class="card" @click="open">
     <div class="header">
       <RouterLink :to="to" class="label" @click.stop>{{ skill.name }}</RouterLink>
-      <Button
+      <LuiButton
         v-tooltip.top="'Skill settings'"
         severity="secondary"
         variant="text"
@@ -10,7 +10,7 @@
         @click.stop="emit('settings')"
       >
         <template #icon><Bolt :size="14" /></template>
-      </Button>
+      </LuiButton>
     </div>
     <div class="info">
       <div class="info-item">
@@ -43,7 +43,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { Button } from 'primevue'
+import { LuiButton } from '@luml/lui'
 import { Bolt, Bot, History, Layers } from '@lucide/vue'
 import AgentList from '@/components/agents/AgentList.vue'
 import type { ListedAgent, OrganizationAgent } from '@/lib/api/agents/interfaces'

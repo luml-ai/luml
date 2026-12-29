@@ -6,11 +6,11 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
-import { useToast } from 'primevue/usetoast'
+import { useToast } from '@luml/lui'
 import { errorToast } from '@/toasts'
 import { useFlowStore } from '@/store/flow'
 import { useCellPanelPayload } from '@/composables/useCellPanelPayload'
-import CellMarkdownBlock from '@/components/notebooks/cell/preview/CellMarkdownBlock.vue'
+import CellMarkdownBlock from './preview/CellMarkdownBlock.vue'
 
 const props = defineProps<{ slug: string }>()
 

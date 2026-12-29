@@ -1,6 +1,5 @@
 import type { CellStaleState } from '@/api/slices/workspace/workspace.interface'
 import type { LucideIcon } from '@lucide/vue'
-import type { MenuPassThroughOptions, TabListPassThroughOptions } from 'primevue'
 import {
   AlertTriangle,
   ChartBar,
@@ -95,21 +94,6 @@ export function toCellName(slug: string): string {
     .replace(/[^a-z0-9_]+/g, '_')
     .replace(/^_+|_+$/g, '')
   return /^[a-z]/.test(name) ? name : `cell_${name}`.replace(/_+$/, '')
-}
-
-export const CELL_HEADER_MENU_PT: MenuPassThroughOptions = {
-  root: {
-    style: 'background-color: var(--p-card-background);',
-  },
-}
-
-export const CELL_TABS_LIST_PT: TabListPassThroughOptions = {
-  root: {
-    class: 'bg-transparent!',
-  },
-  tabList: {
-    style: 'border-left: none; border-top: none; border-right: none; ',
-  },
 }
 
 export const CELL_OUTPUT_KIND_ICONS: Record<string, LucideIcon> = {

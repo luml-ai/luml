@@ -9,6 +9,7 @@
 <style scoped>
 .footer {
   padding: 8px;
+  padding-right: calc(var(--scrollbar-width, 0px) + 8px);
   background-color: var(--p-content-background);
   border-top: 1px solid var(--p-divider-border-color);
   text-align: center;
@@ -16,9 +17,5 @@
   font-size: 10px;
   font-weight: 300;
   line-height: 1.2;
-}
-
-.p-overflow-hidden .footer {
-  padding-right: calc(var(--p-scrollbar-width) + 8px);
 }
 </style>

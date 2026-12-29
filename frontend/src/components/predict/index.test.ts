@@ -13,7 +13,10 @@ const fileData = ref({ name: 'inputs.csv' })
 vi.mock('@/lib/data-processing/DataProcessingWorker', () => ({
   DataProcessingWorker: { startPredict, deallocateModels: vi.fn().mockResolvedValue(undefined) },
 }))
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: addToast }) }))
+vi.mock('@luml/lui', async (original) => ({
+  ...(await original<typeof import('@luml/lui')>()),
+  useToast: () => ({ add: addToast }),
+}))
 vi.mock('@/lib/analytics/AnalyticsService', () => ({
   AnalyticsService: { track: vi.fn() },
   AnalyticsTrackKeysEnum: { predict: 'predict' },
@@ -32,29 +35,16 @@ vi.mock('@/helpers/helpers', async (importOriginal) => ({
   downloadFileFromBlob,
 }))
 
-function mountPredict() {
+function mountPredict(manualFields = ['text']) {
   return mount(Predict, {
-    props: { task: 'prompt_optimization', modelId: 'model', manualFields: ['text'] },
+    props: { task: 'prompt_optimization', modelId: 'model', manualFields },
     global: {
       stubs: {
-        SelectButton: {
-          template: `<button @click="$emit('update:modelValue', 'Upload file')">Upload file</button>`,
-        },
         FileInput: {
           props: ['successMessageOnly', 'error'],
           template:
             '<div>{{ successMessageOnly }}<span v-if="error">Prediction failed</span></div>',
         },
-        DButton: {
-          props: ['label'],
-          template: '<button :aria-label="label">{{ label }}</button>',
-        },
-        DFloatLabel: { template: '<div><slot /></div>' },
-        DInputText: {
-          props: ['modelValue'],
-          template: `<input :value="modelValue" @input="$emit('update:modelValue', $event.target.value)" />`,
-        },
-        Textarea: { props: ['modelValue'], template: '<textarea :value="modelValue" />' },
       },
     },
   })
@@ -79,9 +69,15 @@ describe('Predict', () => {
 
   afterEach(() => wrapper.unmount())
 
+  async function selectMode(mode: 'Manual' | 'Upload file'): Promise<void> {
+    const option = wrapper.findAll('button').find((button) => button.text() === mode)
+    if (!option) throw new Error('Missing prediction mode ' + mode)
+    await option.trigger('click')
+  }
+
   async function predictFile() {
-    await wrapper.get('button').trigger('click')
-    await wrapper.get('[aria-label="Predict"]').trigger('click')
+    await selectMode('Upload file')
+    await wrapper.get('button[type="submit"]').trigger('click')
     await flushPromises()
   }
 
@@ -95,7 +91,7 @@ describe('Predict', () => {
 
     expect(wrapper.text()).toContain('1 of 3 rows failed')
     expect(addToast).not.toHaveBeenCalled()
-    await wrapper.get('[aria-label="Download"]').trigger('click')
+    await wrapper.get('button[type="submit"]').trigger('click')
     const csv = await readBlob(downloadFileFromBlob.mock.calls[0][0])
     expect(csv).toBe(
       'text,prediction,prediction_error\n' +
@@ -116,7 +112,7 @@ describe('Predict', () => {
     await predictFile()
 
     expect(wrapper.text()).not.toContain('rows failed')
-    await wrapper.get('[aria-label="Download"]').trigger('click')
+    await wrapper.get('button[type="submit"]').trigger('click')
     expect(await readBlob(downloadFileFromBlob.mock.calls[0][0])).toBe(
       'text,prediction\nfirst,first\nbad,second\nlast,last',
     )
@@ -135,11 +131,31 @@ describe('Predict', () => {
     },
   )
 
+  it('retains literal feature names and values across prediction modes', async () => {
+    wrapper.unmount()
+    wrapper = mountPredict(['a.b', 'tags[0]'])
+    const [first, second] = wrapper.findAll('input')
+    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+    await first.setValue('hello')
+    await second.setValue('42')
+    await selectMode('Upload file')
+    expect(wrapper.find('.manual').exists()).toBe(false)
+    await selectMode('Manual')
+    startPredict.mockResolvedValue({ predictions: ['ok'] })
+    await wrapper.get('button[type="submit"]').trigger('click')
+    await flushPromises()
+    expect(startPredict).toHaveBeenCalledWith(
+      { data: { 'a.b': ['hello'], 'tags[0]': [42] }, model_id: 'model' },
+      expect.anything(),
+    )
+    expect(wrapper.get('textarea').element.value).toBe('ok')
+  })
+
   it('keeps displaying an error for a failed manual prediction', async () => {
     startPredict.mockRejectedValue(new Error('Invalid structured response'))
 
     await wrapper.get('input').setValue('bad')
-    await wrapper.get('[aria-label="Predict"]').trigger('click')
+    await wrapper.get('button[type="submit"]').trigger('click')
     await flushPromises()
 
     expect(addToast).toHaveBeenCalledWith(

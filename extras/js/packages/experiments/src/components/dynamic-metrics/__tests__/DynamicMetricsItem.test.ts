@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, ref } from 'vue'
 import { CircleAlert } from '@lucide/vue'
-import PrimeVue from 'primevue/config'
 import DynamicMetricsItem from '../DynamicMetricsItem.vue'
 import DistributionPlot from '../DistributionPlot.vue'
 import MetricBucketPlot from '../MetricBucketPlot.vue'
@@ -124,7 +123,7 @@ async function mountChart(setup: Setup) {
     },
     global: {
       provide: { [ThemeKey]: theme },
-      stubs: { DynamicMetricsItemContent: ContentStub, ProgressSpinner: true },
+      stubs: { DynamicMetricsItemContent: ContentStub, LuiProgressSpinner: true },
       directives: { tooltip: {} },
     },
   })
@@ -452,7 +451,7 @@ describe('DynamicMetricsItem comparison', () => {
       },
       global: {
         provide: { [ThemeKey]: ref('light') },
-        stubs: { DynamicMetricsItemContent: ContentStub, ProgressSpinner: true },
+        stubs: { DynamicMetricsItemContent: ContentStub, LuiProgressSpinner: true },
       },
     })
     mounted.push(wrapper)
@@ -511,7 +510,7 @@ describe('DynamicMetricsItem lifecycle', () => {
       },
       global: {
         provide: { [ThemeKey]: ref('light') },
-        stubs: { DynamicMetricsItemContent: ContentStub, ProgressSpinner: true },
+        stubs: { DynamicMetricsItemContent: ContentStub, LuiProgressSpinner: true },
       },
     })
     await settle()
@@ -545,7 +544,7 @@ describe('DynamicMetricsItem lifecycle', () => {
         },
         global: {
           provide: { [ThemeKey]: ref('light') },
-          stubs: { DynamicMetricsItemContent: ContentStub, ProgressSpinner: true },
+          stubs: { DynamicMetricsItemContent: ContentStub, LuiProgressSpinner: true },
         },
       })
       await settle()
@@ -609,7 +608,7 @@ describe('DynamicMetricsItem fullscreen status', () => {
     source.hold()
     mock.fire(scaled, 'plotly_relayout', { 'xaxis.range': [1000, 1999] })
     await settle()
-    expect(scaledStatus().findComponent({ name: 'ProgressSpinner' }).exists()).toBe(true)
+    expect(scaledStatus().findComponent({ name: 'LuiProgressSpinner' }).exists()).toBe(true)
     expect(content.props('loading')).toBe(false)
 
     source.bucketErrors.add('m1')
@@ -617,7 +616,7 @@ describe('DynamicMetricsItem fullscreen status', () => {
     await settle()
     expect(lineOf('m1', scaled).x.length).toBeGreaterThan(0)
     expect(scaledStatus().find('[data-testid="chart-error"]').exists()).toBe(true)
-    expect(scaledStatus().findComponent({ name: 'ProgressSpinner' }).exists()).toBe(false)
+    expect(scaledStatus().findComponent({ name: 'LuiProgressSpinner' }).exists()).toBe(false)
     expect(content.props('error')).toBeNull()
   })
 
@@ -915,7 +914,7 @@ it('marks the last copied heatmap column, including on export, only while in vie
   const rerun = { id: 'm0', name: 'first', step: 750, time_shift_ms: 1000 }
   const wrapper = mount(DistributionPlot, {
     props: { runs: [{ name: 'second', color: '#123456', points }], rerun },
-    global: { provide: { [ThemeKey]: ref('light') }, stubs: { Button: true } },
+    global: { provide: { [ThemeKey]: ref('light') }, stubs: { LuiButton: true } },
   })
   mounted.push(wrapper)
   await settle()
@@ -945,9 +944,8 @@ it('gives each experiment of a comparison its own value axis and color scale on 
       ],
     },
     global: {
-      plugins: [[PrimeVue, { unstyled: true }]],
       provide: { [ThemeKey]: ref('light') },
-      stubs: { Button: true },
+      stubs: { LuiButton: true },
     },
   })
   mounted.push(wrapper)
@@ -1002,9 +1000,8 @@ it('zooms the value axis of a heatmap to the dragged range and back', async () =
   const wrapper = mount(DistributionPlot, {
     props: { runs: [run('a'), run('b')] },
     global: {
-      plugins: [[PrimeVue, { unstyled: true }]],
       provide: { [ThemeKey]: ref('light') },
-      stubs: { Button: { props: ['label'], template: '<button>{{ label }}</button>' } },
+      stubs: { LuiButton: { props: ['label'], template: '<button>{{ label }}</button>' } },
     },
   })
   mounted.push(wrapper)

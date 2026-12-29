@@ -1,14 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import PrimeVue from 'primevue/config'
 import type { ExperimentSnapshotProvider, ModelScores } from '@/interfaces/interfaces'
 import { INITIAL_PARAMS } from '@/store/evals/evals.data'
 import { useEvalsStore } from '@/store/evals'
 import EvalsDataset from '../EvalsDataset.vue'
 
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: vi.fn() }),
 }))
 
@@ -52,7 +51,6 @@ function mountDataset() {
   const wrapper = mount(EvalsDataset, {
     shallow: true,
     props: { datasetId: 'd1', data: [], modelsInfo: {}, columns },
-    global: { plugins: [[PrimeVue, { unstyled: true }]] },
   })
   return {
     wrapper,

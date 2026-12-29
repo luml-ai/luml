@@ -29,7 +29,7 @@ async function chooseFile(dialog: HTMLElement, file: File): Promise<void> {
 
 async function openAgents(canvas: HTMLElement): Promise<HTMLElement> {
   const dialog = await openSkillSettings(canvas)
-  await openListbox(canvas, fieldControl(dialog, 'skill-settings-agents', '.p-multiselect'))
+  await openListbox(canvas, fieldControl(dialog, 'skill-settings-agents'))
   return dialog
 }
 

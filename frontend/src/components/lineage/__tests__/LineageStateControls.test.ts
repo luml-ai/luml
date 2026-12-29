@@ -17,13 +17,13 @@ const organization = vi.hoisted(() => ({ readOnlyReason: null as string | null }
 
 vi.mock('@/stores/organization', () => ({ useOrganizationStore: () => organization }))
 vi.mock('@/stores/lineage', () => ({ useLineageStore: () => store }))
-vi.mock('primevue', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('primevue')>()
+vi.mock('@luml/lui', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@luml/lui')>()
   return { ...actual, useToast: () => ({ add: toastAdd }) }
 })
 
 const ButtonStub = defineComponent({
-  name: 'Button',
+  name: 'LuiButton',
   props: { label: String, disabled: Boolean, loading: Boolean },
   emits: ['click'],
   template:
@@ -52,7 +52,7 @@ describe('LineageStateControls', () => {
   function mountControls() {
     const wrapper = shallowMount(LineageStateControls, {
       global: {
-        stubs: { Button: ButtonStub },
+        stubs: { LuiButton: ButtonStub },
         directives: {
           tooltip: (el: HTMLElement, binding: { value: string | null }) => {
             if (binding.value) el.setAttribute('data-tooltip', binding.value)

@@ -1,5 +1,4 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import PrimeVue from 'primevue/config'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CollectionCreator from './CollectionCreator.vue'
 
@@ -13,7 +12,7 @@ vi.mock('@/stores/collections', () => ({
   useCollectionsStore: () => mocks,
 }))
 
-vi.mock('primevue', async (importOriginal) => ({
+vi.mock('@luml/lui', async (importOriginal) => ({
   ...((await importOriginal()) as Record<string, unknown>),
   useToast: () => ({ add: mocks.toastAdd }),
 }))
@@ -21,10 +20,21 @@ vi.mock('primevue', async (importOriginal) => ({
 describe('CollectionCreator tags', () => {
   beforeEach(() => {
     vi.useFakeTimers()
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    )
+    HTMLElement.prototype.scrollIntoView = vi.fn()
   })
 
   afterEach(() => {
     vi.useRealTimers()
+    vi.unstubAllGlobals()
+    Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
   })
 
   it.each([
@@ -36,8 +46,7 @@ describe('CollectionCreator tags', () => {
       const wrapper = mount(CollectionCreator, {
         props: { visible: true },
         global: {
-          plugins: [PrimeVue],
-          stubs: { Dialog: { template: '<div><slot /></div>' }, Select: true },
+          stubs: { LuiDialog: { template: '<div><slot /></div>' }, LuiSelect: true },
         },
       })
 
@@ -46,7 +55,7 @@ describe('CollectionCreator tags', () => {
         await vi.advanceTimersByTimeAsync(300)
         await flushPromises()
 
-        const options = document.querySelectorAll('.p-autocomplete-overlay [role="option"]')
+        const options = document.querySelectorAll('[role="option"]')
         expect(Array.from(options, (option) => option.textContent?.trim())).toEqual(suggestions)
       } finally {
         wrapper.unmount()

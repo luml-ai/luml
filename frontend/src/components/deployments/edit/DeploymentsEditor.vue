@@ -1,33 +1,7 @@
 <template>
-  <Dialog
-    v-model:visible="visible"
-    position="topright"
-    :draggable="false"
-    style="margin-top: 80px; height: 86%; width: 420px"
-    :pt="editorDialogPt"
-  >
-    <template #header>
-      <h2 class="dialog-title">
-        <Rocket :size="20" color="var(--p-primary-color)" />
-        <span>deployment settings</span>
-      </h2>
-    </template>
-    <Form
-      v-if="visible"
-      ref="formRef"
-      id="editDeploymentForm"
-      class="content"
-      :initial-values="initialValues"
-      :resolver="deploymentEditorResolver"
-      @submit="saveChanges"
-    >
-      <DeploymentsFormBasicsSettings
-        v-model:description="initialValues.description"
-        v-model:name="initialValues.name"
-        v-model:tags="initialValues.tags"
-        :showTitle="false"
-        class="base-settings"
-      ></DeploymentsFormBasicsSettings>
+  <LuiDrawer v-model:visible="visible" title="deployment settings" :icon="Rocket">
+    <form v-if="visible" id="editDeploymentForm" class="content" novalidate @submit="saveChanges">
+      <DeploymentsFormBasicsSettings :show-title="false" class="base-settings" />
       <div
         v-if="data.provider_ref"
         class="provider-reference"
@@ -38,9 +12,10 @@
       </div>
       <div v-if="showMonitoringField" class="monitoring-field">
         <div class="monitoring-header">
-          <label class="label">Live monitoring</label>
-          <ToggleSwitch
-            v-model="initialValues.monitoringEnabled"
+          <label class="label" for="edit-monitoring">Live monitoring</label>
+          <LuiSwitch
+            v-model="monitoringEnabled"
+            id="edit-monitoring"
             name="monitoringEnabled"
             data-testid="editor-monitoring-toggle"
           />
@@ -59,54 +34,42 @@
         >
           Repack this model with reference data to enable data quality and drift monitoring.
         </p>
-        <p
-          v-if="initialValues.monitoringEnabled && !satelliteSupportsMonitoring"
-          class="monitoring-warning"
-        >
+        <p v-if="monitoringEnabled && !satelliteSupportsMonitoring" class="monitoring-warning">
           <Info :size="12" class="monitoring-warning-icon" />
           The selected satellite does not report the monitoring capability, so the dashboard stays
           unavailable until it does.
         </p>
       </div>
-      <Accordion v-if="initialValues.secretDynamicAttributes.length" style="margin-bottom: 12px">
-        <template #expandicon>
-          <ChevronDown :size="20"></ChevronDown>
+      <LuiAccordion
+        v-if="secretDynamicAttributes.length"
+        :items="[{ label: 'Secrets', value: 'secrets' }]"
+        class="accordion"
+      >
+        <template #header>
+          <div class="accordion-title">
+            Secrets
+            <HelpCircle :size="12" color="var(--p-button-text-secondary-color)"></HelpCircle>
+          </div>
         </template>
-        <template #collapseicon>
-          <ChevronUp :size="20"></ChevronUp>
-        </template>
-        <AccordionPanel value="0">
-          <AccordionHeader>
-            <div class="accordion-title">
-              Secrets
-              <HelpCircle :size="12" color="var(--p-button-text-secondary-color)"></HelpCircle>
-            </div>
-          </AccordionHeader>
-          <AccordionContent>
-            <FormField
-              v-for="(secret, index) in initialValues.secretDynamicAttributes"
-              :key="secret.key"
-              :name="`secretDynamicAttributes.${index}.value`"
-              class="field"
-            >
-              <label class="label">{{ secret.label }} (dynamic attributes)</label>
-              <SecretsSelect
-                v-model="secret.value"
-                :secrets-list="secretsStore.secretsList"
-                disabled
-              ></SecretsSelect>
-            </FormField>
-            <p class="secrets-hint" data-testid="secrets-read-only-hint">
-              Secret bindings can't be changed after deployment. To use a new key, update the
-              secret's value in Secrets.
-            </p>
-          </AccordionContent>
-        </AccordionPanel>
-      </Accordion>
-    </Form>
+        <div class="accordion-body">
+          <div v-for="secret in secretDynamicAttributes" :key="secret.key" class="field">
+            <label class="label">{{ secret.label }} (dynamic attributes)</label>
+            <SecretsSelect
+              :model-value="secret.value"
+              :secrets-list="secretsStore.secretsList"
+              disabled
+            ></SecretsSelect>
+          </div>
+          <p class="secrets-hint" data-testid="secrets-read-only-hint">
+            Secret bindings can't be changed after deployment. To use a new key, update the secret's
+            value in Secrets.
+          </p>
+        </div>
+      </LuiAccordion>
+    </form>
     <template #footer>
-      <div v-if="deleteAvailable">
-        <Button
+      <div v-if="deleteAvailable" style="margin-right: auto">
+        <LuiButton
           v-if="isForceDelete"
           variant="outlined"
           severity="warn"
@@ -114,8 +77,8 @@
           @click="onForceDeleteClick"
         >
           Force delete deployment
-        </Button>
-        <Button
+        </LuiButton>
+        <LuiButton
           v-else
           variant="outlined"
           severity="warn"
@@ -123,17 +86,16 @@
           @click="onDeleteClick"
         >
           Stop deployment
-        </Button>
+        </LuiButton>
       </div>
-      <div v-else></div>
-      <Button
+      <LuiButton
         type="submit"
         :loading="loading"
         :disabled="!initialized || loading"
         form="editDeploymentForm"
       >
         Save changes
-      </Button>
+      </LuiButton>
     </template>
     <DeploymentsDelete
       v-if="deleteAvailable && isDeleting"
@@ -153,20 +115,11 @@
       :loading="loading"
       @confirm="onForceDelete"
     ></ForceDeleteConfirmDialog>
-  </Dialog>
+  </LuiDrawer>
 </template>
 
 <script setup lang="ts">
-import {
-  Dialog,
-  Button,
-  useToast,
-  Accordion,
-  AccordionPanel,
-  AccordionHeader,
-  AccordionContent,
-  ToggleSwitch,
-} from 'primevue'
+import { LuiDrawer, LuiButton, useToast, LuiAccordion, LuiSwitch } from '@luml/lui'
 import {
   DeploymentStatusEnum,
   MonitoringMode,
@@ -178,10 +131,10 @@ import type { ModelArtifact } from '@/lib/api/artifacts/interfaces'
 import type { MonitoringFeature } from '@/lib/api/satellites/interfaces'
 import type { Var } from '@fnnx-ai/common/dist/interfaces'
 import { computed, onBeforeMount, ref } from 'vue'
-import { ChevronDown, ChevronUp, HelpCircle, Info, Rocket } from '@lucide/vue'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { HelpCircle, Info, Rocket } from '@lucide/vue'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import { deploymentEditorResolver } from '@/utils/forms/resolvers'
-import { Form, FormField, type FormSubmitEvent } from '@primevue/forms'
+import { useForm } from 'vee-validate'
 import { useCollectionsStore } from '@/stores/collections'
 import { useSecretsStore } from '@/stores/orbit-secrets'
 import { useArtifactsStore } from '@/stores/artifacts'
@@ -189,7 +142,6 @@ import { useRoute } from 'vue-router'
 import { FnnxService } from '@/lib/fnnx/FnnxService'
 import { useDeploymentsStore } from '@/stores/deployments'
 import { useSatellitesStore } from '@/stores/satellites'
-import { editorDialogPt } from '../deployments.const'
 import { getErrorMessage } from '@/helpers/helpers'
 import DeploymentsFormBasicsSettings from '../form/DeploymentsFormBasicsSettings.vue'
 import DeploymentsDelete from '@/components/orbits/delete/DeploymentsDelete.vue'
@@ -199,16 +151,6 @@ import { getMonitoringHint } from '../monitoring-hint'
 
 const FORCE_DELETE_TEXT =
   'This action will schedule a task for your satellite to shut down this deployment. <br /> If you are sure, then write "delete" below'
-
-interface FormValues {
-  name: string
-  description: string
-  tags: string[]
-  collectionId: string
-  modelId: string
-  monitoringEnabled: boolean
-  secretDynamicAttributes: FieldInfo[]
-}
 
 type Props = {
   data: Deployment
@@ -228,15 +170,21 @@ const deploymentsStore = useDeploymentsStore()
 
 const isDeleting = ref(false)
 const isForceDeleting = ref(false)
-const initialValues = ref<FormValues>({
-  name: props.data.name,
-  description: props.data.description,
-  tags: [...(props.data.tags ?? [])],
-  collectionId: props.data.collection_id,
-  modelId: props.data.artifact_id,
-  monitoringEnabled: props.data.monitoring_mode === MonitoringMode.full,
-  secretDynamicAttributes: [],
+type EditableFields = Pick<Deployment, 'name' | 'tags' | 'description'> & {
+  monitoringEnabled: boolean
+}
+
+const { handleSubmit, defineField, values } = useForm<EditableFields>({
+  validationSchema: deploymentEditorResolver,
+  initialValues: {
+    name: props.data.name,
+    description: props.data.description,
+    tags: [...(props.data.tags ?? [])],
+    monitoringEnabled: props.data.monitoring_mode === MonitoringMode.full,
+  },
 })
+const [monitoringEnabled] = defineField('monitoringEnabled')
+const secretDynamicAttributes = ref<FieldInfo[]>([])
 
 const initialized = ref(false)
 const loading = ref(false)
@@ -253,7 +201,7 @@ const satelliteSupportsMonitoring = computed(() => {
 })
 
 const showMonitoringField = computed(
-  () => satelliteSupportsMonitoring.value || initialValues.value.monitoringEnabled,
+  () => satelliteSupportsMonitoring.value || monitoringEnabled.value,
 )
 
 const monitoringHint = computed(() => {
@@ -275,11 +223,10 @@ const isForceDelete = computed(() => {
   return DeploymentStatusEnum.active !== props.data.status
 })
 
-async function saveChanges({ valid }: FormSubmitEvent) {
-  if (!valid || !initialized.value || loading.value) return
+const saveChanges = handleSubmit(async () => {
+  if (!initialized.value || loading.value) return
   try {
     loading.value = true
-    const values = initialValues.value
     const savedTags = props.data.tags ?? []
     const payload: UpdateDeploymentPayload = {}
     if (values.name !== props.data.name) payload.name = values.name
@@ -300,7 +247,7 @@ async function saveChanges({ valid }: FormSubmitEvent) {
   } finally {
     loading.value = false
   }
-}
+})
 
 function onDeleteClick() {
   if (!props.deleteAvailable) return
@@ -337,7 +284,7 @@ function onDelete() {
 }
 
 function setSecrets(secrets: Var[]) {
-  initialValues.value.secretDynamicAttributes = secrets.map((attribute) => {
+  secretDynamicAttributes.value = secrets.map((attribute) => {
     const existingValue = props.data.dynamic_attributes_secrets[attribute.name]
     return {
       key: attribute.name,
@@ -373,21 +320,8 @@ onBeforeMount(async () => {
 </script>
 
 <style scoped>
-.dialog-title {
-  font-weight: 500;
-  font-size: 16px;
-  text-transform: uppercase;
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-
 .base-settings {
   margin: -20px -20px -12px;
-}
-
-.model-settings {
-  margin: -20px;
 }
 
 .monitoring-field {
@@ -461,24 +395,21 @@ onBeforeMount(async () => {
   color: var(--p-text-color);
 }
 
-:deep(.p-accordionheader) {
-  margin-top: 20px;
-  padding: 12px;
+.accordion {
+  margin: 20px 0 12px;
+  --p-accordion-header-padding: 12px;
+  --p-accordion-panel-border-width: 0;
 }
 
-:deep(.p-accordionpanel) {
-  border: none;
-}
-
-:deep(.p-accordioncontent-content) {
+.accordion-body {
   display: flex;
   flex-direction: column;
   gap: 16px;
   border-radius: 0 0 8px 8px;
-  padding: 6px 12px 12px;
+  padding-top: 6px;
 }
 
-:deep(.p-accordioncontent-content) .label {
+.accordion-body .label {
   font-size: 12px;
   line-height: 1.75;
 }

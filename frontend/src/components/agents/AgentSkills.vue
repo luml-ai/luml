@@ -2,7 +2,7 @@
   <p v-if="!declared" class="muted">The client of {{ agent.name }} does not support skills.</p>
   <div v-else-if="loadError" role="alert">
     {{ loadError }}
-    <Button label="Retry" text @click="load" />
+    <LuiButton label="Retry" variant="text" @click="load" />
   </div>
   <UiPageLoader v-else-if="skills === null || ownSkills === null" />
   <template v-else>
@@ -59,12 +59,12 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { Button, useConfirm, useToast } from 'primevue'
+import { LuiButton, useConfirm, useToast } from '@luml/lui'
 import { Trash2, X } from '@lucide/vue'
 import { api } from '@/lib/api'
 import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
 import type { AgentSkill } from '@/lib/api/organization-skills/interfaces'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import { skillPageLinks } from '@/lib/skills/skill-pages'
 import { getErrorMessage } from '@/helpers/helpers'
 import UiPageLoader from '@/components/ui/UiPageLoader.vue'

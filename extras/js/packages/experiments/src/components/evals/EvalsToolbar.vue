@@ -1,18 +1,15 @@
 <template>
   <div class="toolbar">
     <div class="left">
-      <IconField class="icon-field">
-        <InputIcon class="search-icon">
-          <Search :size="12" />
-        </InputIcon>
-        <InputText
-          v-model="searchModel"
-          placeholder="Search evals"
-          size="small"
-          fluid
-          class="search-input"
-        />
-      </IconField>
+      <LuiInput
+        v-model="searchModel"
+        placeholder="Search evals"
+        size="small"
+        fluid
+        class="search-input"
+      >
+        <template #prefix><Search :size="12" color="var(--p-iconfield-icon-color)" /></template>
+      </LuiInput>
     </div>
     <div class="right">
       <TableFilter
@@ -21,15 +18,15 @@
         :count="usedFiltersCount"
         @apply="filterChange"
       />
-      <TableEditColumns
+      <LuiColumnPicker
         :button-icon="Bolt"
         :columns="columns"
-        :rounded-button="false"
+        size="small"
         :selected-columns="selectedColumns"
         :disabled-columns="['id']"
         @edit="(data) => $emit('edit', data)"
-      ></TableEditColumns>
-      <Button
+      ></LuiColumnPicker>
+      <LuiButton
         severity="secondary"
         variant="outlined"
         size="small"
@@ -38,7 +35,7 @@
       >
         <span>Export CSV</span>
         <Download :size="14"></Download>
-      </Button>
+      </LuiButton>
     </div>
   </div>
 </template>
@@ -46,11 +43,10 @@
 <script setup lang="ts">
 import type { ToolbarEmits, ToolbarProps } from './evals.interface'
 import type { FilterItem } from '../table/filter/filter.interface'
-import { Button, IconField, InputIcon, InputText } from 'primevue'
+import { LuiButton, LuiColumnPicker, LuiInput } from '@luml/lui'
 import { Bolt, Download, Search } from '@lucide/vue'
 import { computed } from 'vue'
 import { useEvalsStore } from '@/store/evals'
-import TableEditColumns from '../table/TableEditColumns.vue'
 import TableFilter from '../table/filter/TableFilter.vue'
 
 const evalStore = useEvalsStore()
@@ -97,21 +93,15 @@ function createFiltersString(filters: FilterItem[]) {
 }
 
 .right {
+  --p-button-label-font-weight: 400;
   display: flex;
   gap: 8px;
   justify-content: flex-end;
 }
 
-.icon-field {
-  max-width: 280px;
-  width: 100%;
-}
-
 .search-input {
-  padding-left: 30px !important;
-}
-
-.search-icon {
-  inset-inline-start: 9px !important;
+  max-width: 280px;
+  gap: 10px;
+  padding-inline-start: 8px;
 }
 </style>

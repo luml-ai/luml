@@ -1,31 +1,31 @@
 <template>
   <div class="field">
     <label for="collectionId" class="label required">Collection</label>
-    <Select
+    <LuiSelect
       v-model="modelValue"
       id="collectionId"
       name="collectionId"
       placeholder="Select collection"
       fluid
-      option-label="name"
-      option-value="id"
-      :options="collectionsList"
+      :options="options"
       :disabled="disabled"
-      :virtualScrollerOptions="virtualScrollerOptions"
+      :item-size="options.length >= 10 ? 38 : undefined"
+      :loading="isLoading"
+      @load-more="getNextPage"
     >
       <template #header>
         <div class="dropdown-title">Available collection</div>
       </template>
-    </Select>
+    </LuiSelect>
   </div>
 </template>
 
 <script setup lang="ts">
 import { useCollectionsList } from '@/hooks/useCollectionsList'
-import { Select, useToast } from 'primevue'
+import { LuiSelect, useToast } from '@luml/lui'
 import { useCollectionsStore } from '@/stores/collections'
 import { getErrorMessage } from '@/helpers/helpers'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 import { computed, watch } from 'vue'
 import { OrbitCollectionTypeEnum } from '@/lib/api/orbit-collections/interfaces'
 
@@ -42,13 +42,19 @@ const props = defineProps<Props>()
 
 const collectionsStore = useCollectionsStore()
 const toast = useToast()
-const { setRequestInfo, getInitialPage, collectionsList, reset, onLazyLoad, addCollectionsToList } =
-  useCollectionsList(20, false, COLLECTION_TYPES)
+const {
+  setRequestInfo,
+  getInitialPage,
+  collectionsList,
+  reset,
+  isLoading,
+  getNextPage,
+  addCollectionsToList,
+} = useCollectionsList(20, false, COLLECTION_TYPES)
 
-const virtualScrollerOptions = computed(() => {
-  if (collectionsList.value.length < 10) return undefined
-  return { lazy: true, onLazyLoad: onLazyLoad, itemSize: 38 }
-})
+const options = computed(() =>
+  collectionsList.value.map(({ name, id }) => ({ label: name, value: id })),
+)
 
 const modelValue = defineModel<string | null>('modelValue')
 

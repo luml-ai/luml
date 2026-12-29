@@ -1,7 +1,8 @@
 import type { Preview } from '@storybook/vue3'
 import { setup } from '@storybook/vue3'
 import { createPinia } from 'pinia'
-import { initPrimeVue } from '../src/lib/primevue'
+import { LuiServices, vTooltip } from '@luml/lui'
+import '@luml/lui/style.css'
 import { vueRouter } from 'storybook-vue3-router'
 import '../src/assets/main.css'
 import '../src/assets/tables.css'
@@ -20,8 +21,9 @@ if (typeof window !== 'undefined') {
 const pinia = createPinia()
 
 setup((app) => {
+  app.use(LuiServices)
   app.use(pinia)
-  initPrimeVue(app)
+  app.directive('tooltip', vTooltip)
 })
 
 const preview: Preview = {
@@ -58,11 +60,14 @@ const preview: Preview = {
       { path: '/', name: 'home' },
       { path: '/sign-in', name: 'sign-in' },
       { path: '/sign-up', name: 'sign-up' },
+      { path: '/express-tasks', name: 'express-tasks' },
+      { path: '/setup', name: 'setup' },
       { path: '/runtime', name: 'runtime' },
       { path: '/notebooks', name: 'notebooks' },
       { path: '/model', name: 'model' },
       { path: '/artifact-card', name: 'artifact-card' },
       { path: '/model-snapshot', name: 'model-snapshot' },
+      { path: '/experiment-snapshot', name: 'experiment-snapshot' },
       { path: '/organization/:id', name: 'organization' },
       { path: '/organizations/:organizationId/orbits', name: 'orbits' },
       { path: '/organizations/:organizationId/orbit/:orbitId', name: 'orbit' },

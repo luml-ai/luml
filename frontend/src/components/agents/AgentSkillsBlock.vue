@@ -3,9 +3,9 @@
     <div class="toolbar">
       <h2>{{ title }} ({{ skills.length }})</h2>
       <span v-if="note" class="muted">{{ note }}</span>
-      <Button v-else-if="canAdd" severity="secondary" @click="emit('add')">
+      <LuiButton v-else-if="canAdd" severity="secondary" @click="emit('add')">
         Add skill <Plus :size="14" />
-      </Button>
+      </LuiButton>
     </div>
     <div class="simple-table" role="table" :aria-label="title">
       <div class="simple-table__header" role="rowgroup">
@@ -31,24 +31,24 @@
           <div role="cell">{{ new Date(skill.created_at).toLocaleDateString() }}</div>
           <div role="cell" class="actions">
             <template v-if="manageable">
-              <Button
+              <LuiButton
                 v-tooltip.top="'Skill version'"
                 severity="secondary"
-                text
+                variant="text"
                 aria-label="Skill version"
                 @click="emit('edit', skill)"
               >
                 <template #icon><Bolt :size="14" /></template>
-              </Button>
-              <Button
+              </LuiButton>
+              <LuiButton
                 v-tooltip.top="removeLabel"
                 severity="secondary"
-                text
+                variant="text"
                 :aria-label="removeLabel"
                 @click="emit('remove', skill)"
               >
                 <template #icon><component :is="removeIcon" :size="14" /></template>
-              </Button>
+              </LuiButton>
             </template>
           </div>
         </div>
@@ -60,7 +60,7 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
-import { Button } from 'primevue'
+import { LuiButton } from '@luml/lui'
 import { Bolt, Plus } from '@lucide/vue'
 import type { AgentSkill } from '@/lib/api/organization-skills/interfaces'
 import SkillVersionLabel from '@/components/skills/SkillVersionLabel.vue'

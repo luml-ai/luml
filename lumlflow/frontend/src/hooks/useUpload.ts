@@ -4,7 +4,7 @@ import { api } from '@/api/client'
 import { errorToast } from '@/toasts'
 import { getErrorCode, getErrorMessage } from '@/helpers/errors'
 import { apiKeyReasonOf } from '@/store/auth'
-import { useToast } from 'primevue'
+import { useToast } from '@luml/lui'
 import { getCurrentScope, onScopeDispose, ref } from 'vue'
 
 export interface UploadedArtifact {

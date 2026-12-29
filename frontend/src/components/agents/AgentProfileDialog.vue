@@ -15,11 +15,9 @@
     :initial-key="action === 're-pair' ? (pairingKey ?? null) : null"
     @close="emit('close')"
   />
-  <Dialog
+  <LuiDialog
     v-else-if="confirmation"
     :visible="true"
-    modal
-    :draggable="false"
     :header="confirmation.header ?? `${confirmation.accept} ${agent.name}?`"
     :style="{ width: 'min(348px, calc(100vw - 32px))' }"
     :closable="!saving"
@@ -28,17 +26,17 @@
   >
     <p>{{ confirmation.message }}</p>
     <template #footer>
-      <Button label="Cancel" :disabled="saving" @click="emit('close')" />
-      <Button
+      <LuiButton label="Cancel" :disabled="saving" @click="emit('close')" />
+      <LuiButton
         :label="confirmation.accept"
         severity="warn"
-        outlined
+        variant="outlined"
         :disabled="saving"
         :loading="saving"
         @click="submit()"
       />
     </template>
-  </Dialog>
+  </LuiDialog>
 </template>
 
 <script lang="ts">
@@ -54,14 +52,14 @@ export type AgentProfileAction =
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Button, Dialog, useToast } from 'primevue'
+import { LuiButton, LuiDialog, useToast } from '@luml/lui'
 import AddAgentDialog from '@/components/organizations/AddAgentDialog.vue'
 import PairAgentDialog from '@/components/organizations/PairAgentDialog.vue'
 import { getErrorMessage } from '@/helpers/helpers'
 import { api } from '@/lib/api'
 import type { AgentPairingResponse, UpdateAgentPayload } from '@/lib/api/agents'
 import type { OrganizationAgent } from '@/lib/api/agents/interfaces'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 
 const props = defineProps<{
   agent: OrganizationAgent

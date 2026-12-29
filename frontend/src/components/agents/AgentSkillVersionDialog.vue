@@ -9,7 +9,7 @@
     <form id="agent-skill-version-form" class="form" @submit.prevent="save">
       <div class="field">
         <label for="agent-skill-name" class="label">Skill</label>
-        <InputText id="agent-skill-name" :model-value="agentSkill.name" fluid disabled />
+        <LuiInput id="agent-skill-name" :model-value="agentSkill.name" fluid disabled />
       </div>
       <div class="field">
         <label for="agent-skill-version" class="label">Version</label>
@@ -30,7 +30,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { Bolt } from '@lucide/vue'
-import { InputText } from 'primevue'
+import { LuiInput } from '@luml/lui'
 import UiDialogRight, { type FooterActions } from '@/components/ui/dialogs/UiDialogRight.vue'
 import SkillVersionSelect from '@/components/skills/SkillVersionSelect.vue'
 import { api } from '@/lib/api'

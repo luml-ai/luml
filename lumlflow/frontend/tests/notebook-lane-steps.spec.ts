@@ -1,9 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, screen, within } from '@testing-library/vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import PrimeVue from 'primevue/config'
-import ToastService from 'primevue/toastservice'
-import Tooltip from 'primevue/tooltip'
 import { overflowTooltip } from '@/directives/overflow-tooltip'
 
 import type { BranchRecord, JournalTransaction } from '@/api/slices/workspace/workspace.interface'
@@ -18,16 +16,15 @@ vi.mock('@/api/slices/workspace/workspace.api', () => ({
   },
 }))
 const confirmRequire = vi.hoisted(() => vi.fn())
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: () => {} }),
   useConfirm: () => ({ require: confirmRequire }),
 }))
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: () => {} }) }))
 
 import { workspaceApi } from '@/api/slices/workspace/workspace.api'
 import NotebookLanesSteps from '@/components/notebooks/lanes/NotebookLanesSteps.vue'
-import type { ConfirmationOptions } from 'primevue/confirmationoptions'
+import type { ConfirmationOptions } from '@luml/lui'
 import { useFlowStore } from '@/store/flow'
 import { settle } from './fakes'
 
@@ -98,11 +95,10 @@ beforeEach(async () => {
   wrapper = mount(NotebookLanesSteps, {
     attachTo: document.body,
     global: {
-      plugins: [PrimeVue, ToastService],
-      directives: { tooltip: Tooltip, 'overflow-tooltip': overflowTooltip },
+      directives: { 'overflow-tooltip': overflowTooltip },
     },
   })
-  await wrapper.find('.p-accordionheader').trigger('click')
+  await wrapper.find('button[aria-expanded]').trigger('click')
   await settle()
 })
 
@@ -203,6 +199,20 @@ describe('the steps list', () => {
     ).toBe(true)
   })
 
+  it('shows the length error below Name without creating a point', async () => {
+    row('86')?.querySelector<HTMLButtonElement>('[aria-label="Mark as point"]')?.click()
+    const input = await screen.findByLabelText<HTMLInputElement>('Name')
+    await fireEvent.update(input, 'a'.repeat(256))
+    await fireEvent.click(screen.getByRole('button', { name: 'Create Point' }))
+
+    const error = await within(input.form!).findByText(
+      'Too big: expected string to have <=255 characters',
+    )
+    expect(input.compareDocumentPosition(error)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(document.getElementById(input.getAttribute('aria-describedby')!)).toBe(error)
+    expect(mocked.checkpointBranch).not.toHaveBeenCalled()
+  })
+
   it('marks the step whose flag was used, without moving the lane', async () => {
     const older = rows().find((row) => row.dataset.step === '86')
     older?.querySelector<HTMLButtonElement>('[aria-label="Mark as point"]')?.click()
@@ -215,8 +225,8 @@ describe('the steps list', () => {
     input!.dispatchEvent(new Event('input'))
     await settle()
     document.body.querySelector<HTMLFormElement>('.form')?.requestSubmit()
-    await settle()
-    await settle()
-    expect(mocked.checkpointBranch).toHaveBeenCalledWith('main', 'baseline', undefined, 86)
+    await vi.waitFor(() =>
+      expect(mocked.checkpointBranch).toHaveBeenCalledWith('main', 'baseline', undefined, 86),
+    )
   })
 })

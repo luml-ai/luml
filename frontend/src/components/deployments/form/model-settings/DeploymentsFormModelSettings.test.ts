@@ -1,12 +1,18 @@
-import { flushPromises, mount, shallowMount } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vitest'
+import { mount, shallowMount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import DeploymentsFormModelSettings from './DeploymentsFormModelSettings.vue'
 import ModelCollectionSelect from './ModelCollectionSelect.vue'
 import { defineComponent, ref } from 'vue'
-import { Form } from '@primevue/forms'
-import PrimeVue from 'primevue/config'
+import { useForm } from 'vee-validate'
 import { getInitialFormData } from '../../deployments.const'
 import { createDeploymentResolver } from '@/utils/forms/resolvers'
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+})
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 const harness = vi.hoisted(() => ({
   getArtifact: vi.fn(),
@@ -33,7 +39,7 @@ vi.mock('@/lib/fnnx/FnnxService', () => ({
 vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { organizationId: 'org-1', id: 'orbit-1' } }),
 }))
-vi.mock('primevue', async (importOriginal) => {
+vi.mock('@luml/lui', async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>
   return { ...actual, useToast: () => ({ add: vi.fn() }) }
 })
@@ -56,7 +62,7 @@ describe('DeploymentsFormModelSettings', () => {
       props: { collectionId: 'collection-1', initialCollectionId: 'collection-1' },
       global: { mocks: { $route: { params: { organizationId: 'org-1', id: 'orbit-1' } } } },
     })
-    await flushPromises()
+    await vi.runAllTimersAsync()
 
     const select = wrapper.getComponent(ModelCollectionSelect)
     expect(select.props()).toMatchObject({
@@ -81,13 +87,13 @@ describe('DeploymentsFormModelSettings', () => {
       props: { collectionId: 'collection-1', modelId: 'model-a' },
       global: { mocks: { $route: { params: { organizationId: 'org-1', id: 'orbit-1' } } } },
     })
-    await flushPromises()
+    await vi.runAllTimersAsync()
 
     await wrapper.setProps({ modelId: 'model-b' })
     requestB.resolve(model('model-b'))
-    await flushPromises()
+    await vi.runAllTimersAsync()
     requestA.resolve(model('model-a'))
-    await flushPromises()
+    await vi.runAllTimersAsync()
 
     expect(harness.getArtifact).toHaveBeenCalledTimes(2)
     const changedModels = wrapper.emitted('modelChanged')?.map(([emitted]) => emitted)
@@ -103,7 +109,7 @@ describe('DeploymentsFormModelSettings custom variable validation', () => {
   it('shows errors for an empty row on blur and clears them after correction', async () => {
     const wrapper = mount(
       defineComponent({
-        components: { DeploymentForm: Form, DeploymentsFormModelSettings },
+        components: { DeploymentsFormModelSettings },
         setup() {
           const values = ref({
             ...getInitialFormData(),
@@ -112,30 +118,34 @@ describe('DeploymentsFormModelSettings custom variable validation', () => {
             modelId: 'model-1',
             satelliteId: 'satellite-1',
           })
-          return { values, resolver: createDeploymentResolver(values) }
+          const { defineField, meta } = useForm<typeof values.value>({
+            initialValues: values.value,
+            validationSchema: createDeploymentResolver(values),
+          })
+          const [customVariables] = defineField('customVariables')
+          return { customVariables, meta }
         },
         template: `
-          <DeploymentForm ref="form" :initial-values="values" :resolver="resolver">
-            <DeploymentsFormModelSettings v-model:custom-variables="values.customVariables" />
-          </DeploymentForm>
+          <DeploymentsFormModelSettings v-model:custom-variables="customVariables" />
         `,
       }),
       {
         global: {
-          plugins: [PrimeVue],
           mocks: { $route: { params: { organizationId: 'org-1', id: 'orbit-1' } } },
           stubs: { ModelCollectionSelect: true, ModelSelect: true, SecretsSelect: true },
         },
       },
     )
-    await flushPromises()
+    await vi.runAllTimersAsync()
     await wrapper.get('button').trigger('click')
+    await vi.runAllTimersAsync()
     await wrapper.get('input[placeholder="Enter key"]').trigger('blur')
+    await vi.runAllTimersAsync()
     await wrapper.get('input[placeholder="Enter value"]').trigger('blur')
-    await flushPromises()
+    await vi.runAllTimersAsync()
 
     const row = wrapper.get('.custom-variables__item')
-    expect(row.findAll('[data-pc-name="message"]').map((message) => message.text())).toEqual([
+    expect(row.findAll('[role="alert"]').map((message) => message.text())).toEqual([
       'Key is required',
       'Value is required',
     ])
@@ -143,16 +153,16 @@ describe('DeploymentsFormModelSettings custom variable validation', () => {
     expect(row.get('input[placeholder="Enter value"]').attributes('aria-invalid')).toBe('true')
 
     await row.get('input[placeholder="Enter key"]').setValue('LOG_LEVEL')
-    await flushPromises()
-    expect(row.findAll('[data-pc-name="message"]').map((message) => message.text())).toEqual([
+    await vi.runAllTimersAsync()
+    expect(row.findAll('[role="alert"]').map((message) => message.text())).toEqual([
       'Value is required',
     ])
 
     await row.get('input[placeholder="Enter value"]').setValue('debug')
-    await flushPromises()
+    await vi.runAllTimersAsync()
 
-    expect(row.findAll('[data-pc-name="message"]')).toHaveLength(0)
-    expect(wrapper.getComponent(Form).vm).toHaveProperty('valid', true)
+    expect(row.findAll('[role="alert"]')).toHaveLength(0)
+    expect(wrapper.vm.meta.valid).toBe(true)
     wrapper.unmount()
   })
 })

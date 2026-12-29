@@ -35,7 +35,7 @@
             <td><AgentStatus :status="agent.status" /></td>
             <td>{{ new Date(agent.created_at).toLocaleDateString() }}</td>
             <td class="action">
-              <Button
+              <LuiButton
                 v-if="canPair && agent.status === 'not_paired'"
                 label="Continue pairing"
                 variant="text"
@@ -47,7 +47,7 @@
           </tr>
           <tr v-if="retired.length">
             <td colspan="5">
-              <Button
+              <LuiButton
                 variant="text"
                 severity="secondary"
                 size="small"
@@ -56,7 +56,7 @@
               >
                 <component :is="expanded ? ChevronDown : ChevronRight" :size="14" />
                 Retired ({{ retired.length }})
-              </Button>
+              </LuiButton>
             </td>
           </tr>
           <template v-if="expanded">
@@ -76,7 +76,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Button } from 'primevue'
+import { LuiButton } from '@luml/lui'
 import { ChevronDown, ChevronRight } from '@lucide/vue'
 import AgentLevel from '@/components/agents/AgentLevel.vue'
 import AgentName from '@/components/agents/AgentName.vue'

@@ -38,45 +38,14 @@
     </div>
     <div class="py-4 live-body nowheel">
       <slot>
-        <Accordion v-model:value="activePanels" multiple>
-          <AccordionPanel v-if="cell.note" value="note" :pt="ACCORDION_PANEL_PT">
-            <AccordionHeader :pt="ACCORDION_HEADER_PT">Note</AccordionHeader>
-            <AccordionContent :pt="ACCORDION_CONTENT_PT">
-              <NotebookNote v-if="activePanels.includes('note')" :slug="cell.slug" />
-            </AccordionContent>
-          </AccordionPanel>
-          <AccordionPanel value="code" :pt="ACCORDION_PANEL_PT">
-            <AccordionHeader :pt="ACCORDION_HEADER_PT">Code</AccordionHeader>
-            <AccordionContent :pt="ACCORDION_CONTENT_PT">
-              <NotebookCode
-                v-if="activePanels.includes('code')"
-                :slug="cell.slug"
-                :full-height="true"
-              />
-            </AccordionContent>
-          </AccordionPanel>
-          <AccordionPanel value="logs" :pt="ACCORDION_PANEL_PT">
-            <AccordionHeader :pt="ACCORDION_HEADER_PT">Logs</AccordionHeader>
-            <AccordionContent :pt="ACCORDION_CONTENT_PT">
-              <NotebookLogs v-if="activePanels.includes('logs')" :slug="cell.slug" />
-            </AccordionContent>
-          </AccordionPanel>
-          <AccordionPanel
-            v-for="output in outputs"
-            :key="output.name"
-            :value="output.name"
-            :pt="ACCORDION_PANEL_PT"
-          >
-            <AccordionHeader :pt="ACCORDION_HEADER_PT">{{ output.label }}</AccordionHeader>
-            <AccordionContent :pt="ACCORDION_CONTENT_PT">
-              <NotebookOutput
-                v-if="activePanels.includes(output.name)"
-                :slug="cell.slug"
-                :name="output.name"
-              />
-            </AccordionContent>
-          </AccordionPanel>
-        </Accordion>
+        <LuiAccordion v-model="activePanels" :items="panels" multiple lazy>
+          <template #default="{ item }">
+            <NotebookNote v-if="item.value === 'note'" :slug="cell.slug" />
+            <NotebookCode v-else-if="item.value === 'code'" :slug="cell.slug" full-height />
+            <NotebookLogs v-else-if="item.value === 'logs'" :slug="cell.slug" />
+            <NotebookOutput v-else-if="'name' in item" :slug="cell.slug" :name="item.name" />
+          </template>
+        </LuiAccordion>
       </slot>
     </div>
     <NotebookCellFooter :state="state" :causes="causes" :reused="reused" :cell="cell" />
@@ -86,15 +55,10 @@
 <script setup lang="ts">
 import type { NotebookCellProps } from '@/components/notebooks/cell/cell.interface'
 import { computed, ref } from 'vue'
-import { Accordion, AccordionContent, AccordionHeader, AccordionPanel } from 'primevue'
+import { LuiAccordion } from '@luml/lui'
 import { Clock, LoaderCircle, Lock } from '@lucide/vue'
 import { useFlowStore } from '@/store/flow'
 import { agentToolVerb } from '@/components/notebooks/cell/cell.const'
-import {
-  ACCORDION_CONTENT_PT,
-  ACCORDION_HEADER_PT,
-  ACCORDION_PANEL_PT,
-} from '@/prime-vue/pass-through/accordion.pt'
 import { capitalize } from '@/helpers/string'
 import NotebookCellHeader from '@/components/notebooks/cell/NotebookCellHeader.vue'
 import NotebookCellFooter from '@/components/notebooks/cell/NotebookCellFooter.vue'
@@ -129,9 +93,16 @@ const lockHint = computed(() => {
   return `Other agents can't change or run this cell until ${state.label} moves to another cell, disconnects, or leaves it alone for ${Math.round(flowStore.claimIdleMinutes)} minutes.`
 })
 
-const outputs = computed(() =>
-  Object.keys(props.cell.kinds).map((name) => ({ name, label: capitalize(name) })),
-)
+const panels = computed(() => [
+  ...(props.cell.note ? [{ value: 'note', label: 'Note' }] : []),
+  { value: 'code', label: 'Code' },
+  { value: 'logs', label: 'Logs' },
+  ...Object.keys(props.cell.kinds).map((name) => ({
+    value: 'output:' + name,
+    label: capitalize(name),
+    name,
+  })),
+])
 </script>
 
 <style scoped>
@@ -141,6 +112,11 @@ const outputs = computed(() =>
   @apply bg-(--p-card-background) border border-surface rounded-lg overflow-hidden p-5 shadow-(--p-card-shadow) relative transition-colors flex flex-col;
 }
 .live-body {
+  --p-accordion-header-background: transparent;
+  --p-accordion-header-active-background: transparent;
+  --p-accordion-header-hover-background: transparent;
+  --p-accordion-content-background: transparent;
+  --p-tabs-tablist-background: transparent;
   @apply min-h-0 flex-1 overflow-y-auto;
 }
 .card--running {

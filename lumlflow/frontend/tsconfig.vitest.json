@@ -1,6 +1,6 @@
 {
   "extends": "./tsconfig.app.json",
-  "include": ["env.d.ts", "src/**/*", "src/**/*.vue", "tests/**/*", "../../extras/js/tests/attachmentSelection.ts"],
+  "include": ["env.d.ts", "src/**/*", "src/**/*.vue", "tests/**/*", "../../extras/js/tests/attachmentSelection.ts", "../../extras/js/tests/virtualViewport.ts"],
   "exclude": [],
   "compilerOptions": {
     "composite": true,

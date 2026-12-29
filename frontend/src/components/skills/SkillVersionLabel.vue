@@ -1,7 +1,7 @@
 <template>
   <span class="version-label">
     <template v-if="follows">
-      <Tag :severity="getStageTagSeverity(follows)">{{ follows }}</Tag>
+      <LuiTag :severity="getStageTagSeverity(follows)">{{ follows }}</LuiTag>
       <span class="muted">{{ version == null ? 'no version' : `now v${version}` }}</span>
     </template>
     <span v-else-if="version != null">v{{ version }}</span>
@@ -9,7 +9,7 @@
 </template>
 
 <script setup lang="ts">
-import { Tag } from 'primevue'
+import { LuiTag } from '@luml/lui'
 import { getStageTagSeverity } from '@/components/tracks/tracks.const'
 
 // A followed stage reads as its tag with the version it is on now; a pinned version alone.

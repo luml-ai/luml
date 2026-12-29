@@ -44,8 +44,8 @@ vi.mock('@/stores/organization', () => ({
     getOrganizationDetails: mocks.refreshDetails,
   }),
 }))
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: mocks.toast }),
 }))
 
@@ -77,7 +77,7 @@ function heldRead() {
 
 function mountHeader() {
   return shallowMount(LayoutHeader, {
-    global: { stubs: { RouterLink: true, 'd-button': true } },
+    global: { stubs: { RouterLink: true } },
   })
 }
 it('shows the previous owner the result once and refreshes their role', async () => {

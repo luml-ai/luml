@@ -1,5 +1,5 @@
 <template>
-  <Card class="class-list">
+  <MPanel class="class-list">
     <template #content>
       <div class="header">
         <h3 class="title">{{ title }}</h3>
@@ -13,11 +13,11 @@
         </div>
       </div>
     </template>
-  </Card>
+  </MPanel>
 </template>
 
 <script setup lang="ts">
-import Card from 'primevue/card'
+import MPanel from '@/components/MPanel.vue'
 import type { ClassDriftRow } from '@/types/output-drift'
 import MEllipsis from '@/components/MEllipsis.vue'
 
@@ -31,10 +31,6 @@ defineProps<Props>()
 </script>
 
 <style scoped>
-.class-list {
-  border: 1px solid var(--p-content-border-color);
-}
-
 .header {
   display: flex;
   flex-direction: column;

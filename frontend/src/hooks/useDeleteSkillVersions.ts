@@ -1,9 +1,9 @@
-import { useConfirm, useToast } from 'primevue'
+import { useConfirm, useToast } from '@luml/lui'
 import { api } from '@/lib/api'
 import { SkillFileDeletionError } from '@/lib/api/organization-skills/delete-files'
 import type { Skill, SkillScope, SkillVersion } from '@/lib/api/organization-skills/interfaces'
 import { deleteVersionsText, versionsInUseText } from '@/lib/skills/skill-versions'
-import { simpleErrorToast, simpleSuccessToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 
 /**

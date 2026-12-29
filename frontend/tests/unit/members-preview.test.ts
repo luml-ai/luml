@@ -1,8 +1,8 @@
+import { LuiServices } from '@luml/lui'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/vue'
 import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { initPrimeVue } from '@/lib/primevue'
 import OrganizationScene from '@/stories/organization/OrganizationScene.vue'
 import type { OrganizationScene as SceneOptions } from '@/stories/organization/fixtures'
 import { PlanLight, PlanPlus, PlanPro } from '@/stories/organization/Members.stories'
@@ -39,7 +39,7 @@ function renderScene(scene: SceneOptions): void {
   render(OrganizationScene, {
     props: { scene },
     global: {
-      plugins: [createPinia(), router, initPrimeVue],
+      plugins: [createPinia(), router, LuiServices],
     },
   })
 }

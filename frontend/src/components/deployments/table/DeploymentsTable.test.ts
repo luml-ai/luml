@@ -1,3 +1,4 @@
+import { LuiServices, LuiTag } from '@luml/lui'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -19,71 +20,6 @@ vi.mock('vue-router', () => ({
   useRoute: () => ({ query: {}, params: {} }),
   useRouter: () => ({ replace: vi.fn() }),
 }))
-
-vi.mock('primevue', async () => {
-  const { computed, defineComponent, h, inject, provide } = await import('vue')
-  const tableRows = Symbol('tableRows')
-  const passthrough = (name: string) =>
-    defineComponent({
-      name,
-      setup:
-        (_, { slots }) =>
-        () =>
-          h('div', slots.default?.()),
-    })
-
-  const DataTable = defineComponent({
-    name: 'DataTable',
-    props: { value: { type: Array, default: () => [] } },
-    setup: (props, { slots }) => {
-      provide(
-        tableRows,
-        computed(() => props.value),
-      )
-      return () => h('div', [slots.header?.(), slots.default?.()])
-    },
-  })
-  const Column = defineComponent({
-    name: 'ColumnStub',
-    setup: (_, { slots }) => {
-      const rows = inject<Readonly<{ value: unknown[] }>>(tableRows, { value: [] })
-      return () =>
-        h(
-          'div',
-          rows.value.flatMap((data) => slots.body?.({ data }) ?? []),
-        )
-    },
-  })
-
-  return {
-    DataTable,
-    Dialog: passthrough('Dialog'),
-    useConfirm: () => ({ require: () => undefined }),
-    useToast: () => ({ add: () => undefined }),
-    Column,
-    IconField: passthrough('IconField'),
-    InputIcon: passthrough('InputIcon'),
-    InputText: defineComponent({
-      name: 'InputText',
-      inheritAttrs: false,
-      setup: () => () => h('input'),
-    }),
-    Tag: defineComponent({
-      name: 'TagStub',
-      setup:
-        (_, { slots }) =>
-        () =>
-          h('span', slots.default?.()),
-    }),
-    Button: defineComponent({
-      name: 'ButtonStub',
-      setup:
-        (_, { slots }) =>
-        () =>
-          h('button', slots.default?.()),
-    }),
-  }
-})
 
 function deployment(status: DeploymentStatusEnum, progressNote?: string): Deployment {
   return {
@@ -115,6 +51,7 @@ function mountTable(data: Deployment[]) {
   return mount(DeploymentsTable, {
     props: { data },
     global: {
+      plugins: [LuiServices],
       directives: { tooltip: () => undefined },
       stubs: {
         RouterLink: { template: '<a><slot /></a>' },
@@ -149,10 +86,8 @@ describe('DeploymentsTable progress notes', () => {
 
 it('shows deletion failures with a danger tag', () => {
   const wrapper = mountTable([deployment(DeploymentStatusEnum.deletion_failed)])
-  const tag = wrapper
-    .findAllComponents({ name: 'TagStub' })
-    .find((tag) => tag.text() === 'Deletion failed')
-  expect(tag?.attributes('severity')).toBe('danger')
+  const tag = wrapper.findAllComponents(LuiTag).find((tag) => tag.text() === 'Deletion failed')
+  expect(tag?.props('severity')).toBe('danger')
 })
 
 describe('DeploymentsTable error details', () => {

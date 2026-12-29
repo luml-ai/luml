@@ -9,6 +9,7 @@ on:
     paths:
       - 'satellite/monitoring-ui/**'
       - 'extras/js/packages/design-tokens/**'
+      - 'extras/js/packages/lui/**'
       - 'package.json'
       - 'package-lock.json'
   workflow_call:
@@ -31,6 +32,10 @@ jobs:
       - name: Install dependencies
         working-directory: .
         run: npm ci --include=optional
+
+      - name: Build lui
+        working-directory: .
+        run: npm run build --workspace=@luml/lui
 
       - name: Type check
         run: npm run type-check

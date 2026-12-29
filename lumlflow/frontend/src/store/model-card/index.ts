@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
-import { useToast } from 'primevue'
+import { useToast } from '@luml/lui'
 import { errorToast } from '@/toasts'
 import { apiService } from '@/api/api.service'
 import type { ModelDetails, ModelGraphResponse } from '@/api/slices/model/model.interface'

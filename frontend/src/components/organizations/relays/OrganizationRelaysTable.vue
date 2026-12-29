@@ -32,8 +32,12 @@
           </div>
           <div class="cell">{{ relay.base_domain }}</div>
           <div>
-            <Tag v-if="relay.kind === RelayKindEnum.managed" value="Managed" severity="secondary" />
-            <Tag v-else value="Own" severity="info" />
+            <LuiTag
+              v-if="relay.kind === RelayKindEnum.managed"
+              value="Managed"
+              severity="secondary"
+            />
+            <LuiTag v-else value="Own" severity="info" />
           </div>
           <div class="connection" v-tooltip.top="lastSeenText(relay.last_seen_at)">
             <span :class="['dot', { 'dot--online': relay.online }]"></span>
@@ -57,10 +61,10 @@
 <script setup lang="ts">
 import { RelayKindEnum, RelayStatusEnum } from '@/lib/api/relays/interfaces'
 import { useRelaysStore } from '@/stores/relays'
-import { useToast, Tag } from 'primevue'
+import { useToast, LuiTag } from '@luml/lui'
 import { Cable } from '@lucide/vue'
 import { onMounted } from 'vue'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import RelaySettings from './RelaySettings.vue'
 

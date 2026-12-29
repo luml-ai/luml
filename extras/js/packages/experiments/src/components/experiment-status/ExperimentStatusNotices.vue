@@ -1,6 +1,6 @@
 <template>
   <div v-if="notices.length" class="notices">
-    <Message
+    <LuiMessage
       v-for="notice in notices"
       :key="notice.modelId"
       :severity="notice.severity"
@@ -8,9 +8,10 @@
       :closable="false"
       data-testid="experiment-status-notice"
       :data-code="notice.code"
+      :data-severity="notice.severity"
     >
       <b>{{ notice.name }}:</b> {{ notice.text }}
-    </Message>
+    </LuiMessage>
   </div>
 </template>
 
@@ -18,7 +19,7 @@
 import type { ModelsInfo } from '@/interfaces/interfaces'
 import type { ExperimentSnapshotStatus } from '@/metric-buckets/types'
 import { computed } from 'vue'
-import { Message } from 'primevue'
+import { LuiMessage } from '@luml/lui'
 import { experimentStatusNotice } from './experimentStatusNotice'
 
 type Props = {

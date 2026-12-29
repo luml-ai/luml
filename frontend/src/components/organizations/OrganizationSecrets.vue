@@ -1,23 +1,23 @@
 <template>
   <div v-if="loadError" role="alert">
     {{ loadError }}
-    <Button label="Retry" text @click="load" />
+    <LuiButton label="Retry" variant="text" @click="load" />
   </div>
   <UiPageLoader v-else-if="secrets === null" />
   <div v-else-if="!secrets.length" class="welcome">
     <Lock :size="35" color="var(--p-primary-color)" />
     <h3 class="welcome-label">No secrets yet</h3>
     <div class="welcome-action">
-      <Button @click="creating = true">Create secret <Plus :size="14" /></Button>
+      <LuiButton @click="creating = true">Create secret <Plus :size="14" /></LuiButton>
     </div>
   </div>
   <div v-else>
     <div class="header">
       <h3 class="label">Secrets ({{ secrets.length }})</h3>
-      <Button severity="secondary" @click="creating = true">
+      <LuiButton severity="secondary" @click="creating = true">
         <span>Create secret</span>
         <Plus :size="14" />
-      </Button>
+      </LuiButton>
     </div>
     <!-- No column shows a value: it is never sent back once saved. -->
     <div class="simple-table" role="table" aria-label="Secrets">
@@ -34,7 +34,7 @@
         <div v-for="secret in secrets" :key="secret.id" class="simple-table__row" role="row">
           <div role="cell" class="text">{{ secret.name }}</div>
           <div role="cell" class="tags">
-            <Tag v-for="tag in secret.tags" :key="tag" class="tag">{{ tag }}</Tag>
+            <LuiTag v-for="tag in secret.tags" :key="tag" class="tag">{{ tag }}</LuiTag>
           </div>
           <div role="cell" class="agents">
             <AgentList
@@ -45,7 +45,7 @@
           </div>
           <div role="cell" class="text">{{ new Date(secret.updated_at).toLocaleDateString() }}</div>
           <div role="cell" class="actions">
-            <Button
+            <LuiButton
               v-tooltip.top="'Secret settings'"
               severity="secondary"
               variant="text"
@@ -53,7 +53,7 @@
               @click="settings = secret"
             >
               <template #icon><Bolt :size="14" /></template>
-            </Button>
+            </LuiButton>
           </div>
         </div>
       </div>
@@ -81,7 +81,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { Button, Tag } from 'primevue'
+import { LuiButton, LuiTag } from '@luml/lui'
 import { Bolt, Lock, Plus } from '@lucide/vue'
 import { api } from '@/lib/api'
 import type { ListedAgent, OrganizationAgent } from '@/lib/api/agents/interfaces'

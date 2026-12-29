@@ -1,86 +1,54 @@
 <template>
-  <Form
-    ref="form"
-    v-slot="$form"
-    id="annotation-edit-form"
-    :initialValues="formInitialValues"
-    :resolver="RESOLVER"
-    class="form"
-    @submit="onSubmit"
-  >
-    <FormField name="type" class="form-field">
-      <label for="type">Annotation type</label>
-      <SelectButton
-        name="type"
-        id="type"
-        :options="TYPE_OPTIONS"
-        option-label="label"
-        option-value="value"
-        :disabled="isEdit"
-        :allow-empty="false"
-        @change="() => onTypeChange()"
-      >
-        <template #option="slotProps">
-          <div class="option-item">
-            <component
-              v-if="TYPE_ICONS[slotProps.option.value as AnnotationKind]"
-              :is="TYPE_ICONS[slotProps.option.value as AnnotationKind].icon"
-              :color="TYPE_ICONS[slotProps.option.value as AnnotationKind].iconColor"
-              :size="16"
-            />
-            <span>{{ slotProps.option.label }}</span>
-          </div>
+  <form class="form" novalidate @submit="onSubmit">
+    <LuiField v-slot="{ field }" name="type" label="Annotation type">
+      <LuiSegmentedControl v-bind="field" :options="TYPE_OPTIONS" :disabled="isEdit">
+        <template #default="{ option }">
+          <component
+            :is="TYPE_ICONS[option.value as AnnotationKind].icon"
+            :color="TYPE_ICONS[option.value as AnnotationKind].iconColor"
+            :size="16"
+          />
+          {{ option.label }}
         </template>
-      </SelectButton>
-    </FormField>
-    <FormField name="name" class="form-field">
-      <label for="name">Annotation name</label>
-      <AutoComplete
-        name="name"
-        id="name"
+      </LuiSegmentedControl>
+    </LuiField>
+    <LuiField v-slot="{ field }" name="name" label="Annotation name">
+      <LuiSelect
+        v-if="nameOptions.length && !isEdit"
+        v-bind="field"
         placeholder="Enter an annotation name"
+        :options="nameOptions"
+        editable
+        searchable
         fluid
-        :suggestions="nameSuggestions"
-        :disabled="isEdit"
-        @complete="nameSearch"
       />
-    </FormField>
-    <FormField name="dataType" class="form-field">
-      <label for="dataType">Data type</label>
-      <Select
-        name="dataType"
-        id="dataType"
+      <LuiInput v-else v-bind="field" placeholder="Enter an annotation name" :disabled="isEdit" />
+    </LuiField>
+    <LuiField v-slot="{ field }" name="dataType" label="Data type">
+      <LuiSelect
+        v-bind="field"
         :options="DATA_TYPE_OPTIONS"
-        option-label="label"
-        option-value="value"
-        :disabled="$form.type?.value === AnnotationKind.FEEDBACK || isEdit"
-        @change="() => onDataTypeChange()"
+        :disabled="values.type === AnnotationKind.FEEDBACK || isEdit"
       />
-    </FormField>
-    <AnnotationFormValue
-      v-if="$form.dataType?.value"
-      :type="$form.dataType.value"
-      :value="$form.value?.value"
-    />
-    <FormField name="rationale" class="form-field">
-      <label for="rationale">Rationale</label>
-      <InputText name="rationale" id="rationale" placeholder="Enter a rationale" />
-    </FormField>
-  </Form>
+    </LuiField>
+    <AnnotationFormValue :type="values.dataType" />
+    <LuiField v-slot="{ field }" name="rationale" label="Rationale">
+      <LuiInput v-bind="field" placeholder="Enter a rationale" />
+    </LuiField>
+  </form>
 </template>
 
 <script setup lang="ts">
-import { Form, FormField, type FormSubmitEvent, type FormInstance } from '@primevue/forms'
+import { LuiField, LuiInput, LuiSegmentedControl, LuiSelect } from '@luml/lui'
+import { useForm } from 'vee-validate'
+import { computed, watch } from 'vue'
+import { INITIAL_VALUES, SCHEMA, TYPE_OPTIONS, TYPE_ICONS, DATA_TYPE_OPTIONS } from './data'
 import {
-  SelectButton,
-  InputText,
-  Select,
-  AutoComplete,
-  type AutoCompleteCompleteEvent,
-} from 'primevue'
-import { INITIAL_VALUES, RESOLVER, TYPE_OPTIONS, TYPE_ICONS, DATA_TYPE_OPTIONS } from './data'
-import { AnnotationValueType, AnnotationKind, type Annotation } from '../annotations.interface'
-import { ref } from 'vue'
+  AnnotationValueType,
+  AnnotationKind,
+  type Annotation,
+  type AnnotationFormInterface,
+} from '../annotations.interface'
 import AnnotationFormValue from './AnnotationFormValue.vue'
 
 interface Props {
@@ -89,79 +57,49 @@ interface Props {
   existingNames: string[]
 }
 
-interface Emits {
-  (event: 'submit', data: any): void
-}
-
 const props = defineProps<Props>()
+const emit = defineEmits<{ submit: [data: AnnotationFormInterface] }>()
 
-const emits = defineEmits<Emits>()
-
-const nameSuggestions = ref<string[] | undefined>(
-  props.existingNames.length ? props.existingNames : undefined,
+const nameOptions = computed(() =>
+  props.existingNames.map((name) => ({ label: name, value: name })),
 )
 
-const formInitialValues = props.data
-  ? {
-      type: props.data.annotation_kind,
-      name: props.data.name,
-      dataType: props.data.value_type,
-      value: props.data.value,
-      rationale: props.data.rationale,
-    }
-  : INITIAL_VALUES
+const { values, setFieldValue, handleSubmit } = useForm({
+  validationSchema: SCHEMA,
+  initialValues: props.data
+    ? {
+        type: props.data.annotation_kind,
+        name: props.data.name,
+        dataType: props.data.value_type,
+        value: props.data.value,
+        rationale: props.data.rationale,
+      }
+    : INITIAL_VALUES,
+})
 
-const form = ref<FormInstance>()
+watch(
+  () => values.type,
+  (type) => {
+    if (type === AnnotationKind.FEEDBACK) setFieldValue('dataType', AnnotationValueType.BOOL)
+  },
+)
 
-function onTypeChange() {
-  const type = form.value?.getFieldState('type')?.value
+watch(
+  () => values.dataType,
+  (type) => {
+    if (type === AnnotationValueType.BOOL) setFieldValue('value', true)
+    else if (type === AnnotationValueType.STRING) setFieldValue('value', '')
+    else if (type === AnnotationValueType.INT) setFieldValue('value', 0)
+  },
+)
 
-  if (type === AnnotationKind.FEEDBACK) {
-    form.value?.setFieldValue('dataType', AnnotationValueType.BOOL)
-  }
-}
-
-function onDataTypeChange() {
-  const dataType = form.value?.getFieldState('dataType')?.value
-  if (dataType === AnnotationValueType.BOOL) {
-    form.value?.setFieldValue('value', true)
-  } else if (dataType === AnnotationValueType.STRING) {
-    form.value?.setFieldValue('value', '')
-  } else if (dataType === AnnotationValueType.INT) {
-    form.value?.setFieldValue('value', 0)
-  }
-}
-
-function onSubmit(event: FormSubmitEvent) {
-  const { valid, values } = event
-  if (!valid) return
-  emits('submit', values)
-}
-
-function nameSearch(event: AutoCompleteCompleteEvent) {
-  const suggestions = props.existingNames.filter((name) =>
-    name.toLowerCase().includes(event.query.toLowerCase()),
-  )
-  nameSuggestions.value = suggestions.length ? suggestions : undefined
-}
+const onSubmit = handleSubmit((data) => emit('submit', data))
 </script>
 
 <style scoped>
-.option-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
 .form {
   display: flex;
   flex-direction: column;
   gap: 20px;
-}
-
-.form-field {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
 }
 </style>

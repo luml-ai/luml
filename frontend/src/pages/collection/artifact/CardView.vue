@@ -1,6 +1,6 @@
 <template>
   <div v-if="loading" class="loading-block">
-    <ProgressSpinner></ProgressSpinner>
+    <LuiProgressSpinner></LuiProgressSpinner>
   </div>
   <CollectionModelCardHtml
     v-else-if="artifactsStore.currentModelHtmlBlobUrl"
@@ -39,8 +39,8 @@
 import type { ModelArtifact } from '@/lib/api/artifacts/interfaces'
 import { computed, onMounted, ref } from 'vue'
 import { useArtifactsStore } from '@/stores/artifacts'
+import { LuiProgressSpinner } from '@luml/lui'
 import { useThemeStore } from '@/stores/theme'
-import { ProgressSpinner } from 'primevue'
 import { FNNX_PRODUCER_TAGS_MANIFEST_ENUM, FnnxService } from '@/lib/fnnx/FnnxService'
 import type { MetaEntry } from '@fnnx-ai/common/dist/interfaces'
 import type { PromptOptimizationModelMetadataPayload } from '@/lib/data-processing/interfaces'

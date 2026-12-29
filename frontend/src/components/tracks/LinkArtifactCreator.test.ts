@@ -13,8 +13,8 @@ vi.mock('@/stores/orbits', () => ({
   useOrbitsStore: () => ({ currentOrbit: { id: 'orb', organization_id: 'org' } }),
 }))
 vi.mock('@/stores/tracks', () => ({ useTracksStore: () => ({ currentTrack: null }) }))
-vi.mock('primevue', async (original) => ({
-  ...(await original<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (original) => ({
+  ...(await original<typeof import('@luml/lui')>()),
   useToast: () => ({ add: vi.fn() }),
 }))
 describe('artifact creator pagination', () => {

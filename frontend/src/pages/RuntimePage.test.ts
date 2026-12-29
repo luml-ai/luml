@@ -1,8 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
-import PrimeVue from 'primevue/config'
-import Button from 'primevue/button'
-import ToastService from 'primevue/toastservice'
+import { LuiServices } from '@luml/lui'
 import FileInput from '@/components/ui/FileInput.vue'
 import TabularDashboard from '@/components/runtime/dashboard/tabular/index.vue'
 import RuntimePage from './RuntimePage.vue'
@@ -14,14 +12,16 @@ const { fromBuffer, requireConfirm, setGuard } = vi.hoisted(() => ({
 }))
 
 vi.mock('@fnnx-ai/web', () => ({ Model: { fromBuffer } }))
-vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: requireConfirm }) }))
+vi.mock('@luml/lui', async (original) => ({
+  ...(await original<typeof import('@luml/lui')>()),
+  useConfirm: () => ({ require: requireConfirm }),
+}))
 vi.mock('@/hooks/useRouteLeaveConfirm', () => ({ useRouteLeaveConfirm: () => ({ setGuard }) }))
 
 it('allows a tabular upload after an unsupported model and confirms exit only on the dashboard', async () => {
   const wrapper = mount(RuntimePage, {
     global: {
-      plugins: [PrimeVue, ToastService],
-      components: { DButton: Button },
+      plugins: [LuiServices],
       stubs: { FileInput: true, TabularDashboard: true },
     },
   })

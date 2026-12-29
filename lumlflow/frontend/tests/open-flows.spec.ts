@@ -55,12 +55,11 @@ vi.mock('@/api/streams/flow', async (importOriginal) => ({
     }
   },
 }))
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
+vi.mock('@luml/lui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@luml/lui')>()),
   useToast: () => ({ add: vi.fn() }),
   useConfirm: () => ({ require: vi.fn() }),
 }))
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
 
 import { workspaceApi } from '@/api/slices/workspace/workspace.api'
 import WorkspaceFolderItem from '@/components/workspace/folder/WorkspaceFolderItem.vue'
@@ -476,7 +475,7 @@ describe('the open flows summary', () => {
     expect(wrapper.find('button').text()).toBe('3 open · 1 running')
 
     await wrapper.find('button').trigger('click')
-    await nextTick()
+    await vi.waitFor(() => expect(rows()).toHaveLength(3))
 
     expect(rows().map((row) => row.querySelector('.open-flow-name')?.textContent)).toEqual([
       'churn.flow',
@@ -502,8 +501,7 @@ describe('the open flows summary', () => {
       openFlow({ path: '/p/b.flow', relative_path: 'b.flow' }),
     ])
     await wrapper.find('button').trigger('click')
-    await nextTick()
-    expect(rows()).toHaveLength(2)
+    await vi.waitFor(() => expect(rows()).toHaveLength(2))
 
     mocked.openFlows!.mockResolvedValue(listing([openFlow()]))
     await useWorkspaceStore().fetchOpenFlows()

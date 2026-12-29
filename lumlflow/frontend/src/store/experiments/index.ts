@@ -1,9 +1,8 @@
 import type { Experiment, UpdateExperimentPayload } from './experiments.interface'
 import type { GetExperimentsParams } from '@/api/api.interface'
-import type { VirtualScrollerLazyEvent } from 'primevue'
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
-import { useToast } from 'primevue'
+import { useToast, type VirtualListRange } from '@luml/lui'
 import { errorToast, successToast } from '@/toasts'
 import { usePagination } from '@/hooks/usePagination'
 import { apiService } from '@/api/api.service'
@@ -83,7 +82,7 @@ export const useExperimentsStore = defineStore('experiments', () => {
     }
   }
 
-  async function onLazyLoad(event: VirtualScrollerLazyEvent) {
+  async function onLazyLoad(event: VirtualListRange) {
     try {
       await lazyLoadPage(event)
     } catch (error) {

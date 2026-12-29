@@ -1,7 +1,6 @@
-import { Form, type FormInstance } from '@primevue/forms'
+import { LuiSelect, LuiTag } from '@luml/lui'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import PrimeVue from 'primevue/config'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TrackEntry } from '@/lib/api/orbit-tracks/interfaces'
 import { useArtifactLinksStore } from '@/stores/artifact-links/artifact-links'
@@ -9,7 +8,9 @@ import LinkArtifactEditor from './LinkArtifactEditor.vue'
 import StageWarning from './StageWarning.vue'
 
 enableAutoUnmount(afterEach)
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 const mocks = vi.hoisted(() => ({
   patchEntry: vi.fn(),
@@ -31,11 +32,9 @@ vi.mock('@/stores/tracks', () => ({
     ],
   }),
 }))
-vi.mock('primevue', async (importOriginal) => ({
+vi.mock('@luml/lui', async (importOriginal) => ({
   ...((await importOriginal()) as Record<string, unknown>),
   useToast: () => ({ add: mocks.toastAdd }),
-}))
-vi.mock('primevue/useconfirm', () => ({
   useConfirm: () => ({ require: mocks.confirmRequire }),
 }))
 
@@ -63,9 +62,10 @@ async function mountEditor(initialEntry = entry) {
   store.showEditor(initialEntry)
   const wrapper = mount(LinkArtifactEditor, {
     global: {
-      plugins: [pinia, [PrimeVue, { unstyled: true }]],
+      plugins: [pinia],
       stubs: {
-        Dialog: {
+        UiDialogRight: {
+          name: 'UiDialogRight',
           props: ['visible'],
           template: '<div v-if="visible"><slot /><slot name="footer" /></div>',
         },
@@ -73,17 +73,14 @@ async function mountEditor(initialEntry = entry) {
       },
     },
   })
+  await vi.runAllTimersAsync()
   await flushPromises()
   return { wrapper, store }
 }
 
 describe('LinkArtifactEditor stage removal', () => {
   beforeEach(() => {
-    vi.stubGlobal('matchMedia', () => ({
-      matches: false,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    }))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     vi.clearAllMocks()
     mocks.patchEntry.mockReset().mockResolvedValue(clearedEntry)
     mocks.getEntryByStage.mockReset().mockResolvedValue(entry)
@@ -91,9 +88,12 @@ describe('LinkArtifactEditor stage removal', () => {
 
   it('clears the stage without unlinking the entry or changing its version', async () => {
     const { wrapper, store } = await mountEditor()
-
-    await wrapper.get('[data-pc-section="clearicon"]').trigger('click')
+    expect(wrapper.getComponent(LuiTag).text()).toBe('Production')
+    expect(wrapper.getComponent(LuiTag).props('severity')).toBe('success')
+    await wrapper.get('[aria-label="Clear selection"]').trigger('click')
+    expect(wrapper.findComponent(LuiTag).exists()).toBe(false)
     await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
     await flushPromises()
 
     expect(mocks.patchEntry).toHaveBeenCalledExactlyOnceWith(
@@ -114,6 +114,7 @@ describe('LinkArtifactEditor stage removal', () => {
   it('saves an entry that already has no stage', async () => {
     const { wrapper } = await mountEditor(clearedEntry)
     await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
     await flushPromises()
 
     expect(mocks.patchEntry).toHaveBeenCalledWith(
@@ -130,19 +131,22 @@ describe('LinkArtifactEditor stage removal', () => {
     const { wrapper, store } = await mountEditor()
     const otherEntry = { ...clearedEntry, id: 'entry-2', artifact_id: 'artifact-2', version: 4 }
     store.setEntriesList([entry, otherEntry])
-    await wrapper.get('[data-pc-section="clearicon"]').trigger('click')
+    await wrapper.get('[aria-label="Clear selection"]').trigger('click')
     await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
     await flushPromises()
 
     mocks.getEntryByStage.mockRejectedValue(new Error('Stage is empty'))
     store.showEditor(otherEntry)
+    await vi.runAllTimersAsync()
     await flushPromises()
-    const form = wrapper.getComponent(Form).vm as unknown as FormInstance
-    form.setFieldValue('stage_id', 'production')
+    wrapper.getComponent(LuiSelect).vm.$emit('update:modelValue', 'production')
+    await vi.runAllTimersAsync()
     await flushPromises()
     const reassignedEntry = { ...otherEntry, stage_id: 'production', stage_name: 'Production' }
     mocks.patchEntry.mockResolvedValue(reassignedEntry)
     await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
     await flushPromises()
 
     expect(mocks.patchEntry).toHaveBeenLastCalledWith(
@@ -160,8 +164,9 @@ describe('LinkArtifactEditor stage removal', () => {
 
   it('keeps the saved stage when clearing is cancelled', async () => {
     const { wrapper, store } = await mountEditor()
-    await wrapper.get('[data-pc-section="clearicon"]').trigger('click')
+    await wrapper.get('[aria-label="Clear selection"]').trigger('click')
     wrapper.getComponent({ name: 'UiDialogRight' }).vm.$emit('update:visible', false)
+    await vi.runAllTimersAsync()
     await flushPromises()
 
     expect(store.entriesList).toEqual([entry])
@@ -171,8 +176,9 @@ describe('LinkArtifactEditor stage removal', () => {
   it('keeps the editor open and the saved entry unchanged when clearing fails', async () => {
     mocks.patchEntry.mockRejectedValue(new Error('Could not clear stage'))
     const { wrapper, store } = await mountEditor()
-    await wrapper.get('[data-pc-section="clearicon"]').trigger('click')
+    await wrapper.get('[aria-label="Clear selection"]').trigger('click')
     await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
     await flushPromises()
 
     expect(store.entriesList).toEqual([entry])
@@ -182,6 +188,7 @@ describe('LinkArtifactEditor stage removal', () => {
     )
     mocks.patchEntry.mockResolvedValue(clearedEntry)
     await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
     await flushPromises()
     expect(store.entriesList).toEqual([clearedEntry])
   })
@@ -191,8 +198,9 @@ describe('LinkArtifactEditor stage removal', () => {
     const { wrapper } = await mountEditor()
     expect(wrapper.findComponent(StageWarning).exists()).toBe(true)
 
-    await wrapper.get('[data-pc-section="clearicon"]').trigger('click')
+    await wrapper.get('[aria-label="Clear selection"]').trigger('click')
     await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
     await flushPromises()
 
     expect(wrapper.findComponent(StageWarning).exists()).toBe(false)
@@ -208,12 +216,14 @@ describe('LinkArtifactEditor stage removal', () => {
       }),
     )
     const { wrapper } = await mountEditor()
-    await wrapper.get('[data-pc-section="clearicon"]').trigger('click')
+    await wrapper.get('[aria-label="Clear selection"]').trigger('click')
     resolveLookup({ ...entry, id: 'entry-2' })
+    await vi.runAllTimersAsync()
     await flushPromises()
 
     expect(wrapper.findComponent(StageWarning).exists()).toBe(false)
     await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
     await flushPromises()
     expect(mocks.confirmRequire).not.toHaveBeenCalled()
     expect(mocks.patchEntry).toHaveBeenCalled()
@@ -222,12 +232,13 @@ describe('LinkArtifactEditor stage removal', () => {
   it('still allows switching to an available stage', async () => {
     const { wrapper, store } = await mountEditor()
     mocks.getEntryByStage.mockRejectedValue(new Error('Stage is empty'))
-    const form = wrapper.getComponent(Form).vm as unknown as FormInstance
-    form.setFieldValue('stage_id', 'staging')
+    wrapper.getComponent(LuiSelect).vm.$emit('update:modelValue', 'staging')
+    await vi.runAllTimersAsync()
     await flushPromises()
     const updatedEntry = { ...entry, stage_id: 'staging', stage_name: 'Staging' }
     mocks.patchEntry.mockResolvedValue(updatedEntry)
     await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
     await flushPromises()
 
     expect(mocks.patchEntry).toHaveBeenCalledWith(
@@ -256,8 +267,10 @@ describe('LinkArtifactEditor stage removal', () => {
       track_id: 'track-2',
       artifact_name: 'Latest model',
     })
+    await vi.runAllTimersAsync()
     await flushPromises()
     resolveOld({ ...entry, id: 'old-occupied' })
+    await vi.runAllTimersAsync()
     await flushPromises()
     expect(wrapper.getComponent(StageWarning).props('artifact').id).toBe('latest')
   })

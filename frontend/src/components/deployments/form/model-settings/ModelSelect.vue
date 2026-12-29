@@ -1,33 +1,32 @@
 <template>
   <div class="field" style="margin-bottom: 12px">
     <label for="modelId" class="label required">Model</label>
-    <Select
+    <LuiSelect
       v-model="modelValue"
       id="modelId"
       name="modelId"
       placeholder="Select model"
       fluid
-      :options="list"
-      option-label="name"
-      option-value="id"
+      :options="options"
       :disabled="disabled"
-      :virtualScrollerOptions="virtualScrollerOptions"
+      :item-size="options.length >= 10 ? 38 : undefined"
+      :loading="isLoading"
+      @load-more="getNextPage"
     >
       <template #header>
         <div class="dropdown-title">Available model</div>
       </template>
-    </Select>
+    </LuiSelect>
   </div>
 </template>
 
 <script setup lang="ts">
 import { useArtifactsList } from '@/hooks/useArtifactsList'
-import { Select } from 'primevue'
+import { LuiSelect, useToast } from '@luml/lui'
 import { computed, watch } from 'vue'
 import { useArtifactsStore } from '@/stores/artifacts'
 import { getErrorMessage } from '@/helpers/helpers'
-import { useToast } from 'primevue'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 import { ArtifactTypeEnum } from '@/lib/api/artifacts/interfaces'
 
 type Props = {
@@ -40,15 +39,12 @@ type Props = {
 
 const ARTIFACT_TYPES = [ArtifactTypeEnum.model]
 
-const { setRequestInfo, getInitialPage, list, reset, addItemsToList, onLazyLoad } =
+const { setRequestInfo, getInitialPage, list, reset, addItemsToList, isLoading, getNextPage } =
   useArtifactsList(20, false, ARTIFACT_TYPES)
 const artifactsStore = useArtifactsStore()
 const toast = useToast()
 
-const virtualScrollerOptions = computed(() => {
-  if (list.value.length < 10) return undefined
-  return { lazy: true, onLazyLoad: onLazyLoad, itemSize: 38 }
-})
+const options = computed(() => list.value.map(({ name, id }) => ({ label: name, value: id })))
 
 const props = defineProps<Props>()
 

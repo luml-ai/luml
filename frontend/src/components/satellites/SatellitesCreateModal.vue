@@ -1,50 +1,43 @@
 <template>
-  <Dialog
+  <LuiDialog
     v-model:visible="visible"
-    header="Connect a new satellite"
-    :pt="dialogPt"
-    modal
-    :draggable="false"
+    style="width: 500px; --p-dialog-header-padding: 28px; --p-dialog-title-font-size: 20px"
   >
-    <Form :resolver="satellitesResolver" :initialValues="initialValues" @submit="onSubmit">
+    <template #header
+      ><span style="text-transform: uppercase">Connect a new satellite</span></template
+    >
+    <form novalidate @submit="onSubmit">
       <div class="fields">
-        <div class="field">
-          <label for="name" class="label required">Name</label>
-          <InputText
-            v-model="initialValues.name"
-            id="name"
-            name="name"
-            type="text"
-            placeholder="Name your satellite"
-            fluid
-          />
-        </div>
-        <div class="field">
-          <label for="description" class="label">Description</label>
-          <Textarea
-            v-model="initialValues.description"
-            id="description"
-            name="description"
+        <LuiField v-slot="{ field }" name="name" class="field">
+          <label :for="field.id" class="label required">Name</label>
+          <LuiInput v-bind="field" type="text" placeholder="Name your satellite" fluid />
+        </LuiField>
+        <LuiField v-slot="{ field }" name="description" class="field">
+          <label :for="field.id" class="label">Description</label>
+          <LuiTextarea
+            v-bind="field"
             placeholder="Describe your satellite"
             fluid
             class="textarea"
-          ></Textarea>
-        </div>
+          ></LuiTextarea>
+        </LuiField>
       </div>
-      <Button label="Create" fluid rounded type="submit" :loading="loading"></Button>
-    </Form>
-  </Dialog>
+      <LuiButton label="Create" fluid rounded type="submit" :loading="loading"></LuiButton>
+    </form>
+  </LuiDialog>
 </template>
 
 <script setup lang="ts">
-import type { DialogPassThroughOptions } from 'primevue'
-import type { CreateSatelliteResponse } from '@/lib/api/satellites/interfaces'
-import { Dialog, InputText, Button, Textarea, useToast } from 'primevue'
-import { Form, type FormSubmitEvent } from '@primevue/forms'
+import type {
+  CreateSatellitePayload,
+  CreateSatelliteResponse,
+} from '@/lib/api/satellites/interfaces'
+import { LuiDialog, LuiField, LuiInput, LuiButton, LuiTextarea, useToast } from '@luml/lui'
+import { useForm } from 'vee-validate'
 import { ref, watch } from 'vue'
 import { useSatellitesStore } from '@/stores/satellites'
 import { useRoute } from 'vue-router'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 import { satellitesResolver } from '@/utils/forms/resolvers'
 import { getErrorMessage } from '@/helpers/helpers'
 
@@ -54,32 +47,20 @@ type Emits = {
 
 const emits = defineEmits<Emits>()
 
-const dialogPt: DialogPassThroughOptions = {
-  root: {
-    style: 'max-width: 500px; width: 100%;',
-  },
-  header: {
-    style: 'padding: 28px; text-transform: uppercase; font-size: 20px;',
-  },
-  content: {
-    style: 'padding: 0 28px 28px;',
-  },
-}
-
 const visible = defineModel<boolean>('visible')
 
 const satellitesStore = useSatellitesStore()
 const route = useRoute()
 const toast = useToast()
 
-const initialValues = ref({
-  name: '',
-  description: '',
+const { handleSubmit, resetForm } = useForm<CreateSatellitePayload>({
+  validationSchema: satellitesResolver,
+  initialValues: { name: '', description: '' },
 })
 const loading = ref(false)
 
-async function onSubmit({ valid }: FormSubmitEvent) {
-  if (!valid || loading.value) return
+const onSubmit = handleSubmit(async (values) => {
+  if (loading.value) return
   const organizationIdParam = route.params.organizationId
   const orbitIdParam = route.params.id
 
@@ -95,21 +76,16 @@ async function onSubmit({ valid }: FormSubmitEvent) {
       throw new Error('Current orbit was not found')
     }
     loading.value = true
-    const data = await satellitesStore.createSatellite(organizationId, orbitId, initialValues.value)
+    const data = await satellitesStore.createSatellite(organizationId, orbitId, values)
     emits('create', data)
   } catch (e) {
     toast.add(simpleErrorToast(getErrorMessage(e)))
   } finally {
     loading.value = false
   }
-}
-
-watch(visible, (val) => {
-  if (!val) {
-    initialValues.value.name = ''
-    initialValues.value.description = ''
-  }
 })
+
+watch(visible, () => resetForm())
 </script>
 
 <style scoped>

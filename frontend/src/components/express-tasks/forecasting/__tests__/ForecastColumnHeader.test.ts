@@ -1,42 +1,33 @@
 import { mount } from '@vue/test-utils'
 import { describe, it, expect } from 'vitest'
-import type { MenuItem } from 'primevue/menuitem'
+import { LuiMenu } from '@luml/lui'
 import ForecastColumnHeader from '../ForecastColumnHeader.vue'
 import type { ForecastColumnRole } from '@/hooks/useForecastSetup'
-
-const MenuStub = {
-  name: 'Menu',
-  props: ['model', 'popup'],
-  template: '<div />',
-  methods: { toggle: () => {} },
-}
-
-const DButton = {
-  name: 'DButton',
-  emits: ['click'],
-  template: '<button @click="$emit(\'click\', $event)"><slot name="icon" /></button>',
-}
 
 function mountHeader(role: ForecastColumnRole, column = 'sales') {
   return mount(ForecastColumnHeader, {
     props: { column, columnType: 'number' as const, role },
     global: {
-      components: { DButton },
-      stubs: { Menu: MenuStub },
       directives: { tooltip: {} },
     },
   })
 }
 
-function menuLabels(wrapper: ReturnType<typeof mountHeader>): string[] {
-  const model = wrapper.findComponent({ name: 'Menu' }).props('model') as MenuItem[]
-  return model.map((item) => String(item.label))
+function menuItems(wrapper: ReturnType<typeof mountHeader>) {
+  return wrapper
+    .getComponent(LuiMenu)
+    .props('model')
+    .filter((item) => !item.separator)
 }
 
-function runCommand(wrapper: ReturnType<typeof mountHeader>, label: string) {
-  const model = wrapper.findComponent({ name: 'Menu' }).props('model') as MenuItem[]
-  const item = model.find((entry) => entry.label === label)
-  item?.command?.({ originalEvent: new Event('click'), item })
+function menuLabels(wrapper: ReturnType<typeof mountHeader>): string[] {
+  return menuItems(wrapper).map((item) => item.label)
+}
+
+function runCommand(wrapper: ReturnType<typeof mountHeader>, label: string): void {
+  menuItems(wrapper)
+    .find((item) => item.label === label)
+    ?.command?.()
 }
 
 describe('ForecastColumnHeader menu', () => {

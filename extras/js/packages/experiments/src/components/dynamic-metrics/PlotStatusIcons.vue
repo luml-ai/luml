@@ -15,6 +15,7 @@
 </template>
 
 <script setup lang="ts">
+import { vTooltip } from '@luml/lui'
 import { computed } from 'vue'
 import { CircleAlert, TriangleAlert } from '@lucide/vue'
 

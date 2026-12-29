@@ -21,11 +21,13 @@
       <template v-else>Weights</template>
     </h3>
     <div v-if="!hidden" class="head">
-      <SelectButton
+      <LuiSegmentedControl
         v-if="summary.layers.length"
         v-model="view"
-        :options="['Layers', 'Graph']"
-        :allow-empty="false"
+        :options="[
+          { label: 'Layers', value: 'Layers' },
+          { label: 'Graph', value: 'Graph' },
+        ]"
         size="small"
         aria-label="View"
       />
@@ -37,16 +39,14 @@
         @select="paths = $event"
       />
       <div v-else-if="view === 'Layers'" class="search">
-        <IconField>
-          <InputIcon><Search :size="12" /></InputIcon>
-          <InputText
-            v-model="query"
-            v-tooltip.top="searchHint"
-            :placeholder="graph ? 'Search by name or type' : 'Search by name'"
-            aria-label="Search layers"
-            size="small"
-          />
-        </IconField>
+        <LuiInput
+          v-model="query"
+          v-tooltip.top="searchHint"
+          :placeholder="graph ? 'Search by name or type' : 'Search by name'"
+          aria-label="Search layers"
+          size="small"
+          ><template #prefix><Search :size="12" /></template
+        ></LuiInput>
         <span v-if="query.trim()" class="found">
           {{ layers.length ? `${layers.length} of ${summary.layers.length}` : 'No layers match' }}
         </span>
@@ -57,45 +57,36 @@
       <span>It could not be read from the model's code when the model was saved.</span>
     </div>
     <template v-if="!hidden && layers.length">
-      <DataTable
-        :value="layers"
-        :expanded-rows="open ? { [open.name]: true } : {}"
-        size="small"
-        data-key="name"
-        @row-click="toggle($event.data)"
+      <LuiTable
+        name="Model weights"
+        :rows="sortedLayers"
+        :columns="columns"
+        :sort="sort"
+        :expanded-row="open ? sortedLayers.indexOf(open) : undefined"
+        @sort="sort = $event"
+        @row-click="toggle(sortedLayers[$event]!)"
       >
-        <Column field="name" header="Layer" sortable>
-          <template #body="{ data }">
-            <button type="button" :aria-expanded="open === data" @click.stop="toggle(data)">
-              <component :is="open === data ? ChevronDown : ChevronRight" :size="14" />
-              {{ data.name }}
-            </button>
-          </template>
-        </Column>
-        <Column field="shape" header="Shape">
-          <template #body="{ data }">{{ data.shape.join(' × ') || '[]' }}</template>
-        </Column>
-        <Column field="parameters" header="Parameters" sortable>
-          <template #body="{ data }">{{ compact.format(data.parameters) }}</template>
-        </Column>
-        <Column field="mean" header="Mean" sortable>
-          <template #body="{ data }">{{ statistic(data.mean) }}</template>
-        </Column>
-        <Column field="std" header="Std" sortable>
-          <template #body="{ data }">{{ statistic(data.std) }}</template>
-        </Column>
-        <Column header="Distribution">
-          <template #body="{ data }">
-            <svg
-              class="spark"
-              :viewBox="`0 0 ${data.counts.length} 1`"
-              preserveAspectRatio="none"
-              aria-hidden="true"
-            >
-              <path :d="bars(data.counts)" />
-            </svg>
-          </template>
-        </Column>
+        <template #cell="{ column, row, text }">
+          <button
+            v-if="column.key === 'name'"
+            type="button"
+            :aria-expanded="open === row"
+            @click.stop="toggle(row as WeightLayer)"
+          >
+            <component :is="open === row ? ChevronDown : ChevronRight" :size="14" />
+            {{ text }}
+          </button>
+          <svg
+            v-else-if="column.key === 'counts'"
+            class="spark"
+            :viewBox="'0 0 ' + (row as WeightLayer).counts.length + ' 1'"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <path :d="bars((row as WeightLayer).counts)" />
+          </svg>
+          <template v-else>{{ text }}</template>
+        </template>
         <template #expansion>
           <template v-if="open">
             <div class="layer">
@@ -126,7 +117,7 @@
             </div>
           </template>
         </template>
-      </DataTable>
+      </LuiTable>
     </template>
   </section>
 </template>
@@ -135,12 +126,18 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
 import { ChevronDown, ChevronRight, Search } from '@lucide/vue'
-import { Column, DataTable, IconField, InputIcon, InputText, SelectButton } from 'primevue'
+import {
+  LuiInput,
+  LuiSegmentedControl,
+  LuiTable,
+  type TableColumn,
+  type TableSort,
+} from '@luml/lui'
 
 import ModelGraph from './ModelGraph.vue'
 import type { ModelGraphData } from '../lib/modelGraph'
 
-export interface WeightLayer {
+export type WeightLayer = {
   name: string
   shape: number[]
   parameters: number
@@ -205,6 +202,43 @@ const layers = computed(() => {
       path ? layer.name.startsWith(path + '.') : !layer.name.includes('.'),
     ),
   )
+})
+const columns: TableColumn[] = [
+  { key: 'name', label: 'Layer', sortable: true, extraWidth: 20 },
+  { key: 'shape', label: 'Shape', format: (shape) => (shape as number[]).join(' × ') || '[]' },
+  {
+    key: 'parameters',
+    label: 'Parameters',
+    sortable: true,
+    format: (value) => compact.format(Number(value)),
+  },
+  {
+    key: 'mean',
+    label: 'Mean',
+    sortable: true,
+    format: (value) => String(statistic(value as number | null)),
+  },
+  {
+    key: 'std',
+    label: 'Std',
+    sortable: true,
+    format: (value) => String(statistic(value as number | null)),
+  },
+  { key: 'counts', label: 'Distribution', minWidth: 146, format: () => '' },
+]
+const sort = ref<TableSort>()
+const sortedLayers = computed(() => {
+  const order = sort.value
+  if (!order) return layers.value
+  const key = order.key as 'name' | 'parameters' | 'mean' | 'std'
+  const direction = order.direction === 'asc' ? 1 : -1
+  return [...layers.value].sort((a, b) => {
+    const left = a[key]
+    const right = b[key]
+    if (left === right) return 0
+    if (left == null || right == null) return left == null ? 1 : -1
+    return (left < right ? -1 : 1) * direction
+  })
 })
 watch(view, () => {
   paths.value = []
@@ -285,7 +319,7 @@ h4 {
   font-weight: 500;
   margin: 0 0 -12px;
 }
-.weights :deep(.p-datatable),
+.weights .lui-table,
 .layer {
   width: 100%;
   min-width: 0;
@@ -293,7 +327,7 @@ h4 {
 .weights :deep(tbody tr) {
   cursor: pointer;
 }
-.weights :deep(tbody tr.p-datatable-row-expansion) {
+.weights :deep(tbody tr.expansion) {
   cursor: default;
 }
 button {

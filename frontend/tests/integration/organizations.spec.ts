@@ -25,7 +25,10 @@ async function mockAuthenticatedBaseline(apiMocks: ApiMocks) {
   await apiMocks.get(`**/v1/organizations/${ORG_ID_2}/orbits`, [])
 
   await apiMocks.get(`**/v1/organizations/${ORG_ID}`, makeOrganizationDetails())
-  await apiMocks.get(`**/v1/organizations/${ORG_ID_2}`, makeOrganizationDetails({ id: ORG_ID_2, name: 'Second Org' }))
+  await apiMocks.get(
+    `**/v1/organizations/${ORG_ID_2}`,
+    makeOrganizationDetails({ id: ORG_ID_2, name: 'Second Org' }),
+  )
 }
 
 test.describe('Organizations', () => {
@@ -73,9 +76,7 @@ test.describe('Organizations', () => {
       await page.getByRole('button', { name: 'Second Org' }).click()
       await detailsRequest
 
-      await expect(
-        page.locator('.menu-link').filter({ hasText: 'Second Org' }),
-      ).toBeVisible()
+      await expect(page.locator('.menu-link').filter({ hasText: 'Second Org' })).toBeVisible()
     })
 
     test('switching organization on settings page updates URL and content', async ({
@@ -151,12 +152,9 @@ test.describe('Organizations', () => {
       await expect(orbitsTable.getByText('Second Org Orbit')).toBeVisible()
       await expect(orbitsTable.getByText('First Org Orbit')).toBeHidden()
 
-      await expect(
-        page.locator('.menu-link').filter({ hasText: 'Second Org' }),
-      ).toBeVisible()
+      await expect(page.locator('.menu-link').filter({ hasText: 'Second Org' })).toBeVisible()
     })
   })
-
 
   test.describe('Create organization', () => {
     test('creates a new organization with a valid name', async ({ page, apiMocks }) => {
@@ -187,7 +185,7 @@ test.describe('Organizations', () => {
       await page.getByRole('button', { name: 'Create', exact: true }).click()
 
       await expect.poll(() => createPayload).toMatchObject({ name: 'New Org' })
-      await expect(page.getByText('All changes have been saved.')).toBeVisible()
+      await expect(page.getByText('All changes have been saved.', { exact: true })).toBeVisible()
     })
 
     test('blocks create when name is shorter than 3 characters', async ({ page, apiMocks }) => {
@@ -204,19 +202,21 @@ test.describe('Organizations', () => {
       await page.getByLabel('Name').fill('ab')
       await page.getByRole('button', { name: 'Create', exact: true }).click()
 
-      await page.waitForTimeout(500)
+      await expect(page.getByLabel('Name')).toHaveAttribute('aria-invalid', 'true')
       expect(createCalled).toBe(false)
     })
   })
 
-
   test.describe('Edit organization', () => {
     test('updates organization name', async ({ page, apiMocks }) => {
       let patchPayload: unknown = null
-      await apiMocks.patch(`**/v1/organizations/${ORG_ID}`, (req: { postDataJSON: () => unknown }) => {
-        patchPayload = req.postDataJSON()
-        return makeOrganizationDetails({ name: 'Renamed Org' })
-      })
+      await apiMocks.patch(
+        `**/v1/organizations/${ORG_ID}`,
+        (req: { postDataJSON: () => unknown }) => {
+          patchPayload = req.postDataJSON()
+          return makeOrganizationDetails({ name: 'Renamed Org' })
+        },
+      )
 
       await page.goto(`/organization/${ORG_ID}`)
 
@@ -228,10 +228,9 @@ test.describe('Organizations', () => {
       await page.getByRole('button', { name: 'save changes' }).click()
 
       await expect.poll(() => patchPayload).toMatchObject({ name: 'Renamed Org' })
-      await expect(page.getByText('All changes have been saved.')).toBeVisible()
+      await expect(page.getByText('All changes have been saved.', { exact: true })).toBeVisible()
     })
   })
-
 
   test.describe('Delete organization', () => {
     test('delete button is disabled for the only organization', async ({ page }) => {
@@ -287,7 +286,6 @@ test.describe('Organizations', () => {
     })
   })
 
-
   test.describe('Leave organization', () => {
     test('leaves current organization after confirm dialog', async ({ page, apiMocks }) => {
       await apiMocks.get('**/v1/users/me/organizations', [makeOrganization()])
@@ -304,23 +302,23 @@ test.describe('Organizations', () => {
       const orgRow = page.locator('.organization').filter({ hasText: 'Acme Corp' })
       await orgRow.getByRole('button').last().click()
 
-      const confirmBtn = page
-        .getByRole('button', { name: /^(Leave|Yes|Confirm|Accept)$/i })
-        .first()
+      const confirmBtn = page.getByRole('button', { name: /^(Leave|Yes|Confirm|Accept)$/i }).first()
       await confirmBtn.click()
 
       await expect.poll(() => leaveCalled).toBe(true)
     })
   })
 
-
   test.describe('Invites', () => {
     test('creates an invite with valid email and role', async ({ page, apiMocks }) => {
       let createPayload: unknown = null
-      await apiMocks.post(`**/v1/organizations/${ORG_ID}/invitations`, (req: { postDataJSON: () => unknown }) => {
-        createPayload = req.postDataJSON()
-        return makeInvitation({ email: 'new@example.com' })
-      })
+      await apiMocks.post(
+        `**/v1/organizations/${ORG_ID}/invitations`,
+        (req: { postDataJSON: () => unknown }) => {
+          createPayload = req.postDataJSON()
+          return makeInvitation({ email: 'new@example.com' })
+        },
+      )
 
       await page.goto(`/organization/${ORG_ID}`)
 
@@ -334,7 +332,7 @@ test.describe('Organizations', () => {
       await expect.poll(() => createPayload).toMatchObject({ email: 'new@example.com' })
       expect(createPayload).not.toHaveProperty('organization_id')
       await expect(
-        page.getByText('An email invitation was sent to the user.'),
+        page.getByText('An email invitation was sent to the user.', { exact: true }),
       ).toBeVisible()
     })
 
@@ -352,8 +350,11 @@ test.describe('Organizations', () => {
       await page.getByRole('button', { name: 'Invite', exact: true }).click()
 
       await expect(page.getByText('Please enter a valid email address')).toBeVisible()
-      await page.waitForTimeout(300)
       expect(createCalled).toBe(false)
+      await page.getByPlaceholder('Email').fill('valid@example.com')
+      await expect(page.getByText('Please enter a valid email address')).toBeHidden()
+      await page.getByPlaceholder('Email').fill('invalid')
+      await expect(page.getByText('Please enter a valid email address')).toBeVisible()
     })
 
     test('cancels (deletes) a pending invite', async ({ page, apiMocks }) => {
@@ -363,22 +364,17 @@ test.describe('Organizations', () => {
       )
 
       let deleteCalled = false
-      await apiMocks.delete(
-        `**/v1/organizations/${ORG_ID}/invitations/${INVITE_ID}`,
-        () => {
-          deleteCalled = true
-          return { detail: 'ok' }
-        },
-      )
+      await apiMocks.delete(`**/v1/organizations/${ORG_ID}/invitations/${INVITE_ID}`, () => {
+        deleteCalled = true
+        return { detail: 'ok' }
+      })
 
       await page.goto(`/organization/${ORG_ID}`)
 
       await page.getByRole('button', { name: /Manage invites/i }).click()
       await expect(page.getByText('invitee@example.com')).toBeVisible()
 
-      const row = page
-        .locator('.table-row')
-        .filter({ hasText: 'invitee@example.com' })
+      const row = page.locator('.table-row').filter({ hasText: 'invitee@example.com' })
       await row.getByRole('button').click()
 
       await expect.poll(() => deleteCalled).toBe(true)
@@ -423,7 +419,12 @@ test.describe('Organizations', () => {
             makeMember({
               id: MEMBER_ID_2,
               role: OrganizationRole.member,
-              user: { ...USER_FIXTURE, id: USER_ID_2, full_name: 'Plain Member', email: 'plain@example.com' },
+              user: {
+                ...USER_FIXTURE,
+                id: USER_ID_2,
+                full_name: 'Plain Member',
+                email: 'plain@example.com',
+              },
             }),
           ],
           members_by_role: { owner: 1, admin: 0, member: 1 },
@@ -447,20 +448,22 @@ test.describe('Organizations', () => {
             makeMember({
               id: MEMBER_ID_2,
               role: OrganizationRole.member,
-              user: { ...USER_FIXTURE, id: USER_ID_2, full_name: 'Plain Member', email: 'plain@example.com' },
+              user: {
+                ...USER_FIXTURE,
+                id: USER_ID_2,
+                full_name: 'Plain Member',
+                email: 'plain@example.com',
+              },
             }),
           ],
         }),
       )
 
       let deleteCalled = false
-      await apiMocks.delete(
-        `**/v1/organizations/${ORG_ID}/members/${MEMBER_ID_2}`,
-        () => {
-          deleteCalled = true
-          return { detail: 'ok' }
-        },
-      )
+      await apiMocks.delete(`**/v1/organizations/${ORG_ID}/members/${MEMBER_ID_2}`, () => {
+        deleteCalled = true
+        return { detail: 'ok' }
+      })
 
       await page.goto(`/organization/${ORG_ID}`)
 
@@ -490,7 +493,12 @@ test.describe('Organizations', () => {
             makeMember({
               id: MEMBER_ID_2,
               role: OrganizationRole.member,
-              user: { ...USER_FIXTURE, id: USER_ID_2, full_name: 'Plain Member', email: 'plain@example.com' },
+              user: {
+                ...USER_FIXTURE,
+                id: USER_ID_2,
+                full_name: 'Plain Member',
+                email: 'plain@example.com',
+              },
             }),
           ],
           members_by_role: { owner: 0, admin: 1, member: 1 },

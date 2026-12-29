@@ -1,20 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
-import PrimeVue from 'primevue/config'
-import Tooltip from 'primevue/tooltip'
+import { createPinia } from 'pinia'
+import { createApp } from 'vue'
+import { LuiServices } from '@luml/lui'
 import type { ExperimentSnapshotProvider, SpanPayload, TraceSpan } from '@/interfaces/interfaces'
 import { useEvalsStore } from '@/store/evals'
 import TraceBody from '../body/TraceBody.vue'
 import { makeSpan } from './spanFactory'
 
-vi.mock('primevue', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('primevue')>()),
-  useToast: () => ({ add: vi.fn() }),
-}))
-
-// TabList updates its ink bar 150 ms after mount; once unmounted, that timer finds no DOM refs and
-// does nothing, so it cannot fire against a torn-down test environment.
 enableAutoUnmount(afterEach)
 
 type Deferred = {
@@ -57,8 +50,7 @@ function mountBody(data: TraceSpan) {
   return mount(TraceBody, {
     props: { data, artifactId: 'model-1', traceId: 't1' },
     global: {
-      plugins: [[PrimeVue, { unstyled: true }]],
-      directives: { tooltip: Tooltip },
+      plugins: [LuiServices],
       stubs: { AnnotationsButton: true, AnnotationsView: true },
     },
   })
@@ -70,11 +62,7 @@ function resolve(spanId: string) {
 
 describe('TraceBody span payload', () => {
   beforeEach(() => {
-    vi.stubGlobal(
-      'matchMedia',
-      vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
-    )
-    setActivePinia(createPinia())
+    createApp({}).use(LuiServices).use(createPinia())
     setupProvider()
   })
 
@@ -87,6 +75,22 @@ describe('TraceBody span payload', () => {
     expect(getSpanPayload).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('gpt-4o')
     expect(wrapper.text()).not.toContain('Loading span data.')
+  })
+
+  it('switches from attributes to sorted event values', async () => {
+    const wrapper = mountBody(
+      makeSpan('s1', {
+        attributes: '{"name":"example"}',
+        events: '{"step10":"end","step2":"start"}',
+      }),
+    )
+    await flushPromises()
+    expect(wrapper.get('[role="tabpanel"]:not([hidden])').text()).toContain('example')
+    await wrapper.findAll('[role="tab"]')[1]!.trigger('mousedown')
+    const events = wrapper.get('[role="tabpanel"]:not([hidden])')
+    expect(events.findAll('h4').map((header) => header.text())).toEqual(['step2', 'step10'])
+    expect(events.text()).toContain('start')
+    expect(events.text()).toContain('end')
   })
 
   it('fetches the payload of a structure-only span and shows it', async () => {

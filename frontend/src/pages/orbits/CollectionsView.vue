@@ -1,8 +1,8 @@
 <template>
   <div>
     <div v-if="initialLoading" class="loading-container">
-      <Skeleton style="height: 27.5px" />
-      <Skeleton v-for="i in 10" :key="i" style="height: 146.5px" />
+      <LuiSkeleton style="height: 27.5px" />
+      <LuiSkeleton v-for="i in 10" :key="i" style="height: 146.5px" />
     </div>
 
     <CollectionsWelcome v-else-if="isEmpty" />
@@ -17,7 +17,7 @@
         @update:tags="setTagsQuery"
       />
       <div v-if="isLoading" class="loading-container">
-        <Skeleton v-for="i in 10" :key="i" style="height: 146.5px" />
+        <LuiSkeleton v-for="i in 10" :key="i" style="height: 146.5px" />
       </div>
       <CollectionsList
         v-else-if="collectionsList.length"
@@ -40,9 +40,9 @@
 import { useCollectionsList } from '@/hooks/useCollectionsList'
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { Skeleton, useToast } from 'primevue'
+import { LuiSkeleton, useToast } from '@luml/lui'
 import { useCollectionsStore } from '@/stores/collections'
-import { simpleErrorToast } from '@/lib/primevue/data/toasts'
+import { simpleErrorToast } from '@/constants/toasts'
 import { watch } from 'vue'
 import { useDebounceFn } from '@vueuse/core'
 import CollectionsWelcome from '@/components/orbits/tabs/registry/CollectionsWelcome.vue'

@@ -1,5 +1,4 @@
-import type { ConfirmationOptions } from 'primevue/confirmationoptions'
-import { useConfirm } from 'primevue/useconfirm'
+import { type ConfirmationOptions, useConfirm } from '@luml/lui'
 import { onBeforeMount, onBeforeUnmount, ref } from 'vue'
 import { type NavigationGuardNext, useRouter } from 'vue-router'
 

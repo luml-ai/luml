@@ -18,11 +18,11 @@ export async function pickOption(canvas: HTMLElement, name: string | RegExp): Pr
   await userEvent.click(await page(canvas).findByRole('option', { name }))
 }
 
-export function fieldControl(dialog: HTMLElement, fieldId: string, selector: string): Element {
+export function fieldControl(dialog: HTMLElement, fieldId: string): Element {
   const control = dialog
     .querySelector(`label[for="${fieldId}"]`)
-    ?.parentElement?.querySelector(selector)
-  if (!control) throw new Error(`Missing ${selector} for ${fieldId}`)
+    ?.parentElement?.querySelector('[role="combobox"]')
+  if (!control) throw new Error(`Missing combobox for ${fieldId}`)
   return control
 }
 
