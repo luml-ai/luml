@@ -8,6 +8,7 @@ import OrganizationLimits from '@/components/organizations/OrganizationLimits.vu
 import OrganizationSkills from '@/components/organizations/OrganizationSkills.vue'
 import OrganizationTabs from '@/components/organizations/OrganizationTabs.vue'
 import SkillPage from '@/pages/organization/SkillPage.vue'
+import AgentsSelect from '@/components/skills/AgentsSelect.vue'
 import SkillSettingsDialog from '@/components/skills/SkillSettingsDialog.vue'
 import VersionSettingsDialog from '@/components/skills/VersionSettingsDialog.vue'
 import { api } from '@/lib/api'
@@ -21,7 +22,7 @@ import {
   skillAgent,
   type SkillRecord,
 } from '@/stories/skills/fixtures'
-import { manyAgents } from '@/stories/agents/fixtures'
+import { manyAgents, orbie } from '@/stories/agents/fixtures'
 import { useOrganizationStore } from '@/stores/organization'
 
 const roster = sceneAgents({ page: 'skills', retiredLumen: true })
@@ -104,6 +105,21 @@ async function openAgentOptions(): Promise<void> {
   await screen.findByRole('dialog')
   await fireEvent.click(screen.getByLabelText('Agents'))
 }
+
+it('distinguishes agents with the same name by harness and owner when assigning a skill', async () => {
+  const personal = {
+    ...orbie,
+    id: 'personal',
+    level: 'personal' as const,
+    owner_name: 'Robin',
+    harness: 'Codex',
+  }
+  const view = show(AgentsSelect, { inputId: 'agents', agents: [orbie, personal], modelValue: [] })
+  await fireEvent.click(screen.getByRole('combobox'))
+  expect(screen.getByRole('option', { name: /Orbie.*Claude Code/ })).toBeTruthy()
+  await fireEvent.click(screen.getByRole('option', { name: /Orbie.*Codex.*Personal.*Robin/ }))
+  expect(view.emitted('update:modelValue')).toEqual([[[personal.id]]])
+})
 
 describe('Skill settings', () => {
   const props = { organizationId: ORGANIZATION_ID, skill, versions, agents }

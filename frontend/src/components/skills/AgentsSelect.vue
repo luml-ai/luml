@@ -12,13 +12,13 @@
     <template #selection>
       <AgentList :agents="selected" :width="320" class="selected" />
     </template>
-    <template #option="{ option }">
-      <span class="agent-option">
-        <AgentName :agent="byId.get(String(option.value))!" />
-        <span class="muted">{{ byId.get(String(option.value))!.harness }}</span>
+    <template #option="{ option: { value } }">
+      <span v-if="byId[value]" class="agent-option">
+        <AgentName :agent="byId[value]" />
+        <span class="muted">{{ byId[value].harness }}</span>
         <AgentLevel
-          v-if="byId.get(String(option.value))!.level !== 'organization'"
-          :agent="byId.get(String(option.value))!"
+          v-if="byId[value].level !== 'organization'"
+          :agent="byId[value]"
           class="level"
         />
       </span>
@@ -40,7 +40,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: string[]] }>()
 const options = computed(() =>
   props.agents.map((agent) => ({ label: agent.name, value: agent.id })),
 )
-const byId = computed(() => new Map(props.agents.map((agent) => [agent.id, agent])))
+const byId = computed(() => Object.fromEntries(props.agents.map((agent) => [agent.id, agent])))
 const selected = computed(() => props.agents.filter((agent) => props.modelValue.includes(agent.id)))
 </script>
 
