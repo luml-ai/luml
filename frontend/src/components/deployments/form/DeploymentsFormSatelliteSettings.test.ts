@@ -205,6 +205,18 @@ describe('DeploymentsFormSatelliteSettings', () => {
     expect(options).not.toContain(RAW_DEPLOY_ONLY.name)
   })
 
+  it('keeps saved prompt optimization models deployable on Python satellites', () => {
+    const wrapper = mountForm({
+      selectedModel: modelWithTags(['dataforce.studio::prompt_optimization:v1']),
+    })
+    const options = wrapper.getComponent({ name: 'LuiSelect' }).props('options')
+    expect(options).toEqual(
+      [MONITORED, PLAIN].map(({ id }) =>
+        expect.objectContaining({ value: id, group: 'Available satellites', disabled: false }),
+      ),
+    )
+  })
+
   it('hides the monitoring block until a satellite is picked', () => {
     const wrapper = mountForm()
 

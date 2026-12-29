@@ -343,6 +343,27 @@ describe('ExperimentSnapshotDatabaseProvider query safety and trace filters', ()
     expect(traces[0].span_count).toBe(2)
   })
 
+  it('preserves media objects and literal paths in snapshot rows, exports and details', async () => {
+    const inputs = { prompt: 'voice.wav' }
+    const outputs = {
+      mel: { _media: { kind: 'image', file_path: '_media/evals/mel.png', size: 12 } },
+    }
+    const refs = {
+      voice: { _media: { kind: 'audio', file_path: '_media/evals/voice.wav', size: 30 } },
+    }
+    db.run('UPDATE evals SET inputs = ?, outputs = ?, refs = ? WHERE id = ?', [
+      JSON.stringify(inputs),
+      JSON.stringify(outputs),
+      JSON.stringify(refs),
+      quoted,
+    ])
+    const params = { ...traceParams, dataset_id: quoted, limit: 1 }
+    const expected = { modelId: 'm1', inputs, outputs, refs }
+    expect(await provider.getNextEvalsByDatasetId(params)).toMatchObject([expected])
+    expect(await provider.getAllDatasetEvals(params)).toMatchObject([expected])
+    expect(await provider.getEvalById('m1', quoted)).toMatchObject(expected)
+  })
+
   it('retains nonaggregate filters and pagination', async () => {
     const params = { ...traceParams, limit: 1, filters: ['attributes.label = "hello"'] }
     expect(await provider.getTraces(params)).toHaveLength(1)

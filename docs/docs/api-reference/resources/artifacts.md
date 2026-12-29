@@ -12,6 +12,21 @@ class ArtifactResource(ArtifactResourceBase, ListedResource)
 
 Resource for managing artifacts.
 
+<a id="luml_api.resources.artifacts.ArtifactResource.open_remote"></a>
+
+#### open_remote
+
+```python
+@contextmanager
+def open_remote(
+        artifact_id: str,
+        *,
+        collection_id: str | None = None
+) -> Generator[RemoteArtifact]
+```
+
+Open an indexed artifact by ID or name. Only reads fetch bucket data.
+
 <a id="luml_api.resources.artifacts.ArtifactResource.get"></a>
 
 #### get

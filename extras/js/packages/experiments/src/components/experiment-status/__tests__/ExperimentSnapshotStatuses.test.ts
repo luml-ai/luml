@@ -33,6 +33,7 @@ function mountSnapshot(provider: ExperimentSnapshotProvider, modelsIds: string[]
     global: {
       stubs: {
         DynamicMetricsItem: true,
+        Select: true,
         EvalsDatasetsList: true,
         TracesWrapper: true,
         TracesDialog: true,

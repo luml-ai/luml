@@ -11,6 +11,9 @@
       fluid
       size="small"
     >
+      <template #prefix>
+        <img v-if="selectedOption" class="model-icon" alt="" :src="selectedOption.icon" />
+      </template>
       <template #option="slotProps">
         <div class="option">
           <img alt="" :src="icons.get(slotProps.option.value)" />
@@ -56,7 +59,13 @@ const props = defineProps<Props>()
 const providers = ref(promptFusionService.availableModels)
 const options = computed(() =>
   providers.value.flatMap(({ label: group, items }) =>
-    items.map(({ id: value, label, icon }) => ({ value, label, group, icon })),
+    items.map(({ id: value, label, icon }) => ({
+      value,
+      label,
+      group,
+      icon,
+      searchText: `${label} ${value}`,
+    })),
   ),
 )
 const icons = computed(
@@ -64,10 +73,17 @@ const icons = computed(
 )
 const selectedModel = ref<ProviderModelsEnum | null>(null)
 
+const selectedOption = computed(() =>
+  options.value.find((item) => item.value === selectedModel.value),
+)
+
 const isTeacherModel = computed(() => props.modelType === ModelTypeEnum.teacher)
 
 function changeOptions(models: ProviderWithModels[]) {
   providers.value = models
+  selectedModel.value = isTeacherModel.value
+    ? promptFusionService.teacherModel
+    : promptFusionService.studentModel
 }
 
 watch(selectedModel, (value) => {
@@ -81,9 +97,7 @@ watch(selectedModel, (value) => {
 })
 
 onBeforeMount(() => {
-  selectedModel.value = isTeacherModel.value
-    ? promptFusionService.teacherModel
-    : promptFusionService.studentModel
+  changeOptions(promptFusionService.availableModels)
   promptFusionService.on('CHANGE_AVAILABLE_MODELS', changeOptions)
 })
 onBeforeUnmount(() => {
@@ -110,10 +124,19 @@ onBeforeUnmount(() => {
 }
 .option {
   display: flex;
-  gap: 4px;
+  gap: 8px;
   align-items: center;
 }
+.option span,
+.option div {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.model-icon,
 .option img {
+  width: 18px;
+  height: 18px;
   flex: 0 0 auto;
 }
 .footer {

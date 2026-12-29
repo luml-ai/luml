@@ -12,6 +12,7 @@ export interface LineageEdge {
 }
 
 export interface LineageNode {
+  experiment_id?: string | null
   id: string
   artifact_id: string | null
   type: ArtifactTypeEnum

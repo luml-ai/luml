@@ -24,6 +24,11 @@ class Model(BaseModel, BaseOrmConfig):
         return os.path.basename(v) or v
 
 
+class ModelDetails(Model):
+    file_path: str | None = None
+    has_graph: bool = False
+
+
 class UpdateModel(BaseModel):
     name: str | None = None
     tags: list[str] | None = None

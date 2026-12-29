@@ -173,15 +173,15 @@ def test_a_refresh_picks_up_a_value_overwritten_at_an_existing_step(
     assert [bucket_averages(series) for series in refreshed] == [averages]
 
 
-def _revision3_experiment(store: Path) -> str:
+def _migrated_experiment(store: Path, revision: int) -> str:
     experiment_id, db_path = revision2_experiment(store, "m", [(0, 1.0), (1, 2.0)])
     conn = sqlite3.connect(db_path)
-    ExperimentMigrationRunner(conn).migrate(target_version=3)
+    ExperimentMigrationRunner(conn).migrate(target_version=revision)
     conn.close()
     return experiment_id
 
 
-@pytest.mark.parametrize(("revision", "reads_again"), [(2, 0), (3, 1), (4, 0)])
+@pytest.mark.parametrize(("revision", "reads_again"), [(2, 0), (3, 1), (4, 0), (5, 0)])
 def test_an_unchanged_metric_is_read_again_only_where_writes_are_not_tracked(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -192,8 +192,8 @@ def test_an_unchanged_metric_is_read_again_only_where_writes_are_not_tracked(
     if revision == 2:
         experiment_id, _ = revision2_experiment(store, "m", [(0, 1.0), (1, 2.0)])
         tracker = ExperimentTracker(f"sqlite://{store}")
-    elif revision == 3:
-        experiment_id = _revision3_experiment(store)
+    elif revision in (3, 4):
+        experiment_id = _migrated_experiment(store, revision)
         tracker = ExperimentTracker(f"sqlite://{store}")
     else:
         tracker = ExperimentTracker(f"sqlite://{store}")

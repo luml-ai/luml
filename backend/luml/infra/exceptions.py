@@ -101,7 +101,7 @@ class InsufficientPermissionsError(ApplicationError):
 class BucketSecretInUseError(ApplicationError):
     def __init__(
         self,
-        message: str = "Cannot delete bucket secret that is currently used by orbits",
+        message: str = "Cannot delete a bucket used by an orbit, an agent or skills",
     ) -> None:
         super().__init__(message, status.HTTP_409_CONFLICT)
 
@@ -153,6 +153,17 @@ class OrbitAccessDeniedError(ApplicationError):
 class OrbitMemberNotFoundError(ApplicationError):
     def __init__(self, message: str = "Orbit member not found") -> None:
         super().__init__(message, status.HTTP_404_NOT_FOUND)
+
+
+class OrbitLevelAgentMembershipError(ApplicationError):
+    def __init__(
+        self,
+        message: str = (
+            "An orbit-level agent stays in its own orbit: it cannot be added "
+            "to another orbit or removed from its own"
+        ),
+    ) -> None:
+        super().__init__(message, status.HTTP_409_CONFLICT)
 
 
 class OrbitNotFoundError(ApplicationError):
@@ -210,6 +221,17 @@ class BucketSecretNotFoundError(ApplicationError):
         super().__init__(message, status.HTTP_404_NOT_FOUND)
 
 
+class ChunkNameTakenError(ApplicationError):
+    name: str
+    confirmed: bool
+
+    def __init__(self, name: str, *, confirmed: bool) -> None:
+        self.name = name
+        self.confirmed = confirmed
+        state = "already confirmed" if confirmed else "requested but not uploaded"
+        super().__init__(f"Chunk '{name}' is {state}", status.HTTP_409_CONFLICT)
+
+
 class CollectionNotFoundError(ApplicationError):
     def __init__(self, message: str = "Collection not found") -> None:
         super().__init__(message, status.HTTP_404_NOT_FOUND)
@@ -258,6 +280,13 @@ class ArtifactTypeMismatchError(ApplicationError):
         message: str = "Artifact type is not allowed for this collection type",
     ) -> None:
         super().__init__(message, status.HTTP_400_BAD_REQUEST)
+
+
+class InvalidSkillArtifactError(ApplicationError):
+    def __init__(self, message: str) -> None:
+        super().__init__(
+            f"Not a skill artifact: {message}", status.HTTP_400_BAD_REQUEST
+        )
 
 
 class BucketConnectionError(ApplicationError):

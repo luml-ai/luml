@@ -63,7 +63,7 @@ def log_span(tracker: ExperimentTracker, experiment_id: str, value: str) -> None
 
 
 def start(store: str, name: str, points: int) -> dict[str, object]:
-    tracker = ExperimentTracker(f"sqlite://{store}")
+    tracker = ExperimentTracker(f"sqlite://{store}", system_metrics=False)
     experiment_id = tracker.start_experiment(name=name, group="e2e")
     for key in (CHANGED, STEADY):
         for step in range(points):

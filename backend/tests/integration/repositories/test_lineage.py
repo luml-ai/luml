@@ -10,6 +10,7 @@ from luml.schemas.artifacts import (
     ArtifactCreate,
     ArtifactListed,
     ArtifactUpdate,
+    ExperimentOrigin,
 )
 from luml.schemas.collections import CollectionUpdate
 from luml.schemas.lineage import LineageNodeRef, LineageVia
@@ -603,6 +604,8 @@ class TestLineageRepository:
         listed = await _get_listed_artifacts(
             engine, seeded_collection.orbit.id, [artifact.id for artifact in artifacts]
         )
+        listed[artifacts[-1].id].experiment_origin = ExperimentOrigin(id="parent")
+        listed[artifacts[1].id].experiment_origin = ExperimentOrigin(id="other")
         nodes = [
             await repository.get_or_create_node(
                 seeded_collection.orbit.id, listed[artifact.id]
@@ -612,7 +615,13 @@ class TestLineageRepository:
         focal = nodes[0]
         await repository.create_edges(
             seeded_collection.orbit.id,
-            [(focal.id, neighbour.id) for neighbour in nodes[1:]],
+            [(focal.id, neighbour.id) for neighbour in nodes[1:-1]],
+            "Test User",
+            LineageVia.API,
+        )
+        await repository.create_edges(
+            seeded_collection.orbit.id,
+            [(nodes[-1].id, focal.id)],
             "Test User",
             LineageVia.API,
         )
@@ -625,6 +634,18 @@ class TestLineageRepository:
         assert result_nodes[0].id == focal.id
         assert len(result_edges) == LINEAGE_MAX_NODES - 1
         assert truncated is True
+        assert nodes[-1].id not in {node.id for node in result_nodes}
+
+        orbit = seeded_collection.orbit.id
+        assert await repository.experiment_input(orbit, focal.id, "other") is None
+        parent = await repository.experiment_input(orbit, focal.id, "parent")
+        assert parent is not None
+        assert parent.artifact_id == artifacts[-1].id
+        await ArtifactRepository(engine).delete_artifact(artifacts[-1].id)
+        deleted = await repository.experiment_input(orbit, focal.id, "parent")
+        assert deleted is not None
+        assert deleted.id == parent.id
+        assert deleted.artifact_id is None
 
     async def test_delete_unreachable_deleted_nodes_keeps_chain_of_live_artifact(
         self,

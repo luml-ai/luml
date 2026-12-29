@@ -42,7 +42,7 @@ from lumlflow.tui.screens.cloud_publish import (
     _safe_id,
 )
 from lumlflow.tui.screens.experiments import ExperimentsScreen
-from textual.widgets import Input, ListView, RadioButton, RadioSet, Static
+from textual.widgets import Checkbox, Input, ListView, RadioButton, RadioSet, Static
 
 from tests.helpers.tui import settle_workers
 
@@ -819,6 +819,54 @@ class TestUploadProgress:
 
 class TestUploadForm:
     """`_read_upload_form` reads the per-step widgets into context."""
+
+    async def test_publish_rerun_with_ancestors(self, facade: DataFacade) -> None:
+        tracker = facade.tracker
+        parent = tracker.start_experiment(name="First")
+        tracker.log_checkpoint("s3://bucket/model", step=750)
+        tracker.end_experiment()
+        tracker.resume_from(parent, name="Second")
+        key = tracker.current_experiment_id
+        assert key
+        tracker.end_experiment()
+        with (
+            patch.object(facade.auth, "has_api_key", return_value=True),
+            patch.object(facade.luml, "get_luml_organizations", return_value=[_org()]),
+            patch.object(facade.luml, "get_luml_orbits", return_value=[_orbit()]),
+            patch.object(
+                facade.luml,
+                "get_luml_collections",
+                return_value=PaginatedCollections(items=[_collection(type_="mixed")]),
+            ),
+            patch.object(facade.artifacts, "_get_luml_client"),
+            patch.object(facade.artifacts, "upload_artifact") as send,
+        ):
+            app = _make_app(facade)
+            async with app.run_test(size=(110, 45)) as pilot:
+                screen = _push_publish(
+                    app, facade, experiment_id=key, experiment_name="Second"
+                )
+                await _walk_to_upload_step(pilot, screen)
+                await _wait_until(
+                    pilot,
+                    lambda: screen.query_one("#publish-history").display,
+                    label="re-run history",
+                )
+                switch = screen.query_one("#publish-ancestors", Checkbox)
+                assert not switch.value
+                switch.focus()
+                await pilot.press("space")
+                await pilot.pause()
+                sizes = screen.query_one("#publish-sizes", Static)
+                assert sizes.display
+                assert all(
+                    text in str(sizes.render())
+                    for text in ("First", "Second", "Estimated total")
+                )
+                assert screen._read_upload_form()
+                screen._start_upload()
+                await _wait_until(pilot, lambda: send.called, label="upload")
+                assert send.call_args.args[0].include_ancestors
 
     async def test_form_captures_upload_type_and_tags(self, facade: DataFacade) -> None:
         with (

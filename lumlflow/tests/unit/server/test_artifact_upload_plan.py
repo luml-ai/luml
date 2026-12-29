@@ -1,6 +1,7 @@
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 from lumlflow.handlers.luml.artifacts import ArtifactHandler, UploadPlan, upload_plan
@@ -82,16 +83,19 @@ def test_without_model_files_the_experiments_linked_models_go(
     handler = ArtifactHandler.__new__(ArtifactHandler)
     handler.progress_store = store
     handler._tracker_lock = nullcontext()
-    linked = [SimpleNamespace(name=name) for name in ("forest", "boost")]
-    handler.tracker = SimpleNamespace(get_models=lambda experiment_id: linked)
+    handler.tracker = MagicMock()
+    handler.tracker.get_rerun.return_value = None
+    monkeypatch.setattr(handler, "_get_luml_client", MagicMock())
+    linked = [SimpleNamespace(name=name, id=name) for name in ("forest", "boost")]
+    handler.tracker.get_models.return_value = linked
     calls: list[tuple[Any, ...]] = []
 
-    def upload_model(data, model, embed, on_progress, uploaded_experiment_id):
-        calls.append(("model", model.name, embed, data.artifact.name))
+    def upload_model(data, model, luml, on_progress, run):
+        calls.append(("model", model.name, run.plan.embed, data.artifact.name))
         return _Uploaded()
 
-    def upload_experiment(data, on_progress):
-        calls.append(("experiment", data.artifact.name))
+    def upload_experiment(client, on_progress, run):
+        calls.append(("experiment", run.data.artifact.name))
         return _Uploaded()
 
     monkeypatch.setattr(handler, "_upload_model", upload_model)
@@ -128,14 +132,17 @@ def test_model_files_follow_the_auto_plan(
     handler = ArtifactHandler.__new__(ArtifactHandler)
     handler.progress_store = store
     handler._tracker_lock = nullcontext()
+    handler.tracker = MagicMock()
+    handler.tracker.get_rerun.return_value = None
+    monkeypatch.setattr(handler, "_get_luml_client", MagicMock())
     calls: list[tuple[Any, ...]] = []
 
-    def upload_model_file(data, path, name, embed, on_progress, uploaded_experiment_id):
-        calls.append(("model", name, embed, data.artifact.name))
+    def upload_model_file(data, path, name, luml, on_progress, run):
+        calls.append(("model", name, run.plan.embed, data.artifact.name))
         return _Uploaded()
 
-    def upload_experiment(data, on_progress):
-        calls.append(("experiment", data.artifact.name))
+    def upload_experiment(client, on_progress, run):
+        calls.append(("experiment", run.data.artifact.name))
         return _Uploaded()
 
     monkeypatch.setattr(handler, "_upload_model_file", upload_model_file)

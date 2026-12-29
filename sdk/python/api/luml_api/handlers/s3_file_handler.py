@@ -32,7 +32,10 @@ class S3FileHandler(BaseFileHandler):
                 content=self.create_file_generator(
                     file_path, file_size, update_progress
                 ),
-                headers={"Content-Length": str(file_size)},
+                headers={
+                    **(self.write_headers or {}),
+                    "Content-Length": str(file_size),
+                },
                 timeout=timeout,
             )
 
@@ -130,7 +133,10 @@ class S3FileHandler(BaseFileHandler):
             response = client.post(
                 url=url,
                 content=complete_xml,
-                headers={"Content-Type": "application/xml"},
+                headers={
+                    **(self.write_headers or {}),
+                    "Content-Type": "application/xml",
+                },
             )
 
             response.raise_for_status()

@@ -63,7 +63,7 @@ export const useForecastingTraining = () => {
       trainingData.value = result
       trainingModelId.value = result.model_id
       modelsIdList.value.push(result.model_id)
-      saveModel(result.model)
+      modelBlob.value = new Blob([result.model])
       isTrainingSuccess.value = true
     } catch (error) {
       isTrainingSuccess.value = false
@@ -86,11 +86,6 @@ export const useForecastingTraining = () => {
     } catch (error) {
       toast.add(predictErrorToast(error instanceof Error ? error.message : String(error)))
     }
-  }
-
-  function saveModel(model: object) {
-    const modelBytes = new Uint8Array(Object.values(model))
-    modelBlob.value = new Blob([modelBytes])
   }
 
   function downloadModel() {

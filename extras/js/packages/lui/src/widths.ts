@@ -37,7 +37,7 @@ export function columnSize(
   }
   return {
     key: column.key,
-    width: Math.min(limit, Math.max(minWidth, Math.ceil(width))),
+    width: Math.min(limit, Math.max(minWidth, column.minWidth ?? 0, Math.ceil(width))),
     text: column.text ?? text,
   }
 }

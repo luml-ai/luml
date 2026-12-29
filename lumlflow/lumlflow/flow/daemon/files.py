@@ -23,6 +23,7 @@ from lumlflow.flow.errors import (
     NotText,
     OsError,
     Protected,
+    StoreProtected,
     TooLarge,
 )
 from lumlflow.flow.store.flowstore import FLOW_SUFFIX, STORE_DIRNAME
@@ -504,6 +505,19 @@ def check_protected(path: Path, ui_directories: set[Path]) -> None:
                         raise Protected(f"`{path}` is protected")
                 except FileNotFoundError:
                     continue
+
+
+def in_tracker_store(store: Path, path: Path) -> bool:
+    """Whether changing `path` would change the tracker's store or remove it."""
+    real = entry_path(path, strict=False)
+    return real.is_relative_to(store) or store.is_relative_to(real)
+
+
+def check_tracker_store(store: Path, *paths: Path) -> None:
+    """Refuse to change the tracker's store: experiments read their files by path."""
+    for path in paths:
+        if in_tracker_store(store, path):
+            raise StoreProtected(f"`{path}` belongs to the experiment store")
 
 
 def target_path(parent: Path, name: str, *, directory: bool) -> Path:

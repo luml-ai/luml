@@ -96,7 +96,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "cloudpickle" },
-    { name = "fnnx" },
+    { name = "fnnx", specifier = ">=0.2.0,<0.3.0" },
     { name = "httpx2", specifier = ">=2.16.0,<3.0.0" },
     { name = "numpy" },
     { name = "onnxruntime" },
@@ -127,11 +127,11 @@ wheels = [
 
 [[package]]
 name = "fnnx"
-version = "0.0.6"
+version = "0.2.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/34/05/f2c3f1e3acc0b02181241e748b5b6713e3579c571d0446f84c975db131fe/fnnx-0.0.6.tar.gz", hash = "sha256:6dd60c1fae6707a7aebb737ca3af053ab4fa86355c7c9dbc463081c61f91dd81", size = 26734, upload-time = "2025-09-15T19:49:27.17Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/36/ef/f13ba8e0ddd85a7a3b66805e45eb6c8e458cd61da9dcf5c48c93415e614a/fnnx-0.2.0.tar.gz", hash = "sha256:f07f7aab52551eefc66bb6953a0987fd8b282f5a199d12a0913589befcdef4d0", size = 860340, upload-time = "2026-12-17T19:05:13.712Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c0/39/851ba3e2bf70af012724515d3844b10a5edca1d0ffdbd7834995c5832877/fnnx-0.0.6-py3-none-any.whl", hash = "sha256:8e2d145db0bf06579bb2169c4903808995b733689d318d1de9092acf6d70ea50", size = 28975, upload-time = "2025-09-15T19:49:25.787Z" },
+    { url = "https://files.pythonhosted.org/packages/6b/39/0c4dc671a159c016f401f25fc3c451e3a58c158b4c35c522a79c8eccbe4c/fnnx-0.2.0-py3-none-any.whl", hash = "sha256:e9f640f65ab113e1963eba00db16ef3857ccf9ca806431f1fc8dc5418ec435be", size = 496735, upload-time = "2026-12-17T19:05:12.374Z" },
 ]
 
 [[package]]

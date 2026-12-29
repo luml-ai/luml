@@ -22,5 +22,7 @@ def add_reference_profile(
 ) -> dict[str, Any]
 ```
 
-Build and embed a monitoring profile in a local sklearn artifact.
+Build a monitoring profile and append it to a local sklearn artifact.
+
+Refused when the artifact already carries a profile.
 

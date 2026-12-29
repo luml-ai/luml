@@ -6,5 +6,6 @@ export interface IWorkspaceFolderItem {
   path: string
   size: number | null
   is_symlink?: boolean
+  read_only?: boolean
   modified_at?: string | null
 }

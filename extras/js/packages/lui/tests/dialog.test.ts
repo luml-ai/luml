@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { h } from 'vue'
 import { LuiDialog, LuiDrawer } from '../src'
 
@@ -31,4 +31,28 @@ it('allows replacing the close icon without replacing the accessible close butto
   close.click()
   await flushPromises()
   expect(view.emitted('update:visible')).toEqual([[false]])
+})
+
+it('explains why a read-only drawer action is disabled', async () => {
+  const view = mount(LuiDrawer, {
+    props: {
+      visible: true,
+      title: 'Settings',
+      footerActions: {
+        rightButton: { props: { label: 'Save', disabled: true }, tooltip: 'Read only' },
+      },
+    },
+  })
+  await flushPromises()
+  const save = document.querySelector<HTMLButtonElement>('[role="dialog"] button:disabled')!
+  expect(save.textContent).toContain('Save')
+  save.dispatchEvent(new Event('pointermove'))
+  await vi.waitFor(() =>
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe('Read only'),
+  )
+  await view.setProps({
+    footerActions: { rightButton: { props: { label: 'Save' }, tooltip: null } },
+  })
+  expect(document.querySelector('[role="tooltip"]')).toBeNull()
+  expect(save.disabled).toBe(false)
 })

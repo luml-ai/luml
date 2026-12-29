@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Any, Literal
@@ -19,6 +20,8 @@ from luml.schemas.collections import Collection
 from luml.schemas.deployment import Deployment, DeploymentBase, DeploymentStatus
 from luml.schemas.storage import AzureUploadDetails, S3UploadDetails
 from luml.schemas.track_base import TrackBase
+
+WEIGHTS_SUMMARY_PATTERN = r"^meta_artifacts/[^/]+/weights_summary\.json$"
 
 ArtifactNamesField = Annotated[
     str,
@@ -61,6 +64,7 @@ class ArtifactType(StrEnum):
     MODEL = "model"
     EXPERIMENT = "experiment"
     DATASET = "dataset"
+    SKILL = "skill"
 
 
 class ArtifactDeleteReason(StrEnum):
@@ -203,7 +207,14 @@ class ArtifactUpdateIn(BaseModel):
     ) = None
 
 
+class ExperimentOrigin(BaseModel):
+    id: str
+    rerun_of: str | None = None
+    model_id: str | None = None
+
+
 class ArtifactIn(BaseModel):
+    experiment_origin: ExperimentOrigin | None = None
     file_name: ArtifactNamesField
     name: str | None = None
     description: str | None = None
@@ -224,8 +235,9 @@ class ArtifactCreateIn(ArtifactIn):
 
 class ArtifactCreate(ArtifactIn):
     type: ArtifactType  # ty: ignore[incompatible-mutable-override]
-    collection_id: UUID
+    collection_id: UUID | None
     bucket_location: str
+    multipart_owner_id: UUID | None = None
     unique_identifier: str
     status: ArtifactStatus = ArtifactStatus.PENDING_UPLOAD
     created_by_user: str | None = None
@@ -241,7 +253,7 @@ class ArtifactBase(BaseModel, BaseOrmConfig):
     tags: list[str] | None = None
     id: UUID
     type: ArtifactType
-    collection_id: UUID
+    collection_id: UUID | None
     bucket_location: str
     unique_identifier: str
     status: ArtifactStatus
@@ -255,19 +267,33 @@ class ArtifactBase(BaseModel, BaseOrmConfig):
 
 
 class Artifact(ArtifactBase):
+    collection_name: str | None = Field(
+        default=None, exclude_if=lambda name: name is None
+    )
     manifest: LumlArtifactManifest | Manifest
     file_index: dict[str, tuple[int, int]]
 
+    @computed_field
+    @property
+    def has_weights_summary(self) -> bool:
+        return self.type == ArtifactType.MODEL and any(
+            re.fullmatch(WEIGHTS_SUMMARY_PATTERN, name) for name in self.file_index
+        )
+
 
 class ArtifactListed(Artifact):
+    experiment_origin: ExperimentOrigin | None = None
     deployments: list[DeploymentBase] = []
-    collection_name: str = Field(validation_alias=AliasPath("collection", "name"))
+    collection_name: str = Field(  # ty: ignore[incompatible-mutable-override]
+        validation_alias=AliasPath("collection", "name")
+    )
 
 
 class ArtifactListedBase(ArtifactBase):
     deployments: list[DeploymentBase] = []
     collection_name: str = Field(validation_alias=AliasPath("collection", "name"))
     has_experiment_snapshot: bool
+    has_weights_summary: bool = False
 
     @computed_field(json_schema_extra={"deprecated": True})
     @property

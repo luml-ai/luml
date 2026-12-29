@@ -13,14 +13,14 @@
     <div class="dialog-content">
       <div class="user-info">
         <LuiAvatar
-          :label="member.user.photo ? undefined : member.user.full_name[0]"
+          :label="member.user.photo ? undefined : (member.user.full_name || member.user.email)[0]"
           shape="circle"
           size="xlarge"
           :image="member.user.photo"
         />
         <div>
-          <div class="user-name">{{ member.user.full_name }}</div>
-          <div class="user-email">{{ member.user.email }}</div>
+          <div class="user-name">{{ member.user.full_name || member.user.email }}</div>
+          <div v-if="member.user.full_name" class="user-email">{{ member.user.email }}</div>
         </div>
       </div>
       <form id="editOrganizationForm" @submit="onFormSubmit" class="body">

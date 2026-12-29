@@ -1,0 +1,30 @@
+name: Notify Downstream
+
+permissions: {}
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  dispatch:
+    if: vars.DOWNSTREAM_REPOSITORY != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create the bot token
+        id: bot
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.LUML_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.LUML_BOT_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ vars.DOWNSTREAM_REPOSITORY }}
+
+      - name: Send the new main commit
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          DOWNSTREAM: ${{ github.repository_owner }}/${{ vars.DOWNSTREAM_REPOSITORY }}
+        run: |
+          gh api "repos/$DOWNSTREAM/dispatches" \
+            --raw-field event_type=luml-main-updated \
+            --raw-field "client_payload[sha]=$GITHUB_SHA"

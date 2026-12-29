@@ -43,6 +43,7 @@ import type { TrackStage, TrackUpdateIn } from '@/lib/api/orbit-tracks/interface
 import { LuiInput, LuiField, LuiTagsInput, LuiTextarea, useToast, useConfirm } from '@luml/lui'
 import { useTracksStore } from '@/stores/tracks'
 import { useOrbitsStore } from '@/stores/orbits'
+import { useOrganizationStore } from '@/stores/organization'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import { Bolt } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
@@ -55,6 +56,7 @@ import UiDialogRight, { type FooterActions } from '../ui/dialogs/UiDialogRight.v
 
 const tracksStore = useTracksStore()
 const orbitsStore = useOrbitsStore()
+const organizationStore = useOrganizationStore()
 const canDelete = computed(
   () => !!orbitsStore.getCurrentOrbitPermissions?.track?.includes(PermissionEnum.delete),
 )
@@ -79,6 +81,7 @@ const schema = z.object({
 
 const {
   handleSubmit,
+  values,
   resetForm,
   setFieldValue,
   isSubmitting: saveLoading,
@@ -105,10 +108,21 @@ const footerActions = computed<FooterActions>(() => {
         type: 'submit',
         form: 'track-edit-form',
         loading: saveLoading.value,
+        disabled: saveLoading.value || !!readOnlySaveReason.value,
       },
+      tooltip: readOnlySaveReason.value,
     },
   }
 })
+
+const addsStages = computed(() => {
+  const existing = new Set(tracksStore.editableTrack?.stages.map((stage) => stage.name) ?? [])
+  return values.stages?.some((name) => !existing.has(name))
+})
+
+const readOnlySaveReason = computed(() =>
+  addsStages.value ? organizationStore.readOnlyReason : null,
+)
 
 const stagesTooltips = computed(() => {
   return lockedStages.value.reduce(
@@ -175,6 +189,7 @@ async function deleteTrack() {
 }
 
 const submit = handleSubmit(async (values) => {
+  if (readOnlySaveReason.value) return
   const { name, description, stages } = values
   const track = tracksStore.editableTrack
   const sendsStages = !!track && stagesChanged(stages)

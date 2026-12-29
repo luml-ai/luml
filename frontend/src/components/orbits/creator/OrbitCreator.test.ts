@@ -45,6 +45,7 @@ vi.mock('@/stores/buckets', () => ({
 vi.mock('@/stores/organization', () => ({
   useOrganizationStore: () => ({
     organizationDetails: {
+      id: ORGANIZATION_ID,
       members: [
         {
           user: {
@@ -65,6 +66,7 @@ vi.mock('@/stores/orbits', () => ({
   }),
 }))
 
+vi.mock('@/lib/api', () => ({ api: { agents: { list: async () => [] } } }))
 vi.mock('@/stores/user', () => ({
   useUserStore: () => ({
     getUserId: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
@@ -133,6 +135,7 @@ describe('OrbitCreator', () => {
     expect(createOrbitMock).toHaveBeenCalledWith(ORGANIZATION_ID, {
       name: 'Test Orbit',
       members: [],
+      agent_ids: [],
       bucket_secret_id: 'bucket-1',
       relay_id: null,
       notify: true,

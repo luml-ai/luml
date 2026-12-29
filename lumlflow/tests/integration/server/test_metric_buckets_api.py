@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from luml.experiments.backends.migration_runner import ExperimentMigrationRunner
 from luml.experiments.tracker import ExperimentTracker
 from lumlflow.handlers import experiments as experiments_handler_module
 from lumlflow.schemas.experiments import (
@@ -78,7 +79,7 @@ def store(tmp_path: Path) -> Path:
 
 @pytest.fixture()
 def tracker(store: Path) -> Iterator[ExperimentTracker]:
-    tracker = ExperimentTracker(f"sqlite://{store}")
+    tracker = ExperimentTracker(f"sqlite://{store}", system_metrics=False)
     yield tracker
     tracker.backend.close()
 
@@ -104,7 +105,7 @@ def test_catalog_has_the_contract_shape_and_is_never_cached(
     writes = [metric.pop("writes") for metric in body["metrics"]]
     assert all(isinstance(marker, int) and marker > 0 for marker in writes)
     assert body == {
-        "revision": 4,
+        "revision": 5,
         "bucket_min_level": 3,
         "bucket_max_level": 12,
         "skipped_rows": 0,
@@ -129,6 +130,22 @@ def test_catalog_has_the_contract_shape_and_is_never_cached(
     }
 
 
+def test_catalog_can_return_first_logged_order_without_changing_the_default(
+    tracker: ExperimentTracker, client: TestClient
+) -> None:
+    experiment_id = tracker.start_experiment(name="panels")
+    keys = ["train/loss", "eval/accuracy", "train/accuracy"]
+    for step, key in enumerate([*keys, keys[0]]):
+        log_points(tracker, experiment_id, key, [(step, 1.0)])
+    tracker.end_experiment(experiment_id)
+
+    url = f"/api/experiments/{experiment_id}/metric-catalog"
+    logged = client.get(url, params={"order": "logged"}).json()["metrics"]
+    default = client.get(url).json()["metrics"]
+    assert [metric["key"] for metric in logged] == keys
+    assert [metric["key"] for metric in default] == sorted(keys)
+
+
 def test_buckets_have_the_contract_shape(
     tracker: ExperimentTracker, client: TestClient
 ) -> None:
@@ -150,6 +167,138 @@ def test_buckets_have_the_contract_shape(
             }
         ],
     }
+
+
+def test_system_metrics_are_available_as_timed_panels(store: Path) -> None:
+    with ExperimentTracker(f"sqlite://{store}") as tracker:
+        experiment_id = tracker.start_experiment()
+    client = serve(tracker)
+    base = f"/api/experiments/{experiment_id}"
+    catalog = client.get(base + "/metric-catalog", params={"order": "logged"}).json()
+    keys = ["system/cpu_utilization", "system/memory_gb"]
+    assert [metric["key"] for metric in catalog["metrics"]][:2] == keys
+    timed = client.post(
+        base + "/metric-buckets", json={"keys": keys, "level": 0, "include_time": True}
+    ).json()
+    assert [series["key"] for series in timed["series"]] == keys
+    for series in timed["series"]:
+        first, last = series["logged_ms"][0]
+        assert first == last >= timed["start_ms"]
+        assert series["buckets"][0][-1] >= 0
+
+
+def test_time_is_opt_in_and_aligned_with_whole_buckets(
+    tracker: ExperimentTracker, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    experiment_id = tracker.start_experiment(name="times")
+    experiment = tracker.get_experiment_record(experiment_id)
+    assert experiment is not None
+    start = int(experiment.created_at.timestamp() * 1000)
+    clock = iter([start + 90, start + 40, start + 160])
+    monkeypatch.setattr("luml.experiments.backends.sqlite._utc_now_ms", clock.__next__)
+    log_points(tracker, experiment_id, "loss", [(0, 3.0), (1, 2.0), (128, 1.0)])
+    url = f"/api/experiments/{experiment_id}/metric-buckets"
+    params = {"keys": ["loss", "missing"], "level": 3, "start_step": 1}
+    untimed = client.post(url, json=params).json()
+    timed = client.post(url, json={**params, "include_time": True}).json()
+    assert timed.pop("start_ms") == start
+    loss, missing = timed["series"]
+    assert loss.pop("logged_ms") == [
+        [start + 40, start + 90],
+        [start + 160, start + 160],
+    ]
+    assert missing.pop("logged_ms") == []
+    assert timed == untimed
+
+
+@pytest.mark.parametrize("revision", [3, 4])
+def test_sdk_06_sectioned_metrics_and_time_are_served_without_changing_the_file(
+    store: Path, revision: int
+) -> None:
+    experiment_id, path = revision2_experiment(store, "train/loss", [])
+    meta = sqlite3.connect(store / "meta.db")
+    meta.execute(
+        "UPDATE experiments SET created_at = ? WHERE id = ?",
+        ("1970-01-01 00:00:01.000000+00:00", experiment_id),
+    )
+    meta.commit()
+    meta.close()
+    db = sqlite3.connect(path)
+    db.executemany(
+        LEGACY_INSERT,
+        [
+            ("train/loss", 3, 0, "1970-01-01 00:00:02.100"),
+            ("eval/loss", 4, 0, "1970-01-01 00:00:02.200"),
+            ("train/loss", 2, 1, "1970-01-01 00:00:03.300"),
+            ("train/loss", 1, 64, "1970-01-01 00:01:04.400"),
+        ],
+    )
+    db.commit()
+    ExperimentMigrationRunner(db).migrate(revision)
+    db.close()
+    before = path.read_bytes()
+
+    tracker = ExperimentTracker(f"sqlite://{store}")
+    client = serve(tracker)
+    url = f"/api/experiments/{experiment_id}"
+    catalog = client.get(f"{url}/metric-catalog", params={"order": "logged"})
+    timed = client.post(
+        f"{url}/metric-buckets",
+        json={"keys": ["train/loss", "eval/loss"], "level": 3, "include_time": True},
+    )
+    tracker.backend.close()
+
+    assert catalog.status_code == 200, catalog.text
+    assert catalog.json()["revision"] == revision
+    assert [metric["key"] for metric in catalog.json()["metrics"]] == [
+        "train/loss",
+        "eval/loss",
+    ]
+    assert timed.status_code == 200, timed.text
+    assert timed.json()["start_ms"] == 1000
+    assert {s["key"]: s["logged_ms"] for s in timed.json()["series"]} == {
+        "train/loss": [[2100, 3300], [64400, 64400]],
+        "eval/loss": [[2200, 2200]],
+    }
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("revision", [0, 1, 2])
+def test_time_origin_falls_back_to_first_metric_across_all_keys(
+    store: Path, revision: int
+) -> None:
+    experiment_id, path = revision2_experiment(store, "m", [], revision=revision)
+    db = sqlite3.connect(path)
+    db.executemany(
+        LEGACY_INSERT,
+        [
+            ("m", 2, 0, "1970-01-01 00:00:00.202"),
+            ("m", 1, 1, None),
+            ("m", 2, 0.5, "1970-01-01 00:00:00.001"),
+            ("other", 0, 42, "1970-01-01 00:00:00.101"),
+        ],
+    )
+    db.commit()
+    db.close()
+    meta = sqlite3.connect(store / "meta.db")
+    meta.execute(
+        "UPDATE experiments SET created_at = NULL WHERE id = ?", (experiment_id,)
+    )
+    meta.commit()
+    meta.close()
+    before = path.read_bytes()
+    tracker = ExperimentTracker(f"sqlite://{store}")
+    response = serve(tracker).post(
+        f"/api/experiments/{experiment_id}/metric-buckets",
+        json={"keys": ["m"], "level": 0, "include_time": True},
+    )
+    tracker.backend.close()
+    assert response.status_code == 200, response.text
+    assert response.json()["start_ms"] == 101
+    series = response.json()["series"][0]
+    assert series["logged_ms"] == [[202, 202], [None, None]]
+    assert series["skipped_rows"] == 1
+    assert path.read_bytes() == before
 
 
 def test_infinities_survive_the_json_round_trip(
@@ -437,7 +586,7 @@ def test_a_revision_2_experiment_is_served_unmigrated_with_the_same_buckets(
     old_id, old_db = revision2_experiment(store, "m", sample_points())
     before = schema_snapshot(old_db)
     assert before[1] == 2
-    tracker = ExperimentTracker(f"sqlite://{store}")
+    tracker = ExperimentTracker(f"sqlite://{store}", system_metrics=False)
     new_id = tracker.start_experiment(name="current")
     log_points(tracker, new_id, "m", sample_points())
     client = serve(tracker)
@@ -543,3 +692,150 @@ def test_the_history_endpoint_keeps_its_output(
     assert all(
         set(point) == {"step", "value", "logged_at"} for point in body["history"]
     )
+
+
+def test_media_catalog_and_item_files(
+    tracker: ExperimentTracker, client: TestClient
+) -> None:
+    exp = tracker.start_experiment()
+    tracker.log_dynamic("loss", 1)
+    tracker.log_image("sample/frame", b"frame", step=300, item="a")
+    tracker.log_dynamic("val/loss", 2)
+    tracker.log_video("sample/video", b"video")
+    base = f"/api/experiments/{exp}"
+    assert "media" not in client.get(base + "/metric-catalog").json()
+    catalog = client.get(base + "/metric-catalog?order=logged").json()
+    assert catalog["media"] == [
+        {"key": "sample/frame", "kind": "image", "position": 2},
+        {"key": "sample/video", "kind": "video", "position": 4},
+    ]
+    response = client.get(base + "/media", params={"key": "sample/frame"})
+    assert response.headers["Cache-Control"] == "no-store"
+    (item,) = response.json()
+    assert (item["item"], item["step"], item["size"]) == ("a", 300, 5)
+    assert (
+        client.get(
+            base + "/attachments/content", params={"file_path": item["file_path"]}
+        ).content
+        == b"frame"
+    )
+    assert client.get(base + "/media?key=unknown").json() == []
+    assert client.get("/api/experiments/missing/media?key=unknown").status_code == 404
+
+
+def test_checkpoint_links_and_deleting_the_source(
+    tracker: ExperimentTracker, client: TestClient, tmp_path: Path
+) -> None:
+    source = tracker.start_experiment(name="tts-ft-v2")
+    file = tmp_path / "weights.pt"
+    file.write_bytes(b"state")
+    tracker.log_dynamic("loss", 2, step=750)
+    tracker.log_checkpoint(file, step=750)
+    tracker.log_checkpoint("s3://bucket/other", step=800)
+    tracker.end_experiment()
+    children = {}
+    for name in ("Decoder", "Projection"):
+        tracker.resume_from(source, step=750, name=name, group="investigation")
+        child = tracker.current_experiment_id
+        assert child
+        children[child] = name
+        tracker.log_dynamic("loss", 1)
+        tracker.end_experiment()
+    parent_url = f"/api/experiments/{source}"
+    catalog = "/metric-catalog?order=logged"
+    assert "checkpoints" not in client.get(parent_url + "/metric-catalog").json()
+    local, remote = client.get(parent_url + catalog).json()["checkpoints"]
+    assert local["path"] == str(file)
+    assert local["size"] == 5 and local["logged_ms"] > 0
+    assert local["exists"] is True and local["format"] is None
+    assert remote["exists"] is None and not remote["reruns"]
+    assert local["reruns"] == client.get(parent_url + "/reruns").json()
+    assert len(local["reruns"]) == 2
+    for child, name in children.items():
+        details = client.get(f"/api/experiments/{child}").json()
+        assert {
+            "id": child,
+            "name": name,
+            "step": 750,
+            "group_id": details["group_id"],
+        } in local["reruns"]
+        assert details["rerun"]["group_id"] == client.get(parent_url).json()["group_id"]
+        assert details["rerun"]["group_id"] != details["group_id"]
+
+    file.unlink()
+    missing = client.get(parent_url + catalog).json()["checkpoints"][0]
+    assert missing == {**local, "exists": False}
+    client.patch(parent_url, json={"name": "renamed"})
+    for child in children:
+        rerun = client.get(f"/api/experiments/{child}" + catalog).json()["rerun"]
+        assert rerun["name"] == "renamed" and rerun["step"] == 750
+        assert rerun["time_shift_ms"] is not None
+    assert client.delete(parent_url).status_code == 204
+    assert client.get(parent_url + "/reruns").status_code == 404
+    for child in children:
+        child_url = f"/api/experiments/{child}"
+        assert client.get(child_url).json()["rerun"] == {
+            "id": source,
+            "name": "tts-ft-v2",
+            "step": 750,
+            "group_id": None,
+        }
+        assert client.get(child_url + catalog).json()["metrics"][0]["count"] == 2
+
+
+def test_distribution_catalog_and_points(
+    tracker: ExperimentTracker, client: TestClient
+) -> None:
+    exp = tracker.start_experiment()
+    tracker.log_dynamic("loss", 1)
+    tracker.log_distribution("activations/out", [math.nan, math.inf], step=10)
+    tracker.log_image("sample", b"frame")
+    tracker.log_distribution("activations/out", [-2, 0, 3], step=2)
+    tracker.log_distribution("other", [1])
+    base = f"/api/experiments/{exp}"
+    assert "distributions" not in client.get(base + "/metric-catalog").json()
+    catalog = client.get(base + "/metric-catalog?order=logged").json()
+    assert catalog["distributions"] == [
+        {"key": "activations/out", "position": 2},
+        {"key": "other", "position": 4},
+    ]
+    assert catalog["media"][0]["position"] == 3
+    response = client.get(base + "/distributions", params={"key": "activations/out"})
+    assert response.headers["Cache-Control"] == "no-store"
+    first, last = response.json()
+    assert (first["step"], first["min"], first["max"]) == (2, -2, 3)
+    assert sum(first["counts"]) == 3
+    assert first["logged_ms"] > 0
+    assert (last["step"], last["min"], last["max"]) == (10, None, None)
+    assert (last["nan_count"], last["inf_count"]) == (1, 1)
+    assert sum(last["counts"]) == 0
+    assert client.get(base + "/distributions?key=unknown").json() == []
+    missing = "/api/experiments/missing/distributions?key=x"
+    assert client.get(missing).status_code == 404
+
+
+def test_run_status_recovers_then_reports_final_size(
+    tracker: ExperimentTracker, client: TestClient, store: Path
+) -> None:
+    exp = tracker.start_experiment()
+    tracker.log_image("sample", b"picture", step=4)
+    url = f"/api/experiments/{exp}/run-status"
+    with sqlite3.connect(store / "meta.db") as db:
+        db.execute("UPDATE experiments SET alive_ms=0 WHERE id=?", (exp,))
+        db.commit()
+    response = client.get(url)
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json()["running"] is False
+    assert response.json()["per_day"] is None
+    assert response.json()["status"] == "active"
+    tracker.backend.record_heartbeat(exp)
+    live = client.get(url).json()
+    assert live["running"] is True
+    assert live["last_step"] == 4
+    assert live["logged_size"] is None
+    tracker.end_experiment()
+    finished = client.get(url).json()
+    assert finished["status"] == "completed"
+    assert finished["running"] is False
+    assert finished["logged_size"].endswith(" KB")
+    assert client.get("/api/experiments/missing/run-status").status_code == 404

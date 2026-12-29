@@ -1,3 +1,4 @@
+import type { LayoutCopy } from '@/panels/layout'
 import { vi } from 'vitest'
 import type { MetricBucketSource } from '@/metric-buckets/MetricBucketStore'
 import type {
@@ -12,6 +13,7 @@ import type {
 
 export interface Point {
   step: number
+  loggedMs?: number
   value: number | null
 }
 
@@ -43,7 +45,7 @@ export function aggregate(
   const firstBucket = Math.floor(start / width)
   const lastBucket = Math.floor(end / width)
   const buckets = new Map<number, MetricBucket>()
-  for (const { step, value } of [...series].sort((a, b) => a.step - b.step)) {
+  for (const { step, value, loggedMs } of [...series].sort((a, b) => a.step - b.step)) {
     const index = Math.floor(step / width)
     if (index < firstBucket || index > lastBucket) continue
     const bucket = buckets.get(index) ?? {
@@ -55,6 +57,11 @@ export function aggregate(
       min: null,
       max: null,
       sum: null,
+    }
+    if (loggedMs !== undefined) {
+      bucket.start_ms = 1000
+      bucket.first_logged_ms ??= loggedMs
+      bucket.last_logged_ms = loggedMs
     }
     bucket.count++
     bucket.last_step = step
@@ -101,6 +108,7 @@ interface Gate {
 
 /** An in-memory provider; with `hold()`, bucket reads wait until `releaseAll()`. */
 export class FakeBucketSource implements MetricBucketSource {
+  layoutCopies: Record<string, LayoutCopy> = {}
   bucketCalls: MetricBucketsRequest[] = []
   catalogCalls: (MetricCatalogsRequest | undefined)[] = []
   abortedCalls = 0
@@ -154,6 +162,7 @@ export class FakeBucketSource implements MetricBucketSource {
           }
         }
         const value = catalogOf(this.data[modelId] ?? {}, this.skippedRows[modelId] ?? 0)
+        if (this.layoutCopies[modelId]) value.layoutCopy = this.layoutCopies[modelId]
         if (this.legacy.has(modelId)) {
           Object.assign(value, { revision: 2, bucket_min_level: null, bucket_max_level: null })
           value.metrics = value.metrics.map((entry) => ({

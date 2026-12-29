@@ -2,7 +2,7 @@ from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
 
-from luml.handlers.permissions import PermissionsHandler
+from luml.handlers.permissions import PermissionsHandler, orbit_author_name
 from luml.infra.db import engine
 from luml.infra.exceptions import (
     ApplicationError,
@@ -325,14 +325,12 @@ class TracksHandler:
                     409,
                 )
 
-        user = await self.__user_repository.get_public_user_by_id(user_id)
-        if not user:
-            raise NotFoundError("User not found")
+        author = await orbit_author_name(user_id, self.__user_repository)
 
         entry_create = TrackEntryCreate(
             track_id=track_id,
             artifact_id=entry_in.artifact_id,
-            added_by=user.full_name or user.email,
+            added_by=author,
             stage_id=entry_in.stage_id,
         )
         try:

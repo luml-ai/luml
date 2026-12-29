@@ -63,6 +63,16 @@
         :data="row[column.key] as ExpectationColumnProps['data']"
         inline
       />
+      <MediaTile
+        v-else-if="isEvalMedia(row[column.key], column.key)"
+        :model-id="String(row.modelId)"
+        :name="String(row.id ?? '')"
+        :label="column.key"
+        :kind="(row[column.key] as EvalMedia)._media.kind"
+        :path="(row[column.key] as EvalMedia)._media.file_path"
+        @click.stop
+        @dblclick.stop
+      />
       <template v-else>{{ text || '-' }}</template>
     </template>
   </LuiTable>
@@ -80,6 +90,8 @@ import { COMPARISON_LIMIT, INITIAL_PARAMS } from '@/store/evals/evals.data'
 import { useEvalsTable } from '@/hooks/useEvalsTable'
 import { COLUMNS_ICONS, COLUMNS_TITLES_MAP } from '@/constants/tables'
 import { tableCellToString, valueToString } from '@/helpers/texts'
+import MediaTile from '../dynamic-metrics/MediaTile.vue'
+import { isEvalMedia, type EvalMedia } from './evalMedia'
 import EvalsToolbar from './EvalsToolbar.vue'
 import FeedbackSubheader from './FeedbackSubheader.vue'
 import ModelIdColumn from '../table/model-id-column/ModelIdColumn.vue'
@@ -133,12 +145,18 @@ const definitions = computed<TableColumn[]>(() => {
         ? ' (expectation)'
         : ''
     for (const child of new Set(children)) {
+      const key = child + suffix
+      const first = tableData.value[0]?.[key]
       result.push({
-        key: child + suffix,
+        key,
+        minWidth: isEvalMedia(first, key) ? (first._media.kind === 'audio' ? 200 : 128) : undefined,
         label: !suffix && child.startsWith(title + '.') ? child.slice(title.length + 1) : child,
         group: title === 'refs' ? COLUMNS_TITLES_MAP.refs : title,
         sortable: title === 'scores',
-        format: (value) => (suffix ? tableCellToString(value) : valueToString(value)) ?? '',
+        format: (value) => {
+          if (isEvalMedia(value, key)) return 'media content'
+          return (suffix ? tableCellToString(value) : valueToString(value)) ?? ''
+        },
       })
     }
   }

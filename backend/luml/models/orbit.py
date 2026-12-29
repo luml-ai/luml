@@ -1,8 +1,17 @@
 import uuid
 from collections.abc import Sequence
+from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import UUID, ForeignKey, String, UniqueConstraint, func, select
+from sqlalchemy import (
+    UUID,
+    DateTime,
+    ForeignKey,
+    String,
+    UniqueConstraint,
+    func,
+    select,
+)
 from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 
 from luml.models.artifacts import ArtifactOrm
@@ -10,7 +19,7 @@ from luml.models.base import Base, TimestampMixin
 from luml.models.bucket_secrets import BucketSecretOrm
 from luml.models.collection import CollectionOrm
 from luml.models.orbit_secret import OrbitSecretOrm
-from luml.models.organization import OrganizationOrm
+from luml.models.organization import AgentOrm, OrganizationOrm
 from luml.models.satellite import SatelliteOrm
 from luml.models.tracks import TrackOrm
 from luml.models.user import UserOrm
@@ -51,6 +60,20 @@ class OrbitMembersOrm(TimestampMixin, Base):
         return [OrbitMember.model_validate(member) for member in members]
 
 
+class OrbitAgentOrm(Base):
+    __tablename__ = "orbit_agents"
+
+    orbit_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("orbits.id", ondelete="CASCADE"), primary_key=True
+    )
+    agent_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    added_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class OrbitOrm(TimestampMixin, Base):
     __tablename__ = "orbits"
 
@@ -76,6 +99,11 @@ class OrbitOrm(TimestampMixin, Base):
 
     members: Mapped[list[OrbitMembersOrm]] = relationship(
         back_populates="orbit", cascade="all, delete, delete-orphan"
+    )
+    agents: Mapped[list[AgentOrm]] = relationship(
+        secondary="orbit_agents",
+        viewonly=True,
+        order_by=(OrbitAgentOrm.added_at, AgentOrm.id),
     )
 
     collections: Mapped[list[CollectionOrm]] = relationship(
@@ -114,6 +142,10 @@ class OrbitOrm(TimestampMixin, Base):
         select(func.count(OrbitMembersOrm.id))
         .where(OrbitMembersOrm.orbit_id == id)
         .correlate_except(OrbitMembersOrm)
+        .scalar_subquery()
+        + select(func.count(OrbitAgentOrm.agent_id))
+        .where(OrbitAgentOrm.orbit_id == id)
+        .correlate_except(OrbitAgentOrm)
         .scalar_subquery()
     )
 

@@ -5,12 +5,13 @@ from sqlalchemy import UUID, ForeignKey, String, func, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 
+from luml.models.agent_work import AgentAuthorMixin
 from luml.models.artifacts import ArtifactOrm
 from luml.models.base import Base, TimestampMixin
 from luml.schemas.collections import Collection
 
 
-class CollectionOrm(TimestampMixin, Base):
+class CollectionOrm(AgentAuthorMixin, TimestampMixin, Base):
     __tablename__ = "collections"
 
     id: Mapped[uuid.UUID] = mapped_column(

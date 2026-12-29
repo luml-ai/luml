@@ -70,6 +70,19 @@ describe('useOrganizationSwitch', () => {
     expect(mocks.push).toHaveBeenCalledWith({ name: 'organization', params: { id: 'org-b' } })
   })
 
+  it('opens Members when switching organization from an agent profile', async () => {
+    mocks.route.name = 'agent-profile'
+    mocks.route.params = { organizationId: 'org-a', agentId: 'agent-a' }
+    mocks.route.matched = [{ name: 'agent-profile' }]
+
+    await useOrganizationSwitch().switchOrganization('org-b')
+
+    expect(mocks.push).toHaveBeenCalledWith({
+      name: 'organization-members',
+      params: { id: 'org-b' },
+    })
+  })
+
   it('stays on a page that belongs to no organization', async () => {
     mocks.route.name = 'home'
     mocks.route.params = {}

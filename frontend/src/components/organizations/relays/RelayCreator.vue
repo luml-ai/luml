@@ -1,6 +1,10 @@
 <template>
   <div>
-    <LuiButton @click="visible = true">
+    <LuiButton
+      :disabled="!!organizationStore.readOnlyReason"
+      v-tooltip.top="organizationStore.readOnlyReason"
+      @click="visible = true"
+    >
       <Plus :size="14" />
       <span>New relay</span>
     </LuiButton>
@@ -30,6 +34,7 @@ import { ref } from 'vue'
 import { LuiButton, LuiDialog, useToast } from '@luml/lui'
 import { Plus } from '@lucide/vue'
 import { useRelaysStore } from '@/stores/relays'
+import { useOrganizationStore } from '@/stores/organization'
 import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import RelayForm from './RelayForm.vue'
@@ -41,6 +46,7 @@ type Props = {
 
 const props = defineProps<Props>()
 const relaysStore = useRelaysStore()
+const organizationStore = useOrganizationStore()
 const toast = useToast()
 
 const visible = ref(false)

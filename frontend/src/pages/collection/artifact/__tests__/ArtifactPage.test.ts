@@ -93,6 +93,7 @@ vi.mock('@/components/orbits/tabs/registry/collection/artifact/ArtifactTabs.vue'
         cardDisabled: Boolean,
         experimentSnapshotDisabled: Boolean,
         modelAttachmentsDisabled: Boolean,
+        showFiles: Boolean,
       },
       template: '<div />',
     }),
@@ -164,6 +165,18 @@ function indexBody(index: Record<string, [number, number]>) {
 }
 
 describe('artifact page', () => {
+  it.each([true, false])(
+    'uses the weights flag to enable the snapshot tab without an experiment (%s)',
+    async (has_weights_summary) => {
+      apiMocks.getArtifact.mockResolvedValue({ ...model(), file_index: {}, has_weights_summary })
+      const wrapper = mountPage()
+      await flushPromises()
+      expect(
+        wrapper.findComponent({ name: 'ArtifactTabs' }).props('experimentSnapshotDisabled'),
+      ).toBe(!has_weights_summary)
+    },
+  )
+
   it('shows an error toast when downloading an artifact returns a non-OK response', async () => {
     apiMocks.getArtifact.mockResolvedValue({
       ...model(),
@@ -206,6 +219,37 @@ describe('artifact page', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  it('shows only Overview, Files and Lineage for a skill artifact, with no Deploy', async () => {
+    apiMocks.getArtifact.mockResolvedValue({
+      ...model(),
+      type: ArtifactTypeEnum.skill,
+      file_index: { 'manifest.json': [0, 300], 'skill/SKILL.md': [512, 120] },
+    })
+    const wrapper = mountPage()
+
+    await flushPromises()
+
+    const tabs = wrapper.findComponent({ name: 'ArtifactTabs' })
+    expect(tabs.props()).toMatchObject({
+      showFiles: true,
+      showCard: false,
+      showDataTab: false,
+      showExperimentSnapshot: false,
+      showModelAttachments: false,
+    })
+    expect(wrapper.html()).not.toContain('Deploy')
+    expect(mockedAxios.get).not.toHaveBeenCalled()
+  })
+
+  it('shows no Files tab for a model artifact', async () => {
+    mockedAxios.get.mockResolvedValue(indexBody({}))
+    const wrapper = mountPage()
+
+    await flushPromises()
+
+    expect(wrapper.findComponent({ name: 'ArtifactTabs' }).props('showFiles')).toBe(false)
   })
 
   it('enables the tab after reading a non-empty attachment index', async () => {

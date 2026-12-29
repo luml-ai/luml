@@ -4,6 +4,13 @@ Flow shows the experiments in an SDK store: params, metrics over steps, evals wi
 their scores, traces, models and attachments. Experiments from scripts, from flow
 cells and from the MLflow plugin all appear here.
 
+## Over MCP
+
+Use `experiment-catalog` with `experiment_id` to see which panels and training
+checkpoints the run has. The [agent guide](flows.md#reading-experiments)
+shows how to read a metric, locate media files and inspect distributions.
+These reads use the running daemon's store and work without a notebook.
+
 ## In the browser
 
 ```bash

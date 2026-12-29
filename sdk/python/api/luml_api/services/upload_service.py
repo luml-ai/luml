@@ -39,6 +39,7 @@ class UploadService:
                 upload_id,
             )
 
+            handler.write_headers = multipart_urls.complete_headers
             return handler.upload_multipart(
                 parts=multipart_urls.parts,
                 complete_url=multipart_urls.complete_url,
@@ -50,6 +51,7 @@ class UploadService:
         if not upload_details.url:
             raise LumlAPIError("Upload URL is required for simple upload")
 
+        handler.write_headers = upload_details.headers
         return handler.upload_simple(
             url=upload_details.url,
             file_path=file_path,
@@ -83,6 +85,7 @@ class AsyncUploadService:
                 upload_id,
             )
 
+            handler.write_headers = multipart_urls.complete_headers
             return handler.upload_multipart(
                 parts=multipart_urls.parts,
                 complete_url=multipart_urls.complete_url,
@@ -95,6 +98,7 @@ class AsyncUploadService:
         if not upload_details.url:
             raise LumlAPIError("Upload URL is required for simple upload")
 
+        handler.write_headers = upload_details.headers
         return handler.upload_simple(
             url=upload_details.url,
             file_path=file_path,

@@ -267,9 +267,9 @@ class TestLogModel:
 
         tracker.log_model(mock_model, inputs=sample_inputs, experiment_id=exp_id)
 
-        args, _ = mock_save.call_args
-        assert args[0] is mock_model
-        assert args[1] is sample_inputs
+        args, kwargs = mock_save.call_args
+        assert args == (mock_model,)
+        assert kwargs["inputs"] is sample_inputs
 
     @pytest.mark.parametrize(
         ("flavor", "module_path", "func_name", "model_module"),

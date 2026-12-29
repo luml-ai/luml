@@ -31,4 +31,4 @@ def test_comparison_requires_sdk_with_batch_score_sorting() -> None:
         requirements = [Requirement(item) for item in group]
         sdk = next(req for req in requirements if req.name == "luml-sdk")
         assert "0.6.0" not in sdk.specifier
-        assert "0.6.1" in sdk.specifier
+        assert "0.7.0" in sdk.specifier

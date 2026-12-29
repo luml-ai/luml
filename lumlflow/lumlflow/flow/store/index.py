@@ -453,6 +453,15 @@ class Index:
         ).fetchone()
         return _materialization(row) if row is not None else None
 
+    def experiment_materialization(
+        self, experiment_id: str
+    ) -> MaterializationRow | None:
+        row = self._conn.execute(
+            "SELECT * FROM materializations WHERE experiment_id = ?",
+            (experiment_id,),
+        ).fetchone()
+        return _materialization(row) if row is not None else None
+
     def knows_cell(self, uid: str) -> bool:
         row = self._conn.execute("SELECT 1 FROM cells WHERE uid = ?", (uid,)).fetchone()
         return row is not None

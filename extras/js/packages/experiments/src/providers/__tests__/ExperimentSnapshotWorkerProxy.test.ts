@@ -859,6 +859,15 @@ describe('ExperimentSnapshotWorkerProxy call order', () => {
     expect(call!.deadline).toBeLessThanOrEqual(Date.now() + 60_000)
   })
 
+  it('tells the worker when each call was sent', async () => {
+    const before = Date.now()
+    await proxy.getUniqueDatasetsIds()
+    const [call] = worker.messages.filter((message) => message.type === 'call')
+
+    expect(call!.sentAt).toBeGreaterThanOrEqual(before)
+    expect(call!.sentAt).toBeLessThanOrEqual(Date.now())
+  })
+
   it('posts the limit of a caller that gives up before this proxy does', async () => {
     const before = Date.now()
     await proxy.getMetricBuckets({ keys: ['loss'], level: 0 }, undefined, { timeoutMs: 30_000 })

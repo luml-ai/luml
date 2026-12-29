@@ -33,7 +33,8 @@ RUN chown -R root:0 /app \
     && chown -R 10001:0 /app/.cache /app/.micromamba /app/models /app/.conda /app/.mamba \
     && chmod -R ug+rwX /app/.cache /app/.micromamba /app/models /app/.conda /app/.mamba
 
-ENV PYTHONPATH=/app
+ENV PYTHONPATH=/app \
+    PIP_FIND_LINKS=/app/wheels
 
 USER 10001:0
 

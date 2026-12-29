@@ -1,55 +1,42 @@
 <template>
   <div class="runtime">
-    <upload-data
-      v-if="currentStep === 1"
+    <UploadData
+      v-if="!showDashboard"
       :remove-callback="removeModel"
       :upload-callback="createModelFromFile"
-      @continue="currentStep = 2"
+      @continue="showDashboard = true"
     />
-    <RuntimeDashboard
-      v-else-if="getModel && currentTag"
+    <TabularDashboard
+      v-else-if="model && currentTag"
       :current-tag="currentTag"
-      :model="getModel as Model"
-      :model-id="modelId"
-      @exit="exit"
+      :model="model"
+      @finish="exit"
     />
   </div>
 </template>
 
 <script setup lang="ts">
-import { useConfirm, useToast } from '@luml/lui'
-import type { Model } from '@fnnx-ai/web'
-import { onUnmounted, ref } from 'vue'
+import { ref, watch } from 'vue'
+import { useConfirm } from '@luml/lui'
 import UploadData from '@/components/runtime/UploadData.vue'
-import RuntimeDashboard from '@/components/runtime/dashboard/RuntimeDashboard.vue'
+import TabularDashboard from '@/components/runtime/dashboard/tabular/index.vue'
 import { useFnnxModel } from '@/hooks/useFnnxModel'
+import { useRouteLeaveConfirm } from '@/hooks/useRouteLeaveConfirm'
 import { leavePageConfirmOptions } from '@/constants/confirm'
-import { predictErrorToast } from '@/constants/toasts'
 
 const confirm = useConfirm()
-const toast = useToast()
-const { currentTag, getModel, modelId, createModelFromFile, removeModel, deinit } = useFnnxModel()
+const { currentTag, model, createModelFromFile, removeModel } = useFnnxModel()
+const { setGuard } = useRouteLeaveConfirm(leavePageConfirmOptions(() => {}))
+const showDashboard = ref(false)
 
-const currentStep = ref(1)
+watch(showDashboard, setGuard, { immediate: true })
 
-function exit() {
+function exit(): void {
   confirm.require(
-    leavePageConfirmOptions(async () => {
-      try {
-        await removeModel()
-        currentStep.value = 1
-      } catch (error) {
-        toast.add(predictErrorToast(error instanceof Error ? error.message : String(error)))
-      }
+    leavePageConfirmOptions(() => {
+      removeModel()
+      showDashboard.value = false
     }),
   )
 }
-
-onUnmounted(() => {
-  deinit().catch((error) => {
-    toast.add(predictErrorToast(error instanceof Error ? error.message : String(error)))
-  })
-})
 </script>
-
-<style scoped></style>

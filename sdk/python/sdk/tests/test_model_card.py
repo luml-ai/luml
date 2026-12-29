@@ -1,7 +1,9 @@
 """Tests for the model card builder."""
 
 import tempfile
+from math import inf, nan
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 
@@ -56,6 +58,78 @@ def test_custom_css() -> None:
 
     html = builder.build()
     assert custom_css in html
+
+
+def test_standalone_card_follows_system_theme() -> None:
+    html = ModelCardBuilder().build()
+    assert 'data-luml-theme="auto"' in html
+    assert "prefers-color-scheme: dark" in html
+    assert 'data-luml-theme="dark"' in html
+    assert "background: var(--card-background)" in html
+    assert "color: var(--card-text)" in html
+
+
+def test_svg_charts_escape_labels_and_need_no_network() -> None:
+    builder = ModelCardBuilder()
+    html = (
+        builder.write_bar_chart({"<x> & y": -2, "z": 4})
+        .write_line_chart(
+            ["<start>", "middle", "end"],
+            {"a & b": [1, 2, 3], "<fit>": [3, None, 1]},
+        )
+        .build()
+    )
+    assert 'src="' not in html
+    body = ElementTree.fromstring(html[html.index("<body>") : html.index("</html>")])
+    bars, lines = body.iter("svg")
+    assert "<x> & y" in "".join(bars.itertext())
+    negative, positive = bars.iter("rect")
+    assert float(negative.attrib["width"]) > 0
+    assert float(negative.attrib["width"]) * 2 == float(positive.attrib["width"])
+    assert float(negative.attrib["x"]) + float(
+        negative.attrib["width"]
+    ) == pytest.approx(float(positive.attrib["x"]))
+    assert "var(--card-" in negative.attrib["fill"]
+    assert "<start>" in "".join(lines.itertext())
+    assert "a & b" in "".join(body.itertext())
+    assert "<fit>" in "".join(body.itertext())
+    actual, fit = lines.iter("path")
+    assert actual.attrib["stroke"] != fit.attrib["stroke"]
+    assert actual.attrib["d"].count("L") == 2
+    assert fit.attrib["d"].count("M") == 2
+    assert "L" not in fit.attrib["d"]
+
+
+def test_svg_charts_handle_zero_range() -> None:
+    html = (
+        ModelCardBuilder()
+        .write_bar_chart({"zero": 0})
+        .write_line_chart(["today"], {"constant": [0]})
+        .build()
+    )
+    assert html.count("<svg") == 2
+    assert "today" in html
+    assert "nan" not in html.lower()
+    assert "inf" not in html.lower()
+
+
+@pytest.mark.parametrize("value", [nan, inf, -inf])
+def test_svg_charts_reject_nonfinite_values(value: float) -> None:
+    builder = ModelCardBuilder()
+    with pytest.raises(ValueError, match="finite"):
+        builder.write_bar_chart({"x": value})
+    with pytest.raises(ValueError, match="finite"):
+        builder.write_line_chart(["today"], {"x": [value]})
+
+
+def test_svg_charts_reject_empty_or_mismatched_data() -> None:
+    builder = ModelCardBuilder()
+    with pytest.raises(ValueError, match="finite"):
+        builder.write_bar_chart({})
+    with pytest.raises(ValueError, match="finite"):
+        builder.write_line_chart(["today"], {"x": [None]})
+    with pytest.raises(ValueError, match="one value per label"):
+        builder.write_line_chart(["today"], {"x": [1, 2]})
 
 
 def test_divider() -> None:
@@ -135,6 +209,7 @@ def test_plotly_integration() -> None:
     assert "plot-container" in html
     # Plotly should be included
     assert "plotly" in html.lower()
+    assert 'crossorigin="anonymous"' in html
 
 
 def test_pandas_integration() -> None:
@@ -247,7 +322,7 @@ def test_model_reference_type_error() -> None:
         model_ref = ModelReference(str(tar_path))
 
         with pytest.raises(TypeError, match="must be a string or CardBuilder"):
-            model_ref.add_model_card(12345)  # Invalid type
+            model_ref.add_model_card(12345)  # ty: ignore[invalid-argument-type]
 
     finally:
         tar_path.unlink()

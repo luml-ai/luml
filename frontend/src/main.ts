@@ -9,13 +9,18 @@ import { createPinia } from 'pinia'
 import App from './App.vue'
 import router from './router'
 
+import { installExtensions } from '@/extensions'
+import { extensions } from '@/extensions/registry'
+
 import VueApexCharts from 'vue3-apexcharts'
 
 const app = createApp(App)
 
 app.use(LuiServices)
 app.directive('tooltip', vTooltip)
-app.use(createPinia())
+const pinia = createPinia()
+app.use(pinia)
+installExtensions(app, router, pinia, extensions)
 app.use(router)
 
 app.component('apexchart', VueApexCharts)

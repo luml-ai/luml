@@ -25,11 +25,14 @@ class LiveSessionTokenOrm(Base):
         nullable=False,
         index=True,
     )
-    user_id: Mapped[uuid.UUID] = mapped_column(
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="CASCADE"),
-        nullable=False,
+        nullable=True,
         index=True,
+    )
+    work_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("agent_work.id", ondelete="CASCADE")
     )
     expires_at: Mapped[datetime] = mapped_column(
         postgresql.TIMESTAMP(timezone=True), nullable=False, index=True

@@ -96,6 +96,11 @@ from tests.support.seeds import (
 )
 
 
+def _collection_of(artifact: Artifact) -> UUID:
+    assert artifact.collection_id is not None
+    return artifact.collection_id
+
+
 async def _race(*calls: Awaitable[Any]) -> list[Any]:
     return list(await asyncio.gather(*calls, return_exceptions=True))
 
@@ -227,7 +232,7 @@ class TestConcurrencyGuards:
 
         with pytest.raises(ArtifactDeployedError, match="used in deployments"):
             await artifact_repository.request_deletion(
-                seeded_satellite.model.id, seeded_satellite.model.collection_id
+                seeded_satellite.model.id, _collection_of(seeded_satellite.model)
             )
 
         await deployment_repository.delete_deployment(
@@ -250,7 +255,7 @@ class TestConcurrencyGuards:
 
         with pytest.raises(ArtifactTrackedError, match="referenced by one or more"):
             await artifact_repository.request_deletion(
-                seeded_satellite.model.id, seeded_satellite.model.collection_id
+                seeded_satellite.model.id, _collection_of(seeded_satellite.model)
             )
         stored = await artifact_repository.get_artifact(seeded_satellite.model.id)
         assert stored is not None
@@ -986,7 +991,7 @@ class TestConcurrencyGuards:
         }
         writers: dict[str, Callable[[], Coroutine[Any, Any, Any]]] = {
             "deletion": lambda: artifacts.request_deletion(
-                seeded_satellite.model.id, seeded_satellite.model.collection_id
+                seeded_satellite.model.id, _collection_of(seeded_satellite.model)
             ),
             "reference": make_reference[reference],
         }

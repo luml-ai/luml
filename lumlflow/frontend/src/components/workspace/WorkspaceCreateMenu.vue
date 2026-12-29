@@ -1,6 +1,12 @@
 <template>
   <div>
-    <template v-if="!store.isDirectoryLoading && store.currentDirectory">
+    <span
+      v-if="!store.isDirectoryLoading && store.isReadOnlyListing"
+      class="flex items-center gap-1.5 text-sm text-muted-color"
+    >
+      <Lock :size="14" />Experiment store · read-only
+    </span>
+    <template v-else-if="!store.isDirectoryLoading && store.currentDirectory">
       <LuiButton
         v-if="store.isNotebookListing"
         label="New notebook"
@@ -38,7 +44,7 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import { LuiButton, LuiSplitButton, useToast, type MenuItem } from '@luml/lui'
-import { FilePlus, FolderPlus, Plus } from '@lucide/vue'
+import { FilePlus, FolderPlus, Lock, Plus } from '@lucide/vue'
 import CreateNewFlow from '@/components/workspace/CreateNewFlow.vue'
 import CreateEntryDialog from '@/components/workspace/folder/CreateEntryDialog.vue'
 import { operationError } from '@/components/workspace/folder/operations'

@@ -1,6 +1,8 @@
+from pathlib import Path
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from respx import MockRouter
 
 from luml_api._exceptions import LumlAPIError
 from luml_api._types import (
@@ -27,6 +29,34 @@ def _multipart_details() -> MultiPartUploadDetails:
         ],
         complete_url="https://s3.example.com/complete",
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.httpx2
+@pytest.mark.parametrize("asynchronous", [False, True])
+async def test_s3_put_sends_the_signed_create_condition(
+    asynchronous: bool, tmp_path: Path, httpx2_mock: MockRouter
+) -> None:
+    path = tmp_path / "model.luml"
+    path.write_bytes(b"model")
+    url = "https://s3.example.com/model"
+    upload = httpx2_mock.put(url).respond(200)
+    details = UploadDetails.model_validate(
+        {
+            "type": "s3",
+            "url": url,
+            "bucket_location": "model",
+            "bucket_secret_id": "secret-1",
+            "headers": {"If-None-Match": "*"},
+        }
+    )
+    if asynchronous:
+        await AsyncUploadService(AsyncMock()).upload_file(details, str(path), 5)
+    else:
+        UploadService(Mock()).upload_file(details, str(path), 5)
+    request = upload.calls.last.request
+    assert request.headers["If-None-Match"] == "*"
+    assert request.content == b"model"
 
 
 def test_upload_file_simple(monkeypatch: pytest.MonkeyPatch) -> None:

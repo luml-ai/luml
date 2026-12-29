@@ -9,5 +9,6 @@ declare module 'vue-router' {
     mobileAvailable?: boolean
     showInvalidMessage?: number
     requireAuth?: boolean
+    lockedOrganization?: boolean
   }
 }

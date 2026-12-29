@@ -145,7 +145,7 @@ def _ctx(
 
 def _tracker(tmp_path: Path) -> Tracker:
     return Tracker(
-        Mock(),
+        Mock(spec=["log_static", "log_dynamic"]),
         experiment_id="exp-1",
         group="churn",
         store=tmp_path / "experiments",

@@ -13,6 +13,7 @@ function mountSettings() {
   return mount(ProviderSettings, {
     props: {
       providerName: 'OpenAI',
+      providerIcon: 'openai.svg',
       modelValue: true,
       settings: [
         {
@@ -39,7 +40,7 @@ describe('provider API key storage', () => {
     LocalStorageService.set('providersSettings', {
       saveApiKeys: true,
       openAi: { apiKey: 'test-stored-key' },
-      ollama: { apiKey: 'another-test-key', apiBase: 'http://localhost:11434' },
+      custom: { apiKey: 'another-test-key', apiBase: 'https://gateway.test/v1' },
     })
     const wrapper = mountSettings()
     await wrapper.get('[role="checkbox"]').trigger('click')
@@ -47,9 +48,9 @@ describe('provider API key storage', () => {
     expect(LocalStorageService.get('providersSettings')).toEqual({
       saveApiKeys: false,
       openAi: {},
-      ollama: { apiBase: 'http://localhost:11434' },
+      custom: { apiBase: 'https://gateway.test/v1' },
     })
-    expect(wrapper.get<HTMLInputElement>('input[type="text"]').element.value).toBe(
+    expect(wrapper.get<HTMLInputElement>('input[type="password"]').element.value).toBe(
       'test-memory-key',
     )
     await wrapper.get('button:not([role="checkbox"])').trigger('click')
@@ -78,7 +79,7 @@ describe('provider API key storage', () => {
     LocalStorageService.set('providersSettings', {
       saveApiKeys: false,
       openAi: { apiKey: 'test-legacy-key' },
-      ollama: { apiBase: 'http://localhost:11434' },
+      custom: { apiBase: 'https://gateway.test/v1' },
     })
 
     const providers = await loadProviders()
@@ -86,8 +87,10 @@ describe('provider API key storage', () => {
       providers.find((provider) => provider.id === ProvidersEnum.openAi)?.settings[0].value,
     ).toBe('')
     expect(
-      providers.find((provider) => provider.id === ProvidersEnum.ollama)?.settings[0].value,
-    ).toBe('http://localhost:11434')
+      providers
+        .find((provider) => provider.id === ProvidersEnum.custom)
+        ?.settings.find((setting) => setting.id === 'apiBase')?.value,
+    ).toBe('https://gateway.test/v1')
   })
 
   it('keeps and loads stored API keys while storage is enabled', async () => {

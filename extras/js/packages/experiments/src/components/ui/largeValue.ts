@@ -17,3 +17,15 @@ export function previewText(text: string): string {
   if (!isLargeText(text)) return text
   return text.slice(0, surrogateSafeEnd(text, PREVIEW_CHARACTERS))
 }
+
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  const units = ['KB', 'MB', 'GB']
+  let size = bytes / 1024
+  let unit = 0
+  while (size >= 1024 && unit < units.length - 1) {
+    size /= 1024
+    unit++
+  }
+  return `${size.toFixed(1)} ${units[unit]}`
+}

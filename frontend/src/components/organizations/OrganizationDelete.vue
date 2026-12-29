@@ -24,8 +24,14 @@
         <span class="name">{{ organizationStore.currentOrganization?.name }}</span> with all its
         orbits and data. This action is final and cannot be undone.
       </p>
+      <ExtensionOutlet
+        v-if="organizationStore.currentOrganization"
+        name="organization-delete-notice"
+        :organization-id="organizationStore.currentOrganization.id"
+        @blocked="blocked = $event"
+      ></ExtensionOutlet>
       <div class="flex items-center gap-2">
-        <LuiCheckbox v-model="accept" id="deleteAccept" :disabled="!!otherMembersCount" />
+        <LuiCheckbox v-model="accept" id="deleteAccept" :disabled="deletionBlocked" />
         <label for="deleteAccept"> Yes, delete this organization. </label>
       </div>
     </div>
@@ -34,7 +40,7 @@
       <LuiButton
         severity="warn"
         variant="outlined"
-        :disabled="!accept || !!otherMembersCount"
+        :disabled="!accept || deletionBlocked"
         :loading="loading"
         @click="deleteOrganization"
         >Delete</LuiButton
@@ -45,8 +51,9 @@
 
 <script setup lang="ts">
 import { getErrorMessage } from '@/helpers/helpers'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { LuiCheckbox, LuiButton, LuiDialog, useToast } from '@luml/lui'
+import ExtensionOutlet from '@/extensions/ExtensionOutlet.vue'
 import { useOrganizationStore } from '@/stores/organization'
 import { useRouter } from 'vue-router'
 import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
@@ -58,15 +65,21 @@ const router = useRouter()
 const visible = ref(false)
 const accept = ref(false)
 const loading = ref(false)
+const blocked = ref(false)
 const otherMembersCount = computed(() =>
   Math.max((organizationStore.organizationDetails?.members.length ?? 1) - 1, 0),
 )
+const deletionBlocked = computed(() => !!otherMembersCount.value || blocked.value)
 const isOnlyOrganization = computed(() => organizationStore.availableOrganizations.length <= 1)
 const deleteButtonTooltip = computed(() =>
   isOnlyOrganization.value
     ? 'This is your only organization. Create another one first, or delete your account instead.'
     : null,
 )
+
+watch(visible, (value) => {
+  if (!value) blocked.value = false
+})
 
 async function deleteOrganization() {
   const organizationId = organizationStore.currentOrganization?.id

@@ -2,6 +2,7 @@ export enum OrbitCollectionTypeEnum {
   model = 'model',
   dataset = 'dataset',
   experiment = 'experiment',
+  skill = 'skill',
   mixed = 'mixed',
 }
 

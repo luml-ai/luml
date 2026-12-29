@@ -14,6 +14,7 @@ from luml_api._exceptions import (
     CapabilityNotSupportedError,
     ConflictError,
     ContractViolationError,
+    FileDownloadError,
     InternalServerError,
     LumlAPIError,
     NotAvailableInVersionError,
@@ -23,6 +24,7 @@ from luml_api._exceptions import (
     UnprocessableEntityError,
     UnsupportedCapabilityVersionError,
 )
+from luml_api._remote import RemoteArtifact
 from luml_api._types import (
     ArtifactSortBy,
     ArtifactStatus,
@@ -38,6 +40,7 @@ __all__ = [
     "__title__",
     "LumlClient",
     "AsyncLumlClient",
+    "RemoteArtifact",
     "LumlAPIError",
     "APIConnectionError",
     "APIError",
@@ -45,6 +48,7 @@ __all__ = [
     "APIStatusError",
     "ArtifactDeleteError",
     "ArtifactBatchDeleteError",
+    "FileDownloadError",
     "BadRequestError",
     "AuthenticationError",
     "PermissionDeniedError",

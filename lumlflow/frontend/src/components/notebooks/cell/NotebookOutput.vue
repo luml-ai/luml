@@ -22,7 +22,12 @@ const { reload } = useCellPanelPayload({
   fetch: () => flowStore.fetchAssetPreview(props.slug, props.name),
   onLoaded: (asset) => {
     content.value = asset.preview
-      ? { status: 'ready', blocks: asset.preview.blocks, truncated: asset.preview.truncated }
+      ? {
+          status: 'ready',
+          tracker: asset.tracker,
+          blocks: asset.preview.blocks,
+          truncated: asset.preview.truncated,
+        }
       : { status: 'error', message: 'This output has not produced a value yet' }
   },
   onFailed: (error) => {

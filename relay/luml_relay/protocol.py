@@ -1,6 +1,7 @@
 import asyncio
 import itertools
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -108,8 +109,12 @@ class Stream:
         await self._send(End(self.id))
         self._mark_sent_last()
 
-    async def send_message(self, data: str | bytes) -> None:
+    async def send_message(
+        self, data: str | bytes, check_access: Callable[[], Awaitable[None]] | None = None
+    ) -> None:
         await self._wait_for_credit()
+        if check_access is not None:
+            await check_access()
         # A WebSocket message cannot be split, so one larger than the remaining credit is
         # sent whole and drives the credit below zero until the receiver catches up.
         self._send_credit -= _credited_size(data)
@@ -257,6 +262,7 @@ class RelayConnection(_Connection):
         super().__init__(transport)
         self.limits = limits
         self._stream_ids = itertools.count(1)
+        self.work_token: str | None = None
         self._renewed_tokens: asyncio.Queue[str | None] = asyncio.Queue()
 
     async def announce_limits(self) -> None:
@@ -339,7 +345,9 @@ class AgentConnection(_Connection):
         self._accepted.put_nowait(None)
 
 
-async def pass_messages(stream: Stream, peer: WebSocketPeer) -> None:
+async def pass_messages(
+    stream: Stream, peer: WebSocketPeer, check_access: Callable[[], Awaitable[None]] | None = None
+) -> None:
     """Pass WebSocket messages between a stream and its peer until either side closes.
 
     The first close, from either side, is passed on to the other, so both ends of the stream
@@ -352,12 +360,14 @@ async def pass_messages(stream: Stream, peer: WebSocketPeer) -> None:
                 too_big = PeerClosed(1009, "message too big")
                 await peer.close(too_big.code, too_big.reason)
                 return too_big
-            await stream.send_message(message)
+            await stream.send_message(message, check_access)
         return message
 
     async def from_stream() -> WebSocketClose:
         while not isinstance(frame := await stream.receive(), WebSocketClose):
             if isinstance(frame, WebSocketMessage):
+                if check_access is not None:
+                    await check_access()
                 await peer.send(frame.data)
         return frame
 

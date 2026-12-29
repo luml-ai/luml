@@ -64,6 +64,21 @@ def _graph(depth: int | None) -> LineageGraph:
 
 
 class TestOrbitLineage:
+    @patch("luml.handlers.lineage.LineageHandler.experiment_artifacts")
+    def test_find_experiments_in_orbit(
+        self, lookup: AsyncMock, client: TestClient
+    ) -> None:
+        lookup.return_value = [
+            {"artifact_id": ARTIFACT_ID, "type": "model", "origin": {"id": "run"}}
+        ]
+        response = client.post(
+            f"/v1/organizations/{ORGANIZATION_ID}/orbits/{ORBIT_ID}/lineage/experiments",
+            json={"ids": ["run"]},
+        )
+        assert response.status_code == 200
+        assert response.json()[0]["origin"]["id"] == "run"
+        lookup.assert_awaited_once_with(USER_ID, ORGANIZATION_ID, ORBIT_ID, ["run"])
+
     @pytest.mark.parametrize(
         ("query", "depth"), [("", None), ("?depth=3", 3), ("?depth=6", 6)]
     )

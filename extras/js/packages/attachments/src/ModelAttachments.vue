@@ -40,12 +40,13 @@ import type { ModelAttachmentsProvider, FileNode } from './interfaces/interfaces
 
 interface Props {
   provider: ModelAttachmentsProvider
+  initialPath?: string
 }
 
 const props = defineProps<Props>()
 
 const toast = useToast()
-const selectedFile = ref<FileNode | null>(null)
+const selectedFile = ref<FileNode | null>(findFile(props.provider.getTree(), props.initialPath))
 const preview = ref<InstanceType<typeof FilePreview>>()
 const isDownloading = ref(false)
 
@@ -61,6 +62,16 @@ const source = computed(() => {
 })
 
 const isEmpty = computed(() => props.provider.isEmpty())
+
+function findFile(nodes: FileNode[], path: string | undefined): FileNode | null {
+  if (!path) return null
+  for (const node of nodes) {
+    if (node.type === 'file' && node.path === path) return node
+    const found = findFile(node.children ?? [], path)
+    if (found) return found
+  }
+  return null
+}
 
 function handleSelect(node: FileNode) {
   if (node.type === 'file') {

@@ -1,17 +1,19 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Body, Depends, Query, Request
 
 from luml.handlers.lineage import LineageHandler
 from luml.infra.dependencies import UserAuthentication
 from luml.infra.endpoint_responses import endpoint_responses
 from luml.schemas.lineage import (
+    ExperimentArtifact,
     LineageBatchIn,
     LineageBatchResult,
     LineageCreateIn,
     LineageEdge,
     LineageGraph,
+    LineageNode,
 )
 
 lineage_router = APIRouter(
@@ -21,6 +23,19 @@ lineage_router = APIRouter(
 )
 
 lineage_handler = LineageHandler()
+
+
+@lineage_router.post("/lineage/experiments", responses=endpoint_responses)
+async def experiment_artifacts(
+    request: Request,
+    organization_id: UUID,
+    orbit_id: UUID,
+    ids: Annotated[list[str], Body(embed=True)],
+) -> list[ExperimentArtifact]:
+    """Find uploaded snapshots and their immediate re-runs within this orbit."""
+    return await lineage_handler.experiment_artifacts(
+        request.user.id, organization_id, orbit_id, ids
+    )
 
 
 @lineage_router.get(
@@ -41,6 +56,21 @@ async def get_lineage(
         orbit_id,
         artifact_id,
         depth,
+    )
+
+
+@lineage_router.get(
+    "/artifacts/{artifact_id}/lineage/experiment-input", responses=endpoint_responses
+)
+async def experiment_input(
+    request: Request,
+    organization_id: UUID,
+    orbit_id: UUID,
+    artifact_id: UUID,
+    experiment_id: str,
+) -> LineageNode | None:
+    return await lineage_handler.experiment_input(
+        request.user.id, organization_id, orbit_id, artifact_id, experiment_id
     )
 
 

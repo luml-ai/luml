@@ -790,6 +790,7 @@ _SILENT = frozenset(
         "workspace.list",
         "workspace.file",
         "file.inspect",
+        "experiment.read",
         "file.read_text",
         "flows.open",
         "flow.open",

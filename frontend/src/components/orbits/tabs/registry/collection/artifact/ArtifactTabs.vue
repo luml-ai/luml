@@ -13,7 +13,15 @@
 
 <script setup lang="ts">
 import { LuiTabs } from '@luml/lui'
-import { LayoutDashboard, FileChartLine, ScanEye, Paperclip, Database, Workflow } from '@lucide/vue'
+import {
+  LayoutDashboard,
+  FileChartLine,
+  ScanEye,
+  Paperclip,
+  Database,
+  Folder,
+  Workflow,
+} from '@lucide/vue'
 import { computed } from 'vue'
 
 type Props = {
@@ -21,6 +29,7 @@ type Props = {
   showCard: boolean
   showExperimentSnapshot: boolean
   showModelAttachments: boolean
+  showFiles: boolean
 
   cardDisabled: boolean
   experimentSnapshotDisabled: boolean
@@ -63,6 +72,12 @@ const items = computed(() =>
       icon: Paperclip,
       visible: props.showModelAttachments,
       disabled: props.modelAttachmentsDisabled,
+    },
+    {
+      label: 'Files',
+      value: 'artifact-files',
+      icon: Folder,
+      visible: props.showFiles,
     },
     {
       label: 'Lineage',

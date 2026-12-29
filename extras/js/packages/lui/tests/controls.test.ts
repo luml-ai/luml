@@ -14,6 +14,7 @@ import {
   LuiSegmentedControl,
   LuiSelect,
   LuiSkeleton,
+  LuiSlider,
   LuiSwitch,
   LuiTag,
   LuiTextarea,
@@ -54,6 +55,32 @@ it('preserves the password while toggling visibility and forwards input attribut
   const text = mount(LuiTextarea)
   await text.get('textarea').setValue('one\ntwo')
   expect(text.emitted('update:modelValue')).toEqual([['one\ntwo']])
+})
+
+it('keeps zero, decimals and the empty draft as strings for numeric text inputs', async () => {
+  const field = mount(LuiInput, { props: { type: 'number', modelValue: '' } })
+  for (const draft of ['0', '0.5', '']) {
+    await field.get('input').setValue(draft)
+    expect(field.emitted('update:modelValue')?.at(-1)).toEqual([draft])
+    await field.setProps({ modelValue: draft })
+  }
+})
+
+it('emits numeric slider values and forwards the accessible name, step and bounds', async () => {
+  const slider = mount(LuiSlider, {
+    props: { modelValue: 0, min: 0, max: 1, step: 0.25 },
+    attrs: { 'aria-label': 'Smoothing' },
+  })
+  const input = slider.get<HTMLInputElement>('input[type="range"]')
+  expect(input.attributes('aria-label')).toBe('Smoothing')
+  expect(input.attributes('step')).toBe('0.25')
+  await input.setValue('0.75')
+  await input.setValue('2')
+  expect(slider.emitted('update:modelValue')).toEqual([[0.75], [1]])
+  await slider.setProps({ max: 3, modelValue: 3 })
+  expect(input.element.valueAsNumber).toBe(3)
+  await slider.setProps({ disabled: true })
+  expect(input.element.disabled).toBe(true)
 })
 
 it('updates boolean controls and toggles individual values in a checkbox list', async () => {
@@ -195,6 +222,22 @@ it('displays metadata after processing without retaining the original file', asy
   expect(zone.emitted('update:modelValue')?.at(-1)).toEqual([null])
   await zone.setProps({ modelValue: null })
   expect(zone.find('input').exists()).toBe(true)
+})
+
+it('shows custom selections only while a multi-select has a value and is closed', async () => {
+  const select = mount(LuiSelect, {
+    props: { options: [{ value: 1, label: 'One' }], modelValue: [1], multiple: true },
+    slots: { selection: '<strong>One selected</strong>' },
+  })
+  expect(select.get('strong').text()).toBe('One selected')
+  expect(select.findComponent(LuiTag).exists()).toBe(false)
+  await select.get('input').trigger('click')
+  expect(select.find('strong').exists()).toBe(false)
+  expect(select.getComponent(LuiTag).text()).toBe('One')
+  await select.get('input').trigger('keydown', { key: 'Escape' })
+  await select.setProps({ modelValue: [] })
+  expect(select.find('strong').exists()).toBe(false)
+  expect(select.findComponent(LuiTag).exists()).toBe(false)
 })
 
 it('renders compact multi-selection labels and custom single selections', async () => {

@@ -1,3 +1,4 @@
+import type { EvalMedia } from '@/components/evals/evalMedia'
 import type {
   AddAnnotationPayload,
   Annotation,
@@ -8,6 +9,8 @@ import type { Trace } from '@/providers/ExperimentSnapshotApiProvider.interface'
 import type { SnapshotDatabase as Database } from '../providers/snapshot-source/SnapshotDatabase'
 import type {
   ExperimentMetricCatalog,
+  DistributionPoint,
+  MediaItem,
   ExperimentResult,
   ExperimentSnapshotStatus,
   MetricBucketsRequest,
@@ -18,6 +21,18 @@ import type {
 
 export interface ExperimentSnapshotProvider {
   init: (data: any) => Promise<unknown>
+
+  getDistributionPoints?: (
+    key: string,
+    modelIds: string[],
+    signal?: AbortSignal,
+  ) => Promise<ExperimentResult<DistributionPoint[]>[]>
+  getMediaItems?: (
+    key: string,
+    modelIds: string[],
+    signal?: AbortSignal,
+  ) => Promise<ExperimentResult<MediaItem[]>[]>
+  readAttachment?: (modelId: string, path: string) => Promise<Blob>
 
   getDynamicMetricsNames: (signal?: AbortSignal) => Promise<string[]>
 
@@ -166,9 +181,9 @@ export type EvalsDatasets = Record<string, EvalsInfo[]>
 export interface EvalsInfo {
   id: string
   dataset_id: string
-  inputs: Record<string, string | number>
-  outputs: Record<string, string | number>
-  refs: Record<string, string | number>
+  inputs: Record<string, string | number | EvalMedia>
+  outputs: Record<string, string | number | EvalMedia>
+  refs: Record<string, string | number | EvalMedia>
   scores: Record<string, string | number>
   metadata: Record<string, string | number>
   modelId: string

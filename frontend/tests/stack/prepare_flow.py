@@ -17,6 +17,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +25,9 @@ import old_sdk_experiment
 import trace_data
 from old_sdk import old_sdk_python
 
+from luml.experiments.backends.sqlite import SQLiteBackend
 from luml.experiments.tracker import ExperimentTracker
+from tests.experiments.metric_helpers import write_cross_version_experiment
 
 HERE = Path(__file__).resolve().parent
 NEW_STEPS = 200_000
@@ -119,6 +122,16 @@ def main() -> None:
     flow_dir = Path(sys.argv[1])
     store = flow_dir / "store"
     result: dict[str, object] = {"store": str(store)}
+    with closing(
+        SQLiteBackend(str(flow_dir / "previous"), flush_interval=0)
+    ) as backend:
+        write_cross_version_experiment(backend, "exp")
+        experiment = backend.get_experiment("exp")
+        assert experiment is not None
+        result["previous_viewer"] = {
+            "id": experiment.id,
+            "group_id": experiment.group_id,
+        }
     trace_seconds = 0.0
 
     python = old_sdk_python(
@@ -150,7 +163,7 @@ def main() -> None:
     # Recorded before this SDK opens the store: nothing it does may migrate these.
     old_versions = {db.parent.name: user_version(db) for db in store.glob("*/exp.db")}
 
-    tracker = ExperimentTracker(f"sqlite://{store}")
+    tracker = ExperimentTracker(f"sqlite://{store}", system_metrics=False)
     old = [item for item in tracker.list_experiments() if item.name == "old"]
     traces_old = [
         item for item in tracker.list_experiments() if item.name == "traces_old"

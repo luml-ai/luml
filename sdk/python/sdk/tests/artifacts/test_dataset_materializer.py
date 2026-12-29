@@ -15,6 +15,7 @@ from luml import (
     PRODUCER_NAME,
     __version__ as luml_sdk_version,
 )
+from luml.artifacts._base import append_members
 from luml.artifacts._helpers import add_bytes_to_tar
 from luml.artifacts.dataset import (
     DatasetArtifactManifest,
@@ -355,6 +356,19 @@ class TestMaterializeInfo:
         info = mat.info()
         assert info["artifact_type"] == "dataset"
         assert info["variant"] == "tabular"
+
+    def test_info_applies_manifest_patches(
+        self, pandas_ref: DatasetReference, tmp_path: Path
+    ) -> None:
+        patch = [{"op": "add", "path": "/description", "value": "patched"}]
+        append_members(
+            pandas_ref.path, {"manifest-a.patch.json": json.dumps(patch).encode()}
+        )
+
+        mat = load_dataset(pandas_ref, cache_dir=tmp_path / "cache")
+
+        assert mat.info()["description"] == "patched"
+        assert pandas_ref.get_manifest().description == "patched"
 
 
 class TestMaterializeCaching:

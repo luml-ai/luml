@@ -1,4 +1,15 @@
+import operator
 from enum import Enum
+from typing import SupportsIndex
+
+
+def metric_step(step: SupportsIndex | float) -> int:
+    """Bucket indexes are integer shifts of the step, so steps must be integers."""
+    if isinstance(step, float):
+        if not step.is_integer():
+            raise TypeError(f"Metric step must be an integer, got {step!r}")
+        return int(step)
+    return operator.index(step)
 
 
 class SpanType(Enum):

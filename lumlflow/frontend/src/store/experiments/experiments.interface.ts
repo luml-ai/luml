@@ -1,3 +1,4 @@
+import type { EvalsInfo, Rerun } from '@luml/experiments'
 import type { AnnotationSummary } from '@/api/api.interface'
 
 export enum TraceStateEnum {
@@ -17,11 +18,22 @@ export interface Experiment {
   description: string
   static_params: Record<string, string | number> | null
   dynamic_params: Record<string, number | string> | null
-  status: 'active' | 'completed'
+  status: 'active' | 'completed' | 'error'
   source: string | null
   group_name: string | null
   group_id: string | null
+  rerun?: Rerun | null
   metadata: Record<string, unknown>
+}
+
+export interface RunStatus {
+  status: Experiment['status']
+  running: boolean
+  last_step: number | null
+  logged_size: string | null
+  per_day: string | null
+  layers: number
+  distribution_size: string | null
 }
 
 export interface UpdateExperimentPayload {
@@ -91,18 +103,10 @@ export interface TraceDetails {
   spans: Span[]
 }
 
-export interface Eval {
-  id: string
-  dataset_id: string
-  inputs: Record<string, string | number>
+export interface Eval extends Omit<EvalsInfo, 'modelId'> {
   created_at: string
   updated_at: string
-  outputs: Record<string, string | number>
-  refs: Record<string, string | number>
-  scores: Record<string, string | number>
-  metadata: Record<string, string | number>
   trace_ids: string[]
-  annotations: AnnotationSummary | null
 }
 
 export interface BatchEval extends Eval {

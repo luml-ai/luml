@@ -5,6 +5,12 @@ sidebar_position: 4
 description: "What changed in each version of luml-mlflow"
 ---
 
+## 0.2.1
+
+### Changed
+
+- Works with `luml-sdk` 0.7 and `luml-api` 0.7.
+
 ## 0.2.0
 
 ### Added

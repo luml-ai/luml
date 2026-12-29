@@ -24,15 +24,18 @@ const props = defineProps<{
   sort?: TableSort
   hasMore?: boolean
   loading?: boolean
+  expandedRow?: number
 }>()
 const emit = defineEmits<{
   sort: [sort: TableSort]
   loadMore: []
+  rowClick: [index: number]
 }>()
 defineSlots<{
   cell?(props: { row: TableRow; column: TableColumn; text: string }): unknown
   group?(props: { label: string }): unknown
   subheader?(props: { column: TableColumn }): unknown
+  expansion?(): unknown
   empty?(): unknown
 }>()
 
@@ -82,19 +85,38 @@ const groups = computed(() => {
   }
   return result
 })
+const expandedGroup = computed(() => {
+  const index = props.expandedRow
+  if (index == null || index < 0) return -1
+  if (!props.groupBy) return index
+  return groups.value.findIndex((group) => group.some((row) => row.index === index))
+})
+const expansionHeight = ref(0)
 const vertical = useVirtualizer(
   computed(() => {
     const items = groups.value
     const height = rowHeight.value
+    const expanded = expandedGroup.value
+    const extra = expansionHeight.value
     return {
       count: items.length,
       getScrollElement: () => viewport.value ?? null,
       getItemKey: (index: number) => items[index][0].id,
-      estimateSize: (index: number) => items[index].length * height,
+      estimateSize: (index: number) =>
+        items[index].length * height + (expanded === index ? extra : 0),
       overscan: 1,
     }
   }),
 )
+let expansionObserver: ResizeObserver | undefined
+function measureExpansion(element: unknown): void {
+  expansionObserver?.disconnect()
+  if (!(element instanceof HTMLElement)) return
+  expansionObserver = new ResizeObserver(() => {
+    expansionHeight.value = element.offsetHeight
+  })
+  expansionObserver.observe(element)
+}
 const visibleGroups = computed(() => vertical.value.getVirtualItems())
 const top = computed(() => visibleGroups.value[0]?.start ?? 0)
 const bottom = computed(
@@ -331,7 +353,11 @@ function onKey(event: KeyboardEvent): void {
   if (col >= pinnedCount.value)
     horizontal.value.scrollToIndex(col - pinnedCount.value, { align: 'auto' })
   const element = viewport.value!
-  const start = row * rowHeight.value
+  const start =
+    row * rowHeight.value +
+    (props.expandedRow != null && props.expandedRow >= 0 && row > props.expandedRow
+      ? expansionHeight.value
+      : 0)
   const height = element.clientHeight - grid.value!.tHead!.offsetHeight
   if (start < element.scrollTop) element.scrollTop = start
   else if (start + rowHeight.value > element.scrollTop + height)
@@ -420,6 +446,7 @@ watch([() => props.columns, () => props.rows.length, () => props.groupBy], () =>
             :key="row.id"
             class="data"
             :data-index="row.index"
+            @click="emit('rowClick', row.index)"
           >
             <template v-for="({ column, index }, i) in visible" :key="column.key">
               <td v-if="i === pinnedCount && left" aria-hidden="true" />
@@ -447,6 +474,15 @@ watch([() => props.columns, () => props.rows.length, () => props.groupBy], () =>
                 </div>
               </td>
             </template>
+          </tr>
+          <tr
+            v-if="item.index === expandedGroup && $slots.expansion"
+            :ref="measureExpansion"
+            class="expansion"
+          >
+            <td :colspan="visible.length + Number(!!left) + Number(!!right)">
+              <slot name="expansion" />
+            </td>
           </tr>
         </tbody>
         <tbody v-if="bottom">
@@ -571,6 +607,10 @@ th[aria-sort] {
 .resize:hover,
 .resize:active {
   border-right: 2px solid var(--p-datatable-resize-indicator-color);
+}
+.expansion td {
+  white-space: normal;
+  padding: var(--p-overlay-popover-padding);
 }
 .data {
   height: var(--row-height);

@@ -11,6 +11,7 @@ import type { ExperimentMetricCatalog, MetricCatalogEntry } from './types'
 
 /** One chart's data need: every listed metric of every listed experiment over one step range. */
 export interface BucketReadRequest {
+  includeTime?: boolean
   modelIds: string[]
   keys: string[]
   /**

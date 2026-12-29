@@ -1,3 +1,4 @@
+import type { ModelGraphData, WeightsSummary } from '@luml/experiments'
 import type { AgentSessionRecord, KernelReport, PresentAgent } from '@/flow/api/types'
 
 export type { KernelState, OpenFlow, OpenFlowsListing, OpenFlowsTotals } from '@/flow/api/types'
@@ -7,11 +8,14 @@ export interface WorkspaceFlow {
   path: string
   relative_path: string
   is_symlink: boolean
+  /** Part of the experiment store: no rename, move or delete. */
+  read_only?: boolean
 }
 
 export interface WorkspaceFolder {
   modified_at: string
   is_symlink: boolean
+  read_only?: boolean
   name: string
   path: string
 }
@@ -29,6 +33,8 @@ export interface ArchiveInspection {
   kind: 'experiment' | 'model' | 'dataset' | 'unknown'
   manifest: Record<string, unknown> | null
   files: ArchiveFile[]
+  weights_summary?: WeightsSummary
+  model_graph?: ModelGraphData
   /** The version of the archive the listing describes; absent when it is not a tar. */
   version?: string
   splits?: {
@@ -60,6 +66,8 @@ export interface WorkspaceListing {
   files: WorkspaceFile[]
   total: number
   next_offset: number | null
+  /** The directory is inside the experiment store: nothing can be created in it. */
+  read_only?: boolean
 }
 
 export interface CreatedFlow {
@@ -269,7 +277,15 @@ export interface FileBlock {
   content_type: string
 }
 
+export interface TrackerPanelBlock {
+  block: 'media' | 'distribution'
+  experiment_id: string
+  store: string
+  key: string
+}
+
 export type PreviewBlock =
+  | TrackerPanelBlock
   | TableBlock
   | SeriesBlock
   | ImageBlock
@@ -288,6 +304,7 @@ export type AssetTrackerState = 'ok' | 'missing' | 'unreachable'
 
 export interface AssetTracker {
   id: string
+  group_id: string | null
   group: string
   state: AssetTrackerState
   url: string | null

@@ -7,19 +7,37 @@
     @update:visible="(value: boolean) => $emit('update:modelValue', value)"
   >
     <template #header>
-      <h2 class="dialog-title">setup {{ providerName }}</h2>
+      <h2 class="dialog-title">
+        <img :src="providerIcon" width="24" height="24" alt="" />
+        Set up {{ providerName }}
+      </h2>
     </template>
     <div class="items">
       <div v-for="setting in settingsState" :key="setting.id" class="item">
         <label :for="setting.id" class="label" :class="{ required: setting.required }">{{
           setting.label
         }}</label>
-        <LuiInput
+        <LuiSelect
+          v-if="setting.id === 'apiFormat'"
           :id="setting.id"
+          :aria-label="setting.label"
           v-model="setting.value"
+          :options="apiFormats"
           :placeholder="setting.placeholder"
           fluid
         />
+        <LuiInput
+          v-else
+          :id="setting.id"
+          v-model.trim="setting.value"
+          :type="setting.id === 'apiKey' ? 'password' : 'text'"
+          :placeholder="setting.placeholder"
+          :invalid="setting.id === 'apiBase' && invalidUrl"
+          fluid
+        />
+        <small v-if="setting.id === 'apiBase' && invalidUrl" role="alert">
+          Enter an HTTP or HTTPS base URL without credentials, a query, or a fragment.
+        </small>
       </div>
     </div>
     <div class="save-key">
@@ -27,15 +45,16 @@
       <label for="saveKey" class="label">Allow storing API key in browser's local storage</label>
     </div>
     <template #footer>
-      <LuiButton label="Save" @click="onSave" />
+      <LuiButton label="Save" :disabled="invalidUrl" @click="onSave" />
     </template>
   </LuiDialog>
 </template>
 
 <script setup lang="ts">
-import { LuiButton, LuiCheckbox, LuiDialog, LuiInput } from '@luml/lui'
+import { LuiButton, LuiCheckbox, LuiDialog, LuiInput, LuiSelect } from '@luml/lui'
 import type { ProviderSetting } from '@/lib/promt-fusion/prompt-fusion.interfaces'
-import { ref, watch } from 'vue'
+import { apiFormats, isValidBaseUrl } from '@/lib/promt-fusion/prompt-fusion.data'
+import { computed, ref, watch } from 'vue'
 import {
   isApiKeysStorageEnabled,
   setApiKeysStorageEnabled,
@@ -43,6 +62,7 @@ import {
 
 type Props = {
   providerName: string
+  providerIcon: string
   modelValue: boolean
   settings: ProviderSetting[]
 }
@@ -56,6 +76,11 @@ const emit = defineEmits<Emits>()
 
 const saveApiKey = ref(isApiKeysStorageEnabled())
 const settingsState = ref<ProviderSetting[]>(JSON.parse(JSON.stringify(props.settings)))
+const invalidUrl = computed(() =>
+  settingsState.value.some(
+    ({ id, value }) => id === 'apiBase' && !!value && !isValidBaseUrl(value),
+  ),
+)
 
 function onSave() {
   emit('save', JSON.parse(JSON.stringify(settingsState.value)))
@@ -68,7 +93,9 @@ watch(saveApiKey, (val) => setApiKeysStorageEnabled(val), { immediate: true })
 .dialog-title {
   font-size: 20px;
   font-weight: 600;
-  text-transform: uppercase;
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 .items {
   display: flex;

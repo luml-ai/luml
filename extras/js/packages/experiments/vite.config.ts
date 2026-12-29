@@ -7,7 +7,7 @@ import { dependencies, peerDependencies } from './package.json'
 
 const externals = [...Object.keys(peerDependencies), ...Object.keys(dependencies)]
 
-const bundledForBrowser = new Set(['@lucide/vue', 'zod'])
+const bundledForBrowser = new Set(['@lucide/vue', 'zod', '@vue-flow/core', '@vue-flow/background'])
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
@@ -53,7 +53,7 @@ export default defineConfig(({ mode }) => {
             jszip: 'JSZip',
             '@sqlite.org/sqlite-wasm': 'sqlite3InitModule',
             uuid: 'uuid',
-            'plotly.js-basic-dist-min': 'Plotly',
+            'plotly.js-cartesian-dist-min': 'Plotly',
             axios: 'axios',
           },
         },

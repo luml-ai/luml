@@ -33,6 +33,11 @@
     </transition>
     <layout-footer class="footer" :style="`left:${sidebarWidth}px`" />
     <main class="page">
+      <ExtensionOutlet
+        v-if="organizationStore.currentOrganization"
+        name="organization-banner"
+        :organization-id="organizationStore.currentOrganization.id"
+      />
       <MobileNotAvailablePlug v-if="showMobileNotAvailablePlug" class="mobile-not-available-plug" />
       <slot v-else />
     </main>
@@ -45,15 +50,18 @@ import LayoutSidebar from '@/components/layout/LayoutSidebar.vue'
 import LayoutFooter from '@/components/layout/LayoutFooter.vue'
 import MobileNotAvailablePlug from '@/components/plugs/MobileNotAvailablePlug.vue'
 import UiClosablePlug from '@/components/ui/UiClosablePlug.vue'
+import ExtensionOutlet from '@/extensions/ExtensionOutlet.vue'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { usePlugStore } from '@/stores/plug'
+import { useOrganizationStore } from '@/stores/organization'
 import { useLayout } from '@/hooks/useLayout'
 import { useWindowSize } from '@/hooks/useWindowSize'
 
 const router = useRouter()
 const route = useRoute()
 const plugStore = usePlugStore()
+const organizationStore = useOrganizationStore()
 const { headerSizes, sidebarSizes } = useLayout()
 const { width: windowWidth } = useWindowSize()
 

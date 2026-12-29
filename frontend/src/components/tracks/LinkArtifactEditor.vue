@@ -62,6 +62,7 @@ const footerActions = computed<FooterActions>(() => {
         type: 'submit',
         form: 'link-artifact-edit-form',
         loading: saveLoading.value,
+        disabled: saveLoading.value,
       },
     },
   }

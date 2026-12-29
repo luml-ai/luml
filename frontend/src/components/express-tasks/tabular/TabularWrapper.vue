@@ -29,6 +29,17 @@
         </div>
       </template>
       <template v-else-if="currentStep === 2">
+        <div ref="trainingOptions">
+          <TrainingOptions
+            v-model:preset="preset"
+            v-model:time-limit="timeLimit"
+            :groups="getGroup"
+            :columns="getAllColumnNames"
+            :target="getTarget"
+            @change-group="changeGroup"
+            :has-features="getPredictionFields.length > 0"
+          />
+        </div>
         <table-view
           v-if="columnsCount && rowsCount && viewValues"
           :columns-count="columnsCount"
@@ -41,6 +52,7 @@
           :export-callback="downloadCSV"
           :filters="getFilters"
           :columnTypes="columnTypes"
+          :height-offset="optionsHeight + (isMobile ? 44 : 0)"
           show-column-header-menu
           @set-target="setTarget"
           @change-group="changeGroup"
@@ -49,7 +61,7 @@
         />
         <div class="navigation">
           <LuiButton label="Back" severity="secondary" @click="activate(1)" />
-          <LuiButton @click="startTraining">
+          <LuiButton :disabled="!canTrain" @click="startTraining">
             <span style="font-weight: 500">Continue</span>
             <arrow-right width="14" height="14" />
           </LuiButton>
@@ -79,11 +91,13 @@
 <script setup lang="ts">
 import { LuiButton, LuiStepper } from '@luml/lui'
 import { computed, ref, watch } from 'vue'
-import { Tasks } from '@/lib/data-processing/interfaces'
+import { useElementSize, useMediaQuery } from '@vueuse/core'
+import { Tasks, type TabularPreset } from '@/lib/data-processing/interfaces'
 import { useDataTable } from '@/hooks/useDataTable'
 import { useModelTraining } from '@/hooks/useModelTraining'
 import { classificationResources, regressionResources } from '@/constants/constants'
 import { ArrowRight } from '@lucide/vue'
+import TrainingOptions from './TrainingOptions.vue'
 import UploadData from '../../ui/UploadData.vue'
 import ServiceEvaluate from './third-step/ServiceEvaluate.vue'
 import TableView from '@/components/table-view/index.vue'
@@ -134,7 +148,7 @@ const {
   setSelectedColumns,
   downloadCSV,
   setFilters,
-  getDataForTraining,
+  getTrainingTable,
 } = useDataTable(tableValidator)
 const {
   isLoading,
@@ -153,6 +167,12 @@ const {
 } = useModelTraining('tabular')
 
 const currentStep = ref(1)
+const isMobile = useMediaQuery('(max-width: 768px)')
+const trainingOptions = ref<HTMLElement | null>(null)
+const { height: optionsHeight } = useElementSize(trainingOptions, undefined, { box: 'border-box' })
+const preset = ref<TabularPreset>('balanced')
+const timeLimit = ref('')
+const seconds = computed(() => (preset.value === 'best' ? Number(timeLimit.value) : undefined))
 const sampleFileName = computed(() =>
   props.task === Tasks.TABULAR_CLASSIFICATION ? 'iris.csv' : 'insurance.csv',
 )
@@ -168,18 +188,28 @@ function isStepAvailable(id: number): boolean {
 }
 const getPredictionFields = computed(() => {
   const columns = selectedColumns.value.length ? selectedColumns.value : getAllColumnNames.value
-  return columns.filter((column) => column !== getTarget.value)
+  return columns.filter((column) => column !== getTarget.value && !getGroup.value.includes(column))
 })
+const canTrain = computed(
+  () =>
+    getPredictionFields.value.length > 0 &&
+    (seconds.value === undefined || (Number.isFinite(seconds.value) && seconds.value > 0)),
+)
 
 const stepItems = computed(() =>
   props.steps.map(({ id, text }) => ({ label: text, disabled: !isStepAvailable(id) })),
 )
 
 async function startTraining() {
-  const data = getDataForTraining()
-  const target = getTarget.value
-  const task = props.task
-  await startModelTraining({ data, target, task })
+  if (!canTrain.value) return
+  await startModelTraining({
+    ...getTrainingTable(),
+    target: getTarget.value,
+    task: props.task,
+    groups: getGroup.value,
+    preset: preset.value,
+    time_limit: seconds.value,
+  })
 
   if (isTrainingSuccess.value) {
     currentStep.value = 3

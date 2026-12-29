@@ -16,6 +16,7 @@ from lumlflow.schemas.experiments import (
     PaginatedExperiments,
     SearchValidationResult,
 )
+from lumlflow.schemas.layouts import GroupLayout, UpdateLayout
 from lumlflow.settings import get_tracker
 
 
@@ -79,6 +80,22 @@ class ExperimentGroupsHandler:
                 dynamic_params, key=self._natural_sort_key
             ),
         )
+
+    def get_layout(self, group_id: str) -> GroupLayout:
+        group = self.tracker.get_group(group_id)
+        if not group:
+            raise NotFound("Group not found")
+        return GroupLayout(
+            group_id=group.id,
+            group_name=group.name,
+            group_layout=self.tracker.get_group_layout(group_id),
+        )
+
+    def set_layout(self, group_id: str, body: UpdateLayout) -> None:
+        try:
+            self.tracker.set_group_layout(group_id, body.model_dump()["layout"])
+        except ValueError as exc:
+            raise NotFound("Group not found") from exc
 
     def get_groups_static_params_keys(self, groups_ids: list[str]) -> list[str]:
         static_params: set[str] = set()

@@ -131,13 +131,13 @@ def test_migration_keeps_every_metric_row_and_read(
 
     conn = sqlite3.connect(db_path)
     try:
-        assert ExperimentMigrationRunner(conn).migrate() == [3, 4]
+        assert ExperimentMigrationRunner(conn).migrate() == [3, 4, 5]
         _assert_same_rows(rows_before, conn.execute(LEGACY_ROWS).fetchall())
         assert_bucket_invariants(conn)
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 5
         assert dict(conn.execute("SELECT key, value FROM exp_schema_info")) == {
             "min_reader_revision": "2",
-            "min_writer_revision": "4",
+            "min_writer_revision": "5",
             "bucket_min_level": "3",
             "bucket_max_level": "12",
         }
@@ -369,7 +369,7 @@ def test_failed_migration_leaves_revision_2_intact_and_usable(tmp_path: Path) ->
     conn = sqlite3.connect(db_path)
     conn.execute(LEGACY_INSERT, ("loss", 9.0, 99, None))
     conn.commit()
-    assert ExperimentMigrationRunner(conn).migrate() == [3, 4]
+    assert ExperimentMigrationRunner(conn).migrate() == [3, 4, 5]
     assert_bucket_invariants(conn)
     conn.close()
 
@@ -391,7 +391,7 @@ def test_a_migration_that_ran_out_of_space_succeeds_on_the_same_connection(
         ExperimentMigrationRunner(conn).migrate()
     conn.execute("PRAGMA max_page_count = 1073741823")
 
-    assert ExperimentMigrationRunner(conn).migrate() == [3, 4]
+    assert ExperimentMigrationRunner(conn).migrate() == [3, 4, 5]
     assert conn.execute(
         "SELECT count(*), min(step), max(step) FROM dynamic_metrics"
     ).fetchone() == (20_000, 0, 19_999)
@@ -448,11 +448,11 @@ def test_two_processes_migrating_at_once_migrate_once(tmp_path: Path) -> None:
     for child in children:
         child.join(60)
 
-    assert sorted(outcomes, key=len) == [[], [], [3, 4]]
+    assert sorted(outcomes, key=len) == [[], [], [3, 4, 5]]
     conn = sqlite3.connect(db_path)
     assert conn.execute(
         "SELECT version FROM exp_schema_migrations ORDER BY version"
-    ).fetchall() == [(1,), (2,), (3,), (4,)]
+    ).fetchall() == [(1,), (2,), (3,), (4,), (5,)]
     assert conn.execute("SELECT count(*) FROM metric_points").fetchone()[0] == len(rows)
     assert_bucket_invariants(conn)
     conn.close()
@@ -490,3 +490,17 @@ def test_known_revision_matches_the_newest_migration() -> None:
     conn = sqlite3.connect(":memory:")
     migrations = ExperimentMigrationRunner(conn)._discover_migrations()
     assert migrations[-1]["version"] == KNOWN_EXPERIMENT_REVISION
+
+
+def test_revision_5_preserves_revision_4_bucket_rows(tmp_path: Path) -> None:
+    path = _revision2_db_with_rows(tmp_path / "exp.db", [("loss", 1.0, 0, None)])
+    conn = sqlite3.connect(path)
+    runner = ExperimentMigrationRunner(conn)
+    runner.migrate(4)
+    before = conn.execute("SELECT * FROM metric_buckets ORDER BY level").fetchall()
+    assert before
+    assert runner.migrate() == [5]
+    after = conn.execute("SELECT * FROM metric_buckets ORDER BY level").fetchall()
+    assert after == [(*row, None, None) for row in before]
+    assert not conn.execute("SELECT * FROM experiment_info").fetchall()
+    conn.close()

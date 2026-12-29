@@ -21,7 +21,6 @@ export function createWorkerMocks(page: Page) {
   const routes: RouteResponses = {
     [WEBWORKER_ROUTES_ENUM.TABULAR_DEALLOCATE]: { status: 'success' },
     [WEBWORKER_ROUTES_ENUM.STORE_DEALLOCATE]: { status: 'success' },
-    [WEBWORKER_ROUTES_ENUM.PYFUNC_DEINIT]: { status: 'success' },
   }
   const messages: MessageResponses = {
     [WebworkerMessage.LOAD_PYODIDE]: true,

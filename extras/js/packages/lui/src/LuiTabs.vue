@@ -1,6 +1,7 @@
 <script setup lang="ts" generic="T extends Choice">
 import { computed } from 'vue'
-import { TabsContent, TabsIndicator, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
+import { TabsContent, TabsIndicator, TabsList, TabsRoot } from 'reka-ui'
+import LuiTab from './LuiTab.vue'
 import type { Choice } from './types'
 
 const props = defineProps<{
@@ -21,16 +22,16 @@ const active = computed(() => model.value ?? props.items.find((item) => !item.di
     @update:model-value="model = $event"
   >
     <TabsList class="list" :aria-label="ariaLabel">
-      <TabsTrigger
+      <LuiTab
         v-for="item in items"
         :key="item.value"
-        class="tab"
-        :class="size"
+        :size="size"
         :value="item.value"
         :disabled="item.disabled"
       >
         <slot name="tab" :item="item">{{ item.label }}</slot>
-      </TabsTrigger>
+      </LuiTab>
+      <slot name="extra" />
       <TabsIndicator class="indicator" />
     </TabsList>
     <template v-if="$slots.default">
@@ -66,41 +67,6 @@ const active = computed(() => model.value ?? props.items.find((item) => !item.di
     transition-duration: 250ms;
     transition-timing-function: cubic-bezier(0.35, 0, 0.25, 1);
   }
-}
-.tab {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--p-tabs-tab-gap);
-  white-space: nowrap;
-  font: inherit;
-  font-weight: var(--p-tabs-tab-font-weight);
-  color: var(--p-tabs-tab-color);
-  background: var(--p-tabs-tab-background);
-  padding: var(--p-tabs-tab-padding, 1rem 1.125rem);
-  border: none;
-  border-bottom: var(--p-tabs-tab-border-width) solid var(--p-tabs-tab-border-color);
-  cursor: pointer;
-}
-.tab.small {
-  gap: 0.375rem;
-  padding: 0.25rem 0.5rem;
-}
-.tab:where(:hover:not(:disabled)) {
-  color: var(--p-tabs-tab-hover-color);
-  background: var(--p-tabs-tab-hover-background);
-  border-color: var(--p-tabs-tab-hover-border-color);
-}
-.tab[data-state='active'] {
-  color: var(--p-tabs-tab-active-color);
-  background: var(--p-tabs-tab-active-background);
-}
-.tab:disabled {
-  opacity: var(--p-disabled-opacity);
-  cursor: default;
-}
-.tab:focus-visible {
-  outline: var(--p-tabs-tab-focus-ring-width) solid var(--p-tabs-tab-focus-ring-color);
-  outline-offset: var(--p-tabs-tab-focus-ring-offset);
 }
 .panel {
   background: var(--p-tabs-tabpanel-background);

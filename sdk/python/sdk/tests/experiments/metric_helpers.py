@@ -8,6 +8,7 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from luml.experiments._distributions import histogram
 from luml.experiments.backends.data_types import MetricBuckets, MetricCatalog
 from luml.experiments.backends.migration_runner import ExperimentMigrationRunner
 from luml.experiments.backends.sqlite import SQLiteBackend
@@ -22,6 +23,17 @@ LEGACY_INSERT = (
     "INSERT OR REPLACE INTO dynamic_metrics (key, value, step, logged_at) "
     "VALUES (?, ?, ?, ?)"
 )
+
+
+def write_cross_version_experiment(backend: SQLiteBackend, exp_id: str) -> None:
+    """The same store contents for the released SDK and Flow viewer tests."""
+    backend.initialize_experiment(exp_id, name="new")
+    for step in range(50):
+        backend.log_dynamic(exp_id, "loss", step * 0.5)
+        backend.log_dynamic(exp_id, "acc", float(step), step=step * 2)
+    backend.log_dynamic(exp_id, "loss", float("inf"))
+    backend.log_media(exp_id, "sample", "image", b"frame", 3, "left")
+    backend.log_distributions(exp_id, {"activations/a": histogram([1, 2])}, 3)
 
 
 @dataclass(frozen=True)

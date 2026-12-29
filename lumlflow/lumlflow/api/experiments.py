@@ -1,9 +1,11 @@
 import hmac
 import json
 import time
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import Response
+from luml.experiments.backends.data_types import DistributionPoint, MediaItem, RunStatus
 
 from lumlflow.file_response import file_bytes_response
 from lumlflow.handlers.experiments import ExperimentsHandler
@@ -16,8 +18,10 @@ from lumlflow.schemas.experiments import (
     MetricBuckets,
     MetricBucketsRequest,
     MetricCatalog,
+    RerunLink,
     UpdateExperiment,
 )
+from lumlflow.schemas.layouts import ExperimentLayout, UpdateLayout
 from lumlflow.schemas.models import Model
 
 experiments_router = APIRouter(
@@ -32,6 +36,30 @@ models_handler = ModelsHandler()
 @experiments_router.get("/{experiment_id}", response_model=ExperimentDetails)
 def get_experiment(experiment_id: str) -> ExperimentDetails:
     return experiments_handler.get_experiment(experiment_id)
+
+
+@experiments_router.get("/{experiment_id}/reruns")
+def get_reruns(experiment_id: str, response: Response) -> list[RerunLink]:
+    response.headers["Cache-Control"] = "no-store"
+    return experiments_handler.get_reruns(experiment_id)
+
+
+@experiments_router.get("/{experiment_id}/run-status")
+def get_run_status(experiment_id: str, response: Response) -> RunStatus:
+    response.headers["Cache-Control"] = "no-store"
+    return experiments_handler.get_run_status(experiment_id)
+
+
+@experiments_router.get("/{experiment_id}/layout")
+def get_experiment_layout(experiment_id: str) -> ExperimentLayout:
+    return experiments_handler.get_layout(experiment_id)
+
+
+@experiments_router.put(
+    "/{experiment_id}/layout", status_code=status.HTTP_204_NO_CONTENT
+)
+def set_experiment_layout(experiment_id: str, body: UpdateLayout) -> None:
+    experiments_handler.set_layout(experiment_id, body)
 
 
 @experiments_router.patch("/{experiment_id}", response_model=Experiment)
@@ -55,15 +83,41 @@ def get_experiment_metric_history(
     )
 
 
-@experiments_router.get("/{experiment_id}/metric-catalog", response_model=MetricCatalog)
-def get_metric_catalog(experiment_id: str, response: Response) -> MetricCatalog:
+@experiments_router.get(
+    "/{experiment_id}/metric-catalog",
+    response_model=MetricCatalog,
+    response_model_exclude_unset=True,
+)
+def get_metric_catalog(
+    experiment_id: str, response: Response, order: Literal["name", "logged"] = "name"
+) -> MetricCatalog:
     # A running experiment keeps growing, so a cached catalog would hide new points.
     response.headers["Cache-Control"] = "no-store"
-    return experiments_handler.get_metric_catalog(experiment_id)
+    return experiments_handler.get_metric_catalog(
+        experiment_id, logged=order == "logged"
+    )
+
+
+@experiments_router.get("/{experiment_id}/media")
+def get_media_items(
+    experiment_id: str, key: str, response: Response
+) -> list[MediaItem]:
+    response.headers["Cache-Control"] = "no-store"
+    return experiments_handler.get_media_items(experiment_id, key)
+
+
+@experiments_router.get("/{experiment_id}/distributions")
+def get_distribution_points(
+    experiment_id: str, key: str, response: Response
+) -> list[DistributionPoint]:
+    response.headers["Cache-Control"] = "no-store"
+    return experiments_handler.get_distribution_points(experiment_id, key)
 
 
 @experiments_router.post(
-    "/{experiment_id}/metric-buckets", response_model=MetricBuckets
+    "/{experiment_id}/metric-buckets",
+    response_model=MetricBuckets,
+    response_model_exclude_unset=True,
 )
 def get_metric_buckets(experiment_id: str, body: MetricBucketsRequest) -> MetricBuckets:
     return experiments_handler.get_metric_buckets(experiment_id, body)

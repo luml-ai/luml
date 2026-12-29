@@ -99,16 +99,20 @@ class OutputDriftMetric(Metric):
             "distribution": _categorical_distribution(summary, predictions),
         }
         computation = _computation(score, values, bounds)
+        confidence_ref = self._confidence_reference()
+        probability_ref = (self._profile or {}).get("probability_summary") or {}
+        if not confidence_ref and not probability_ref:
+            return computation
+
+        scores, columns = _classification_outputs(events, probability_ref)
         signals = list(computation.signals)
-        confidence = _confidence(self._confidence_reference(), events, bounds)
+        confidence = _confidence(confidence_ref, scores, bounds)
         if confidence is not None:
             block, signal = confidence
             values["confidence"] = block
             if signal is not None:
                 signals.append(signal)
-        probabilities = _probabilities(
-            (self._profile or {}).get("probability_summary"), events, bounds
-        )
+        probabilities = _probabilities(probability_ref, columns, bounds)
         if probabilities is not None:
             block, signal = probabilities
             values["probabilities"] = block
@@ -214,16 +218,45 @@ def _horizon_columns(events: list[InferenceEvent], name: str, count: int) -> lis
     return columns
 
 
-def _proba_columns(events: list[InferenceEvent], count: int) -> list[list[float]]:
-    return _horizon_columns(events, _PROBABILITY_OUTPUT, count)
-
-
+_CONFIDENCE_OUTPUT = "y_score"
 _PROBABILITY_OUTPUT = "y_proba"
 
 
+def _classification_outputs(
+    events: list[InferenceEvent], reference: dict[str, Any]
+) -> tuple[list[float], list[list[float]]]:
+    name = reference.get("name")
+    if not isinstance(name, str) or not name:
+        name = _PROBABILITY_OUTPUT
+    count = len(reference.get("classes") or [])
+    columns: list[list[float]] = [[] for _ in range(count)]
+    scores: list[float] = []
+    for event in events:
+        output = event.output
+        if not isinstance(output, dict):
+            continue
+        if _CONFIDENCE_OUTPUT in output:
+            scores.extend(_numeric_outputs([event], _CONFIDENCE_OUTPUT))
+        rows = output.get(name)
+        if not isinstance(rows, list):
+            continue
+        for row in rows:
+            if not isinstance(row, list) or not row or (count and len(row) != count):
+                continue
+            if not all(
+                isinstance(p, int | float) and not isinstance(p, bool) and 0 <= p <= 1 for p in row
+            ):
+                continue
+            if _CONFIDENCE_OUTPUT not in output:
+                scores.append(max(row))
+            for index in range(count):
+                columns[index].append(row[index])
+    return scores, columns
+
+
 def _probabilities(
-    reference: dict[str, Any] | None,
-    events: list[InferenceEvent],
+    reference: dict[str, Any],
+    columns: list[list[float]],
     bounds: Threshold,
 ) -> tuple[dict[str, Any], AlertSignal | None] | None:
     """Per-class probability drift, from the full vectors the artifact reports.
@@ -232,14 +265,9 @@ def _probabilities(
     the alert rides on the worst class. A binary task also compares how often live
     predictions sit in the decision boundary's coin-flip zone against the training rate.
     """
-    if not reference:
-        return None
     classes = reference.get("classes") or []
     per_class_ref = reference.get("per_class") or {}
-    if not classes or not per_class_ref:
-        return None
-    columns = _proba_columns(events, len(classes))
-    if not any(columns):
+    if not any(columns) or not per_class_ref:
         return None
 
     per_class: list[dict[str, Any]] = []
@@ -280,12 +308,9 @@ def _probabilities(
     return block, signal
 
 
-_CONFIDENCE_OUTPUT = "y_score"
-
-
 def _confidence(
     reference: dict[str, Any] | None,
-    events: list[InferenceEvent],
+    scores: list[float],
     bounds: Threshold,
 ) -> tuple[dict[str, Any], AlertSignal | None] | None:
     """How sure the model is, against how sure it was on its training data.
@@ -295,10 +320,7 @@ def _confidence(
     confidence is below the training q05 — worse than 95 percent of what training saw —
     so the threshold calibrates itself to the model instead of being a magic constant.
     """
-    if reference is None:
-        return None
-    scores = _numeric_outputs(events, _CONFIDENCE_OUTPUT)
-    if not scores:
+    if reference is None or not scores:
         return None
     score_psi = psi.numerical_psi(scores, reference["bin_edges"], reference["probabilities"])
     threshold = (reference.get("quantiles") or {}).get("q05")

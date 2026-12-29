@@ -6,12 +6,6 @@ from luml.constants import MAX_FILE_SIZE_BYTES
 from luml.schemas.bucket_secrets import BucketType
 
 
-class MultipartUploadInfo(BaseModel):
-    upload_id: str
-    parts_count: int
-    part_size: int
-
-
 class PartDetails(BaseModel):
     part_number: int
     url: str
@@ -23,6 +17,7 @@ class PartDetails(BaseModel):
 class S3UploadDetails(BaseModel):
     type: BucketType = BucketType.S3
     url: str
+    headers: dict[str, str] = Field(default_factory=dict, exclude_if=lambda h: not h)
     multipart: bool = False
     bucket_location: str
     bucket_secret_id: uuid.UUID
@@ -41,6 +36,9 @@ class S3MultiPartUploadDetails(BaseModel):
     upload_id: str
     parts: list[PartDetails]
     complete_url: str
+    complete_headers: dict[str, str] = Field(
+        default_factory=dict, exclude_if=lambda h: not h
+    )
 
 
 class AzureMultiPartUploadDetails(BaseModel):

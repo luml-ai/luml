@@ -1,4 +1,3 @@
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -67,7 +66,12 @@ const MAIN: BranchRecord = {
   agent: 'Codex',
 }
 
-const STALE_CODEX: AgentSessionRecord = { actor: 'codex', label: 'Codex', begun_step: 2, leased: false }
+const STALE_CODEX: AgentSessionRecord = {
+  actor: 'codex',
+  label: 'Codex',
+  begun_step: 2,
+  leased: false,
+}
 const CONNECTED_CLAUDE: PresentAgent = {
   actor: 'claude-code-1',
   label: 'claude-code',
@@ -331,7 +335,7 @@ describe('the notebooks pairing line', () => {
       ['codex-9', 'Codex CLI'],
     ])
     await wrapper.get('.agents-trigger').trigger('click')
-    await settle()
+    await vi.waitFor(() => expect(document.querySelector('.agents-row')).not.toBeNull())
     const codex = document.body.querySelector<HTMLElement>('[data-agent="codex-9"]')
     expect(codex?.textContent).toContain('idle')
     wrapper.unmount()

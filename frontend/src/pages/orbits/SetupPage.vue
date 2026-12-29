@@ -38,7 +38,12 @@
               </p>
             </div>
             <div class="actions">
-              <LuiButton label="Create orbit" @click="isCreateOrbitMode = true" />
+              <LuiButton
+                label="Create orbit"
+                :disabled="!!organizationStore.readOnlyReason"
+                v-tooltip.top="organizationStore.readOnlyReason"
+                @click="isCreateOrbitMode = true"
+              />
             </div>
           </template>
 

@@ -150,7 +150,8 @@ const rows = computed(() => {
     return 0
   })
 })
-const tableHeight = ref(0)
+const availableHeight = ref(0)
+const tableHeight = computed(() => Math.max(120, availableHeight.value - props.heightOffset))
 
 const currentColumns = computed(() => (props.value.length ? Object.keys(props.value[0]) : []))
 const dataForFilters = computed(() => {
@@ -167,7 +168,7 @@ function calcTableHeight() {
   else {
     minusValue = 300
   }
-  tableHeight.value = document.documentElement.clientHeight - minusValue - props.heightOffset
+  availableHeight.value = document.documentElement.clientHeight - minusValue
 }
 
 onBeforeMount(() => {

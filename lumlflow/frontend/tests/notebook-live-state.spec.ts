@@ -1,4 +1,3 @@
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -447,7 +446,7 @@ describe('the pairing line', () => {
     const wrapper = line()
 
     await wrapper.find('.agents-trigger').trigger('click')
-    await settle()
+    await vi.waitFor(() => expect(document.querySelector('.agents-row')).not.toBeNull())
     const rows = [...document.body.querySelectorAll<HTMLElement>('.agents-row')]
     expect(rows.map((row) => row.dataset.agent)).toEqual(['codex-7', 'claude-3'])
     expect(rows[0]?.textContent).toContain('editing')

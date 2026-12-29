@@ -40,7 +40,7 @@ class TestDropOldIdColumnsMigration:
             await run_alembic(
                 engine,
                 "upgrade" if upgrade else "downgrade",
-                "head" if upgrade else "045",
+                "046" if upgrade else "045",
             )
             async with engine.connect() as connection:
                 remaining = await connection.run_sync(_tables_with_old_id)

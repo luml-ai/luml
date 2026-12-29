@@ -64,33 +64,6 @@ test('local Flow validates address and port independently before checking connec
   await expect(page.getByTestId('local-error')).toBeHidden()
 })
 
-test('repository requirements follow field and picker exit and clear on correction', async ({
-  page,
-  apiMocks,
-}) => {
-  await apiMocks.get('**/api/health/', { service: 'luml-prisma', version: '0.1' })
-  await apiMocks.get('**/api/repositories', [])
-  await apiMocks.get('**/api/browse', { current: '/repo', parent: null, is_git: true, dirs: [] })
-  await page.goto('/prisma/repos')
-  await page.getByRole('button', { name: 'New Repository' }).click()
-  const dialog = page.getByRole('dialog')
-  const name = dialog.getByPlaceholder('my-repo')
-  await name.focus()
-  await dialog.getByPlaceholder('/home/user/repo').focus()
-  await expect(dialog.getByText('Name is required')).toBeVisible()
-  await dialog.locator('.browse-btn').click()
-  const pathError = dialog.getByText('Repository path is required')
-  await expect(pathError).toBeHidden()
-  await name.focus()
-  await expect(pathError).toBeVisible()
-  await dialog.getByRole('button', { name: 'Add' }).click()
-  await name.fill('example')
-  await expect(dialog.getByText('Name is required')).toBeHidden()
-  await expect(pathError).toBeVisible()
-  await dialog.getByRole('button', { name: 'Select this' }).click()
-  await expect(pathError).toBeHidden()
-})
-
 test('a shared field name prefix shows no duplicate alerts until blur', async ({ page }) => {
   await page.goto('/prompt-fusion')
   await page.getByRole('heading', { name: 'Input', exact: true }).click()

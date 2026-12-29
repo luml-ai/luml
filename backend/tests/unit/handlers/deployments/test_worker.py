@@ -352,7 +352,9 @@ class TestWorkerDeployments:
     ) -> None:
         api_key = "test_api_key"
 
-        mocks.api_key_handler.authenticate_api_key.return_value = Mock(id=USER_ID)
+        mocks.api_key_handler.authenticate_api_key.return_value = Mock(
+            id=USER_ID, disabled=False
+        )
         mocks.orbit_repo.get_orbit_by_id.return_value = Mock(
             id=ORBIT_ID, organization_id=ORGANIZATION_ID
         )
@@ -383,7 +385,9 @@ class TestWorkerDeployments:
     ) -> None:
         api_key = "test_api_key"
 
-        mocks.api_key_handler.authenticate_api_key.return_value = Mock(id=USER_ID)
+        mocks.api_key_handler.authenticate_api_key.return_value = Mock(
+            id=USER_ID, disabled=False
+        )
         mocks.orbit_repo.get_orbit_by_id.return_value = None
 
         result = await mocks.handler.verify_user_inference_access(ORBIT_ID, api_key)
@@ -397,7 +401,9 @@ class TestWorkerDeployments:
     ) -> None:
         api_key = "test_api_key"
 
-        mocks.api_key_handler.authenticate_api_key.return_value = Mock(id=USER_ID)
+        mocks.api_key_handler.authenticate_api_key.return_value = Mock(
+            id=USER_ID, disabled=False
+        )
         mocks.orbit_repo.get_orbit_by_id.return_value = Mock(
             id=ORBIT_ID, organization_id=ORGANIZATION_ID
         )
@@ -419,7 +425,9 @@ class TestWorkerDeployments:
     ) -> None:
         api_key = "test_api_key"
 
-        mocks.api_key_handler.authenticate_api_key.return_value = Mock(id=USER_ID)
+        mocks.api_key_handler.authenticate_api_key.return_value = Mock(
+            id=USER_ID, disabled=False
+        )
         mocks.orbit_repo.get_orbit_by_id.return_value = Mock(
             id=ORBIT_ID, organization_id=ORGANIZATION_ID
         )

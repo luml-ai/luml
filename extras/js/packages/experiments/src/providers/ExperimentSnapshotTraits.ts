@@ -1,7 +1,7 @@
 import type { SnapshotDatabase as Database } from './snapshot-source/SnapshotDatabase'
 
 /** Experiment DB schema revisions (SDK `exp_migrations`) this viewer knows how to read. */
-export const KNOWN_SCHEMA_REVISIONS = [0, 1, 2, 3, 4] as const
+export const KNOWN_SCHEMA_REVISIONS = [0, 1, 2, 3, 4, 5] as const
 
 export const NEWEST_KNOWN_REVISION = Math.max(...KNOWN_SCHEMA_REVISIONS)
 
@@ -33,6 +33,10 @@ export interface SnapshotTraits {
   hasTraceSummaries: boolean
   hasScoreStats: boolean
   hasKeyCatalogs: boolean
+  hasExperimentInfo?: boolean
+  hasMedia?: boolean
+  hasCheckpoints?: boolean
+  hasDistributions?: boolean
 }
 
 type RevisionTraits = Pick<
@@ -66,6 +70,12 @@ const REVISION_TRAITS: Record<KnownSchemaRevision, RevisionTraits> = {
     metricLayout: 'metric-points',
   },
   4: {
+    hasExperimentTables: true,
+    hasEvalAnnotations: true,
+    hasSpanAnnotations: true,
+    metricLayout: 'metric-points',
+  },
+  5: {
     hasExperimentTables: true,
     hasEvalAnnotations: true,
     hasSpanAnnotations: true,
@@ -115,6 +125,20 @@ function closestKnownRevision(revision: number): KnownSchemaRevision {
   return known[known.length - 1] ?? KNOWN_SCHEMA_REVISIONS[0]
 }
 
+/** Only time-axis reads need to probe for the optional timestamp columns. */
+export function readMetricTimeColumns(database: Database, traits: SnapshotTraits) {
+  const columns = (table: string) =>
+    new Set(database.exec(`PRAGMA table_info(${table})`)[0]?.values.map((row) => row[1]))
+  const legacy = traits.metricLayout === 'dynamic-metrics'
+  const buckets = traits.bucketLevels && columns('metric_buckets')
+  return {
+    points: legacy
+      ? columns('dynamic_metrics').has('logged_at')
+      : columns('metric_points').has('logged_ms'),
+    buckets: buckets?.has('first_logged_ms') && buckets.has('last_logged_ms'),
+  }
+}
+
 /** Decides what a snapshot DB contains; the only place that reads revisions or probes the schema. */
 export function readSnapshotTraits(database: Database): SnapshotTraits {
   const tableRows = database.exec("SELECT name FROM sqlite_master WHERE type = 'table'")
@@ -149,6 +173,11 @@ export function readSnapshotTraits(database: Database): SnapshotTraits {
   if (traits.metricLayout === 'metric-points' && tables.has('metric_buckets')) {
     traits.bucketLevels = storedBucketLevels(info)
   }
+  if (tables.has('checkpoints')) traits.hasCheckpoints = true
+  if (tables.has('distribution_keys') && tables.has('distribution_points'))
+    traits.hasDistributions = true
+  if (tables.has('media_keys') && tables.has('media_items')) traits.hasMedia = true
+  if (tables.has('experiment_info')) traits.hasExperimentInfo = true
   traits.structuralTraces = revision >= 3 && tables.has('spans')
   traits.hasTraceSummaries = tables.has('snapshot_trace_summaries')
   traits.hasScoreStats = tables.has('snapshot_eval_score_stats')

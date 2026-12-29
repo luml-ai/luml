@@ -1,6 +1,10 @@
 <template>
   <div>
-    <LuiButton @click="visible = true">
+    <LuiButton
+      :disabled="!!organizationStore.readOnlyReason"
+      v-tooltip.top="organizationStore.readOnlyReason"
+      @click="visible = true"
+    >
       <Plus :size="14" />
       <span>New bucket</span>
     </LuiButton>
@@ -12,7 +16,9 @@
 import { ref } from 'vue'
 import { LuiButton } from '@luml/lui'
 import { Plus } from '@lucide/vue'
+import { useOrganizationStore } from '@/stores/organization'
 import OrganizationBucketDialog from './OrganizationBucketDialog.vue'
 
+const organizationStore = useOrganizationStore()
 const visible = ref(false)
 </script>

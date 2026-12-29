@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+### Changed
+
+- Works with `luml-sdk` 0.7 and `luml-api` 0.7.
+
 ## 0.2.0
 
 ### Added

@@ -2,16 +2,16 @@
   <LuiDialog v-model:visible="visible" class="w-[500px]!" draggable>
     <template #header><span class="uppercase">upload to LUML</span></template>
     <form id="upload-form" class="flex flex-col gap-3" novalidate @submit="onSubmit">
-      <LuiField v-if="!publish && hasModels" v-slot="{ field }" name="type">
+      <LuiField v-if="!publish && (hasModels || !!preview)" v-slot="{ field }" name="type">
         <LuiSegmentedControl
           v-bind="field"
-          :options="selectTypeOptions"
+          :options="hasModels ? selectTypeOptions : experimentOptions"
           joined
           aria-label="Upload type"
         />
       </LuiField>
       <p
-        v-if="!publish && modelsKnown && !hasModels"
+        v-if="!publish && modelsKnown && !hasModels && !preview"
         class="text-sm text-muted-color"
         data-testid="upload-experiment-only"
       >
@@ -51,6 +51,31 @@
           </template>
         </LuiSelect>
       </LuiField>
+      <div v-if="preview" class="flex flex-col gap-2 text-sm">
+        <label class="flex items-center justify-between gap-2">
+          Also upload the experiments it was re-run from
+          <LuiSwitch
+            v-model="includeAncestors"
+            id="include-ancestors"
+            :disabled="preview.items.length === 1 || uploadLoading"
+          />
+        </label>
+        <p v-if="preview.missing" class="text-muted-color">
+          {{ preview.missing }} is not in this tracker and cannot be uploaded.
+        </p>
+        <div v-if="shownItems.length" class="flex flex-col gap-1">
+          <div v-for="(item, index) in shownItems" :key="index" class="flex justify-between gap-2">
+            <span class="break-all">{{ item.name }}</span>
+            <span class="whitespace-nowrap">{{
+              item.uploaded ? 'Already uploaded' : getSizeText(item.size, ' ')
+            }}</span>
+          </div>
+          <div class="flex justify-between font-medium">
+            <span>Estimated total</span>
+            <span>{{ getSizeText(totalSize, ' ') }}</span>
+          </div>
+        </div>
+      </div>
       <CollectionField
         :organization-id="values.organization"
         :orbit-id="values.orbit"
@@ -91,6 +116,7 @@
           fluid
           rounded
           :loading="uploadLoading"
+          :disabled="previewLoading"
         />
         <LuiProgressBar v-if="progress != null" :value="progress" class="rounded-full!" />
       </div>
@@ -99,7 +125,7 @@
 </template>
 
 <script setup lang="ts">
-import { UploadTypeEnum, type UploadModalProps } from './upload.interface'
+import { UploadTypeEnum, type UploadModalProps, type UploadPreview } from './upload.interface'
 import {
   type Choice,
   LuiButton,
@@ -123,6 +149,7 @@ import { describeUploaded, useUpload } from '@/hooks/useUpload'
 import CollectionField from './CollectionField.vue'
 import { requiredArtifactKinds, type ArtifactKind } from './collectionTypes'
 import type { Model } from '@/store/experiments/experiments.interface'
+import { getSizeText } from '@/helpers/string'
 import { LUML_APP_URL } from '@/helpers/luml'
 import { apiKeyReasonOf, isApiKeyDismissed, useAuthStore } from '@/store/auth'
 
@@ -192,11 +219,84 @@ const hasModels = computed(() => modelCount.value > 0)
 /** False while the experiment's models are still being fetched, so the note does not flash. */
 const modelsKnown = ref<boolean>(!!props.models || !props.experimentId)
 
-const requiredKinds = computed<ArtifactKind[]>(() =>
-  props.publish
-    ? [props.artifactKind ?? 'model']
-    : requiredArtifactKinds(values.type, modelCount.value),
+const preview = ref<UploadPreview | null>(null)
+const previewLoading = ref(false)
+const includeAncestors = ref(false)
+const experimentOptions = selectTypeOptions.filter(
+  (option) => option.value !== UploadTypeEnum.MODEL,
 )
+const shownItems = computed(() => {
+  const items = preview.value?.items ?? []
+  return includeAncestors.value ? items : items.slice(-1).filter((item) => !item.uploaded)
+})
+const totalSize = computed(() => shownItems.value.reduce((sum, item) => sum + item.size, 0))
+
+const requiredKinds = computed<ArtifactKind[]>(() => {
+  if (props.publish) return [props.artifactKind ?? 'model']
+  const kinds = requiredArtifactKinds(values.type, modelCount.value)
+  if (!includeAncestors.value || !preview.value) return kinds
+  return [...new Set([...kinds, ...preview.value.items.flatMap((item) => item.kinds)])]
+})
+
+const previewParams = computed(() => {
+  const { organization, orbit } = values
+  if (!visible.value || !props.experimentId || props.publish || !orbit || !organization) return null
+  return {
+    organization_id: organization,
+    orbit_id: orbit,
+    experiment_id: props.experimentId,
+    upload_type: values.type,
+    embed_experiment: values.type === UploadTypeEnum.MODEL && values.embedExperiment,
+  }
+})
+
+watch([previewParams, error], async ([params], [previous], onCleanup) => {
+  if (!error.value && previous === params) return
+  let current = true
+  onCleanup(() => {
+    current = false
+  })
+  preview.value = null
+  if (
+    !params ||
+    previous?.orbit_id !== params.orbit_id ||
+    previous?.experiment_id !== params.experiment_id
+  )
+    includeAncestors.value = false
+  previewLoading.value = !!params
+  if (!params) return
+  try {
+    const outputModels =
+      props.modelOutputSizes &&
+      !models.value.length &&
+      modelCount.value &&
+      params.upload_type !== UploadTypeEnum.EXPERIMENT
+    const request =
+      outputModels && params.embed_experiment
+        ? { ...params, upload_type: UploadTypeEnum.EXPERIMENT }
+        : params
+    const result = await authStore.withApiKey(() => apiService.previewUpload(request))
+    const selected = result?.items.at(-1)
+    if (current && selected && !selected.uploaded && outputModels && props.modelOutputSizes) {
+      // Only the kernel has these models. Each gets the same snapshot at packaging time.
+      const sizes = await props.modelOutputSizes()
+      selected.kinds = requiredArtifactKinds(params.upload_type, sizes.length)
+      const copies = sizes.length + Number(selected.kinds.includes('experiment'))
+      selected.size = sizes.reduce((sum, size) => sum + size, selected.size * copies)
+    }
+    if (current) {
+      preview.value = result
+      if (!result || result.items.length === 1) includeAncestors.value = false
+    }
+  } catch (failure) {
+    if (current) {
+      includeAncestors.value = false
+      loadFailed(failure)
+    }
+  } finally {
+    if (current) previewLoading.value = false
+  }
+})
 
 async function getOrganizations() {
   try {
@@ -225,7 +325,7 @@ async function getOrbits(organizationId: string) {
 }
 
 const onSubmit = handleSubmit((data) => {
-  if (!data.organization || !data.orbit || !data.collection) return
+  if (previewLoading.value || !data.organization || !data.orbit || !data.collection) return
   const target = {
     organization_id: data.organization,
     orbit_id: data.orbit,
@@ -236,7 +336,8 @@ const onSubmit = handleSubmit((data) => {
   if (publish) return startUpload(() => publish(target))
 
   const options = {
-    upload_type: hasModels.value ? data.type : UploadTypeEnum.EXPERIMENT,
+    upload_type: data.type,
+    include_ancestors: includeAncestors.value,
     embed_experiment: data.embedExperiment,
   }
   if (publishExperiment) return startUpload(() => publishExperiment(target, options))

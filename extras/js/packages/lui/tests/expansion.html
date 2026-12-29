@@ -1,0 +1,37 @@
+<!doctype html>
+<div id="app" style="width: 350px"></div>
+<script type="module">
+  import { createApp, h, ref } from 'vue'
+  import { LuiSlider, LuiTable } from '../src'
+
+  const columns = [{ key: 'id', label: 'Layer' }]
+  const rows = Array.from({ length: 100 }, (_, index) => ({ id: 'Layer ' + index }))
+  const expandedRow = ref()
+  const step = ref(0)
+  const expansion = () =>
+    h('div', { style: { height: step.value === 0 ? '80px' : '120px' } }, [
+      h(LuiSlider, {
+        'aria-label': 'Logged step',
+        modelValue: step.value,
+        min: 0,
+        max: 10,
+        'onUpdate:modelValue': (value) => (step.value = value),
+      }),
+      h('output', 'Step ' + step.value),
+    ])
+
+  createApp(() =>
+    h(
+      LuiTable,
+      {
+        name: 'Weights',
+        columns,
+        rows,
+        expandedRow: expandedRow.value,
+        onRowClick: (index) =>
+          (expandedRow.value = index === expandedRow.value ? undefined : index),
+      },
+      { expansion },
+    ),
+  ).mount('#app')
+</script>

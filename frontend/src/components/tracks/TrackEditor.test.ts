@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, reactive } from 'vue'
 import { ArtifactTypeEnum } from '@/lib/api/artifacts/interfaces'
+import { useOrganizationStore } from '@/stores/organization'
 import { useTracksStore } from '@/stores/tracks'
 import TrackEditor from './TrackEditor.vue'
 import TracksList from './TracksList.vue'
@@ -358,5 +359,78 @@ describe('TrackEditor stages', () => {
     await vi.runAllTimersAsync()
     await flushPromises()
     expect(labels()).toContain('Delete track')
+  })
+})
+
+describe('TrackEditor in a read-only organization', () => {
+  const REASON = 'The organization is read-only'
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    vi.stubGlobal('matchMedia', () => ({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }))
+    orbitStore.getCurrentOrbitPermissions = { track: ['update'] }
+    mocks.updateTrack.mockReset().mockResolvedValue(track)
+    mocks.toastAdd.mockReset()
+  })
+
+  async function openReadOnly() {
+    const panel = mountPanel()
+    const organizationStore = useOrganizationStore()
+    organizationStore.setCurrentOrganizationId('org-1')
+    organizationStore.setReadOnly('org-1', REASON)
+    await openPanel(panel.wrapper)
+    return panel
+  }
+
+  function saveButton(wrapper: ReturnType<typeof mountPanel>['wrapper']) {
+    return wrapper.get('button[form="track-edit-form"]')
+  }
+
+  it('saves edits and removed stages', async () => {
+    const { wrapper } = await openReadOnly()
+    await wrapper.findAll('[aria-label^="Remove "]')[1].trigger('click')
+    await wrapper.get('#description').setValue('New description')
+
+    expect(saveButton(wrapper).attributes()).not.toHaveProperty('disabled')
+    expect(document.querySelector('[role="tooltip"]')).toBeNull()
+
+    await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
+    await flushPromises()
+
+    expect(mocks.updateTrack).toHaveBeenCalledExactlyOnceWith('org-1', 'orbit-1', 'track-1', {
+      name: 'Release track',
+      description: 'New description',
+      stages: [{ id: 'stage-1', name: 'Review' }],
+      expected_stage_ids: ['stage-1', 'stage-2'],
+    })
+  })
+
+  it('disables saving with the reason while a new stage is added', async () => {
+    const { wrapper } = await openReadOnly()
+    wrapper
+      .getComponent(LuiTagsInput)
+      .vm.$emit('update:modelValue', ['Review', 'Staging', 'Canary'])
+    await vi.runAllTimersAsync()
+    await flushPromises()
+
+    expect(saveButton(wrapper).attributes()).toHaveProperty('disabled')
+    saveButton(wrapper).element.dispatchEvent(new Event('pointermove'))
+    await vi.runAllTimersAsync()
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(REASON)
+
+    await wrapper.get('form').trigger('submit')
+    await vi.runAllTimersAsync()
+    await flushPromises()
+    expect(mocks.updateTrack).not.toHaveBeenCalled()
+
+    await wrapper.findAll('[aria-label^="Remove "]')[2].trigger('click')
+
+    expect(saveButton(wrapper).attributes()).not.toHaveProperty('disabled')
+    expect(document.querySelector('[role="tooltip"]')).toBeNull()
   })
 })

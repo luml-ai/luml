@@ -19,6 +19,21 @@ from tests.unit.handlers.lineage.conftest import _artifact, _edge, _node
 
 
 class TestLineageGraph:
+    async def test_experiment_lookup_requires_orbit_read_access(
+        self, mocks: CollaboratorMocks[LineageHandler]
+    ) -> None:
+        mocks.permissions_handler.check_permissions.side_effect = (
+            InsufficientPermissionsError()
+        )
+        with pytest.raises(InsufficientPermissionsError):
+            await mocks.handler.experiment_artifacts(
+                USER_ID, ORGANIZATION_ID, ORBIT_ID, ["parent"]
+            )
+        mocks.permissions_handler.check_permissions.assert_awaited_once_with(
+            ORGANIZATION_ID, USER_ID, Resource.ARTIFACT, Action.READ, ORBIT_ID
+        )
+        mocks.repository.experiment_artifacts.assert_not_awaited()
+
     async def test_get_graph_returns_empty_graph_when_artifact_has_no_lineage_node(
         self, mocks: CollaboratorMocks[LineageHandler]
     ) -> None:
@@ -70,6 +85,7 @@ class TestLineageGraph:
             x=-320.0,
             y=0.0,
         )
+        deleted_node.experiment_id = "parent-id"
         edge = _edge(EDGE_ID, NODE_B_ID, NODE_A_ID, via=LineageVia.UI)
         mocks.artifact_repository.get_artifacts_by_ids_in_orbit.side_effect = [
             [focal],
@@ -95,6 +111,7 @@ class TestLineageGraph:
         assert (result.nodes[0].x, result.nodes[0].y) == (10.0, 20.0)
         assert result.nodes[0].data == focal
         assert result.nodes[0].is_deleted is False
+        assert result.nodes[1].experiment_id == "parent-id"
         assert result.nodes[1].artifact_id is None
         assert result.nodes[1].name == "Deleted dataset"
         assert result.nodes[1].type == "dataset"

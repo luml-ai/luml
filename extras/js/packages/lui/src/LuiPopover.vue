@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import { watch } from 'vue'
-import { PopoverRoot, PopoverTrigger, PopoverPortal, PopoverContent, PopoverArrow } from 'reka-ui'
+import {
+  PopoverRoot,
+  PopoverAnchor,
+  PopoverTrigger,
+  PopoverPortal,
+  PopoverContent,
+  PopoverArrow,
+} from 'reka-ui'
 
 defineOptions({ inheritAttrs: false })
 withDefaults(
@@ -19,7 +26,8 @@ watch(open, (value) => (value ? emit('show') : emit('hide')))
 
 <template>
   <PopoverRoot v-model:open="open">
-    <PopoverTrigger as-child>
+    <PopoverAnchor v-if="$slots.anchor" as-child><slot name="anchor" /></PopoverAnchor>
+    <PopoverTrigger v-else as-child>
       <slot name="trigger" :open="open" />
     </PopoverTrigger>
     <PopoverPortal :disabled="appendTo === 'self'">

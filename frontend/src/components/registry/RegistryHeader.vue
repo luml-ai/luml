@@ -5,7 +5,12 @@
       <h1 class="page-header__title">Registry</h1>
     </div>
     <template v-if="authStore.isAuth && createAvailable">
-      <LuiButton :label="buttonProps.label" @click="buttonProps.action">
+      <LuiButton
+        :label="buttonProps.label"
+        :disabled="!!organizationStore.readOnlyReason"
+        v-tooltip.top="organizationStore.readOnlyReason"
+        @click="buttonProps.action"
+      >
         <template #icon>
           <Plus :size="14" />
         </template>
@@ -21,6 +26,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useCollectionsStore } from '@/stores/collections'
 import { useTracksStore } from '@/stores/tracks'
 import { useOrbitsStore } from '@/stores/orbits'
+import { useOrganizationStore } from '@/stores/organization'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import { useRoute } from 'vue-router'
 import { computed } from 'vue'
@@ -29,6 +35,7 @@ const authStore = useAuthStore()
 const collectionsStore = useCollectionsStore()
 const tracksStore = useTracksStore()
 const orbitsStore = useOrbitsStore()
+const organizationStore = useOrganizationStore()
 const route = useRoute()
 
 const createAvailable = computed(

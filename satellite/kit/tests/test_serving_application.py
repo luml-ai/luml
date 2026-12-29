@@ -9,6 +9,7 @@ import pytest
 from fastapi import FastAPI
 
 from luml_satellite import AuthorizationVerdict
+from luml_satellite.authorization import PlatformAuthorizer
 from luml_satellite.monitoring import InferenceInstrumentation
 from luml_satellite.monitoring.ingest.testing import FakeTelemetry
 from luml_satellite.serving import (
@@ -18,7 +19,7 @@ from luml_satellite.serving import (
     create_artifact_router,
     create_serving_application,
 )
-from luml_satellite.wire import ArtifactDownload
+from luml_satellite.wire import ArtifactDownload, PlatformClient
 from luml_satellite.workload import (
     ArtifactResolver,
     DeploymentMetadata,
@@ -898,3 +899,42 @@ async def test_pass_through_streams_a_large_body_without_recording_it() -> None:
     assert outcome.output is None
     assert traceparent == "00-trace-span-01"
     assert response.headers["x-event-id"] == "event-1"
+
+
+@pytest.mark.asyncio
+async def test_predictions_require_the_callers_current_work() -> None:
+    active = True
+
+    def platform(request: httpx2.Request) -> httpx2.Response:
+        body = json.loads(request.content)
+        assert request.headers["Authorization"] == "Bearer satellite"
+        allowed = active and body == {"api_key": "work_agent"}
+        return httpx2.Response(200, json={"authorized": allowed})
+
+    def predict(request: httpx2.Request) -> httpx2.Response:
+        assert "Authorization" not in request.headers
+        return httpx2.Response(200, json={"prediction": 42})
+
+    async with (
+        PlatformClient(
+            "http://platform", "satellite", transport=httpx2.MockTransport(platform)
+        ) as callback,
+        httpx2.AsyncClient(transport=httpx2.MockTransport(predict)) as model,
+    ):
+        gate = StartingGate()
+        gate.mark_ready()
+        app = create_serving_application(
+            Registry(local_deployment()),
+            PlatformAuthorizer(callback),
+            FakeSecretSource(),
+            upstream_client=model,
+            starting_gate=gate,
+        )
+        async for client in app_client(app):
+            path = f"/deployments/{DEPLOYMENT_ID}/compute"
+            headers = {"Authorization": "Bearer pair_agent"}
+            assert (await client.post(path, headers=headers, json={})).status_code == 401
+            headers["Authorization"] = "Bearer work_agent"
+            assert (await client.post(path, headers=headers, json={})).json() == {"prediction": 42}
+            active = False
+            assert (await client.post(path, headers=headers, json={})).status_code == 401

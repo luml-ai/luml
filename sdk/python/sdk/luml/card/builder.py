@@ -1,6 +1,8 @@
 import base64
 import io
+import math
 import re
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -61,13 +63,96 @@ class CardBuilder:
         self._sections.append("<hr>")
         return self
 
+    def write_bar_chart(self, values: Mapping[str, float]) -> "CardBuilder":
+        if not values or not all(math.isfinite(v) for v in values.values()):
+            raise ValueError("A bar chart needs finite values")
+        low = min(0, min(values.values()))
+        high = max(0, max(values.values()))
+        scale = 360 / (high - low or 1)
+        zero = 180 - low * scale
+        rows = []
+        for index, (label, value) in enumerate(values.items()):
+            name = self._escape_html(label)
+            short = name if len(label) <= 20 else self._escape_html(label[:19]) + "…"
+            x = zero + min(0, value) * scale
+            width = abs(value) * scale
+            rows.append(
+                f'<g transform="translate(0 {index * 32})">'
+                f"<title>{name} ({value:.4g})</title>"
+                f'<text x="0" y="21">{short}</text>'
+                f'<rect x="{x:.2f}" y="7" width="{width:.2f}" height="18" '
+                'rx="3" fill="var(--card-accent)"/>'
+                f'<text x="636" y="21" text-anchor="end">{value:.4g}</text></g>'
+            )
+        return self.write_html(
+            f'<svg viewBox="0 0 640 {len(rows) * 32}" width="640" '
+            f'fill="var(--card-text)">{"".join(rows)}</svg>'
+        )
+
+    def write_line_chart(
+        self, labels: Sequence[str], series: Mapping[str, Sequence[float | None]]
+    ) -> "CardBuilder":
+        """Plot aligned series on a shared scale. None leaves a gap in a line."""
+        if any(len(row) != len(labels) for row in series.values()):
+            raise ValueError("Each series must have one value per label")
+        values = [v for row in series.values() for v in row if v is not None]
+        if not values or not all(math.isfinite(v) for v in values):
+            raise ValueError("A line chart needs finite values")
+        low, high = min(values), max(values)
+        colors = ("accent", "teal", "orange", "purple", "code")
+        lines = []
+        legend = []
+        for index, (name, row) in enumerate(series.items()):
+            color = f"var(--card-{colors[index % len(colors)]})"
+            path = []
+            start = True
+            for position, value in enumerate(row):
+                if value is None:
+                    start = True
+                    continue
+                x = 80 + 540 * position / (len(labels) - 1) if len(labels) > 1 else 350
+                y = 16 + 200 * (high - value) / (high - low) if high > low else 116
+                # A round cap on a zero-length segment shows isolated samples.
+                point = f"{x:.2f},{y:.2f}"
+                path.append(f"M{point}h0" if start else f"L{point}")
+                start = False
+            label = self._escape_html(name)
+            lines.append(
+                f'<path d="{" ".join(path)}" stroke="{color}" fill="none" '
+                f'stroke-width="3" stroke-linecap="round"><title>{label}</title></path>'
+            )
+            legend.append(f'<span style="color:{color}">● {label}</span>')
+
+        ticks = [f'<text x="80" y="240">{self._escape_html(labels[0])}</text>']
+        if len(labels) > 1:
+            ticks.append(
+                f'<text x="620" y="240" text-anchor="end">'
+                f"{self._escape_html(labels[-1])}</text>"
+            )
+        ticks.append(
+            f'<text x="72" y="{21 if high > low else 121}" '
+            f'text-anchor="end">{high:.4g}</text>'
+        )
+        if high > low:
+            ticks.append(f'<text x="72" y="221" text-anchor="end">{low:.4g}</text>')
+        return self.write_html(
+            '<div class="plot-container">'
+            '<svg viewBox="0 0 640 248" width="640" fill="var(--card-muted)">'
+            '<polyline points="80,16 80,216 620,216" fill="none" '
+            'stroke="var(--card-border)"/>'
+            f"{''.join(ticks)}{''.join(lines)}</svg>"
+            f"<div>{' · '.join(legend)}</div></div>"
+        )
+
     def build(self) -> str:
         plotly_script = ""
         if self._has_plotly:
             cdn_url = getattr(
                 self, "_plotly_cdn_url", "https://cdn.plot.ly/plotly-2.27.0.min.js"
             )
-            plotly_script = f'    <script src="{cdn_url}"></script>\n'
+            plotly_script = (
+                f'    <script src="{cdn_url}" crossorigin="anonymous"></script>\n'
+            )
 
         css = get_default_css()
         if self.custom_css:

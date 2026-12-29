@@ -5,6 +5,7 @@ from luml.experiments.backends._exceptions import LegacyMetricRowsError
 from luml.experiments.backends.metric_schema import (
     BUCKET_MAX_LEVEL,
     BUCKET_MIN_LEVEL,
+    LEGACY_LOGGED_MS_SQL,
     NUMERIC_SQL,
     SUMMABLE_SQL,
 )
@@ -90,31 +91,16 @@ _COUNT_UNSUPPORTED = f"""
     FROM dynamic_metrics WHERE {_UNSUPPORTED_ROW}
 """
 
-# Ids follow key order, so the copy below walks the old (key, step) index in the
-# order of the new (metric_id, step) key.
+# Keep each key's first appearance when upgrading a legacy store or its export.
+# The copy below still inserts points in (metric_id, step) order.
 _COPY_KEYS = """
     INSERT INTO metric_keys (key)
-    SELECT DISTINCT key FROM dynamic_metrics ORDER BY key
-"""
-
-# Fractional seconds are cut to milliseconds as text: SQLite's date functions round
-# them, which would move 00:00:00.9996 to the next second.
-_FRACTION = "substr(d.logged_at, 21)"
-_FRACTION_DIGITS = f"substr({_FRACTION}, 1, length({_FRACTION}) - length(ltrim({_FRACTION}, '0123456789')))"
-_LOGGED_MS = f"""
-    CASE
-        WHEN typeof(d.logged_at) <> 'text' THEN NULL
-        WHEN substr(d.logged_at, 20, 1) <> '.' THEN
-            CAST(strftime('%s', d.logged_at) AS INTEGER) * 1000
-        ELSE
-            CAST(strftime('%s', substr(d.logged_at, 1, 19) || ltrim({_FRACTION}, '0123456789')) AS INTEGER) * 1000
-            + CAST(substr({_FRACTION_DIGITS} || '000', 1, 3) AS INTEGER)
-    END
+    SELECT key FROM dynamic_metrics GROUP BY key ORDER BY min(rowid)
 """
 
 _COPY_INTEGER_STEPS = f"""
     INSERT INTO metric_points (metric_id, step, value, logged_ms)
-    SELECT k.id, d.step, d.value, {_LOGGED_MS}
+    SELECT k.id, d.step, d.value, {LEGACY_LOGGED_MS_SQL}
     FROM dynamic_metrics d JOIN metric_keys k ON k.key = d.key
     WHERE typeof(d.step) = 'integer'
     ORDER BY k.id, d.step
@@ -124,7 +110,7 @@ _COPY_INTEGER_STEPS = f"""
 # and on a tie the row already stored, the integer one.
 _COPY_NUMPY_STEPS = f"""
     INSERT INTO metric_points (metric_id, step, value, logged_ms)
-    SELECT k.id, {_DECODE_STEP}(d.step), d.value, {_LOGGED_MS}
+    SELECT k.id, {_DECODE_STEP}(d.step), d.value, {LEGACY_LOGGED_MS_SQL}
     FROM dynamic_metrics d JOIN metric_keys k ON k.key = d.key
     WHERE typeof(d.step) = 'blob'
     ORDER BY d.key, d.step

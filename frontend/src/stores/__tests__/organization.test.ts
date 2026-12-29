@@ -397,6 +397,55 @@ describe('organization switching', () => {
     expect(store.loading).toBe(false)
   })
 
+  it('refreshes the details in place without showing the page loader', async () => {
+    const { store } = setup()
+    await store.switchOrganization(firstOrganization.id)
+    const fresh = deferred<OrganizationDetails>()
+    apiMocks.getOrganization.mockReturnValueOnce(fresh.promise)
+
+    const refresh = store.refreshOrganizationDetails(firstOrganization.id)
+    expect(store.loading).toBe(false)
+    expect(store.organizationDetails?.id).toBe(firstOrganization.id)
+    fresh.resolve({ id: firstOrganization.id, orbits_limit: 2 } as OrganizationDetails)
+    await refresh
+
+    expect(store.organizationDetails?.orbits_limit).toBe(2)
+    expect(store.loading).toBe(false)
+  })
+
+  it('drops an in-place refresh once another organization is selected', async () => {
+    const { store } = setup()
+    await store.switchOrganization(firstOrganization.id)
+    const stale = deferred<OrganizationDetails>()
+    apiMocks.getOrganization.mockReturnValueOnce(stale.promise)
+
+    const refresh = store.refreshOrganizationDetails(firstOrganization.id)
+    await store.switchOrganization(secondOrganization.id)
+    stale.resolve({ id: firstOrganization.id } as OrganizationDetails)
+    await refresh
+
+    expect(store.organizationDetails?.id).toBe(secondOrganization.id)
+  })
+
+  it('leaves the details to a full load that started during an in-place refresh', async () => {
+    const { store } = setup()
+    await store.switchOrganization(firstOrganization.id)
+    const quiet = deferred<OrganizationDetails>()
+    const full = deferred<OrganizationDetails>()
+    apiMocks.getOrganization.mockReturnValueOnce(quiet.promise)
+    apiMocks.getOrganization.mockReturnValueOnce(full.promise)
+
+    const refresh = store.refreshOrganizationDetails(firstOrganization.id)
+    const load = store.getOrganizationDetails(firstOrganization.id)
+    full.resolve({ id: firstOrganization.id, orbits_limit: 2 } as OrganizationDetails)
+    await load
+    quiet.resolve({ id: firstOrganization.id, orbits_limit: 1 } as OrganizationDetails)
+    await refresh
+
+    expect(store.organizationDetails?.orbits_limit).toBe(2)
+    expect(store.loading).toBe(false)
+  })
+
   it('does not repopulate organization or orbit state after a reset', async () => {
     const { store, orbits } = setup()
     const pendingOrbits = deferred<Orbit[]>()
@@ -495,5 +544,62 @@ describe('organization switching', () => {
     expect(orbits.orbitsList).toEqual([firstOrbit])
     expect(LocalStorageService.get('currentOrganizationId')).toBe(firstOrganization.id)
     expect(LocalStorageService.get('currentOrbitId')).toBe(firstOrbit.id)
+  })
+})
+
+describe('read-only organizations', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
+  })
+
+  function storeWithCurrent(id: string) {
+    const store = useOrganizationStore()
+    store.availableOrganizations = [firstOrganization, secondOrganization]
+    store.setCurrentOrganizationId(id)
+    return store
+  }
+
+  it('has no read-only reason when nothing marked the organization', () => {
+    expect(storeWithCurrent(firstOrganization.id).readOnlyReason).toBeNull()
+  })
+
+  it('exposes the reason of the current organization only', () => {
+    const store = storeWithCurrent(firstOrganization.id)
+
+    store.setReadOnly(secondOrganization.id, 'The organization is read-only')
+    expect(store.readOnlyReason).toBeNull()
+
+    store.setCurrentOrganizationId(secondOrganization.id)
+    expect(store.readOnlyReason).toBe('The organization is read-only')
+  })
+
+  it('replaces the reason and clears it', () => {
+    const store = storeWithCurrent(firstOrganization.id)
+
+    store.setReadOnly(firstOrganization.id, 'First reason')
+    store.setReadOnly(firstOrganization.id, 'Second reason')
+    expect(store.readOnlyReason).toBe('Second reason')
+
+    store.clearReadOnly(firstOrganization.id)
+    expect(store.readOnlyReason).toBeNull()
+  })
+
+  it('has no reason without a current organization', () => {
+    const store = useOrganizationStore()
+    store.setReadOnly(firstOrganization.id, 'The organization is read-only')
+
+    expect(store.readOnlyReason).toBeNull()
+  })
+
+  it('forgets every mark on reset', () => {
+    const store = storeWithCurrent(firstOrganization.id)
+    store.setReadOnly(firstOrganization.id, 'The organization is read-only')
+
+    store.reset()
+    store.availableOrganizations = [firstOrganization]
+    store.setCurrentOrganizationId(firstOrganization.id)
+
+    expect(store.readOnlyReason).toBeNull()
   })
 })

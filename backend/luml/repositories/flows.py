@@ -4,6 +4,7 @@ from uuid import UUID
 from sqlalchemy import Select, delete, not_, select
 from sqlalchemy.exc import IntegrityError
 
+from luml.infra.agent_work import session_owner
 from luml.models import FlowOrm, LiveSessionOrm
 from luml.models.flow import FLOW_NAME_CONSTRAINT
 from luml.models.live_session import live_session_unended, live_session_visible_to
@@ -20,7 +21,7 @@ def _visible_flows(orbit_id: UUID, user_id: UUID) -> Select[tuple[FlowOrm]]:
         .join(LiveSessionOrm, FlowOrm.session_id == LiveSessionOrm.id)
         .where(
             FlowOrm.orbit_id == orbit_id,
-            live_session_visible_to(user_id),
+            live_session_visible_to(*session_owner(user_id)),
             live_session_unended(datetime.now(UTC)),
         )
     )
@@ -44,11 +45,13 @@ class FlowRepository(RepositoryBase):
     async def get_flow_by_name(
         self, orbit_id: UUID, user_id: UUID, name: str
     ) -> Flow | None:
+        owner_id, agent_id = session_owner(user_id)
         async with self._get_session() as session:
             db_flow = await session.scalar(
                 select(FlowOrm).where(
                     FlowOrm.orbit_id == orbit_id,
-                    FlowOrm.user_id == user_id,
+                    FlowOrm.user_id == owner_id,
+                    FlowOrm.agent_id == agent_id,
                     FlowOrm.name == name,
                 )
             )
@@ -75,6 +78,7 @@ class FlowRepository(RepositoryBase):
                 .where(
                     FlowOrm.orbit_id == data.orbit_id,
                     FlowOrm.user_id == data.user_id,
+                    FlowOrm.agent_id == data.agent_id,
                     FlowOrm.name == data.name,
                 )
                 .with_for_update(of=FlowOrm)

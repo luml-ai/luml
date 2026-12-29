@@ -93,7 +93,7 @@
           class="flex-1 min-h-0 overflow-auto"
         />
         <template v-else>
-          <div v-if="disk && !gone" class="edit-actions">
+          <div v-if="disk && !gone && !file.read_only" class="edit-actions">
             <LuiButton
               variant="text"
               size="small"
@@ -209,7 +209,7 @@ const agentColor = computed(() => {
     flow.pairedAgents.find((agent) => agent.actor === lock.value?.actor)?.color ?? AGENT_COLORS[0]
   )
 })
-const readOnly = computed(() => props.gone || !!lock.value || saving.value)
+const readOnly = computed(() => props.file.read_only || props.gone || !!lock.value || saving.value)
 const statusText = computed(() => {
   if (props.gone) return 'This file was moved or deleted'
   if (props.file.size === null) return 'No preview for this file type'

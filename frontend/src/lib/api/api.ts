@@ -24,6 +24,7 @@ import type {
   OrganizationDetails,
   Member,
   OwnershipTransfer,
+  OwnershipTransferDetails,
   UpdateMemberPayload,
   BaseDetailResponse,
   CreateInvitePayload,
@@ -46,11 +47,13 @@ import { OrbitSecretsApi } from './orbit-secrets'
 import { DeploymentsApi } from './deployments'
 import { MonitoringApi } from './monitoring'
 import { OrbitTracksApi } from './orbit-tracks'
-import { PrismaApi } from './prisma'
 import { LineageApi } from './lineage'
 import { LiveSessionsApi } from './live-sessions'
 import { RelaysApi } from './relays'
+import { AgentsApi } from './agents'
 import { FlowsApi } from './flows'
+import { OrganizationSkillsApi } from './organization-skills'
+import { AgentSecretsApi } from './agent-secrets'
 
 export class ApiClass {
   private api: AxiosInstance
@@ -63,11 +66,13 @@ export class ApiClass {
   public deployments: DeploymentsApi
   public monitoring: MonitoringApi
   public orbitTracks: OrbitTracksApi
-  public dataAgent: PrismaApi
   public lineage: LineageApi
   public liveSessions: LiveSessionsApi
   public relays: RelaysApi
+  public agents: AgentsApi
   public flows: FlowsApi
+  public organizationSkills: OrganizationSkillsApi
+  public agentSecrets: AgentSecretsApi
 
   constructor() {
     this.api = axios.create({
@@ -87,11 +92,13 @@ export class ApiClass {
     this.deployments = new DeploymentsApi(this.api)
     this.monitoring = new MonitoringApi(this.api)
     this.orbitTracks = new OrbitTracksApi(this.api)
-    this.dataAgent = new PrismaApi()
     this.lineage = new LineageApi(this.api)
     this.liveSessions = new LiveSessionsApi(this.api)
     this.relays = new RelaysApi(this.api)
+    this.agents = new AgentsApi(this.api)
     this.flows = new FlowsApi(this.api)
+    this.organizationSkills = new OrganizationSkillsApi(this.api)
+    this.agentSecrets = new AgentSecretsApi(this.api)
   }
 
   public async signUp(data: IPostSignupRequest): Promise<IPostSignupResponse> {
@@ -264,10 +271,14 @@ export class ApiClass {
     return responseData
   }
 
-  public async requestOrganizationOwnership(organizationId: string, memberId: string) {
+  public async requestOrganizationOwnership(
+    organizationId: string,
+    memberId: string,
+    details: OwnershipTransferDetails = {},
+  ) {
     const { data: responseData } = await this.api.post<OwnershipTransfer>(
       `/v1/organizations/${organizationId}/ownership-transfers`,
-      { member_id: memberId },
+      { ...details, member_id: memberId },
     )
     return responseData
   }

@@ -1,9 +1,9 @@
-type PlotlyModule = typeof import('plotly.js-basic-dist-min')
+type PlotlyModule = typeof import('plotly.js-cartesian-dist-min')
 
 let modulePromise: Promise<PlotlyModule> | null = null
 
 export function loadPlotly(): Promise<PlotlyModule> {
-  modulePromise ??= import('plotly.js-basic-dist-min').then(
+  modulePromise ??= import('plotly.js-cartesian-dist-min').then(
     (imported) => imported.default ?? imported,
   )
   return modulePromise

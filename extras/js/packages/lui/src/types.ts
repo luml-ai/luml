@@ -7,6 +7,7 @@ export interface TableColumn {
   span?: boolean
   sortable?: boolean
   text?: boolean
+  minWidth?: number
   extraWidth?: number
   widthSamples?: readonly string[]
   format?: (value: unknown) => string

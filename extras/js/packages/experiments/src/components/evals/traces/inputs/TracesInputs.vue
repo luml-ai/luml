@@ -18,12 +18,13 @@
       </div>
     </header>
     <div class="list">
-      <LuiValueView
+      <EvalField
         v-for="input in inputsList"
         :key="input[0]"
         :title="input[0]"
-        :text="input[1]"
-      />
+        :model-id="selectedModel"
+        :value="input[1]"
+      ></EvalField>
     </div>
   </div>
 </template>
@@ -31,9 +32,10 @@
 <script setup lang="ts">
 import type { ModelsInfo } from '@/interfaces/interfaces'
 import { CircleArrowDown } from '@lucide/vue'
-import { LuiSelect, LuiValueView } from '@luml/lui'
+import { LuiSelect } from '@luml/lui'
 import { computed, ref, watch } from 'vue'
 import { useEvalsStore } from '@/store/evals'
+import EvalField from '../EvalField.vue'
 
 type Props = {
   modelsInfo: ModelsInfo
@@ -43,7 +45,7 @@ const props = defineProps<Props>()
 
 const evalsStore = useEvalsStore()
 
-const selectedModel = ref<string>()
+const selectedModel = ref('')
 
 const uniqueModelsIds = computed(() => {
   if (!evalsStore.currentEvalData) return []

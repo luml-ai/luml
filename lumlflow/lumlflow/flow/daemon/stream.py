@@ -16,7 +16,14 @@ RING_CHUNKS = 512
 RUNS_KEPT = 8
 QUEUE_DEPTH = 1024
 
-_LIFECYCLE = ("started", "progress", "materialized", "failed", "awaiting")
+_LIFECYCLE = (
+    "started",
+    "experiment_started",
+    "progress",
+    "materialized",
+    "failed",
+    "awaiting",
+)
 _LIFECYCLE_FIELDS = ("run_id", "slug", "state", "cost_seconds", "awaiting")
 _KERNEL_STATE = "kernel_state"
 
@@ -102,7 +109,7 @@ class Streams:
     def __init__(self, *, ring: int = RING_CHUNKS, runs: int = RUNS_KEPT) -> None:
         self._subscribers: list[Subscription] = []
         self._tails: OrderedDict[tuple[str, str], deque[Frame]] = OrderedDict()
-        self._live: OrderedDict[tuple[str, str], str] = OrderedDict()
+        self._live: OrderedDict[tuple[str, str], dict[str, str]] = OrderedDict()
         self._awaiting: dict[tuple[str, str], int] = {}
         self._activity: OrderedDict[tuple[str, str], dict[str, Any]] = OrderedDict()
         self._claims: dict[str, list[dict[str, Any]]] = {}
@@ -298,6 +305,16 @@ class Streams:
                 if params.get(name) is not None
             }
         )
+        if event == "experiment_started":
+            run = self._live.get((flow, str(params.get("run_id") or "")))
+            if (
+                run is None
+                or not params.get("experiment_id")
+                or not params.get("store")
+            ):
+                return
+            run.update(experiment_id=params["experiment_id"], store=params["store"])
+            frame.update(run)
         if event == "started":
             frame["awaiting"] = self._awaiting.get(
                 (flow, str(params.get("run_id") or "")), 1
@@ -311,10 +328,10 @@ class Streams:
         return [
             {
                 "run_id": run_id,
-                "slug": slug,
+                **run,
                 "awaiting": self._awaiting.get((on_flow, run_id), 1),
             }
-            for (on_flow, run_id), slug in self._live.items()
+            for (on_flow, run_id), run in self._live.items()
             if on_flow == flow
         ]
 
@@ -330,7 +347,7 @@ class Streams:
     def _retire_live(self, flow: str, *, step: int) -> None:
         # A kernel that dies mid-run never reports an ending for it.
         for on_flow, run_id in [key for key in self._live if key[0] == flow]:
-            slug = self._live[(on_flow, run_id)]
+            slug = self._live[(on_flow, run_id)]["slug"]
             self.kernel(
                 flow,
                 "failed",
@@ -353,7 +370,7 @@ class Streams:
             return
         if event != "started":
             return
-        self._live[key] = str(params.get("slug") or "")
+        self._live[key] = {"slug": str(params.get("slug") or "")}
         self._live.move_to_end(key)
         while len(self._live) > self._runs:
             retired, _ = self._live.popitem(last=False)

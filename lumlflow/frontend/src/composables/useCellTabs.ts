@@ -1,4 +1,8 @@
-import type { CellSummary, PreviewBlock } from '@/api/slices/workspace/workspace.interface'
+import type {
+  AssetTracker,
+  CellSummary,
+  PreviewBlock,
+} from '@/api/slices/workspace/workspace.interface'
 import type { CellTab } from '@/components/notebooks/cell/cell.interface'
 import { CodeXml, NotebookText, Scroll } from '@lucide/vue'
 import { computed, ref, toValue, watch, type MaybeRefOrGetter } from 'vue'
@@ -18,7 +22,7 @@ export type CellTabContent =
   | { status: 'idle' }
   | { status: 'loading' }
   | { status: 'error'; message: string }
-  | { status: 'ready'; blocks: PreviewBlock[]; truncated: boolean }
+  | { status: 'ready'; blocks: PreviewBlock[]; truncated: boolean; tracker?: AssetTracker | null }
 
 function outputTabId(name: string): string {
   return `${OUTPUT_TAB_PREFIX}${name}`
@@ -85,7 +89,12 @@ export function useCellTabs(cell: MaybeRefOrGetter<CellSummary>) {
         outputNameFromTabId(tabId),
       )
       const loaded: CellTabContent = asset.preview
-        ? { status: 'ready', blocks: asset.preview.blocks, truncated: asset.preview.truncated }
+        ? {
+            status: 'ready',
+            tracker: asset.tracker,
+            blocks: asset.preview.blocks,
+            truncated: asset.preview.truncated,
+          }
         : { status: 'error', message: 'This output has not produced a value yet' }
       cache.set(tabId, loaded)
       freshAt.set(tabId, snapshot)

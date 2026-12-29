@@ -39,7 +39,13 @@ export interface CollectionInfo {
   updated_at: string | null
 }
 
+export interface UploadPreview {
+  missing: string | null
+  items: { name: string; size: number; uploaded: boolean; kinds: ArtifactKind[] }[]
+}
+
 export interface UploadArtifactPayload {
+  include_ancestors?: boolean
   upload_type: UploadTypeEnum
   embed_experiment: boolean
   experiment_id: string
@@ -73,6 +79,7 @@ export interface UploadModalProps {
   publishExperiment?: PublishExperiment
   /** How many models `publishExperiment` has when the tracker links none. */
   modelCount?: number
+  modelOutputSizes?: () => Promise<number[]>
   defaultName?: string
 }
 

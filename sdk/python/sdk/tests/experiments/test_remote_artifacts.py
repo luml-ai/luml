@@ -97,7 +97,7 @@ class TestRemoteArtifactsMigration:
     ) -> None:
         conn = sqlite3.connect(tmp_path / "meta.db")
         runner = MetaDBMigrationRunner(conn)
-        runner.migrate()
+        runner.migrate(target_version=6)
 
         assert runner.get_current_version() == 6
         assert _table_exists(conn, "remote_artifacts")

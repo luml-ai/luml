@@ -22,7 +22,8 @@
           color="var(--p-message-error-color)"
         />
         <Blocks
-          v-if="group && group.includes(column)"
+          v-if="isGroup"
+          v-tooltip.top="'Group column'"
           width="16"
           height="16"
           color="var(--p-primary-color)"
@@ -43,13 +44,13 @@
         </template>
       </div>
     </div>
-    <LuiMenu v-if="showMenu" :model="menuItems">
+    <LuiMenu v-if="showMenu && column !== target" :model="menuItems">
       <template #trigger>
         <LuiButton
           severity="secondary"
           rounded
           variant="text"
-          :aria-label="'Options for ' + column"
+          :aria-label="'Column options for ' + column"
           style="width: 30px; height: 31px"
         >
           <template #icon><EllipsisVertical :size="14" /></template>
@@ -91,19 +92,19 @@ type Emits = {
 const props = defineProps<Props>()
 const emit = defineEmits<Emits>()
 
+const isGroup = computed(() => props.group?.includes(props.column))
 const menuItems = computed<MenuItem[]>(() => {
   const items: MenuItem[] = [
     {
-      label: 'Set as group',
+      label: isGroup.value ? 'Remove from groups' : 'Set as group',
       icon: Blocks,
-      disabled: true,
       command() {
         emit('changeGroup', props.column)
       },
     },
   ]
 
-  if (props.column !== props.target) {
+  if (!isGroup.value) {
     items.push({
       label: 'Set as target',
       icon: Target,

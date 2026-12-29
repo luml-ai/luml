@@ -11,8 +11,13 @@ from luml.models.artifacts import ArtifactOrm
 from luml.models.collection import CollectionOrm
 from luml.models.lineage import LineageEdgeOrm, LineageNodeOrm
 from luml.repositories.base import RepositoryBase
-from luml.schemas.artifacts import ArtifactListed
-from luml.schemas.lineage import LineageCoordinates, LineageNodePair, LineageVia
+from luml.schemas.artifacts import ArtifactListed, ArtifactStatus
+from luml.schemas.lineage import (
+    ExperimentArtifact,
+    LineageCoordinates,
+    LineageNodePair,
+    LineageVia,
+)
 
 
 class LineageRepository(RepositoryBase):
@@ -51,6 +56,11 @@ class LineageRepository(RepositoryBase):
                 .values(
                     orbit_id=orbit_id,
                     artifact_id=artifact.id,
+                    experiment_id=(
+                        artifact.experiment_origin.id
+                        if artifact.experiment_origin
+                        else None
+                    ),
                     name=artifact.name,
                     type=artifact.type.value,
                     collection_name=artifact.collection_name,
@@ -77,6 +87,45 @@ class LineageRepository(RepositoryBase):
             if owns_session:
                 await db_session.refresh(node)
             return node
+
+    async def experiment_artifacts(
+        self, orbit_id: UUID, ids: list[str]
+    ) -> list[ExperimentArtifact]:
+        origin = ArtifactOrm.experiment_origin
+        statement = (
+            select(ArtifactOrm.id, ArtifactOrm.type, origin)
+            .join(CollectionOrm, CollectionOrm.id == ArtifactOrm.collection_id)
+            .where(
+                CollectionOrm.orbit_id == orbit_id,
+                ArtifactOrm.status == ArtifactStatus.UPLOADED,
+                or_(origin["id"].astext.in_(ids), origin["rerun_of"].astext.in_(ids)),
+            )
+            .order_by(ArtifactOrm.created_at.desc())
+        )
+        async with self._get_session() as session:
+            return [
+                ExperimentArtifact(artifact_id=key, type=kind, origin=value)
+                for key, kind, value in await session.execute(statement)
+            ]
+
+    async def experiment_input(
+        self, orbit_id: UUID, target_node_id: UUID, experiment_id: str
+    ) -> LineageNodeOrm | None:
+        """Find a direct input even when it falls outside the traversal budget."""
+        statement = (
+            select(LineageNodeOrm)
+            .join(LineageEdgeOrm, LineageEdgeOrm.source_node_id == LineageNodeOrm.id)
+            .where(
+                LineageEdgeOrm.orbit_id == orbit_id,
+                LineageEdgeOrm.target_node_id == target_node_id,
+                LineageNodeOrm.orbit_id == orbit_id,
+                LineageNodeOrm.experiment_id == experiment_id,
+            )
+            .order_by(LineageNodeOrm.artifact_id.is_(None), LineageEdgeOrm.created_at)
+            .limit(1)
+        )
+        async with self._get_session() as session:
+            return await session.scalar(statement)
 
     async def get_node_by_artifact_id(
         self,

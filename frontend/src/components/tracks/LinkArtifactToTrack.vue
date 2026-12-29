@@ -2,7 +2,8 @@
   <LuiButton
     variant="text"
     severity="secondary"
-    v-tooltip="'Link to track'"
+    v-tooltip="organizationStore.readOnlyReason ?? 'Link to track'"
+    :disabled="!!organizationStore.readOnlyReason"
     @click="visible = true"
   >
     <template #icon>
@@ -46,6 +47,7 @@ import { LuiButton, LuiField, useToast } from '@luml/lui'
 import { TrainTrack } from '@lucide/vue'
 import { useRoute } from 'vue-router'
 import { useTracksStore } from '@/stores/tracks'
+import { useOrganizationStore } from '@/stores/organization'
 import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import { getErrorMessage } from '@/helpers/helpers'
 import { useArtifactLinksStore } from '@/stores/artifact-links/artifact-links'
@@ -74,6 +76,8 @@ const route = useRoute()
 const toast = useToast()
 
 const tracksStore = useTracksStore()
+
+const organizationStore = useOrganizationStore()
 
 const artifactLinksStore = useArtifactLinksStore()
 

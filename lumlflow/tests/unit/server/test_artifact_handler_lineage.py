@@ -522,3 +522,207 @@ class TestLinkingFailures:
         assert job is not None
         assert job.status == "error"
         assert "Artifact not found" in (job.error or "")
+
+
+@pytest.fixture
+def chain(tracker: ExperimentTracker, tmp_path: Path) -> list[str]:
+    import tarfile
+
+    checkpoint = tmp_path / "weights.pt"
+    checkpoint.write_bytes(b"checkpoint contents" * 100000)
+    model = tmp_path / "model.luml"
+    with tarfile.open(model, "w"):
+        pass
+    ids = []
+    for name in ["A", "B", "C"]:
+        if ids:
+            tracker.resume_from(ids[-1], name=name)
+        else:
+            tracker.start_experiment(name=name)
+        key = tracker.current_experiment_id
+        assert key
+        ids.append(key)
+        tracker.backend.log_model(key, str(model), name="model")
+        tracker.log_checkpoint(checkpoint, step=750)
+        tracker.end_experiment()
+    return ids
+
+
+def test_chain_preview_and_auto_upload(
+    tracker: ExperimentTracker, handler: ArtifactHandler, chain: list[str]
+) -> None:
+    import tarfile
+
+    a, b, c = chain
+    client = MagicMock()
+    client.post.return_value = []
+    members = []
+
+    def upload(**kwargs):
+        path = Path(kwargs["file_path"])
+        with tarfile.open(path) as tar:
+            members.append(tar.getnames())
+        assert b"checkpoint contents" not in path.read_bytes()
+        return _uploaded_artifact("remote-" + kwargs["name"])
+
+    client.artifacts.upload.side_effect = upload
+    form = _artifact_form(c, UploadType.AUTO)
+    form.include_ancestors = True
+    with patch.object(handler, "_get_luml_client", return_value=client):
+        preview = handler.preview_upload(c, "org", "orbit-1", UploadType.AUTO, False)
+        assert preview
+        assert [i.name for i in preview.items] == ["A", "B", "C"]
+        standalone = handler.preview_upload(
+            c, "org", "orbit-1", UploadType.EXPERIMENT, False
+        )
+        assert standalone
+        for key, item, archive in zip(
+            chain, preview.items, standalone.items, strict=True
+        ):
+            model = tracker.get_models(key)[0]
+            assert item.kinds == ["model"] and archive.size > 0
+            assert item.size == archive.size + model.size
+        _start_job(handler, "auto")
+        handler.upload_artifact(form, "auto")
+    job = handler.progress_store.get("auto")
+    assert job and job.status == "complete", job
+    assert len(members) == 3
+    assert all(any("/exp.db" in name for name in files) for files in members)
+    calls = [call.kwargs for call in client.artifacts.upload.call_args_list]
+    assert [call["name"] for call in calls] == ["A", "B", "C"]
+    assert all(call["collection_id"] == form.collection_id for call in calls)
+    assert [call["lineage_inputs"] for call in calls] == [
+        None,
+        ["remote-A"],
+        ["remote-B"],
+    ]
+    assert [call["experiment_origin"].get("rerun_of") for call in calls] == [None, a, b]
+    assert tracker.get_remote_artifact("embedded", b, "orbit-1") == "remote-B"
+
+
+def test_custom_chain_stops_and_retries_without_resending(
+    handler: ArtifactHandler, chain: list[str]
+) -> None:
+    a, _, c = chain
+    form = _artifact_form(c, UploadType.EXPERIMENT)
+    form.include_ancestors = True
+    client = MagicMock()
+    failed = _uploaded_artifact("failed")
+    failed.status = "upload_failed"
+    client.artifacts.upload.side_effect = [
+        _uploaded_artifact("a"),
+        failed,
+        _uploaded_artifact("b"),
+        _uploaded_artifact("c"),
+    ]
+    with patch.object(handler, "_get_luml_client", return_value=client):
+        _start_job(handler, "first")
+        handler.upload_artifact(form, "first")
+        assert handler.progress_store.get("first").status == "error"
+        assert client.artifacts.upload.call_count == 2
+        client.post.return_value = [
+            {"artifact_id": "a", "type": "experiment", "origin": {"id": a}}
+        ]
+        preview = handler.preview_upload(
+            c, "org", "orbit-1", UploadType.EXPERIMENT, False
+        )
+        assert preview
+        assert preview.items[0].uploaded and preview.items[0].size == 0
+        assert all(item.kinds == ["experiment"] for item in preview.items[1:])
+        _start_job(handler, "retry")
+        handler.upload_artifact(form, "retry")
+    calls = [call.kwargs for call in client.artifacts.upload.call_args_list]
+    assert [call["name"] for call in calls] == ["A", "B", "B", "C"]
+    assert calls[-1]["lineage_inputs"] == ["b"]
+    assert all("model_id" not in call["experiment_origin"] for call in calls)
+
+
+def test_parent_from_another_tracker_and_late_upload(
+    handler: ArtifactHandler, chain: list[str]
+) -> None:
+    a, b, c = chain
+    client = MagicMock()
+    client.post.return_value = [
+        {"artifact_id": "parent-model", "type": "model", "origin": {"id": a}},
+        {
+            "artifact_id": "child",
+            "type": "experiment",
+            "origin": {"id": c, "rerun_of": b},
+        },
+    ]
+    client.artifacts.upload.return_value = _uploaded_artifact("new-B")
+    form = _artifact_form(b, UploadType.AUTO)
+    assert not form.include_ancestors
+    with patch.object(handler, "_get_luml_client", return_value=client):
+        _start_job(handler, "late")
+        handler.upload_artifact(form, "late")
+    client.artifacts.upload.assert_called_once()
+    assert client.artifacts.upload.call_args.kwargs["lineage_inputs"] == [
+        "parent-model"
+    ]
+    client.artifacts.log_lineage.assert_called_once_with("new-B", ["child"])
+
+
+def test_missing_parent_stops_chain_and_foreign_mapping_is_ignored(
+    handler: ArtifactHandler, tracker: ExperimentTracker, chain: list[str]
+) -> None:
+    a, b, c = chain
+    tracker.delete_experiment(a)
+    tracker.set_remote_artifact("experiment", a, "other-orbit", "foreign")
+    client = MagicMock()
+    client.artifacts.upload.side_effect = [
+        _uploaded_artifact("b"),
+        _uploaded_artifact("c"),
+    ]
+    form = _artifact_form(c, UploadType.EXPERIMENT)
+    form.include_ancestors = True
+    with patch.object(handler, "_get_luml_client", return_value=client):
+        near = handler.preview_upload(b, "org", "orbit-1", UploadType.AUTO, False)
+        assert near and near.missing == "A" and len(near.items) == 1
+        far = handler.preview_upload(c, "org", "orbit-1", UploadType.EXPERIMENT, False)
+        assert far and far.missing == "A" and len(far.items) == 2
+        _start_job(handler, "missing")
+        handler.upload_artifact(form, "missing")
+    assert [
+        call.kwargs["lineage_inputs"] for call in client.artifacts.upload.call_args_list
+    ] == [None, ["b"]]
+
+
+def test_retry_resumes_an_incomplete_multi_model_ancestor(
+    handler: ArtifactHandler,
+    tracker: ExperimentTracker,
+    chain: list[str],
+    tmp_path: Path,
+) -> None:
+    a, b, _ = chain
+    tracker.backend.log_model(a, str(tmp_path / "model.luml"), name="extra")
+    client = MagicMock()
+    sent = []
+    client.post.side_effect = lambda *args, **kwargs: list(sent)
+
+    def upload(**kwargs):
+        name = kwargs["name"]
+        if name == "A_2" and client.artifacts.upload.call_count == 3:
+            raise OSError("upload interrupted")
+        sent.append(
+            {
+                "artifact_id": name,
+                "type": "experiment" if name == "A" else "model",
+                "origin": kwargs["experiment_origin"],
+            }
+        )
+        return _uploaded_artifact(name)
+
+    client.artifacts.upload.side_effect = upload
+    form = _artifact_form(b, UploadType.AUTO)
+    form.include_ancestors = True
+    with patch.object(handler, "_get_luml_client", return_value=client):
+        for job in ("interrupted", "resumed"):
+            _start_job(handler, job)
+            handler.upload_artifact(form, job)
+    assert handler.progress_store.get("interrupted").status == "error"
+    assert handler.progress_store.get("resumed").status == "complete"
+    calls = [call.kwargs for call in client.artifacts.upload.call_args_list]
+    assert [call["name"] for call in calls] == ["A", "A_1", "A_2", "A_2", "B"]
+    assert calls[-1]["lineage_inputs"] == ["A"]
+    assert calls[-2]["lineage_inputs"] == ["A"]

@@ -298,3 +298,40 @@ test('the demo sorts whole evals by the first score and also supports ungrouped 
   await expect(page.locator('tbody [rowspan="3"]')).toHaveCount(0)
   await expect(page.locator('td[aria-colindex="2"]').first()).toHaveText('1.000')
 })
+
+test('measures expanding rows and keeps the scroll range when their content leaves the viewport', async ({
+  page,
+}) => {
+  await page.goto('/tests/expansion.html')
+  const view = page.locator('.viewport')
+  const first = page.getByRole('gridcell', { name: 'Layer 0', exact: true })
+  const scrollHeight = (): Promise<number> => view.evaluate((element) => element.scrollHeight)
+  await expect(first).toBeVisible()
+  const collapsed = await scrollHeight()
+  await first.click()
+  const slider = page.getByRole('slider', { name: 'Logged step' })
+  await expect(slider).toBeVisible()
+  const height = await page.locator('.expansion').evaluate((element) => element.offsetHeight)
+  const expanded = collapsed + height
+  await expect.poll(scrollHeight).toBe(expanded)
+
+  const box = (await slider.boundingBox())!
+  await page.mouse.move(box.x + 5, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width - 1, box.y + box.height / 2, { steps: 4 })
+  await page.mouse.up()
+  await expect(page.getByRole('status')).toHaveText('Step 10')
+  await slider.press('ArrowLeft')
+  await expect(page.getByRole('status')).toHaveText('Step 9')
+  await expect.poll(scrollHeight).toBe(expanded + 40)
+
+  await view.evaluate((element) => (element.scrollTop = element.scrollHeight))
+  await expect(slider).toHaveCount(0)
+  await expect(page.getByRole('gridcell', { name: 'Layer 99' })).toBeInViewport()
+  await expect.poll(scrollHeight).toBe(expanded + 40)
+  await view.evaluate((element) => (element.scrollTop = 0))
+  await expect(slider).toHaveValue('9')
+  await first.click()
+  await expect(slider).toHaveCount(0)
+  await expect.poll(scrollHeight).toBe(collapsed)
+})

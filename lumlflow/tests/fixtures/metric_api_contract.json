@@ -8,7 +8,7 @@
     "response": {
       "status": 200,
       "body": {
-        "revision": 4,
+        "revision": 5,
         "bucket_min_level": 3,
         "bucket_max_level": 12,
         "skipped_rows": 0,
@@ -304,7 +304,7 @@
       "body": {
         "detail": {
           "code": "needs-newer-reader",
-          "message": "Experiment '<experiment>' uses schema revision 5, which needs a newer reader (revision 5 or later). Upgrade luml-sdk to read it."
+          "message": "Experiment '<experiment>' uses schema revision 6, which needs a newer reader (revision 6 or later). Upgrade luml-sdk to read it."
         }
       }
     }
@@ -327,7 +327,7 @@
       "body": {
         "detail": {
           "code": "needs-newer-reader",
-          "message": "Experiment '<experiment>' uses schema revision 5, which needs a newer reader (revision 5 or later). Upgrade luml-sdk to read it."
+          "message": "Experiment '<experiment>' uses schema revision 6, which needs a newer reader (revision 6 or later). Upgrade luml-sdk to read it."
         }
       }
     }

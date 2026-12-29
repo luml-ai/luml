@@ -18,6 +18,8 @@ The SDK is distributed as the `luml-sdk` package on PyPI.
 pip install "luml-sdk"
 ```
 
+*Note on versions:* luml-sdk 0.6 stores metrics in a new layout. The first time it logs a metric to an experiment created by an earlier version, it migrates that experiment. After that, luml-sdk 0.5 can still read the experiment but can no longer log metrics to it. Upgrade every process that logs metrics to the same experiments, such as a training job and a notebook, together. The [release notes](../../guides/release-notes/sdk.md) list every change.
+
 The final step in this guide — uploading a packaged model — requires authentication with the LUML platform. API keys are generated from the LUML web interface under account settings. The key can be passed directly to the `LumlClient` constructor or set via the `LUML_API_KEY` environment variable. The earlier steps (experiment tracking, model packaging, model cards) all run locally and do not require an API key.
 
 ## Experiment Tracking

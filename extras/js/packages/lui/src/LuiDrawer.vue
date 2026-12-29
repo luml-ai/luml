@@ -3,6 +3,7 @@ import type { Component } from 'vue'
 import LuiButton from './LuiButton.vue'
 
 interface FooterButton {
+  tooltip?: string | null
   props: InstanceType<typeof LuiButton>['$props'] & {
     form?: string
     onClick?: (event: MouseEvent) => void
@@ -16,6 +17,7 @@ export interface FooterActions {
 </script>
 <script setup lang="ts">
 import LuiDialog from './LuiDialog.vue'
+import { vTooltip } from './tooltip'
 
 withDefaults(
   defineProps<{
@@ -59,8 +61,13 @@ const visible = defineModel<boolean>('visible', { default: false })
           v-if="footerActions?.leftButton"
           class="left"
           v-bind="footerActions.leftButton.props"
+          v-tooltip.top="footerActions.leftButton.tooltip"
         />
-        <LuiButton v-if="footerActions?.rightButton" v-bind="footerActions.rightButton.props" />
+        <LuiButton
+          v-if="footerActions?.rightButton"
+          v-bind="footerActions.rightButton.props"
+          v-tooltip.top="footerActions.rightButton.tooltip"
+        />
       </slot>
     </template>
   </LuiDialog>

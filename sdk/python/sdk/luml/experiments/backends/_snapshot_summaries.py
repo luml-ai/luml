@@ -37,6 +37,22 @@ def _parsable(column: str) -> str:
     return f"CASE WHEN json_valid({column}, 2) THEN {column} END"
 
 
+def trace_summaries(schema: str = "main") -> str:
+    return f"""
+    SELECT trace_id, MIN(start_time_unix_nano) AS start_time_unix_nano,
+        MAX(end_time_unix_nano) AS end_time_unix_nano,
+        MAX(end_time_unix_nano) - MIN(start_time_unix_nano) AS execution_time,
+        COUNT(*) AS span_count,
+        CASE
+            WHEN {_ROOT_STATUS} IS NULL THEN 3
+            WHEN {_ROOT_STATUS} = 2 THEN 2
+            WHEN {_ROOT_STATUS} = 1 THEN 1
+            ELSE 0
+        END AS state,
+        MIN(created_at) AS created_at
+    FROM {schema}.spans GROUP BY trace_id"""
+
+
 def _trace_statements(s: str) -> list[str]:
     return [
         f"""CREATE TABLE {s}.snapshot_trace_summaries (
@@ -48,17 +64,7 @@ def _trace_statements(s: str) -> list[str]:
             state INTEGER NOT NULL,
             created_at TEXT
         ) WITHOUT ROWID""",
-        f"""INSERT INTO {s}.snapshot_trace_summaries
-        SELECT trace_id, MIN(start_time_unix_nano), MAX(end_time_unix_nano),
-            MAX(end_time_unix_nano) - MIN(start_time_unix_nano), COUNT(*),
-            CASE
-                WHEN {_ROOT_STATUS} IS NULL THEN 3
-                WHEN {_ROOT_STATUS} = 2 THEN 2
-                WHEN {_ROOT_STATUS} = 1 THEN 1
-                ELSE 0
-            END,
-            MIN(created_at)
-        FROM {s}.spans GROUP BY trace_id""",
+        f"INSERT INTO {s}.snapshot_trace_summaries {trace_summaries(s)}",
         f"CREATE INDEX {s}.snapshot_trace_summaries_created "
         "ON snapshot_trace_summaries(created_at, trace_id)",
         f"CREATE INDEX {s}.snapshot_trace_summaries_duration "

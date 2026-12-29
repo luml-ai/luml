@@ -6,11 +6,12 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from luml.infra.encryption import decrypt, encrypt
+from luml.models.agent_work import AgentAuthorMixin
 from luml.models.base import Base, TimestampMixin
 from luml.schemas.orbit_secret import OrbitSecret, OrbitSecretCreate
 
 
-class OrbitSecretOrm(TimestampMixin, Base):
+class OrbitSecretOrm(AgentAuthorMixin, TimestampMixin, Base):
     __tablename__ = "orbit_secrets"
     __table_args__ = (UniqueConstraint("orbit_id", "name", name="orbit_secret_name"),)
 

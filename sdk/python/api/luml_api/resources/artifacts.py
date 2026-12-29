@@ -3,10 +3,13 @@ import builtins
 import logging
 import warnings
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator, Coroutine, Iterator
+from collections.abc import AsyncIterator, Coroutine, Generator, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Never
+
+import httpx2
 
 from luml_api._exceptions import (
     ArtifactBatchDeleteError,
@@ -14,6 +17,7 @@ from luml_api._exceptions import (
     FileError,
     NotFoundError,
 )
+from luml_api._remote import RemoteArtifact
 from luml_api._types import (
     Artifact,
     ArtifactDeleteFailure,
@@ -207,6 +211,18 @@ class ArtifactResource(ArtifactResourceBase, ListedResource):
 
     def __init__(self, client: "LumlClient") -> None:
         self._client = client
+
+    @contextmanager
+    def open_remote(
+        self, artifact_id: str, *, collection_id: str | None = None
+    ) -> Generator[RemoteArtifact]:
+        """Open an indexed artifact by ID or name. Only reads fetch bucket data."""
+        artifact = self.get(artifact_id, collection_id=collection_id)
+        if artifact is None:
+            raise ValueError(f"Artifact {artifact_id!r} not found")
+        # Keep platform credentials and cookies out of signed bucket requests.
+        with httpx2.Client(timeout=self._client.timeout) as bucket:
+            yield RemoteArtifact(self, artifact, bucket)
 
     @validate_collection
     def get(
@@ -742,6 +758,7 @@ class ArtifactResource(ArtifactResourceBase, ListedResource):
         *,
         collection_id: str | None = None,
         on_progress: BaseProgressHandler | None = None,
+        experiment_origin: dict[str, str] | None = None,
     ) -> Artifact:
         """Upload artifact file to the collection.
 
@@ -755,6 +772,7 @@ class ArtifactResource(ArtifactResourceBase, ListedResource):
             name: Name for the artifact. If not provided, uses the file name.
             description: Optional description of the model.
             tags: Optional list of tags for organizing models.
+            experiment_origin: Tracker IDs for an uploaded experiment snapshot.
             lineage_inputs: Optional IDs of artifacts used to produce this artifact.
             collection_id: ID of the collection to upload to. If not provided,
                 uses the default collection set in the client.
@@ -868,9 +886,11 @@ class ArtifactResource(ArtifactResourceBase, ListedResource):
             description=description,
             tags=tags,
             lineage_inputs=lineage_inputs,
+            experiment_origin=experiment_origin,
             collection_id=collection_id,
         )
         artifact = created_artifact_data.artifact
+        collection_id = artifact.collection_id
 
         try:
             upload_service = UploadService(self._client.bucket_secrets)
@@ -987,6 +1007,8 @@ class ArtifactResource(ArtifactResourceBase, ListedResource):
         description: str | None = None,
         tags: builtins.list[str] | None = None,
         lineage_inputs: builtins.list[str] | None = None,
+        *,
+        experiment_origin: dict[str, str] | None = None,
     ) -> CreatedArtifact:
         """Create new artifact record with upload URL.
 
@@ -1004,6 +1026,7 @@ class ArtifactResource(ArtifactResourceBase, ListedResource):
             name: Optional name for the model.
             description: Optional description.
             tags: Optional list of tags.
+            experiment_origin: Tracker IDs for an uploaded experiment snapshot.
             lineage_inputs: Optional IDs of artifacts used to produce this artifact.
 
         Returns:
@@ -1115,6 +1138,8 @@ class ArtifactResource(ArtifactResourceBase, ListedResource):
             "description": description,
             "tags": tags,
         }
+        if experiment_origin is not None:
+            payload["experiment_origin"] = experiment_origin
         if lineage_inputs is not None:
             payload["lineage_inputs"] = lineage_inputs
 
@@ -2326,6 +2351,7 @@ class AsyncArtifactResource(ArtifactResourceBase, ListedResource):
             collection_id=collection_id,
         )
         artifact = created_artifact_data.artifact
+        collection_id = artifact.collection_id
 
         try:
             upload_service = AsyncUploadService(self._client.bucket_secrets)

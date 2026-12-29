@@ -44,6 +44,7 @@ import {
 import { computed, ref } from 'vue'
 import { LuiButton, useConfirm, useToast } from '@luml/lui'
 import { BucketValidationError, useBucketsStore } from '@/stores/buckets'
+import { useOrganizationStore } from '@/stores/organization'
 import { Bolt } from '@lucide/vue'
 import { simpleErrorToast, simpleSuccessToast } from '@/constants/toasts'
 import { deleteBucketConfirmOptions } from '@/constants/confirm'
@@ -59,6 +60,7 @@ type Props = {
 
 const props = defineProps<Props>()
 const bucketsStore = useBucketsStore()
+const organizationStore = useOrganizationStore()
 const confirm = useConfirm()
 const toast = useToast()
 
@@ -82,7 +84,9 @@ const footerActions = computed<FooterActions>(() => {
         type: 'submit',
         form: 'bucketForm',
         loading: loading.value,
+        disabled: loading.value || !!organizationStore.readOnlyReason,
       },
+      tooltip: organizationStore.readOnlyReason,
     },
   }
 })

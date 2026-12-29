@@ -1,4 +1,5 @@
 import type { ModelArtifact } from '@/lib/api/artifacts/interfaces'
+import { TarAttachmentsProvider } from '@luml/attachments'
 import { ModelDownloader } from '@/lib/bucket-service'
 import { toDownloadLocation } from '@/lib/bucket-service/presigned-url-cache'
 import { FnnxService } from '@/lib/fnnx/FnnxService'
@@ -35,7 +36,21 @@ export const useExperimentSnapshotsDatabaseProvider = () => {
     console.error('❌ Worker message error')
   }
 
+  const attachments = new Map<string, TarAttachmentsProvider>()
+  const opening = new Map<string, Promise<void>>()
   const workerProxy = new ExperimentSnapshotWorkerProxy(worker, {
+    async readAttachment(modelId, path) {
+      const reader = attachments.get(modelId)
+      if (!reader) throw new Error('Experiment unavailable')
+      if (!opening.has(modelId)) opening.set(modelId, reader.init())
+      try {
+        await opening.get(modelId)
+      } catch (error) {
+        opening.delete(modelId)
+        throw error
+      }
+      return (await reader.getAttachmentContent('attachments/' + path)).blob
+    },
     sourceUrls: {
       get: (modelId) => artifactsStore.downloadUrlSource(modelId).getLocation(),
       renew: (modelId, failed) => artifactsStore.downloadUrlSource(modelId).renewLocation(failed),
@@ -81,6 +96,19 @@ export const useExperimentSnapshotsDatabaseProvider = () => {
     await workerProxy.init(payload, signal)
 
     if (signal.aborted) return
+    attachments.clear()
+    opening.clear()
+    for (const model of models) {
+      attachments.set(
+        model.id,
+        new TarAttachmentsProvider({
+          downloader: new ModelDownloader(artifactsStore.downloadUrlSource(model.id)),
+          fileIndex: model.file_index,
+          findAttachmentsTarPath: FnnxService.findAttachmentsTarPath,
+          findAttachmentsIndexPath: FnnxService.findAttachmentsIndexPath,
+        }),
+      )
+    }
     provider = workerProxy
     artifactsStore.setExperimentSnapshotProvider(provider, terminateWorkerIfUnused)
   }

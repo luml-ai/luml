@@ -6,6 +6,7 @@ import sys
 import sysconfig
 from importlib.metadata import version
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -21,6 +22,67 @@ SDK_DIR = Path(__file__).resolve().parents[2]
 
 
 class TestFindDependencies:
+    @pytest.mark.parametrize("listed_files", [True, False])
+    def test_distribution_outside_site_directories(
+        self,
+        local_project: LocalProject,
+        monkeypatch: pytest.MonkeyPatch,
+        listed_files: bool,
+    ) -> None:
+        files = {
+            "packages/external_package/__init__.py": "",
+            "packages/external_dependency-1.2.3.dist-info/METADATA": (
+                "Metadata-Version: 2.1\nName: external-dependency\nVersion: 1.2.3\n"
+            ),
+            "packages/external_dependency-1.2.3.dist-info/top_level.txt": (
+                "external_package\n"
+            ),
+            "unowned.py": "",
+        }
+        if listed_files:
+            files["packages/external_dependency-1.2.3.dist-info/RECORD"] = (
+                "external_package/__init__.py,,\n"
+            )
+        local_project.write(files)
+        monkeypatch.setattr("luml.utils.deps._site_packages", set)
+        local_project.load("external_package", path_entry="packages")
+        local_project.load("unowned")
+
+        requirements, _ = find_dependencies()
+
+        assert "external-dependency==1.2.3" in requirements
+        assert not any(
+            requirement.startswith("unowned==") for requirement in requirements
+        )
+
+    def test_unimported_distribution_is_not_declared(
+        self, local_project: LocalProject
+    ) -> None:
+        local_project.write(
+            {
+                "unused_package.py": "",
+                "unused_dependency-1.0.dist-info/METADATA": (
+                    "Metadata-Version: 2.1\nName: unused-dependency\nVersion: 1.0\n"
+                ),
+                "unused_dependency-1.0.dist-info/RECORD": "unused_package.py,,\n",
+            }
+        )
+        local_project.monkeypatch.syspath_prepend(str(local_project.root))
+
+        requirements, _ = find_dependencies()
+
+        assert "unused-dependency==1.0" not in requirements
+
+    def test_no_discovered_dependencies_warns(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr("luml.utils.deps.distributions", lambda: [])
+
+        with pytest.warns(UserWarning, match="No runtime dependencies"):
+            requirements, _ = find_dependencies()
+
+        assert requirements == []
+
     def test_a_module_is_attributed_to_the_distribution_that_ships_its_file(
         self,
     ) -> None:
@@ -268,6 +330,25 @@ class TestLocalityGuards:
 
         assert find_local_modules() == []
 
+    @pytest.mark.parametrize("stray_file", [False, True])
+    def test_installed_package_with_a_relative_module_file(
+        self,
+        local_project: LocalProject,
+        monkeypatch: pytest.MonkeyPatch,
+        stray_file: bool,
+    ) -> None:
+        # torch registers torch.ops with the file "_ops.py", which does not exist
+        site_packages = ".venv/lib/python3.12/site-packages"
+        local_project.write({f"{site_packages}/fakepkg/__init__.py": ""})
+        if stray_file:
+            local_project.write({"_ops.py": ""})
+        local_project.load("fakepkg", path_entry=site_packages)
+        module = ModuleType("fakepkg.ops")
+        module.__file__ = "_ops.py"
+        monkeypatch.setitem(sys.modules, "fakepkg.ops", module)
+
+        assert find_local_modules() == []
+
     def test_site_packages_reported_inside_the_working_directory(
         self, local_project: LocalProject, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -303,3 +384,13 @@ class TestLocalityGuards:
         monkeypatch.setitem(sys.modules, "compiled_ext", module)
 
         assert find_local_modules() == ["helpers.py"]
+
+
+@pytest.mark.parametrize("version", ["2.15.0+cpu", "2.15.0+cu132", "2.15.0"])
+def test_detected_dependency_uses_public_version(version: str) -> None:
+    from luml.utils.deps import Dependency
+
+    dependency = Dependency("torch", version, 'sys_platform == "linux"')
+    assert (
+        dependency.to_requirement_string() == 'torch==2.15.0; sys_platform == "linux"'
+    )

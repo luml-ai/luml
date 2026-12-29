@@ -1,8 +1,9 @@
 # lumlflow agent guide
 
-Call `context` first. It names the lane you are on, what is stale and why, what
-failed, and the last whole rewrite of `cells/`. An edit on the checked-out lane
-is written to `cells/` at once; an edit on another lane stays in the flow store.
+In a notebook, call `context` first. It names the lane you are on, what is
+stale and why, what failed, and the last whole rewrite of `cells/`.
+Flow writes edits on the checked-out lane to `cells/` at once. Edits on
+another lane stay in the flow store.
 `lumlflow lane use` rewrites `cells/` for the lane it checks out. `lumlflow
 rewind` and `lumlflow adopt` rewrite them at once when they target the
 checked-out lane.
@@ -23,14 +24,42 @@ gives does not resolve, pass that path to `context` instead.
   `dataset`, `experiment` and `asset`. They classify the output; lumlflow infers
   the rendered kind from the value itself.
 - A `model` output is what "Upload to LUML" packages. Return the fitted model
-  object as is, from sklearn, xgboost, lightgbm, catboost or langgraph. The
-  `ModelReference` that `ctx.tracker.log_model` returns works too. Packaging
-  uses a sample of the model's inputs: sklearn needs one, xgboost and
-  lightgbm use one when there is one, catboost and langgraph take none. It is
+  object as is, from sklearn, xgboost, lightgbm, catboost or langgraph, or
+  an `onnx.ModelProto`. The `ModelReference` that `ctx.tracker.log_model`
+  returns works too. Packaging uses a sample of the model's inputs: sklearn
+  needs one, xgboost and lightgbm use one when there is one, catboost,
+  langgraph and onnx take none. It is
   taken from the first rows of a dataframe the cell consumes, so consume the
-  training frame as an input instead of loading it inside the cell. Anything
+  training frame as an input instead of loading it inside the cell. A torch
+  model takes tensors or arrays, not a dataframe, and only a module built
+  from `torch.nn` classes alone is recognised as is: package it in the cell
+  with `ctx.tracker.log_model(model, inputs=sample, flavor="torch")` and
+  return that `ModelReference`. A transformers pipeline takes texts, not a
+  dataframe: package it in the cell with
+  `ctx.tracker.log_model(pipeline, inputs=texts, flavor="transformers")` and
+  return that `ModelReference`. A Keras model takes tensors or arrays too, and
+  returned as is it fails: package it in the cell with
+  `ctx.tracker.log_model(model, inputs=sample, flavor="keras")` and return
+  that `ModelReference`. Anything
   else, such as a dict of weights, numpy arrays, a custom class or metrics, is
   an `asset`. A cell that declares `model` and returns something else fails.
+- Some flavors must be packaged in the cell, such as Pydantic AI agents and
+  DSPy programs: returned as is, they fail. Build the model in a function inside
+  `materialize`, call `ctx.tracker.log_model(make_agent, flavor="pydantic_ai")`
+  (add `env_vars=["OPENAI_API_KEY"]` for provider keys, and build the agent
+  with `defer_model_check=True` so the key is needed only when it runs) and
+  return that `ModelReference` as the `model`, with `ctx.tracker.record` as an
+  `experiment` output. A project-module agent can be passed as is or as
+  `"module::agent"`.
+- A DSPy program is packaged in the cell the same way. Keep the program in a
+  workspace module, optimize it in the cell and package it there while its LM
+  is configured, then return the reference:
+  `qa_program.program = optimizer.compile(qa_program.program, trainset=...)`,
+  then inside `with dspy.context(lm=lm):` call
+  `ctx.tracker.log_model("qa_program::program", flavor="dspy",
+  env_vars=["OPENAI_API_KEY"])` and return it as the `model` output next to
+  `ctx.tracker.record`. A zero-argument factory defined in the cell works in
+  place of the import path.
 - Put imports inside `materialize`, not at the top of the cell file. The
   scaffolded `TYPE_CHECKING` header is the only module-level import a cell
   needs.
@@ -115,11 +144,37 @@ cell somebody else holds is refused, nothing lands, and the refusal names who
 holds it. Read it if you need to, and work on another cell until it frees up.
 
 Address a flow by path, a cell by name (`features`), an output as
-`cell.output`, and a lane by name. There are no ids or hashes in the agent
-surface.
+`cell.output`, and a lane by name.
 
 The Agents panel and `lumlflow agents setup` install one user-level MCP entry.
 The server command is `lumlflow mcp` on stdio, with no workspace argument.
+
+### Reading experiments
+
+These read-only MCP tools use the tracker served by Flow. Pass the SDK's
+`experiment_id` even for a run outside a notebook. For a cell's experiment
+output, take `tracker.id` from `asset-preview` when `tracker.state` is `ok`.
+The tools work without opening a flow and never read or change layouts.
+
+- `experiment-catalog` takes just `experiment_id`. It lists metric and
+  distribution keys, media keys with their kinds, and training checkpoints.
+  Each checkpoint gives the step, path, size, format, time and local file
+  availability. For bucket addresses `exists` is null. No checkpoint is loaded.
+- `experiment-metric` returns `points` with step, value and `logged_ms`.
+  A NaN value appears as null and infinities as `"Infinity"` or `"-Infinity"`.
+  Use the same tool for system metrics such as `system/memory_gb`. Compare
+  them by time because their steps count samples independently of training.
+- `experiment-media` returns `items` with step, item name, absolute local
+  `file_path`, size and `logged_ms`. Only items logged at the requested steps
+  appear. The file contents stay on disk. A missing file raises a tool error.
+- `experiment-distribution` returns `points` with each step's minimum,
+  maximum, bin counts, separate NaN and infinity counts, and `logged_ms`.
+
+For the last three tools, pass the exact `key` from the catalog. Optional
+`start_step` and `end_step` are inclusive. Narrow the range for a long run
+or if a metric exceeds 20,000 points per call. Times are Unix milliseconds
+when available. For example, call `experiment-distribution` with
+`{"experiment_id":"run-42","key":"weights/head","start_step":750,"end_step":800}`.
 
 ## The same, as verbs
 

@@ -49,6 +49,8 @@
           severity="secondary"
           rounded
           aria-label="Add new Orbit"
+          :disabled="!!organizationStore.readOnlyReason"
+          v-tooltip.top="organizationStore.readOnlyReason"
           @click="$emit('createNew')"
         >
           <template #icon>
@@ -75,6 +77,7 @@ import { Plus, Lock, Orbit, EllipsisVertical } from '@lucide/vue'
 import { LuiButton } from '@luml/lui'
 import OrbitEditor from '../editor/OrbitEditor.vue'
 import UiId from '@/components/ui/UiId.vue'
+import { useOrganizationStore } from '@/stores/organization'
 
 type Props = {
   type: 'default' | 'create'
@@ -89,6 +92,7 @@ type Emits = {
 defineProps<Props>()
 defineEmits<Emits>()
 
+const organizationStore = useOrganizationStore()
 const editVisible = ref(false)
 
 function openEdit() {

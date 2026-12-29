@@ -1,14 +1,17 @@
 import json
 import runpy
 import sys
+from importlib.util import find_spec
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import httpx2
 import pytest
+import respx
 
 from conda_manager import ModelCondaManager
+from handlers.file_handler import FileHandler
 
 WORKER_SCRIPT = Path(__file__).resolve().parents[1] / "conda_worker.py"
 
@@ -135,6 +138,38 @@ async def test_worker_loads_metadata_and_preserves_endpoints(
         }
     else:
         openapi.assert_not_called()
+
+
+async def test_worker_serves_legacy_flattened_prompt(
+    tmp_path: Path, httpx2_mock: respx.MockRouter
+) -> None:
+    assert find_spec("dfs_webworker") is None
+    assert find_spec("promptopt") is None
+    # Exported by the pre-migration dfs_webworker and promptopt wheels at 059c2061.
+    artifact = Path(__file__).parent / "fixtures" / "legacy_prompt.luml"
+    model_path = FileHandler().unpack_tar_archive(artifact, tmp_path / "model")
+    provider = httpx2_mock.post("https://api.openai.com/v1/chat/completions").respond(
+        json={"choices": [{"message": {"content": '{"result":"positive"}'}}]}
+    )
+    with patch.object(sys, "argv", [str(WORKER_SCRIPT), model_path]):
+        worker = runpy.run_path(str(WORKER_SCRIPT))
+
+    inputs = {"text": "I love this book."}
+    async with httpx2.AsyncClient(
+        transport=httpx2.ASGITransport(app=worker["app"]), base_url="http://worker"
+    ) as client:
+        response = await client.post(
+            "/compute",
+            json={"inputs": {"in": inputs}, "dynamic_attributes": {"api_key": "test-key"}},
+        )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"out": {"result": "positive"}}
+    request = provider.calls.last.request
+    assert request.headers["Authorization"] == "Bearer test-key"
+    payload = json.loads(request.content)
+    assert payload["model"] == "gpt-4o-mini"
+    assert json.loads(payload["messages"][-1]["content"]) == inputs
 
 
 @pytest.mark.parametrize("contents", [None, "{invalid json"])

@@ -19,6 +19,8 @@ import type {
 import type { Trace } from './ExperimentSnapshotApiProvider.interface'
 import type {
   ExperimentMetricCatalog,
+  DistributionPoint,
+  MediaItem,
   ExperimentResult,
   ExperimentSnapshotStatus,
   MetricBucketsRequest,
@@ -76,6 +78,7 @@ export interface SnapshotSourceUrlProvider {
 export interface ExperimentSnapshotWorkerProxyOptions {
   requestTimeoutMs?: number
   sourceUrls?: SnapshotSourceUrlProvider
+  readAttachment?: ExperimentSnapshotProvider['readAttachment']
 }
 
 function snapshotBuffers(modelsInfo: ExperimentSnapshotModelSource[]): ArrayBuffer[] {
@@ -102,6 +105,7 @@ function sourceRefOf(source: RangeSnapshotSource): SnapshotSourceRef {
 }
 
 export class ExperimentSnapshotWorkerProxy implements ExperimentSnapshotProvider {
+  readonly readAttachment?: ExperimentSnapshotProvider['readAttachment']
   private readonly requestTimeoutMs: number
   private readonly sourceUrls: SnapshotSourceUrlProvider | null
   private readonly pendingRequests = new Set<(error: Error) => void>()
@@ -116,6 +120,7 @@ export class ExperimentSnapshotWorkerProxy implements ExperimentSnapshotProvider
     private worker: Worker,
     options: ExperimentSnapshotWorkerProxyOptions = {},
   ) {
+    this.readAttachment = options.readAttachment
     this.requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
     this.sourceUrls = options.sourceUrls ?? null
   }
@@ -215,7 +220,9 @@ export class ExperimentSnapshotWorkerProxy implements ExperimentSnapshotProvider
       // The worker skips a call still queued at its deadline: nobody waits for its answer.
       const deadline = Math.min(callerDeadline, Date.now() + this.requestTimeoutMs)
       const posted =
-        message.type === 'call' ? { ...message, requestId, deadline } : { ...message, requestId }
+        message.type === 'call'
+          ? { ...message, requestId, deadline, sentAt: Date.now() }
+          : { ...message, requestId }
       try {
         if (transfer.length) this.worker.postMessage(posted, transfer)
         else this.worker.postMessage(posted)
@@ -511,6 +518,18 @@ export class ExperimentSnapshotWorkerProxy implements ExperimentSnapshotProvider
       signal,
       options,
     )
+  }
+
+  getDistributionPoints(key: string, modelIds: string[], signal?: AbortSignal) {
+    return this.call<ExperimentResult<DistributionPoint[]>[]>(
+      'getDistributionPoints',
+      [key, modelIds],
+      signal,
+    )
+  }
+
+  getMediaItems(key: string, modelIds: string[], signal?: AbortSignal) {
+    return this.call<ExperimentResult<MediaItem[]>[]>('getMediaItems', [key, modelIds], signal)
   }
 
   getMetricBuckets(request: MetricBucketsRequest, signal?: AbortSignal, options?: ReadCallOptions) {

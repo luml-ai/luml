@@ -118,3 +118,23 @@ it('remembers widths by table name and column key across column changes', async 
   await wrapper.setProps({ name: 'first', columns: [...columns].reverse() })
   expect(wrapper.findAll('col')[1].attributes('style')).toBe(fitted)
 })
+
+it('places details under the selected row and removes them when collapsed', async () => {
+  const wrapper = mount(LuiTable, {
+    props: { name: 'layers', columns, rows, expandedRow: 1 },
+    slots: { expansion: 'Distribution' },
+  })
+  await nextTick()
+  expect(
+    wrapper.get('tr.expansion').element.previousElementSibling?.getAttribute('data-index'),
+  ).toBe('1')
+  expect(wrapper.get('tr.expansion td').attributes('colspan')).toBe('2')
+  await wrapper.get('tr.data').trigger('click')
+  expect(wrapper.emitted('rowClick')).toEqual([[0]])
+  await wrapper.setProps({ expandedRow: 0 })
+  expect(
+    wrapper.get('tr.expansion').element.previousElementSibling?.getAttribute('data-index'),
+  ).toBe('0')
+  await wrapper.setProps({ expandedRow: undefined })
+  expect(wrapper.find('.expansion').exists()).toBe(false)
+})

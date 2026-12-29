@@ -6,7 +6,11 @@ import type { ControlProps } from './types'
 
 defineOptions({ inheritAttrs: false })
 defineProps<ControlProps & { type?: string; toggleMask?: boolean }>()
-const model = defineModel<string | null>()
+const model = defineModel<string | null>({
+  // Vue casts native number inputs to numbers, including a falsy zero.
+  set: (value: string | number | null): string | null =>
+    typeof value === 'number' ? String(value) : value,
+})
 const visible = ref(false)
 </script>
 

@@ -2,9 +2,14 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import ArtifactTabs from '../ArtifactTabs.vue'
 
-function mountTabs(showModelAttachments: boolean, modelAttachmentsDisabled = false) {
+function mountTabs(
+  showModelAttachments: boolean,
+  modelAttachmentsDisabled = false,
+  showFiles = false,
+) {
   return mount(ArtifactTabs, {
     props: {
+      showFiles,
       showDataTab: false,
       showCard: true,
       showExperimentSnapshot: true,
@@ -33,6 +38,13 @@ describe('ArtifactTabs', () => {
 
   it('renders a disabled attachments tab while attachments are not confirmed', () => {
     expect(attachmentsTab(mountTabs(true, true))?.element.hasAttribute('disabled')).toBe(true)
+  })
+
+  it('shows the Files tab only when asked, before Lineage', () => {
+    const values = (wrapper: ReturnType<typeof mountTabs>) =>
+      wrapper.findAll('[role=tab]').map((tab) => tab.text())
+    expect(values(mountTabs(false))).not.toContain('Files')
+    expect(values(mountTabs(false, false, true)).slice(-2)).toEqual(['Files', 'Lineage'])
   })
 
   it('enables the attachments tab once attachments are confirmed', () => {

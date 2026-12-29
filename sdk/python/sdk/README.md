@@ -66,7 +66,7 @@ export LUML_API_KEY=your_api_key_here
 
 ## Upgrading to 0.6
 
-- A store created by an earlier version is migrated on its first metric write with 0.6. After that, 0.5 can still read the store but can no longer log metrics to it, so upgrade every process that logs to the same store.
+- 0.6 migrates an experiment created by an earlier version the first time it logs a metric to it. After that, 0.5 can still read the experiment but can no longer log metrics to it, so upgrade every process that logs metrics to the same experiments together, and do not go back to 0.5 to keep logging to them.
 - `log_dynamic` steps must be integers. A fractional step raises `TypeError`.
 
 The [release notes](https://docs.luml.ai/release-notes/sdk) list every change.

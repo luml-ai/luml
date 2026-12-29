@@ -1,8 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
 import type { PreviewBlock } from '@/api/slices/workspace/workspace.interface'
+
+const { download, downloadImage, plot } = vi.hoisted(() => ({
+  download: vi.fn(),
+  downloadImage: vi.fn(),
+  plot: vi.fn(),
+}))
+vi.mock('@/hooks/useDownload', () => ({ useDownload: () => ({ download }) }))
+vi.mock('@/plotly/plotly', async (original) => ({
+  ...(await original<typeof import('@/plotly/plotly')>()),
+  loadPlotly: async () => ({ newPlot: plot, react: plot, purge: vi.fn(), downloadImage }),
+}))
 
 vi.mock('@/api/slices/workspace/workspace.api', () => ({ workspaceApi: {} }))
 vi.mock('@luml/lui', async (importOriginal) => ({
@@ -15,6 +26,7 @@ import {
   previewSections,
 } from '@/components/notebooks/cell/preview/preview.helpers'
 import CellPreviewBlocks from '@/components/notebooks/cell/preview/CellPreviewBlocks.vue'
+import CellOutputTabContent from '@/components/notebooks/cell/preview/CellOutputTabContent.vue'
 import { useFlowStore } from '@/store/flow'
 import { settle } from './fakes'
 
@@ -103,6 +115,9 @@ describe('the preview on a card', () => {
 
   afterEach(() => {
     for (const wrapper of mounted.splice(0)) wrapper.unmount()
+    localStorage.clear()
+    sessionStorage.clear()
+    plot.mockClear()
   })
 
   it('renders Markdown on demand and sanitizes embedded HTML', async () => {
@@ -140,7 +155,7 @@ describe('the preview on a card', () => {
     expect(hidden()).toBe('')
 
     await wrapper.find('[aria-label="Choose metrics"]').trigger('click')
-    await settle()
+    await vi.waitFor(() => expect(document.querySelector('.filter-name')).not.toBeNull())
     expect(
       [...document.body.querySelectorAll('.filter-name')].map((name) => name.textContent),
     ).toEqual(['accuracy', 'f1', 'auc'])
@@ -155,6 +170,104 @@ describe('the preview on a card', () => {
     apply?.click()
     await settle()
     expect(hidden()).toBe('1')
+  })
+
+  it('shares the group axis and smoothing across copied curves and restores them on reopen', async () => {
+    const key = 'luml.experiments.view.g1'
+    localStorage.setItem(key, JSON.stringify({ folded: ['train'], smoothing: 0.5, xAxis: 'time' }))
+    const open = () => {
+      const wrapper = mount(CellOutputTabContent, {
+        props: {
+          content: {
+            status: 'ready',
+            blocks: [series('loss'), heading('validation'), series('accuracy')],
+            truncated: false,
+            tracker: {
+              id: 'run',
+              group_id: 'g1',
+              group: 'training',
+              state: 'ok',
+              url: '/experiments/g1/run',
+              store: 'local',
+              tags: [],
+              sentence: '',
+              recorded_step: 2,
+            },
+          },
+        },
+      })
+      mounted.push(wrapper)
+      return wrapper
+    }
+    const first = open()
+    const second = open()
+    await settle()
+    const message = 'No time was logged for this metric. Switch the X axis to Step to see it.'
+    expect(first.text().split(message)).toHaveLength(3)
+    expect(plot).not.toHaveBeenCalled()
+
+    first.getComponent({ name: 'LuiSelect' }).vm.$emit('update:modelValue', 'step')
+    await settle()
+    expect(second.text()).not.toContain(message)
+    for (const name of ['loss', 'accuracy']) {
+      expect(plot).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.arrayContaining([expect.objectContaining({ name, x: [0, 1], y: [1, 1.5] })]),
+        expect.anything(),
+        expect.anything(),
+      )
+    }
+    second.getComponent({ name: 'LuiSlider' }).vm.$emit('update:modelValue', 75)
+    await settle()
+    expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({
+      folded: ['train'],
+      smoothing: 0.75,
+    })
+    plot.mockClear()
+    const reopened = open()
+    await settle()
+    expect(plot).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.arrayContaining([expect.objectContaining({ y: [1, 1.25] })]),
+      expect.anything(),
+      expect.anything(),
+    )
+    reopened.getComponent({ name: 'LuiSelect' }).vm.$emit('update:modelValue', 'time')
+    await settle()
+    expect(open().text()).toContain(message)
+  })
+
+  it('exports only copied line data from the selected section without layout actions', async () => {
+    const wrapper = mount(CellPreviewBlocks, {
+      props: {
+        blocks: [series('a'), heading('validation'), series('loss,"val"'), kv({ a: 1, b: 2 })],
+        truncated: false,
+      },
+      global: { stubs: { teleport: { template: '<div><slot /></div>' } } },
+    })
+    mounted.push(wrapper)
+    const menus = wrapper.findAll('[aria-label="Panel menu"]')
+    expect(menus).toHaveLength(2)
+    for (const format of ['PNG', 'SVG', 'CSV']) {
+      await menus[1]!.trigger('click')
+      await flushPromises()
+      const items = wrapper.findAll('[role="menuitem"]')
+      expect(items.map((i) => i.text())).toEqual(['Export PNG', 'Export SVG', 'Export CSV'])
+      await items.find((i) => i.text() === 'Export ' + format)!.trigger('click')
+      await flushPromises()
+      if (format !== 'CSV')
+        expect(downloadImage).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            data: [expect.objectContaining({ name: 'loss,"val"', x: [0, 1], y: [1, 2] })],
+          }),
+          expect.objectContaining({ format: format.toLowerCase(), filename: 'validation' }),
+        )
+    }
+    expect(download).toHaveBeenCalledWith(
+      'metric,step,value\n"loss,""val""",0,1\n"loss,""val""",1,2',
+      'validation.csv',
+      'text/csv',
+    )
   })
 
   it('offers no filter on a chart of one metric', () => {

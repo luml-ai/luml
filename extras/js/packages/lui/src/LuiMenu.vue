@@ -34,6 +34,7 @@ const open = defineModel<boolean>('open', { default: false })
         :side-offset="4"
         :collision-padding="4"
       >
+        <slot name="start" />
         <MenuItems :model="model" @select="$emit('select', $event)">
           <template v-if="$slots.item" #item="props"><slot name="item" v-bind="props" /></template>
         </MenuItems>

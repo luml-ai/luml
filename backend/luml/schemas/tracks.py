@@ -34,6 +34,9 @@ class StageCreate(StageCreateIn):
 
 
 class Stage(BaseModel, BaseOrmConfig):
+    created_by_agent: str | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     id: UUID
     track_id: UUID
     name: str
@@ -68,7 +71,11 @@ class TrackCreate(TrackCreateIn):
 
 
 class Track(TrackBase):
-    orbit_id: UUID
+    created_by_agent: str | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    orbit_id: UUID | None
+    organization_id: UUID | None = None
     artifact_type: str
     description: str | None = None
     tags: list[str] | None = None

@@ -24,6 +24,7 @@ TaskType = Literal["regression", "classification", "forecasting"]
 DEFAULT_BINS = 10
 
 DEFAULT_EXPLAINED_VARIANCE = 0.90
+_PCA_DECIMALS = 10
 
 PROJECTION_SAMPLE = 400
 
@@ -130,9 +131,7 @@ def compute_pca_profile(
 
     Components are truncated at the smallest count reaching ``explained_variance``
     of the training variance: directions carrying almost nothing add noise to the
-    distance and, being nearly flat, make the covariance hard to invert. A model with
-    two numerical features therefore keeps both — the plane the dashboard draws needs
-    two.
+    distance and, being nearly flat, make the covariance hard to invert.
     """
     frame = _as_frame(features, feature_names)
     numerical_names = _numerical_feature_names(
@@ -158,9 +157,9 @@ def compute_pca_profile(
 
     return {
         "scaler": {
-            "mean_": _to_vector(scaler.mean_),
-            "scale_": _to_vector(scaler.scale_),
-            "var_": _to_vector(scaler.var_),
+            "mean_": scaler.mean_.tolist(),
+            "scale_": scaler.scale_.tolist(),
+            "var_": scaler.var_.tolist(),
             "n_features": n_features,
         },
         "pca": {
@@ -198,7 +197,9 @@ def _thin(points: np.ndarray, limit: int) -> list[list[float]]:
 def _components_for_variance(ratios: np.ndarray, target: float) -> int:
     """Return the component count needed to reach the target variance."""
     cumulative = np.cumsum(ratios)
-    reached = int(np.searchsorted(cumulative, min(target, float(cumulative[-1]))))
+    # Native and WASM eigensolvers can straddle the cutoff by a few ulps.
+    cutoff = min(target, float(cumulative[-1])) - 1e-12
+    reached = int(np.searchsorted(cumulative, cutoff))
     return min(len(ratios), reached + 1)
 
 
@@ -442,12 +443,12 @@ def _numerical_feature_names(
 
 
 def _to_vector(array: np.ndarray) -> list[float]:
-    return [float(value) for value in np.asarray(array, dtype=float).ravel()]
+    return np.asarray(array, dtype=float).ravel().round(_PCA_DECIMALS).tolist()
 
 
 def _to_matrix(array: np.ndarray) -> list[list[float]]:
     matrix = np.atleast_2d(np.asarray(array, dtype=float))
-    return [[float(value) for value in row] for row in matrix]
+    return matrix.round(_PCA_DECIMALS).tolist()
 
 
 BINARY_DECISION_THRESHOLD = 0.5

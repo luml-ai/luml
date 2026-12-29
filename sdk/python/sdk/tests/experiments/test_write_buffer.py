@@ -286,7 +286,9 @@ def test_a_flush_at_the_threshold_runs_with_no_lock_held(
 
 
 def test_write_through_commits_every_call(store: Path) -> None:
-    tracker = ExperimentTracker(f"sqlite://{store}", flush_interval=0)
+    tracker = ExperimentTracker(
+        f"sqlite://{store}", flush_interval=0, system_metrics=False
+    )
     exp_id = tracker.start_experiment(experiment_id=EXP_ID)
 
     tracker.log_dynamic("loss", 0.5, step=0, experiment_id=exp_id)
@@ -1186,7 +1188,9 @@ def test_log_call_racing_delete_leaves_nothing_behind(
 
 def _abandon_cyclic_tracker(store: Path, flush_interval: float) -> SQLiteBackend:
     """Leaves an active tracker in a reference cycle, so only the collector frees it."""
-    tracker = ExperimentTracker(f"sqlite://{store}", flush_interval=flush_interval)
+    tracker = ExperimentTracker(
+        f"sqlite://{store}", flush_interval=flush_interval, system_metrics=False
+    )
     tracker.start_experiment(experiment_id=EXP_ID)
     tracker.cycle = tracker
     assert isinstance(tracker.backend, SQLiteBackend)

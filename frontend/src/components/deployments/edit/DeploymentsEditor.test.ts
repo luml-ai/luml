@@ -67,6 +67,7 @@ const deploymentsStore = {
   forceDeleteDeployment: vi.fn(),
 }
 
+vi.mock('@/stores/organization', () => ({ useOrganizationStore: () => ({ readOnlyReason: null }) }))
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: vi.fn() }),
   useRoute: () => ({ params: { organizationId: 'org-1' } }),

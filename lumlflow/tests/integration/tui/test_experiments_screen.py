@@ -642,11 +642,17 @@ class TestDelete:
             assert any(r.key == exp_id for r in screen._rows)
             assert isinstance(app.screen, ExperimentsScreen)
 
+    @pytest.mark.parametrize("rerun", [False, True])
     async def test_delete_confirm_dialog_opens(
-        self, facade: DataFacade, tracker: ExperimentTracker
+        self, facade: DataFacade, tracker: ExperimentTracker, rerun: bool
     ) -> None:
         group = tracker.create_group("g")
         exp_id = tracker.start_experiment(name="doomed", group=group.name)
+        if rerun:
+            tracker.log_checkpoint("s3://bucket/model", step=0)
+            tracker.end_experiment()
+            tracker.resume_from(exp_id, group="other", name="child")
+            tracker.end_experiment()
         app = _make_app(facade)
         async with app.run_test() as pilot:
             await pilot.pause()
@@ -660,8 +666,10 @@ class TestDelete:
             await pilot.pause()
             assert _row_keys(table)[table.cursor_row] == exp_id
             await pilot.press("d")
-            await pilot.pause()
+            await settle_workers(pilot)
             assert isinstance(app.screen, ConfirmDialog)
+            if rerun:
+                assert "1 re-run (child)" in str(app.screen.message)
 
 
 # ---------------------------------------------------------------------------

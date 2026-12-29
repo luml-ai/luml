@@ -11,6 +11,7 @@ const service = vi.hoisted(() => ({
   getLumlCollections: vi.fn(),
   getExperimentModels: vi.fn(),
   uploadArtifact: vi.fn(),
+  previewUpload: vi.fn(),
 }))
 const toast = vi.hoisted(() => ({ add: vi.fn() }))
 const upload = vi.hoisted(() => ({
@@ -97,6 +98,7 @@ beforeEach(() => {
   upload.errorCode = ref<string | null>(null)
   sessionTokenRejected.value = false
   service.getExperimentModels.mockResolvedValue([])
+  service.previewUpload.mockResolvedValue(null)
   service.getLumlOrbits.mockResolvedValue([])
   service.getLumlCollections.mockResolvedValue({ items: [], cursor: null })
 })
@@ -394,6 +396,96 @@ describe('upload dialog', () => {
     await body.get('#upload-form').trigger('submit')
     await vi.waitFor(() => expect(body.text()).toContain('Collection is required'))
     expect(upload.follow).not.toHaveBeenCalled()
+  })
+
+  function mockDestination(): void {
+    service.getLumlOrganizations.mockResolvedValue([{ id: 'org', name: 'Org' }])
+    service.getLumlOrbits.mockResolvedValue([{ id: 'orbit', name: 'Orbit' }])
+    service.getLumlCollections.mockResolvedValue({
+      items: [{ id: 'collection', name: 'Collection', type: 'mixed', tags: [] }],
+      cursor: null,
+    })
+  }
+
+  async function submitUpload(count: number): Promise<void> {
+    await body.get('#upload-form').trigger('submit')
+    await vi.waitFor(() => expect(upload.follow).toHaveBeenCalledTimes(count))
+  }
+
+  it('offers the chain only by opt-in and totals just the remaining transfers', async () => {
+    mockDestination()
+    service.previewUpload.mockResolvedValue({
+      missing: null,
+      items: [
+        { name: 'Alpha', uploaded: true, kinds: [], size: 0 },
+        { name: 'Beta', uploaded: false, kinds: ['model'], size: 2000 },
+        { name: 'Gamma', uploaded: false, kinds: ['experiment'], size: 3000 },
+      ],
+    })
+    await openModal()
+    await chooseDestination()
+    await submitUpload(1)
+    await upload.follow.mock.calls[0]![0]()
+    expect(service.uploadArtifact).toHaveBeenCalledWith(
+      expect.objectContaining({ include_ancestors: false }),
+    )
+    const toggle = document.querySelector<HTMLButtonElement>('#include-ancestors')!
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    toggle.click()
+    await settle()
+    expect(document.body.textContent).toContain('Already uploaded')
+    expect(document.body.textContent).toContain('2 KB')
+    expect(document.body.textContent).toContain('3 KB')
+    expect(document.body.textContent).toContain('5 KB')
+    await submitUpload(2)
+    await upload.follow.mock.calls[1]![0]()
+    expect(service.uploadArtifact).toHaveBeenCalledWith(
+      expect.objectContaining({ include_ancestors: true, upload_type: 'auto' }),
+    )
+  })
+
+  it('counts each snapshot embedded into notebook model outputs and the separate archive', async () => {
+    mockDestination()
+    service.previewUpload.mockResolvedValue({
+      missing: null,
+      items: [
+        { name: 'First', uploaded: false, kinds: ['experiment'], size: 1000 },
+        { name: 'Second', uploaded: false, kinds: ['experiment'], size: 2000 },
+      ],
+    })
+    const publishExperiment = vi.fn()
+    await openModal({
+      experimentId: 'second',
+      models: [],
+      modelCount: 2,
+      modelOutputSizes: async () => [3000, 4000],
+      publishExperiment,
+    })
+    await chooseDestination()
+    await submitUpload(1)
+    expect(document.body.textContent).toContain('13 KB')
+    document.querySelector<HTMLButtonElement>('#include-ancestors')!.click()
+    await settle()
+    expect(document.body.textContent).toContain('14 KB')
+    await submitUpload(2)
+    await upload.follow.mock.calls[1]![0]()
+    expect(publishExperiment).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ include_ancestors: true }),
+    )
+  })
+
+  it('explains why the switch is disabled when the immediate parent is missing', async () => {
+    mockDestination()
+    service.previewUpload.mockResolvedValue({
+      missing: 'Parent',
+      items: [{ name: 'Gamma', uploaded: false, kinds: ['experiment'], size: 3000 }],
+    })
+    await openModal()
+    await chooseDestination()
+    await submitUpload(1)
+    expect(document.querySelector<HTMLButtonElement>('#include-ancestors')?.disabled).toBe(true)
+    expect(document.body.textContent).toContain('Parent is not in this tracker')
   })
 
   it('sends the upload again once a rejected key is replaced', async () => {

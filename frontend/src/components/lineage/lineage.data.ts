@@ -1,5 +1,5 @@
 import { ArtifactTypeEnum } from '@/lib/api/artifacts/interfaces'
-import { CircuitBoard, FlaskConical, FileChartColumn } from '@lucide/vue'
+import { CircuitBoard, FlaskConical, FileChartColumn, Puzzle } from '@lucide/vue'
 
 /**
  * Identifier of the Vue Flow instance shared by the lineage store, the canvas
@@ -21,5 +21,9 @@ export const LINEAGE_NODE_ICONS = {
   [ArtifactTypeEnum.dataset]: {
     icon: FileChartColumn,
     color: '#F97316',
+  },
+  [ArtifactTypeEnum.skill]: {
+    icon: Puzzle,
+    color: 'var(--p-badge-secondary-color)',
   },
 }

@@ -1,9 +1,10 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   OrbitCollectionTypeEnum,
   type OrbitCollection,
 } from '@/lib/api/orbit-collections/interfaces'
+import UiDialogRight from '@/components/ui/dialogs/UiDialogRight.vue'
 import CollectionEditor from './CollectionEditor.vue'
 
 const mocks = vi.hoisted(() => ({
@@ -12,6 +13,12 @@ const mocks = vi.hoisted(() => ({
   toastAdd: vi.fn(),
 }))
 
+const organization = vi.hoisted(() => ({ readOnlyReason: null as string | null }))
+const orbits = vi.hoisted(() => ({
+  getCurrentOrbitPermissions: undefined as { collection: string[] } | undefined,
+}))
+
+vi.mock('@/stores/organization', () => ({ useOrganizationStore: () => organization }))
 vi.mock('@/stores/collections', () => ({
   useCollectionsStore: () => ({
     collectionsList: [],
@@ -20,9 +27,7 @@ vi.mock('@/stores/collections', () => ({
   }),
 }))
 
-vi.mock('@/stores/orbits', () => ({
-  useOrbitsStore: () => ({ getCurrentOrbitPermissions: undefined }),
-}))
+vi.mock('@/stores/orbits', () => ({ useOrbitsStore: () => orbits }))
 
 vi.mock('@luml/lui', async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>
@@ -50,7 +55,7 @@ function mountEditor() {
     props: { data: collection, visible: true },
     global: {
       stubs: {
-        UiDialogRight: { template: '<div><slot /></div>' },
+        UiDialogRight: { props: ['footerActions'], template: '<div><slot /></div>' },
         LuiInput: true,
         LuiTextarea: true,
         LuiTagsInput: true,
@@ -99,4 +104,27 @@ describe('CollectionEditor', () => {
       life: 3000,
     })
   })
+})
+
+describe('CollectionEditor in a read-only organization', () => {
+  afterEach(() => {
+    organization.readOnlyReason = null
+    orbits.getCurrentOrbitPermissions = undefined
+  })
+
+  it.each(['The organization is read-only', null])(
+    'keeps saving and deletion available when readOnlyReason is %s',
+    (reason) => {
+      organization.readOnlyReason = reason
+      orbits.getCurrentOrbitPermissions = { collection: ['delete'] }
+      const wrapper = mountEditor()
+      const actions = wrapper.getComponent(UiDialogRight).props('footerActions')
+
+      expect(actions?.rightButton?.props).toMatchObject({ label: 'Save changes', disabled: false })
+      expect(actions?.rightButton?.tooltip).toBeFalsy()
+      expect(actions?.leftButton?.props.label).toBe('Delete collection')
+      expect(actions?.leftButton?.props.disabled).toBeFalsy()
+      wrapper.unmount()
+    },
+  )
 })

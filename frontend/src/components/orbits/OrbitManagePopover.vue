@@ -69,10 +69,22 @@
         </div>
         <footer class="footer">
           <LuiButton
+            v-if="canManageMembers"
+            severity="secondary"
+            class="create-button"
+            @click="openMembers"
+          >
+            <UserCog :size="14" />
+            <span>Manage Orbit Members</span>
+          </LuiButton>
+          <LuiButton
             v-if="createAvailable"
             severity="secondary"
-            :disabled="isOrbitLimitReached"
-            v-tooltip.top="isOrbitLimitReached ? 'Orbit limit reached for this organization' : null"
+            :disabled="isOrbitLimitReached || !!organizationStore.readOnlyReason"
+            v-tooltip.top="
+              organizationStore.readOnlyReason ??
+              (isOrbitLimitReached ? 'Orbit limit reached for this organization' : null)
+            "
             @click="onCreateClick"
             class="create-button"
           >
@@ -87,6 +99,12 @@
       v-model:visible="isCreateMode"
       :organization-id="organizationStore.currentOrganization.id"
     />
+    <OrganizationOrbitSettings
+      v-if="managingMembers && canManageMembers && orbitsStore.currentOrbit"
+      :key="orbitsStore.currentOrbit.id"
+      v-model:visible="managingMembers"
+      :orbit-id="orbitsStore.currentOrbit.id"
+    />
     <OrbitEditor
       v-if="orbitsStore.currentOrbitDetails"
       v-model:visible="isSettingsMode"
@@ -97,12 +115,13 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Orbit, ChevronDown, Plus, Bolt } from '@lucide/vue'
+import { Orbit, ChevronDown, Plus, Bolt, UserCog } from '@lucide/vue'
 import { LuiButton, LuiPopover } from '@luml/lui'
 import { useOrbitsStore } from '@/stores/orbits'
 import { useOrganizationStore } from '@/stores/organization'
 import { PermissionEnum } from '@/lib/api/api.interfaces'
 import OrbitCreator from './creator/OrbitCreator.vue'
+import OrganizationOrbitSettings from '@/components/organizations/OrganizationOrbitSettings.vue'
 import UiId from '@/components/ui/UiId.vue'
 import OrbitEditor from './editor/OrbitEditor.vue'
 import { useRouter, useRoute } from 'vue-router'
@@ -115,6 +134,14 @@ const orbitsStore = useOrbitsStore()
 const organizationStore = useOrganizationStore()
 const isSettingsMode = ref(false)
 const open = ref(false)
+const managingMembers = ref(false)
+const canManageMembers = computed(() =>
+  orbitsStore.currentOrbitDetails?.permissions?.orbit_user?.includes(PermissionEnum.create),
+)
+function openMembers(): void {
+  open.value = false
+  managingMembers.value = true
+}
 const isCreateMode = ref(false)
 
 const isOrbitLimitReached = computed(() => {
@@ -300,6 +327,8 @@ function onCreateClick() {
 }
 
 .footer {
+  display: grid;
+  gap: 8px;
   padding-top: 16px;
   border-top: 1px solid var(--p-divider-border-color);
   margin-top: 16px;

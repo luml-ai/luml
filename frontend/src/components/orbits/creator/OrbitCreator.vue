@@ -24,22 +24,35 @@
             multiple
             searchable
             id="members"
-            placeholder="Select members to add to this Orbit"
+            placeholder="Select users and agents to add to this Orbit"
             fluid
-          />
+          >
+            <template #option="{ option }">
+              <AgentName
+                v-if="agentOptions.has(String(option.value))"
+                :agent="agentOptions.get(String(option.value))!"
+                harness
+              />
+              <span v-else>{{ option.label }}</span>
+            </template>
+          </LuiSelect>
         </div>
 
-        <div v-if="members.length" class="field">
+        <div v-if="members.length || selectedAgents.length" class="field">
           <label class="label">Assign roles</label>
           <div class="members">
             <div v-for="member in members" :key="member.user_id" class="member">
               <div class="member-name">{{ getMemberFullName(member.user_id) }}</div>
               <LuiSelect
                 v-model="member.role"
-                :aria-label="'Role for ' + getMemberFullName(member.user_id)"
+                :aria-label="'Orbit role for ' + getMemberFullName(member.user_id)"
                 :options="memberRoleOptions"
                 size="small"
               />
+            </div>
+            <div v-for="agent in selectedAgents" :key="agent.id" class="member">
+              <AgentName :agent="agent" />
+              <span class="agent-role">Agent</span>
             </div>
           </div>
         </div>
@@ -51,6 +64,7 @@
             :options="bucketOptions"
             searchable
             id="bucket"
+            aria-label="Bucket"
             placeholder="Select a storage bucket for this Orbit"
             fluid
           >
@@ -110,6 +124,8 @@
 </template>
 
 <script setup lang="ts">
+import AgentName from '@/components/agents/AgentName.vue'
+import { useOrbitAgentOptions } from '../useOrbitAgentOptions'
 import { getErrorMessage } from '@/helpers/helpers'
 import type { CreateOrbitPayload, Orbit } from '@/lib/api/api.interfaces'
 import {
@@ -122,7 +138,7 @@ import {
   useToast,
 } from '@luml/lui'
 import { useForm } from 'vee-validate'
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useOrganizationStore } from '@/stores/organization'
 import { OrbitRoleEnum } from '../orbits.interfaces'
 import { useBucketsStore } from '@/stores/buckets'
@@ -153,15 +169,25 @@ const orbitsStore = useOrbitsStore()
 const toast = useToast()
 const userStore = useUserStore()
 
-const memberOptions = computed(() => {
-  if (!organizationStore.organizationDetails) return []
-  return organizationStore.organizationDetails.members
+const people = computed(() => {
+  const organization = organizationStore.organizationDetails
+  if (organization?.id !== props.organizationId) return []
+  return organization.members
     .map((member) => member.user)
     .filter((user) => user.id !== userStore.getUserId)
-    .map((user) => ({ label: user.full_name, value: user.id }))
+    .map((user) => ({ label: user.full_name || user.email, value: user.id }))
 })
 
 const visible = defineModel<boolean>('visible')
+const agents = useOrbitAgentOptions(
+  () => props.organizationId,
+  () => visible.value,
+)
+const agentOptions = computed(() => new Map(agents.value.map((agent) => [agent.id, agent])))
+const memberOptions = computed(() => [
+  ...people.value,
+  ...agents.value.map((agent) => ({ label: agent.name, value: agent.id })),
+])
 
 const bucketOptions = computed(() =>
   bucketsStore.buckets.map((bucket) => ({ label: bucket.bucket_name, value: bucket.id })),
@@ -175,16 +201,23 @@ const { defineField, handleSubmit, resetForm, isSubmitting } = useForm<CreateOrb
 
 const [members] = defineField('members')
 const [notify] = defineField('notify')
+const selectedAgentIds = ref<string[]>([])
+const selectedAgents = computed(() =>
+  agents.value.filter((agent) => selectedAgentIds.value.includes(agent.id)),
+)
 const memberIds = computed({
-  get: () => members.value.map((member) => member.user_id),
+  get: () => [...members.value.map((member) => member.user_id), ...selectedAgentIds.value],
   set: (ids: string[]) => {
-    members.value = ids.map(
-      (id) =>
-        members.value.find((member) => member.user_id === id) ?? {
-          user_id: id,
-          role: OrbitRoleEnum.member,
-        },
-    )
+    selectedAgentIds.value = ids.filter((id) => agentOptions.value.has(id))
+    members.value = ids
+      .filter((id) => !agentOptions.value.has(id))
+      .map(
+        (id) =>
+          members.value.find((member) => member.user_id === id) ?? {
+            user_id: id,
+            role: OrbitRoleEnum.member,
+          },
+      )
   },
 })
 
@@ -193,18 +226,25 @@ function getMemberFullName(userId: string): string {
 }
 
 const onSubmit = handleSubmit(async (payload) => {
+  const organizationId = props.organizationId
   try {
-    const orbit = await orbitsStore.createOrbit(props.organizationId, payload)
+    const orbit = await orbitsStore.createOrbit(organizationId, {
+      ...payload,
+      agent_ids: selectedAgents.value.map((agent) => agent.id),
+    })
+    if (props.organizationId !== organizationId) return
     toast.add(simpleSuccessToast('Orbit created'))
     if (orbit) emit('created', orbit)
     visible.value = false
   } catch (e: unknown) {
-    toast.add(simpleErrorToast(getErrorMessage(e, 'Failed to create orbit')))
+    if (props.organizationId === organizationId)
+      toast.add(simpleErrorToast(getErrorMessage(e, 'Failed to create orbit')))
   }
 })
 
-watch(visible, (val) => {
-  if (val) {
+watch([visible, () => props.organizationId], ([open]) => {
+  if (open) {
+    selectedAgentIds.value = []
     bucketsStore.getBuckets(props.organizationId)
     relaysStore.getRelays(props.organizationId)
     resetForm()
@@ -250,6 +290,10 @@ watch(visible, (val) => {
   font-size: 14px;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.agent-role {
+  color: var(--p-text-muted-color);
+  font-size: 14px;
 }
 .select-footer {
   padding: 4px 12px;

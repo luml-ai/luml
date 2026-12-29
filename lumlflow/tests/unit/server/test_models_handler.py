@@ -1,13 +1,18 @@
 import io
+import json
 import tarfile
 import zipfile
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
+from fnnx.extras.builder import PyfuncBuilder
 from luml.experiments.tracker import ExperimentTracker
+from luml.integrations.sklearn.packaging._template import SKlearnPyFunc
 from lumlflow.handlers.models import ModelsHandler
 from lumlflow.infra.exceptions import NotFound
 from lumlflow.schemas.models import UpdateModel
+from lumlflow.service import AppService
 
 
 @pytest.fixture
@@ -103,6 +108,130 @@ class TestGetModelCard:
     def test_not_found(self, handler: ModelsHandler) -> None:
         with pytest.raises(NotFound):
             handler.get_model_card("nonexistent")
+
+
+GRAPH = {
+    "nodes": [{"id": "x", "type": "input"}, {"id": "fc", "type": "Linear"}],
+    "edges": [{"from": "x", "to": "fc", "shape": [1, 2]}],
+}
+SUMMARY = {
+    "layers": [
+        {
+            "name": "fc.bias",
+            "shape": [1],
+            "parameters": 1,
+            "mean": 0.5,
+            "std": 0,
+            "min": 0.5,
+            "max": 0.5,
+            "counts": [1],
+        }
+    ]
+}
+
+
+def _log_package(
+    tracker: ExperimentTracker, folder: Path, previews: dict[str, object]
+) -> tuple[str, Path]:
+    path = folder / "net.luml"
+    PyfuncBuilder(SKlearnPyFunc, model_name="Net").save(str(path))
+    entries = [
+        {
+            "id": key,
+            "producer": "luml.ai",
+            "producer_version": "1",
+            "producer_tags": [f"luml.ai::{key}:v1"],
+            "payload": {},
+        }
+        for key in previews
+    ]
+    members = {"meta-extra.json": entries} | {
+        f"meta_artifacts/{key}/{key}.json": value for key, value in previews.items()
+    }
+    with tarfile.open(path, "a") as tar:
+        for name, value in members.items():
+            data = json.dumps(value).encode()
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    exp_id = tracker.start_experiment(name="graph-exp")
+    model, stored = tracker.backend.log_model(exp_id, str(path))
+    return model.id, Path(stored).resolve()
+
+
+class TestModelGraph:
+    def test_with_graph(
+        self, tmp_path: Path, tracker: ExperimentTracker, handler: ModelsHandler
+    ) -> None:
+        previews = {"model_graph": GRAPH, "weights_summary": SUMMARY}
+        model_id, stored = _log_package(tracker, tmp_path, previews)
+        model = handler.get_model(model_id)
+        assert model.has_graph
+        assert model.file_path == str(stored)
+        assert handler.get_model_graph(model_id) == previews
+
+    def test_graph_without_weights(
+        self, tmp_path: Path, tracker: ExperimentTracker, handler: ModelsHandler
+    ) -> None:
+        model_id, _ = _log_package(tracker, tmp_path, {"model_graph": GRAPH})
+        assert handler.get_model_graph(model_id) == {
+            "model_graph": GRAPH,
+            "weights_summary": None,
+        }
+
+    def test_without_graph(
+        self, tmp_path: Path, tracker: ExperimentTracker, handler: ModelsHandler
+    ) -> None:
+        model_id, stored = _log_package(tracker, tmp_path, {"weights_summary": SUMMARY})
+        model = handler.get_model(model_id)
+        assert not model.has_graph
+        assert model.file_path == str(stored)
+        with pytest.raises(NotFound, match="no graph"):
+            handler.get_model_graph(model_id)
+
+    def test_missing_file(
+        self, tmp_path: Path, tracker: ExperimentTracker, handler: ModelsHandler
+    ) -> None:
+        model_id, stored = _log_package(tracker, tmp_path, {"model_graph": GRAPH})
+        stored.unlink()
+        model = handler.get_model(model_id)
+        assert (model.has_graph, model.file_path) == (False, None)
+        with pytest.raises(NotFound, match="Cannot read"):
+            handler.get_model_graph(model_id)
+
+    def test_unreadable_file(self, seeded: tuple[ModelsHandler, str, str]) -> None:
+        handler, _, model_id = seeded
+        model = handler.get_model(model_id)
+        assert (model.has_graph, model.file_path) == (False, None)
+
+    def test_store_the_file_viewer_refuses(self, tmp_path: Path) -> None:
+        tracker = ExperimentTracker(f"sqlite://{tmp_path / 'net.flow' / 'store'}")
+        model_id, _ = _log_package(tracker, tmp_path, {"model_graph": GRAPH})
+        model = ModelsHandler(tracker=tracker).get_model(model_id)
+        assert (model.has_graph, model.file_path) == (True, None)
+
+    def test_unknown_model(self, handler: ModelsHandler) -> None:
+        with pytest.raises(NotFound):
+            handler.get_model_graph("nonexistent")
+
+    def test_routes(
+        self,
+        tmp_path: Path,
+        tracker: ExperimentTracker,
+        handler: ModelsHandler,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr("lumlflow.api.models.models_handler", handler)
+        model_id, stored = _log_package(tracker, tmp_path, {"model_graph": GRAPH})
+        app = AppService()
+        client = TestClient(
+            app, headers={"Authorization": f"Bearer {app.state.session_token}"}
+        )
+        url = f"/api/models/{model_id}"
+        details = client.get(url).json()
+        assert (details["has_graph"], details["file_path"]) == (True, str(stored))
+        assert client.get(f"{url}/graph").json()["model_graph"] == GRAPH
+        assert client.get("/api/models/nonexistent/graph").status_code == 404
 
 
 class TestDeleteModel:

@@ -129,14 +129,17 @@ function search(event: Event): void {
   >
     <ComboboxAnchor class="lui-control" :class="[size, { disabled, invalid }]">
       <slot name="prefix" />
-      <LuiTag
-        v-for="value in compact ? [] : selected"
-        :key="value"
-        :value="label(value)"
-        severity="secondary"
-        :removable="!disabled"
-        @remove="model = selected.filter((item) => item !== value)"
-      />
+      <slot v-if="multiple && selected.length && !open && $slots.selection" name="selection" />
+      <template v-else>
+        <LuiTag
+          v-for="value in compact ? [] : selected"
+          :key="value"
+          :value="label(value)"
+          severity="secondary"
+          :removable="!disabled"
+          @remove="model = selected.filter((item) => item !== value)"
+        />
+      </template>
       <slot v-if="selectedOption" name="value" :option="selectedOption" />
       <ComboboxInput
         :class="{ 'custom-value': selectedOption && $slots.value }"

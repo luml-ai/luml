@@ -47,7 +47,11 @@ async def validate_session_token(
 async def check_viewer_grant(
     request: Request, data: ViewerGrantCheckIn
 ) -> ViewerGrantVerdict:
-    return await relay_worker_handler.check_grant(request.user.id, data.grant_id)
+    return await relay_worker_handler.check_grant(
+        request.user.id,
+        data.grant_id,
+        supports_work_sessions=data.supports_work_sessions,
+    )
 
 
 @relay_worker_router.post(

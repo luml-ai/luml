@@ -23,6 +23,7 @@ const secretsStore = reactive({
   hideCreator: vi.fn(),
 })
 
+vi.mock('@/stores/organization', () => ({ useOrganizationStore: () => ({ readOnlyReason: null }) }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => authStore }))
 vi.mock('@/stores/deployments', () => ({ useDeploymentsStore: () => deploymentsStore }))
 vi.mock('@/stores/orbit-secrets', () => ({ useSecretsStore: () => secretsStore }))

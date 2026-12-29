@@ -5,6 +5,34 @@ sidebar_position: 2
 description: "What changed in each version of luml-api"
 ---
 
+## 0.7.0
+
+### Before you upgrade
+
+- `luml-api` requires `fnnx` 0.2, and `pyfnx-utils` is no longer installed.
+  `luml-sdk` 0.6 requires an older `fnnx`, so upgrade `luml-sdk` to 0.7 in the
+  same environment.
+
+### Added
+
+- `client.skills` manages the skills of an organization and of its agents:
+  uploading a skill and its versions, setting the stage of a version,
+  downloading, giving a skill to an agent and taking it back.
+- `client.agent_secrets` manages the secrets that agents use: the secrets of
+  the organization, giving one to an agent and taking it back, and the secrets
+  an agent owns.
+- `client.artifacts.open_remote()` opens an artifact in its bucket. The
+  `RemoteArtifact` it gives reads one member, or a byte range of one, without
+  downloading the artifact. `FileDownloadError` reports a failed read.
+- `LumlClient(scope_to_orbit=True)` takes the organization and orbit IDs as
+  given, without looking up the account, and refuses a request outside that
+  orbit. It is always on for the work tokens of Prisma agents.
+
+### Changed
+
+- A model upload applies the manifest patches of the artifact and reads its
+  metadata sidecars, so the platform stores the tags as patched.
+
 ## 0.6.0
 
 ### Changed

@@ -46,18 +46,8 @@ describe.each([
   let resolveUpload: () => void
   let rejectUpload: (error: Error) => void
 
-  beforeEach(async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    harness.progress = ref(null)
-    harness.collection.type = OrbitCollectionTypeEnum.model
-    harness.upload.mockReset().mockImplementation(
-      () =>
-        new Promise<void>((resolve, reject) => {
-          resolveUpload = resolve
-          rejectUpload = reject
-        }),
-    )
-    wrapper = shallowMount(component, {
+  function mountComponent() {
+    return shallowMount(component, {
       props: { visible: true, modelBlob: new Blob(['model']), fileName: 'model.luml' },
       global: {
         renderStubDefaultSlot: true,
@@ -77,6 +67,20 @@ describe.each([
         },
       },
     })
+  }
+
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    harness.progress = ref(null)
+    harness.collection.type = OrbitCollectionTypeEnum.model
+    harness.upload.mockReset().mockImplementation(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          resolveUpload = resolve
+          rejectUpload = reject
+        }),
+    )
+    wrapper = mountComponent()
     await flushPromises()
   })
 
@@ -263,6 +267,7 @@ describe.each([
         collectionType: OrbitCollectionTypeEnum.experiment,
         artifactType: ArtifactTypeEnum.experiment,
       },
+      { collectionType: OrbitCollectionTypeEnum.skill, artifactType: ArtifactTypeEnum.skill },
     ])(
       'restores the default type for a $collectionType collection',
       async ({ collectionType, artifactType }) => {
@@ -272,6 +277,28 @@ describe.each([
         expect(wrapper.getComponent({ name: 'LuiSelect' }).props('modelValue')).toBe(artifactType)
       },
     )
+
+    it('takes only a .luml skill artifact in a skill collection', async () => {
+      wrapper.unmount()
+      harness.collection.type = OrbitCollectionTypeEnum.skill
+      wrapper = mountComponent()
+      expect(wrapper.getComponent({ name: 'LuiSelect' }).props('options')).toEqual([
+        { label: 'Skill', value: ArtifactTypeEnum.skill, disabled: false },
+      ])
+      const fileInput = wrapper.getComponent({ name: 'FileInput' })
+      expect(fileInput.props('acceptText')).toBe('Accepts a .luml skill artifact')
+
+      fileInput.vm.$emit('select-file', new File(['skill'], 'feature-review.tar'))
+      await flushPromises()
+      expect(wrapper.getComponent({ name: 'FileInput' }).props('error')).toBe(true)
+
+      fileInput.vm.$emit('select-file', new File(['skill'], 'feature-review.luml'))
+      await flushPromises()
+      expect(wrapper.getComponent({ name: 'FileInput' }).props()).toMatchObject({
+        error: false,
+        file: { name: 'feature-review.luml', size: 5 },
+      })
+    })
 
     it('clears file validation errors on close', async () => {
       wrapper

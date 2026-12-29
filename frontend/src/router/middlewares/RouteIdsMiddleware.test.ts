@@ -45,25 +45,30 @@ describe('routeIdsMiddleware', () => {
     expect(next).toHaveBeenCalledWith()
   })
 
-  it.each(['organizationId', 'id', 'collectionId', 'artifactId', 'trackId', 'deploymentId'])(
-    'shows the 404 page when %s is not a UUID',
-    (param) => {
-      const params = {
-        organizationId: ORGANIZATION_ID,
-        id: ORBIT_ID,
-        collectionId: COLLECTION_ID,
-        [param]: 'abc',
-      }
-      const path = `/organization/${params.organizationId}/orbit/${params.id}/collection/${params.collectionId}`
+  it.each([
+    'organizationId',
+    'id',
+    'agentId',
+    'collectionId',
+    'artifactId',
+    'trackId',
+    'deploymentId',
+  ])('shows the 404 page when %s is not a UUID', (param) => {
+    const params = {
+      organizationId: ORGANIZATION_ID,
+      id: ORBIT_ID,
+      collectionId: COLLECTION_ID,
+      [param]: 'abc',
+    }
+    const path = `/organization/${params.organizationId}/orbit/${params.id}/collection/${params.collectionId}`
 
-      const next = navigate(path, params)
+    const next = navigate(path, params)
 
-      expect(next).toHaveBeenCalledWith({
-        name: '404',
-        params: { pathMatch: path.substring(1).split('/') },
-        query: { tab: 'overview' },
-        hash: '#top',
-      })
-    },
-  )
+    expect(next).toHaveBeenCalledWith({
+      name: '404',
+      params: { pathMatch: path.substring(1).split('/') },
+      query: { tab: 'overview' },
+      hash: '#top',
+    })
+  })
 })

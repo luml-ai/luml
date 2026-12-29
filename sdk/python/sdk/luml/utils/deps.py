@@ -19,7 +19,7 @@ class Dependency(NamedTuple):
     marker: str | None = None
 
     def to_requirement_string(self) -> str:
-        req = f"{self.name}=={self.version}"
+        req = f"{self.name}=={self.version.split('+', 1)[0]}"
         if self.marker:
             req += f"; {self.marker}"
         return req
@@ -282,11 +282,8 @@ def _local_root(
         rel_path = mod_path.relative_to(cwd)
     except ValueError:
         return None
-    if (
-        rel_path.suffix != ".py"
-        or any(part.startswith(".") for part in rel_path.parts)
-        or "site-packages" in rel_path.parts
-    ):
+    # a package may register a module whose file does not exist, as torch.ops does
+    if rel_path.suffix != ".py" or _is_installed(rel_path) or not mod_path.is_file():
         return None
     root = _import_root(mod_name, Path(mod_file))
     if root is None:
@@ -295,7 +292,15 @@ def _local_root(
     root = root.parent.resolve() / root.name
     if not root.is_relative_to(cwd) or root == cwd:
         return None
-    return root.relative_to(cwd)
+    # the root can lie elsewhere than the file that named it
+    return None if _is_installed(root.relative_to(cwd)) else root.relative_to(cwd)
+
+
+def _is_installed(rel_path: Path) -> bool:
+    return (
+        any(part.startswith(".") for part in rel_path.parts)
+        or "site-packages" in rel_path.parts
+    )
 
 
 def find_local_modules(include_main: bool = False) -> list[str]:
@@ -472,7 +477,6 @@ def find_dependencies() -> tuple[list[str], list[str]]:  # noqa: C901
                         if top_module not in module_to_dist:
                             module_to_dist[top_module] = dist_name
 
-    site_packages = _site_packages()
     pip_packages: dict[str, Dependency] = {}
 
     for mod_name, mod in sys.modules.items():
@@ -483,42 +487,45 @@ def find_dependencies() -> tuple[list[str], list[str]]:  # noqa: C901
 
         mod_path = Path(mod.__file__)
 
-        is_site_package = any(str(mod_path).startswith(sp) for sp in site_packages)
+        top_level = mod_name.split(".")[0]
 
-        if is_site_package:
-            top_level = mod_name.split(".")[0]
+        owner = _owning_distribution(mod_path, top_level, file_to_dist, module_to_dist)
+        if owner is None:
+            continue
 
-            owner = _owning_distribution(
-                mod_path, top_level, file_to_dist, module_to_dist
-            )
-
-            pkg_version = None
-            for name in [owner, top_level]:
-                if name is None:
-                    continue
-                try:
-                    pkg_version = version(name)
-                    dist_name = name
-                    break
-                except Exception:
-                    pass
-
-            if pkg_version is None or dist_name is None:
+        pkg_version = None
+        for name in [owner, top_level]:
+            if name is None:
                 continue
+            try:
+                pkg_version = version(name)
+                dist_name = name
+                break
+            except Exception:
+                pass
 
-            key = dist_name.lower().replace("_", "-")
+        if pkg_version is None or dist_name is None:
+            continue
 
-            if key not in pip_packages:
-                marker = _get_platform_marker(dist_name)
-                pip_packages[key] = Dependency(
-                    name=dist_name,
-                    version=pkg_version,
-                    marker=marker,
-                )
+        key = dist_name.lower().replace("_", "-")
+
+        if key not in pip_packages:
+            marker = _get_platform_marker(dist_name)
+            pip_packages[key] = Dependency(
+                name=dist_name,
+                version=pkg_version,
+                marker=marker,
+            )
 
     pip_requirements = sorted(
         dep.to_requirement_string() for dep in pip_packages.values()
     )
+
+    if not pip_requirements:
+        _warn_user(
+            "No runtime dependencies were discovered; the saved artifact may fail "
+            "to load in another environment. Provide explicit dependencies."
+        )
 
     return pip_requirements, find_local_modules()
 

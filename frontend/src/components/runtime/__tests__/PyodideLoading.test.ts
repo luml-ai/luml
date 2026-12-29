@@ -1,10 +1,8 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { LuiButton } from '@luml/lui'
 
-const { compute, addToast, training, prediction, deallocate } = vi.hoisted(() => ({
-  compute: vi.fn(),
+const { addToast, training, prediction, deallocate } = vi.hoisted(() => ({
   addToast: vi.fn(),
   training: vi.fn(),
   prediction: vi.fn(),
@@ -17,30 +15,12 @@ vi.mock('@luml/lui', async (importOriginal) => ({
 }))
 vi.mock('@/lib/data-processing/DataProcessingWorker', () => ({
   DataProcessingWorker: {
-    computePythonModel: compute,
     startTraining: training,
     startPredict: prediction,
     deallocateModels: deallocate,
   },
 }))
-vi.mock('@/lib/analytics/AnalyticsService', () => ({
-  AnalyticsService: { track: vi.fn() },
-  AnalyticsTrackKeysEnum: {},
-}))
-vi.mock('@/hooks/useDataTable', async () => {
-  const { ref } = await import('vue')
-  return {
-    useDataTable: () => ({
-      isUploadWithErrors: ref(false),
-      fileData: ref({}),
-      onSelectFile: vi.fn(),
-      onRemoveFile: vi.fn(),
-      getDataForTraining: vi.fn(),
-    }),
-  }
-})
 
-import Predict from '../dashboard/prompt-optimization/RuntimeDashboardPromptOptimizationPredict.vue'
 import UploadData from '../UploadData.vue'
 import FileInput from '@/components/ui/FileInput.vue'
 import { useModelTraining } from '@/hooks/useModelTraining'
@@ -53,56 +33,11 @@ const global = {
 }
 
 describe('first-use loading feedback', () => {
-  it('keeps the manual runtime prediction spinner active while Pyodide is pending', async () => {
-    let resolve!: (value: unknown) => void
-    compute.mockReturnValue(
-      new Promise((done) => {
-        resolve = done
-      }),
-    )
-    const wrapper = mount(Predict, {
-      props: {
-        manualFields: ['text'],
-        modelId: 'model',
-        dynamicAttributes: {},
-        providerConnected: true,
-      },
-      global,
-    })
-    await wrapper.get('input').setValue('input')
-    await wrapper.getComponent(LuiButton).trigger('click')
-    expect(wrapper.getComponent(LuiButton).props('loading')).toBe(true)
-    resolve({ status: 'success', predictions: { out: 'prediction' } })
-    await flushPromises()
-    expect(wrapper.getComponent(LuiButton).props('loading')).toBe(false)
-    expect(wrapper.get('textarea').element.value).toContain('prediction')
-    wrapper.unmount()
-  })
-
-  it('clears prediction loading and reports initialization failures', async () => {
-    compute.mockRejectedValue(new Error('Download failed'))
-    const wrapper = mount(Predict, {
-      props: {
-        manualFields: ['text'],
-        modelId: 'model',
-        dynamicAttributes: {},
-        providerConnected: true,
-      },
-      global,
-    })
-    await wrapper.get('input').setValue('input')
-    await wrapper.getComponent(LuiButton).trigger('click')
-    await flushPromises()
-    expect(wrapper.getComponent(LuiButton).props('loading')).toBe(false)
-    expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ detail: 'Download failed' }))
-    wrapper.unmount()
-  })
-
   it('keeps FNNX upload loading until model initialization completes', async () => {
-    let resolve!: () => void
+    let resolve!: (supported: boolean) => void
     const uploadCallback = vi.fn(
       () =>
-        new Promise<void>((done) => {
+        new Promise<boolean>((done) => {
           resolve = done
         }),
     )
@@ -114,7 +49,7 @@ describe('first-use loading feedback', () => {
     await flushPromises()
     expect(wrapper.getComponent(FileInput).props('loading')).toBe(true)
     expect(wrapper.findAll('button').at(-1)!.attributes('disabled')).toBeDefined()
-    resolve()
+    resolve(true)
     await flushPromises()
     expect(wrapper.getComponent(FileInput).props('loading')).toBe(false)
     expect(wrapper.findAll('button').at(-1)!.attributes('disabled')).toBeUndefined()
@@ -168,57 +103,29 @@ describe('first-use loading feedback', () => {
   })
 })
 
-describe('runtime upload cleanup', () => {
-  it('keeps removal pending until cleanup succeeds and clears the uploaded file', async () => {
-    let resolve!: () => void
-    const removeCallback = vi.fn(
-      () =>
-        new Promise<void>((done) => {
-          resolve = done
-        }),
-    )
-    const wrapper = mount(UploadData, {
-      props: { uploadCallback: vi.fn(), removeCallback },
-      global,
-    })
-    wrapper.getComponent(FileInput).vm.$emit('select-file', new File(['model'], 'model.luml'))
-    await flushPromises()
-    wrapper.getComponent(FileInput).vm.$emit('remove-file')
-    await flushPromises()
-    expect(wrapper.getComponent(FileInput).props('loading')).toBe(true)
-    expect(wrapper.findAll('button').at(-1)!.attributes('disabled')).toBeDefined()
-    resolve()
-    await flushPromises()
-    expect(wrapper.getComponent(FileInput).props('file')).toEqual({})
-    expect(wrapper.getComponent(FileInput).props('loading')).toBe(false)
-    wrapper.unmount()
+it('clears the uploaded model on removal', async () => {
+  const removeCallback = vi.fn()
+  const wrapper = mount(UploadData, {
+    props: { uploadCallback: vi.fn().mockResolvedValue(true), removeCallback },
+    global,
   })
-
-  it('reports cleanup failures instead of discarding the file', async () => {
-    const wrapper = mount(UploadData, {
-      props: {
-        uploadCallback: vi.fn(),
-        removeCallback: vi.fn().mockRejectedValue(new Error('Cleanup failed')),
-      },
-      global,
-    })
-    wrapper.getComponent(FileInput).vm.$emit('select-file', new File(['model'], 'model.luml'))
-    await flushPromises()
-    wrapper.getComponent(FileInput).vm.$emit('remove-file')
-    await flushPromises()
-    expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ detail: 'Cleanup failed' }))
-    expect(wrapper.getComponent(FileInput).props('file')).toEqual({ name: 'model.luml', size: 5 })
-    expect(wrapper.getComponent(FileInput).props('error')).toBe(true)
-    expect(wrapper.getComponent(FileInput).props('loading')).toBe(false)
-    wrapper.unmount()
-  })
+  const input = wrapper.getComponent(FileInput)
+  input.vm.$emit('select-file', new File(['model'], 'model.luml'))
+  await flushPromises()
+  expect(input.props('file')).toEqual({ name: 'model.luml', size: 5 })
+  input.vm.$emit('remove-file')
+  await flushPromises()
+  expect(removeCallback).toHaveBeenCalledOnce()
+  expect(input.props('file')).toEqual({})
+  expect(wrapper.findAll('button').at(-1)!.attributes('disabled')).toBeDefined()
+  wrapper.unmount()
 })
 
 it('ignores another upload while model creation is pending', async () => {
-  let resolve!: () => void
+  let resolve!: (supported: boolean) => void
   const uploadCallback = vi.fn(
     () =>
-      new Promise<void>((done) => {
+      new Promise<boolean>((done) => {
         resolve = done
       }),
   )
@@ -228,7 +135,7 @@ it('ignores another upload while model creation is pending', async () => {
   wrapper.getComponent(FileInput).vm.$emit('select-file', new File(['second'], 'second.luml'))
   await flushPromises()
   expect(uploadCallback).toHaveBeenCalledTimes(1)
-  resolve()
+  resolve(true)
   await flushPromises()
   wrapper.unmount()
 })
@@ -236,7 +143,7 @@ it('ignores another upload while model creation is pending', async () => {
 it('disables continue after a replacement upload fails', async () => {
   const uploadCallback = vi
     .fn()
-    .mockResolvedValueOnce(undefined)
+    .mockResolvedValueOnce(true)
     .mockRejectedValueOnce(new Error('Invalid model'))
   const wrapper = mount(UploadData, { props: { uploadCallback, removeCallback: vi.fn() }, global })
   wrapper.getComponent(FileInput).vm.$emit('select-file', new File(['first'], 'first.luml'))

@@ -1,6 +1,6 @@
 # Database Schema
 
-Final schema after all migrations (v1–v5).
+Metadata schema after migrations 001 through 007.
 
 ---
 
@@ -20,6 +20,10 @@ Final schema after all migrations (v1–v5).
 | `description`   | TEXT      |                                |
 | `source`        | TEXT      | Added in migration 004         |
 | `metadata`      | TEXT      | JSON string; free-form per-experiment key→value store. Added in migration 005 |
+| `layout`        | TEXT      | Own layout as JSON. NULL follows the group. |
+| `alive_ms`      | INTEGER   | Last alive signal in Unix milliseconds |
+| `rerun_of`      | TEXT      | Original experiment ID |
+| `rerun_step`    | INTEGER   | Checkpoint step |
 | `upload_status` | TEXT      | One of `unknown` / `not_uploaded` / `uploading` / `uploaded` / `failed`. Added in migration 005 |
 
 ---
@@ -50,6 +54,7 @@ Final schema after all migrations (v1–v5).
 | `created_at`    | TIMESTAMP | Default: current timestamp     |
 | `tags`          | TEXT      | Added in migration 002         |
 | `last_modified` | TIMESTAMP | Default: current timestamp, added in migration 002 |
+| `layout`        | TEXT      | Group layout as JSON. NULL means automatic order. |
 
 ---
 
@@ -81,3 +86,5 @@ experiment_groups
 | 003     | Added `size` column to models                 |
 | 004     | Added `source` to experiments and models, `description` to models |
 | 005     | Added `metadata` (JSON) and `upload_status` to experiments; backfills existing rows to `upload_status='unknown'` |
+| 006     | Added remote artifact mappings |
+| 007     | Added group and experiment layouts, liveness and re-run references |

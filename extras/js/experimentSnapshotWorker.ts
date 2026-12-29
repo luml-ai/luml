@@ -35,6 +35,8 @@ interface CallMessage {
   payload: CallPayload;
   /** When the caller, or else the proxy, stops waiting for the answer (epoch ms). */
   deadline?: number;
+  /** When the proxy sent the call (epoch ms). */
+  sentAt?: number;
   context?: Omit<SnapshotCallContext, "deadline">;
 }
 
@@ -93,7 +95,7 @@ async function reopen(
 }
 
 async function call(
-  { payload, deadline, context }: CallMessage,
+  { payload, deadline, sentAt, context }: CallMessage,
   requestId: string,
 ) {
   const { method, args } = payload;
@@ -110,7 +112,7 @@ async function call(
   if (typeof fn !== "function") {
     throw new Error(`Provider method "${method}" does not exist`);
   }
-  const result = await target.runCall({ ...context, deadline }, () =>
+  const result = await target.runCall({ ...context, deadline, sentAt }, () =>
     fn.apply(target, args ?? []),
   );
   post(requestId, result, statusesChanged(requestId));

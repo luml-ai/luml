@@ -38,6 +38,10 @@ class Protected(FlowError):
     pass
 
 
+class StoreProtected(Protected):
+    pass
+
+
 class AlreadyExists(FlowAlreadyExists):
     pass
 

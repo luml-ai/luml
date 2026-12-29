@@ -17,6 +17,7 @@
   <LuiSkeleton v-else-if="!archive" height="16rem" />
   <template v-else>
     <h1 class="text-2xl font-medium mb-3">{{ name }}</h1>
+    <RerunNote v-if="rerun" :rerun="rerun" />
     <DetailsTabs v-model="tab" class="mb-4" />
     <div v-if="tab === 'Overview'" class="grid grid-cols-2 gap-6">
       <ParametersCard :parameters="parameters" />
@@ -34,7 +35,7 @@
     </div>
     <template v-else-if="tab === 'Metrics'">
       <ExperimentStatusNotices :statuses="dynamicMetrics.statuses" :models-info="modelsInfo" />
-      <DynamicMetrics :models-info="modelsInfo" :show-title="false" />
+      <ExperimentPanels :models-info="modelsInfo" :show-title="false" />
       <p v-if="metricsEmpty" class="text-muted-color">No metrics found in this experiment</p>
     </template>
     <TracesWrapper v-else-if="tab === 'Traces'" :artifact-id="path" />
@@ -76,7 +77,8 @@ import { computed, markRaw, onUnmounted, provide, ref, shallowRef, toRef, watch 
 import { useRouter } from 'vue-router'
 import { LuiButton, LuiMessage, LuiSkeleton } from '@luml/lui'
 import {
-  DynamicMetrics,
+  type Rerun,
+  ExperimentPanels,
   MarkdownRendererKey,
   EvalsDatasetsList,
   ExperimentSnapshotWorkerProxy,
@@ -89,11 +91,13 @@ import {
   useDynamicMetricsStore,
   useEvalsStore,
 } from '@luml/experiments'
+import { archiveAttachments } from '@/helpers/archiveAttachments'
 import { renderMarkdown } from '@luml/attachments'
 import { ArchiveChangedError, workspaceApi } from '@/api/slices/workspace/workspace.api'
 import type { ArchiveInspection } from '@/api/slices/workspace/workspace.interface'
 import ArchiveAttachments from '@/components/workspace/ArchiveAttachments.vue'
 import WorkspacePath from '@/components/workspace/WorkspacePath.vue'
+import RerunNote from '@/components/experiments/details/RerunNote.vue'
 import DetailsTabs from '@/components/experiments/details/DetailsTabs.vue'
 import { getErrorMessage } from '@/helpers/errors'
 import { findSnapshotMember, loadSnapshotSource } from '@/helpers/experimentSnapshot'
@@ -110,6 +114,7 @@ const annotations = useAnnotationsStore()
 const dynamicMetrics = useDynamicMetricsStore()
 provideTheme(toRef(useThemeStore(), 'theme'))
 provide(MarkdownRendererKey, renderMarkdown)
+const rerun = shallowRef<Rerun>()
 const archive = shallowRef<ArchiveInspection>()
 const parameters = shallowRef<{ name: string; value: string }[]>([])
 const error = ref('')
@@ -128,7 +133,8 @@ const metricsEmpty = computed(
     !dynamicMetrics.loading &&
     dynamicMetrics.catalogs !== null &&
     dynamicMetrics.catalogs.errors.size === 0 &&
-    dynamicMetrics.metricsNames.length === 0,
+    dynamicMetrics.metricsNames.length === 0 &&
+    !dynamicMetrics.catalogs.catalogs.get(props.path)?.checkpoints?.length,
 )
 const name = computed(() =>
   typeof archive.value?.manifest?.name === 'string'
@@ -170,6 +176,7 @@ watch(
       provider?.terminate()
     }
     annotations.disallowEdit()
+    rerun.value = undefined
     archive.value = undefined
     tab.value = 'Overview'
     error.value = ''
@@ -194,13 +201,26 @@ watch(
           throw failure
         }
       }
+      let attachments: ReturnType<typeof archiveAttachments> | undefined
       provider = markRaw(
         new ExperimentSnapshotWorkerProxy(
           new Worker(
             new URL('../../../../../extras/js/experimentSnapshotWorker.ts', import.meta.url),
             { type: 'module' },
           ),
-          { sourceUrls: { get: renewUrl, renew: renewUrl } },
+          {
+            sourceUrls: { get: renewUrl, renew: renewUrl },
+            async readAttachment(_modelId, name) {
+              attachments ??= archiveAttachments(
+                { path, files: result.files, version },
+                controller.signal,
+                invalidate,
+              )
+              const reader = await attachments
+              if (!reader) throw new Error('No attachments in this archive')
+              return (await reader.getAttachmentContent('attachments/' + name)).blob
+            },
+          },
         ),
       )
       await provider.init([{ modelId: path, source }], controller.signal)
@@ -211,6 +231,9 @@ watch(
       parameters.value = params
       evals.setProvider(provider)
       archive.value = result
+      // Reuse the same catalog when the Metrics tab opens.
+      const loaded = await evals.metricBucketStore?.loadCatalogs().catch(() => undefined)
+      if (!controller.signal.aborted) rerun.value = loaded?.catalogs.get(path)?.rerun
     } catch (failure) {
       provider?.terminate()
       if (failure instanceof ArchiveChangedError && !controller.signal.aborted) invalidate()

@@ -2,7 +2,6 @@ import hashlib
 import hmac
 import logging
 import secrets
-from datetime import UTC, datetime
 from time import time
 from typing import Any
 from uuid import UUID, uuid4
@@ -59,7 +58,6 @@ class AuthHandler:
     email_confirmation_token_expire = 86400
     password_reset_token_expire = 3600
     email_change_token_expire = 86400
-    legacy_token_clock_skew = 60
 
     def __init__(
         self,
@@ -133,11 +131,6 @@ class AuthHandler:
             self.secret_key.encode(), material.encode(), hashlib.sha256
         ).hexdigest()[:32]
 
-    def _legacy_password_fingerprint(self, hashed_password: str | None) -> str:
-        return hmac.new(
-            self.secret_key.encode(), (hashed_password or "").encode(), hashlib.sha256
-        ).hexdigest()[:32]
-
     def _create_tokens(self, user: User | CurrentUserOut) -> Token:
         fingerprint = self._credentials_fingerprint(user)
         access_token = self._create_token(
@@ -180,38 +173,15 @@ class AuthHandler:
             raise AuthError("Invalid token", 401) from err
 
     async def _token_user(
-        self, payload: dict[str, Any], lifetime: int, *, fingerprinted: bool = True
+        self, payload: dict[str, Any], *, fingerprinted: bool = True
     ) -> User | None:
-        subject = payload.get("sub")
-        if not isinstance(subject, str):
-            return None
         try:
-            user_id = UUID(subject)
+            user_id = UUID(str(payload.get("sub")))
         except ValueError:
-            return await self._legacy_token_user(payload, lifetime)
+            return None
         user = await self.__user_repository.get_user_by_id(user_id)
         if user is None or (
             fingerprinted and payload.get("fp") != self._credentials_fingerprint(user)
-        ):
-            return None
-        return user
-
-    async def _legacy_token_user(
-        self, payload: dict[str, Any], lifetime: int
-    ) -> User | None:
-        email = payload.get("sub")
-        expires = payload.get("exp")
-        if not isinstance(email, str) or not isinstance(expires, int):
-            return None
-        issued = datetime.fromtimestamp(
-            expires - lifetime + self.legacy_token_clock_skew, UTC
-        )
-        user = await self.__user_repository.get_user_created_before(email, issued)
-        if user is None:
-            return None
-        fingerprint = payload.get("pwh")
-        if fingerprint is not None and fingerprint != self._legacy_password_fingerprint(
-            user.hashed_password
         ):
             return None
         return user
@@ -287,7 +257,7 @@ class AuthHandler:
             raise AuthError("Invalid refresh token", 400) from err
         if payload.get("type") != "refresh":
             raise AuthError("Invalid token type", 400)
-        service_user = await self._token_user(payload, self.refresh_token_expire)
+        service_user = await self._token_user(payload)
         if service_user is None:
             raise AuthError("Token has been revoked", 400)
         if not await self.__token_black_list_repository.add_token(
@@ -580,9 +550,7 @@ class AuthHandler:
             raise AuthError("Invalid token", 400) from err
         if payload.get("type") != "email_confirmation":
             raise AuthError("Invalid token type", 400)
-        service_user = await self._token_user(
-            payload, self.email_confirmation_token_expire, fingerprinted=False
-        )
+        service_user = await self._token_user(payload, fingerprinted=False)
         if service_user is None:
             raise AuthError("Invalid token", 400)
         if service_user.email_verified:
@@ -598,7 +566,7 @@ class AuthHandler:
             raise AuthError("Invalid token", 400) from err
         if payload.get("type") != "password_reset":
             raise AuthError("Invalid token type", 400)
-        service_user = await self._token_user(payload, self.password_reset_token_expire)
+        service_user = await self._token_user(payload)
         if service_user is None:
             raise AuthError("Invalid token", 400)
         if not await self.__user_repository.update_password(

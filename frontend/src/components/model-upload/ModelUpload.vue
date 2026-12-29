@@ -60,7 +60,15 @@
       >
         Cancel
       </LuiButton>
-      <LuiButton v-else type="submit" fluid rounded>Upload</LuiButton>
+      <LuiButton
+        v-else
+        type="submit"
+        fluid
+        rounded
+        :disabled="!!organizationStore.readOnlyReason"
+        v-tooltip.top="organizationStore.readOnlyReason"
+        >Upload</LuiButton
+      >
     </form>
   </LuiDialog>
 </template>

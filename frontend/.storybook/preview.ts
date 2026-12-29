@@ -6,6 +6,7 @@ import '@luml/lui/style.css'
 import { vueRouter } from 'storybook-vue3-router'
 import '../src/assets/main.css'
 import '../src/assets/tables.css'
+import '@luml/attachments/style.css'
 
 if (typeof window !== 'undefined') {
   window.axios = {
@@ -61,7 +62,6 @@ const preview: Preview = {
       { path: '/sign-up', name: 'sign-up' },
       { path: '/runtime', name: 'runtime' },
       { path: '/notebooks', name: 'notebooks' },
-      { path: '/prisma', name: 'prisma' },
       { path: '/model', name: 'model' },
       { path: '/artifact-card', name: 'artifact-card' },
       { path: '/model-snapshot', name: 'model-snapshot' },

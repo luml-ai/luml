@@ -10,6 +10,7 @@ from lumlflow.schemas.experiment_groups import (
     UpdateGroup,
 )
 from lumlflow.schemas.experiments import PaginatedExperiments, SearchValidationResult
+from lumlflow.schemas.layouts import GroupLayout, UpdateLayout
 
 experiment_groups_router = APIRouter(
     prefix="/api/groups",
@@ -39,6 +40,18 @@ def get_experiment_groups(
 @experiment_groups_router.get("/{group_id}/details", response_model=GroupDetails)
 def get_group_details(group_id: str) -> GroupDetails:
     return groups_handler.get_experiment_group_details(group_id)
+
+
+@experiment_groups_router.get("/{group_id}/layout")
+def get_group_layout(group_id: str) -> GroupLayout:
+    return groups_handler.get_layout(group_id)
+
+
+@experiment_groups_router.put(
+    "/{group_id}/layout", status_code=status.HTTP_204_NO_CONTENT
+)
+def set_group_layout(group_id: str, body: UpdateLayout) -> None:
+    groups_handler.set_layout(group_id, body)
 
 
 @experiment_groups_router.patch("/{group_id}", response_model=Group)
