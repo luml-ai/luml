@@ -311,7 +311,7 @@ test('measures expanding rows and keeps the scroll range when their content leav
   await first.click()
   const slider = page.getByRole('slider', { name: 'Logged step' })
   await expect(slider).toBeVisible()
-  const height = await page.locator('.expansion').evaluate((element) => element.offsetHeight)
+  const height = Math.round((await page.locator('.expansion').boundingBox())!.height)
   const expanded = collapsed + height
   await expect.poll(scrollHeight).toBe(expanded)
 

@@ -1,5 +1,4 @@
-import PrimeVue from 'primevue/config'
-import ToastService from 'primevue/toastservice'
+import { LuiServices, vTooltip } from '@luml/lui'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import ModelAttachments from '../ModelAttachments.vue'
@@ -23,7 +22,7 @@ const provider: ModelAttachmentsProvider = {
 function mountWith(initialPath?: string) {
   return mount(ModelAttachments, {
     props: { provider, initialPath },
-    global: { plugins: [PrimeVue, ToastService], directives: { tooltip: {} } },
+    global: { plugins: [LuiServices], directives: { tooltip: vTooltip } },
   })
 }
 

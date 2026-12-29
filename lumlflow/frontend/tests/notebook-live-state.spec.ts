@@ -35,7 +35,6 @@ vi.mock('@luml/lui', async (importOriginal) => ({
 import NotebookCell from '@/components/notebooks/cell/NotebookCell.vue'
 import NotebookPairAgent from '@/components/notebooks/NotebookPairAgent.vue'
 import { AGENT_ACTIVE_MS, AGENT_COLORS, useFlowStore } from '@/store/flow'
-import { settle } from './fakes'
 
 const FLOW = '/p/churn.flow'
 
