@@ -353,11 +353,9 @@ function onKey(event: KeyboardEvent): void {
   if (col >= pinnedCount.value)
     horizontal.value.scrollToIndex(col - pinnedCount.value, { align: 'auto' })
   const element = viewport.value!
+  const groupEnd = groups.value[expandedGroup.value]?.at(-1)?.index
   const start =
-    row * rowHeight.value +
-    (props.expandedRow != null && props.expandedRow >= 0 && row > props.expandedRow
-      ? expansionHeight.value
-      : 0)
+    row * rowHeight.value + (groupEnd != null && row > groupEnd ? expansionHeight.value : 0)
   const height = element.clientHeight - grid.value!.tHead!.offsetHeight
   if (start < element.scrollTop) element.scrollTop = start
   else if (start + rowHeight.value > element.scrollTop + height)

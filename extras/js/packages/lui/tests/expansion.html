@@ -5,7 +5,10 @@
   import { LuiSlider, LuiTable } from '../src'
 
   const columns = [{ key: 'id', label: 'Layer' }]
-  const rows = Array.from({ length: 100 }, (_, index) => ({ id: 'Layer ' + index }))
+  const rows = Array.from({ length: 100 }, (_, index) => ({
+    id: 'Layer ' + index,
+    pair: Math.floor(index / 2),
+  }))
   const expandedRow = ref()
   const step = ref(0)
   const expansion = () =>
@@ -27,6 +30,7 @@
         name: 'Weights',
         columns,
         rows,
+        groupBy: location.search === '?grouped' ? 'pair' : undefined,
         expandedRow: expandedRow.value,
         onRowClick: (index) =>
           (expandedRow.value = index === expandedRow.value ? undefined : index),
