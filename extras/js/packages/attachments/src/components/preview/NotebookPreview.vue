@@ -190,4 +190,8 @@ pre {
   background: transparent;
   color: inherit;
 }
+
+.markdown-body :deep(tr) {
+  background-color: transparent !important;
+}
 </style>

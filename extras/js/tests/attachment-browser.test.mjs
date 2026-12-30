@@ -139,6 +139,40 @@ test('the browser-global script highlights code with its bundled CodeMirror', as
   }
 })
 
+test('notebook tables keep the host theme when the system theme differs', async () => {
+  const page = await browser.newPage({ colorScheme: 'light' })
+  try {
+    await page.goto(origin)
+    await page.addStyleTag({ path: 'dist/attachments.css' })
+    await page.addStyleTag({ content: 'body { --p-text-color: white; background: black }' })
+    await page.evaluate(() => {
+      const cells = [
+        { cell_type: 'markdown', source: '| Value |\n| --- |\n| 1 |\n| 2 |' },
+        {
+          cell_type: 'code',
+          source: 'df',
+          execution_count: 1,
+          outputs: [
+            {
+              output_type: 'display_data',
+              data: { 'text/html': '<table><tr><td>3</td></tr><tr><td>4</td></tr></table>' },
+            },
+          ],
+        },
+      ]
+      const source = new Blob([JSON.stringify({ nbformat: 4, cells })])
+      window.preview({ fileName: 'report.ipynb', source })
+    })
+    await page.getByText('4', { exact: true }).waitFor()
+    const backgrounds = await page
+      .locator('tbody tr')
+      .evaluateAll((rows) => rows.map((row) => getComputedStyle(row).backgroundColor))
+    assert.deepEqual(backgrounds, Array(4).fill('rgba(0, 0, 0, 0)'))
+  } finally {
+    await page.close()
+  }
+})
+
 test('without the Arrow global the script still boots and only Arrow previews fail', async () => {
   const page = await browser.newPage()
   const errors = []
