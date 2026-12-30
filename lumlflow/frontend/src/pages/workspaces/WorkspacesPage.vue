@@ -60,6 +60,7 @@ import type {
   WorkspaceFile,
   WorkspaceFileLock,
   WorkspaceListing,
+  WorkspaceFilters,
 } from '@/api/slices/workspace/workspace.interface'
 import { FlowStream, streamToken } from '@/api/streams/flow'
 import WorkspaceFolder from '@/components/workspace/folder/WorkspaceFolder.vue'
@@ -131,12 +132,15 @@ async function beforeOperation(path: string) {
 }
 
 // A newer navigation can cancel a slow one, even when it only changes the file.
-const prepared = new WeakMap<RouteLocationNormalized, { page: WorkspaceListing; hidden: boolean }>()
+const prepared = new WeakMap<
+  RouteLocationNormalized,
+  { page: WorkspaceListing; hidden: boolean; filters: WorkspaceFilters }
+>()
 const stopAfterNavigation = router.afterEach((to, from, failure) => {
   if (failure) return
   const listing = prepared.get(to)
   if (listing) {
-    store.openListing(listing.page, listing.hidden)
+    store.openListing(listing.page, listing.hidden, listing.filters)
     listingMissing.value = false
   }
   if (to.query.directory !== from.query.directory && dirty.value) viewer.value?.discard()
@@ -153,8 +157,9 @@ onBeforeRouteUpdate(async (to, from) => {
     try {
       const path = typeof to.query.directory === 'string' ? to.query.directory : undefined
       const hidden = store.showHidden
-      const page = await workspaceApi.listFlows(path, hidden, 0)
-      prepared.set(to, { page, hidden })
+      const filters = store.nextFolderFilters
+      const page = await workspaceApi.listFlows(path, hidden, 0, filters)
+      prepared.set(to, { page, hidden, filters })
     } catch (error) {
       toast.add(errorToast(error))
       return false

@@ -5,6 +5,7 @@ import type {
   OpenFlow,
   OpenFlowsTotals,
   WorkspaceListing,
+  WorkspaceFilters,
 } from '@/api/slices/workspace/workspace.interface'
 import { parentDirectory } from '@/helpers/path'
 import { useLocalStorage } from '@vueuse/core'
@@ -32,6 +33,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const showHidden = useLocalStorage('lumlflow.workspace.showHidden', false, {
     listenToStorageChanges: false,
   })
+  const filters = shallowRef<WorkspaceFilters>({ search: '', types: [] })
+  const nextFolderFilters = computed(() => ({ search: '', types: filters.value.types }))
+  let appliedFilters = filters.value
+  const isFiltering = ref(false)
   const isLoadingMore = ref(false)
   let listingRequest = 0
   let listingPending = false
@@ -84,12 +89,14 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     count: number,
     base: WorkspaceListing[] = [],
     hidden = showHidden.value,
+    requestedFilters = filters.value,
   ) {
     const request = ++listingRequest
     requestedHidden = hidden
     requestedDirectory = directory
     requestedPages = count
     listingPending = true
+    isFiltering.value = directory === currentDirectory.value && requestedFilters !== appliedFilters
     isDirectoryLoading.value = pages.value.length === 0
     isLoadingMore.value = !isDirectoryLoading.value && count > pages.value.length
     try {
@@ -101,6 +108,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
           last?.directory ?? directory,
           hidden,
           last?.next_offset ?? 0,
+          requestedFilters,
         )
         if (request !== listingRequest) return
         refreshed.push(page)
@@ -109,13 +117,19 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       if (first.directory !== currentDirectory.value) forgetOpenFlows()
       currentDirectory.value = first.directory
       showHidden.value = hidden
+      appliedFilters = requestedFilters
+      filters.value = appliedFilters
       pages.value = refreshed
-      void fetchOpenFlows()
+      if (!isFiltering.value) void fetchOpenFlows()
     } catch (error) {
-      if (request === listingRequest) throw error
+      if (request === listingRequest) {
+        filters.value = appliedFilters
+        throw error
+      }
     } finally {
       if (request === listingRequest) {
         listingPending = false
+        isFiltering.value = false
         isDirectoryLoading.value = false
         isLoadingMore.value = false
         requestedPages = Math.max(pages.value.length, 1)
@@ -127,11 +141,16 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     if (directory !== undefined && directory === currentDirectory.value) {
       return readPages(directory, requestedPages)
     }
-    return readPages(directory, 1)
+    return readPages(directory, 1, [], showHidden.value, nextFolderFilters.value)
   }
 
-  function openListing(page: WorkspaceListing, hidden: boolean) {
-    return readPages(page.directory, 1, [page], hidden)
+  function openListing(page: WorkspaceListing, hidden: boolean, preparedFilters: WorkspaceFilters) {
+    return readPages(page.directory, 1, [page], hidden, preparedFilters)
+  }
+
+  function setFilters(value: WorkspaceFilters) {
+    filters.value = value
+    return readPages(currentDirectory.value ?? requestedDirectory, 1)
   }
 
   function changingListing() {
@@ -156,6 +175,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       currentDirectory.value === null ||
       nextOffset.value === null ||
       isLoadingMore.value ||
+      isFiltering.value ||
       changingListing()
     ) {
       return Promise.resolve()
@@ -249,11 +269,17 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   return {
     currentDirectory,
-    isNotebookListing: computed(() => flows.value.some((flow) => flow.relative_path === '.')),
+    isNotebookListing: computed(
+      () => pages.value[0]?.is_notebook || flows.value.some((flow) => flow.relative_path === '.'),
+    ),
     isReadOnlyListing: computed(() => !!pages.value[0]?.read_only),
     files,
     total,
     nextOffset,
+    filters,
+    nextFolderFilters,
+    setFilters,
+    isFiltering,
     showHidden,
     setShowHidden,
     loadMore,

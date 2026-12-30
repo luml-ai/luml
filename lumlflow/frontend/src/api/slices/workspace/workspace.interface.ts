@@ -59,7 +59,13 @@ export interface FileRevision {
   revision: string
 }
 
+export interface WorkspaceFilters {
+  search: string
+  types: string[]
+}
+
 export interface WorkspaceListing {
+  is_notebook?: boolean
   directory: string
   flows: WorkspaceFlow[]
   folders: WorkspaceFolder[]

@@ -98,6 +98,70 @@ async def test_rpc_pages_across_groups_in_display_order(tmp_path: Path):
     assert past["files"] == past["flows"] == past["folders"] == []
 
 
+async def test_workspace_search_matches_display_names_in_this_folder(tmp_path: Path):
+    root = make_workspace(
+        tmp_path / "work",
+        flows=("PreTrain",),
+        files={"retrain.py": "", "other.txt": "train", ".train": ""},
+    )
+    (root / "Training").mkdir()
+    (root / "Training" / "train.csv").touch()
+    async with daemon_api(root) as api:
+        page = await api.workspace_list({"search": "TrAiN"})
+        assert [row["name"] for row in page["flows"]] == ["PreTrain"]
+        assert [row["name"] for row in page["folders"]] == ["Training"]
+        assert [row["name"] for row in page["files"]] == ["retrain.py"]
+        hidden = await api.workspace_list({"search": ".train", "show_hidden": True})
+        assert [row["name"] for row in hidden["files"]] == [".train"]
+
+
+async def test_filtered_notebook_is_still_a_notebook_listing(tmp_path: Path):
+    root = make_workspace(tmp_path / "work")
+    async with daemon_api(root) as api:
+        page = await api.workspace_list(
+            {"directory": str(root / "churn.flow"), "types": ["images"]}
+        )
+    assert page["total"] == 0
+    assert page["is_notebook"]
+
+
+async def test_workspace_type_groups(tmp_path: Path):
+    root = make_workspace(tmp_path / "work", flows=("report",))
+    (root / "plots.csv").mkdir()
+    groups = {
+        "notebooks": ["run.IPYNB"],
+        "tables": ["data.CSV", "logs.parquet"],
+        "images": ["chart.svg", "plot.PNG"],
+        "text": ["config.yaml", "notes.md", "train.py"],
+        "other": ["binary", "model.luml"],
+    }
+    for names in groups.values():
+        for name in names:
+            (root / name).touch()
+    groups.update(flows=["report"], folders=["plots.csv"])
+    async with daemon_api(root) as api:
+        for group, expected in groups.items():
+            page = await api.workspace_list({"types": [group]})
+            entries = page["flows"] + page["folders"] + page["files"]
+            assert [row["name"] for row in entries] == expected
+
+
+async def test_workspace_combines_search_and_types_before_paging(tmp_path: Path):
+    root = make_workspace(tmp_path / "work", flows=("report",))
+    for name in ("earlier.csv", "Report.csv", "report.md", "report.png"):
+        (root / name).touch()
+    params = {"search": "port", "types": ["images", "tables"], "limit": 1}
+    async with daemon_api(root) as api:
+        page = await api.workspace_list(params)
+        assert page["total"] == 2 and page["next_offset"] == 1
+        assert [row["name"] for row in page["files"]] == ["Report.csv"]
+        last = await api.workspace_list({**params, "offset": page["next_offset"]})
+        assert [row["name"] for row in last["files"]] == ["report.png"]
+        assert last["next_offset"] is None
+        empty = await api.workspace_list({**params, "search": "md"})
+        assert empty["total"] == 0 and empty["next_offset"] is None
+
+
 async def test_default_and_maximum_page_size(tmp_path: Path):
     root = make_workspace(tmp_path / "work", flows=())
     for i in range(4500):
@@ -123,6 +187,10 @@ async def test_default_and_maximum_page_size(tmp_path: Path):
         {"offset": 0.5},
         {"limit": True},
         {"show_hidden": "false"},
+        {"search": 1},
+        {"types": "images"},
+        {"types": ["unknown"]},
+        {"types": [{}]},
     ],
 )
 async def test_rpc_rejects_invalid_listing_parameters(tmp_path: Path, params: dict):

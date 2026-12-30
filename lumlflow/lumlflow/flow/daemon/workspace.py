@@ -108,6 +108,23 @@ def entry_row(path: Path, *, file: bool) -> dict[str, Any] | None:
     return row
 
 
+FILE_GROUPS = {
+    suffix: group
+    for group, suffixes in {
+        "notebooks": ".ipynb",
+        "tables": ".csv .tsv .parquet .arrow .xml .xls .xlsx .feather",
+        "images": ".png .jpg .jpeg .gif .svg .webp .bmp .tif .tiff",
+        "text": (
+            ".txt .md .markdown .rst .json .jsonl .log .py .pyi .js .ts .jsx .tsx "
+            ".yaml .yml .toml .ini .cfg .conf .sh .bash .sql .css .html .htm .r "
+            ".go .rs .java .cpp .c .h .hpp .rb .php"
+        ),
+    }.items()
+    for suffix in suffixes.split()
+}
+WORKSPACE_TYPES = {"flows", "folders", "other", *FILE_GROUPS.values()}
+
+
 @dataclass(frozen=True)
 class DirectoryListing:
     flows: list[FlowRef]
