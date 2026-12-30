@@ -22,27 +22,32 @@
 
 <script setup lang="ts">
 import type { LucideIcon } from '@lucide/vue'
+import { computed } from 'vue'
 import { Dialog, type DialogPassThroughOptions } from 'primevue'
 import { X } from '@lucide/vue'
 
 interface Props {
   title: string
   icon?: LucideIcon
+  wide?: boolean
 }
 
-const dialogPt: DialogPassThroughOptions = {
+const props = defineProps<Props>()
+
+const dialogPt = computed<DialogPassThroughOptions>(() => ({
   mask: {
-    class: 'pt-22 pb-8 px-4',
+    class: ['pt-22 pb-8', props.wide ? 'pr-[clamp(0px,100vw-560px,1rem)]' : 'px-4'],
   },
   root: {
-    class: 'w-full max-w-[462px] h-full max-h-full! m-0!',
+    class: [
+      'w-full h-full max-h-full! m-0!',
+      props.wide ? 'max-w-[max(560px,50vw)]' : 'max-w-[462px]',
+    ],
   },
   header: {
     class: 'text-lg font-medium uppercase',
   },
-}
-
-const props = defineProps<Props>()
+}))
 
 const visible = defineModel<boolean>('visible', { default: false })
 </script>

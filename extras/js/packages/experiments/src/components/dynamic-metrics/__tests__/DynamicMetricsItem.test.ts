@@ -14,12 +14,7 @@ import { traceUid } from '@/lib/metric-charts/bucketTraces'
 import { BucketCache } from '@/metric-buckets/BucketCache'
 import type { BucketReadRequest } from '@/metric-buckets/planner'
 import type { ModelInfo } from '@/interfaces/interfaces'
-import {
-  hoverLabel,
-  ISOLATED_MARKER_SIZE,
-  type ScatterTrace,
-  type StepRange,
-} from '@/lib/metric-charts/bucketTraces'
+import { ISOLATED_MARKER_SIZE, type StepRange } from '@/lib/metric-charts/bucketTraces'
 import { FakeBucketSource, points, type ExperimentPoints } from './helpers/fakeBucketSource'
 import { createPlotlyMock, settle } from './helpers/plotlyMock'
 
@@ -146,6 +141,17 @@ function lineOf(modelId: string, element?: HTMLElement): Trace {
   return line
 }
 
+function point(data: Trace, pointNumber: number, curveNumber = 0) {
+  const axis = { _offset: 0, d2p: (value: number) => value }
+  return {
+    data,
+    curveNumber,
+    x: data.x[pointNumber],
+    customdata: (data.customdata as unknown[])[pointNumber],
+    xaxis: axis,
+  }
+}
+
 function xRange(element?: HTMLElement): unknown {
   return (mock.lastCall(element).layout.xaxis as Record<string, unknown>).range
 }
@@ -155,6 +161,38 @@ const LONG: Record<string, ExperimentPoints> = {
 }
 
 describe('DynamicMetricsItem rendering', () => {
+  it('shows only runs at the hovered step, with a colour dot on each row', async () => {
+    const { element, wrapper } = await mountChart({
+      data: {
+        m1: { loss: points(1, 3, (step) => step) },
+        m2: { loss: points(2, 3, (step) => step * 2) },
+      },
+      fullRange: { first: 1, last: 3 },
+    })
+    const first = lineOf('m1', element)
+    const second = lineOf('m2', element)
+    mock.fire(element, 'plotly_hover', { points: [point(second, 0, 1), point(first, 1)] })
+    await wrapper.vm.$nextTick()
+    const card = wrapper.get('[role="tooltip"]')
+    expect(card.text().match(/step 2/g)).toHaveLength(1)
+    expect(card.findAll('b').map((row) => row.text())).toEqual(['Model A: 2', 'Model B: 4'])
+    expect(
+      card.findAll('.dot').map((dot) => (dot.element as HTMLElement).style.backgroundColor),
+    ).toEqual(['rgb(17, 34, 51)', 'rgb(68, 85, 102)'])
+    expect(card.get('p').find('.dot').exists()).toBe(false)
+
+    // Plotly can include a neighbouring point of a sparse run.
+    mock.fire(element, 'plotly_hover', { points: [point(first, 0), point(second, 0, 1)] })
+    await wrapper.vm.$nextTick()
+    expect(card.get('p').text()).toBe('step 1')
+    expect(card.get('p').find('.dot').exists()).toBe(true)
+    expect(card.findAll('.dot')).toHaveLength(1)
+    expect(card.findAll('b').map((row) => row.text())).toEqual(['Model A: 1'])
+    mock.fire(element, 'plotly_unhover')
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('[role="tooltip"]').exists()).toBe(false)
+  })
+
   it('draws aggregated buckets as an average line over a min-max band in the model colour', async () => {
     const { element, wrapper } = await mountChart({
       data: LONG,
@@ -179,9 +217,12 @@ describe('DynamicMetricsItem rendering', () => {
     expect(line.y[0]).toBe((25 * 45 + 15) / 256)
     // Level 4 (256 steps per bucket) is the finest that fits 10,000 steps in 100 buckets.
     expect(line.x[0]).toBe(127.5)
-    const text = hoverLabel(line as unknown as ScatterTrace, 0)
+    mock.fire(element, 'plotly_hover', { points: [point(line, 0)] })
+    await wrapper.vm.$nextTick()
+    const text = wrapper.get('[role="tooltip"]').text()
     expect(text).toContain('min 0 · max 9')
-    expect(text).toContain('256 points · steps 0–255')
+    expect(text).toContain('steps 0–255')
+    expect(text).toContain('256 points')
     expect(wrapper.findComponent(ContentStub).props('aggregationSteps')).toBe(256)
   })
 
@@ -227,9 +268,11 @@ describe('DynamicMetricsItem rendering', () => {
     expect(line.y).toEqual([0.1 + 0.2, 10, 0])
     expect(line.mode).toBe('lines')
     expect((line.line as Record<string, unknown>).shape).toBe('linear')
-    expect(hoverLabel(line as unknown as ScatterTrace, 0)).toBe(
-      '<b>Model A</b>: 0.30000000000000004 · step 1',
-    )
+    mock.fire(element, 'plotly_hover', { points: [point(line, 0)] })
+    await wrapper.vm.$nextTick()
+    const card = wrapper.get('[role="tooltip"]')
+    expect(card.get('p').text()).toBe('step 1')
+    expect(card.get('b').text()).toBe('Model A: 0.30000000000000004')
     expect(wrapper.findComponent(ContentStub).props('aggregationSteps')).toBeNull()
   })
 
@@ -749,10 +792,11 @@ describe('line chart axes and overlays', () => {
       { x: 750, hovertext: expect.stringContaining('Steps up to 750 are copied from first.') },
       { x: 1050, hovertext: 'Checkpoint at step 1,050' },
     ])
-    expect(lineOf('m1', element).customdata).toContainEqual([
-      expect.any(String),
-      expect.stringContaining('Re-run started from the checkpoint at step 750'),
-    ])
+    expect(lineOf('m1', element).customdata).toContainEqual(
+      expect.objectContaining({
+        details: expect.stringContaining('Re-run started from the checkpoint at step 750'),
+      }),
+    )
     await wrapper.getComponent(MetricBucketPlot).vm.exportChart('svg')
     expect(mock.plotly.downloadImage.mock.calls[0]?.[0].layout.shapes).toEqual(layout().shapes)
     await wrapper.setProps({ byTime: true })
@@ -790,8 +834,12 @@ describe('line chart axes and overlays', () => {
     expect(lineOf('m1', element).x[0]).toBe(7.5)
     expect(lineOf('m2', element).x[0]).toBe(15)
     expect(xRange(element)).toEqual([0, 1998])
+    mock.fire(element, 'plotly_hover', { points: [point(lineOf('m1', element), 0)] })
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('[role="tooltip"] p').text()).toBe('steps 0–15 · 7.5m')
     mock.fire(element, 'plotly_relayout', { 'xaxis.range': [60, 64] })
     await settle()
+    expect(wrapper.find('[role="tooltip"]').exists()).toBe(false)
     expect(requests.at(-1)).toMatchObject({ startStep: 16, endStep: 79 })
     expect(lineOf('m1', element).x).toContain(61)
     expect(lineOf('m2', element).x).toContain(62)
@@ -899,6 +947,11 @@ describe('line chart axes and overlays', () => {
     expect(traces(element)[0]).toMatchObject({ y: [4, 10, null, null, 1, 100], opacity: 0.3 })
     expect(lineOf('m1', element).y).toEqual([4, 7, null, null, 1, 50.5])
     expect(mock.lastCall(element).layout.yaxis).toMatchObject({ type: 'log', range: [-0.1, 2.1] })
+    mock.fire(element, 'plotly_hover', { points: [point(lineOf('m1', element), 1)] })
+    await wrapper.vm.$nextTick()
+    const card = wrapper.get('[role="tooltip"]')
+    expect(card.get('b').text()).toBe('Model A: 7')
+    expect(card.text()).toContain('raw 10')
   })
 })
 

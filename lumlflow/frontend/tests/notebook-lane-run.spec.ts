@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import ConfirmationService from 'primevue/confirmationservice'
 import { createPinia, setActivePinia } from 'pinia'
 
 import type { CellSummary, RanLane } from '@/api/slices/workspace/workspace.interface'
@@ -53,7 +54,7 @@ async function rerun(result: RanLane): Promise<{ severity: string; detail: strin
   vi.spyOn(store, 'ensureOnLaneHead').mockReturnValue(true)
   vi.spyOn(store, 'runLane').mockResolvedValue(result)
   const wrapper = mount(NotebookToolbar, {
-    global: { stubs: { NotebookCellCreator: true } },
+    global: { plugins: [ConfirmationService], stubs: { NotebookCellCreator: true } },
   })
   const button = wrapper.findAll('button').find((node) => node.text().includes('Rerun lane'))
   await button!.trigger('click')

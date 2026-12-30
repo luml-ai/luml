@@ -23,6 +23,16 @@ class Reactor:
         self._settle_s = settle_s
         self._task: asyncio.Task[None] | None = None
         self._armed = False
+        self._deferred: dict[str, int] = {}
+
+    def defer(self, branch: str) -> None:
+        """Leave this lane at its saved step until a run or another change."""
+        store = self._session.store
+        branch_id = store.branches.get(branch).branch_id
+        self._deferred[branch] = store.index.head_step(branch_id)
+
+    def resume(self, branch: str) -> None:
+        self._deferred.pop(branch, None)
 
     @property
     def sweeping(self) -> bool:
@@ -87,6 +97,12 @@ class Reactor:
             # its next change clears `head_step`.
             if branch.archived or branch.head_step is not None:
                 continue
+            if branch.name in self._deferred:
+                if self._deferred[branch.name] == session.store.index.head_step(
+                    branch.branch_id
+                ):
+                    continue
+                self.resume(branch.name)
             moved = await self._advance_lane(branch.name) or moved
         return moved
 
@@ -97,6 +113,9 @@ class Reactor:
             return False
         moved = False
         for target in targets:
+            # A batch may have landed while the previous target was running.
+            if branch in self._deferred:
+                break
             verdict = next(
                 (
                     candidate

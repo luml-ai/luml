@@ -13,6 +13,7 @@
     <DistributionPlot
       v-if="runs.length"
       ref="plot"
+      :inline="inline"
       v-model:own="own"
       :runs="runs"
       :rerun="rerun"

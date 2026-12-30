@@ -271,6 +271,7 @@ export { default as LineChartSettings } from './components/dynamic-metrics/LineC
 export { openView, saveView, type PanelView } from './panels/storage'
 export { smoothValues } from './lib/metric-charts/bucketTraces'
 export { default as MediaPanel } from './components/dynamic-metrics/MediaPanel.vue'
+export { default as CellChartBubble } from './components/dynamic-metrics/CellChartBubble.vue'
 export { default as DistributionPanel } from './components/dynamic-metrics/DistributionPanel.vue'
 export { PanelProviderKey } from './hooks/usePanelProvider'
 export type { MediaKind } from './metric-buckets/types'

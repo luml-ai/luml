@@ -152,8 +152,8 @@ async function createLane(name: string) {
       switchTo: props.forkRequired && isFromLaneOnScreen.value,
     })
     resetForm()
-    emit('update:visible', false)
     emit('created', created)
+    emit('update:visible', false)
     toast.add(successToast('Lane created successfully'))
   } catch (error) {
     toast.add(errorToast(error))

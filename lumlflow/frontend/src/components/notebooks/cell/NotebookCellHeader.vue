@@ -1,13 +1,14 @@
 <template>
-  <header ref="headerRef" class="header">
+  <header ref="headerRef" class="header" :class="{ 'doc-header': notebook }">
     <div class="header-left overflow-hidden">
       <component
+        v-if="!notebook"
         :is="icon"
         :size="14"
         color="var(--p-button-text-secondary-color)"
-        class="mt-1 shrink-0"
+        class="shrink-0"
       />
-      <div class="overflow-hidden">
+      <div class="header-text overflow-hidden">
         <div v-if="isRenaming" class="rename-block">
           <InputText
             ref="renameInputRef"
@@ -26,7 +27,7 @@
           />
         </div>
         <h3 v-else class="truncate">{{ title }}</h3>
-        <div v-if="costSeconds !== null" class="text-sm text-muted-color">
+        <div v-if="costSeconds !== null" class="cost text-sm text-muted-color shrink-0">
           {{ costSeconds.toFixed(1) }}s
         </div>
       </div>
@@ -35,7 +36,8 @@
       <Button
         variant="outlined"
         severity="secondary"
-        class="p-0 w-10 h-10"
+        class="menu-button p-0 w-10 h-10"
+        aria-label="Cell actions"
         aria-haspopup="menu"
         @click="menu?.toggle($event)"
       >
@@ -57,7 +59,7 @@ import type {
   CellHeaderMenuItem,
   NotebookCellHeaderProps,
 } from '@/components/notebooks/cell/cell.interface'
-import { Button, InputText, Menu, useConfirm, useToast } from 'primevue'
+import { Button, InputText, Menu, useToast } from 'primevue'
 import { nextTick, ref, useTemplateRef } from 'vue'
 import { onClickOutside, onKeyStroke } from '@vueuse/core'
 import {
@@ -72,9 +74,8 @@ import {
   Plus,
   Send,
   Trash2,
-  Workflow,
 } from '@lucide/vue'
-import { deleteCellConfirmOptions } from '@/confirm/confirm'
+import { useCellActions } from '@/composables/useCellActions'
 import { errorToast, successToast } from '@/toasts'
 import { hasStoredOutputs, useFlowStore } from '@/store/flow'
 import { useAuthStore } from '@/store/auth'
@@ -90,7 +91,7 @@ const props = defineProps<NotebookCellHeaderProps>()
 const flowStore = useFlowStore()
 const authStore = useAuthStore()
 const toast = useToast()
-const confirm = useConfirm()
+const { duplicateCell, confirmDelete } = useCellActions()
 const { download } = useDownload()
 
 const menu = useTemplateRef<InstanceType<typeof Menu>>('menu')
@@ -148,17 +149,6 @@ async function saveName() {
 onClickOutside(headerRef, cancelRename)
 onKeyStroke('Escape', cancelRename)
 
-async function onDuplicate() {
-  if (!flowStore.ensureOnLaneHead()) return
-  try {
-    const newSlug = await flowStore.duplicateCell(props.cell.slug)
-    flowStore.selectCell(newSlug)
-    toast.add(successToast('Cell duplicated successfully'))
-  } catch (error) {
-    toast.add(errorToast(error))
-  }
-}
-
 async function onAddCellDownstream() {
   if (!flowStore.ensureOnLaneHead()) return
   try {
@@ -172,10 +162,6 @@ async function onAddCellDownstream() {
 
 async function onGoToNotebook() {
   if (await flowStore.setViewMode('notebook')) flowStore.selectCell(props.cell.slug)
-}
-
-async function onGoToCanvas() {
-  if (await flowStore.setViewMode('canvas')) flowStore.selectCell(props.cell.slug)
 }
 
 async function onDownload() {
@@ -195,11 +181,6 @@ async function onSendToAgent() {
   } catch (error) {
     toast.add(errorToast(error))
   }
-}
-
-function onDelete() {
-  if (!flowStore.ensureOnLaneHead()) return
-  confirm.require(deleteCellConfirmOptions(onDeleteConfirm, props.cell.slug))
 }
 
 function outputNameOfKind(kind: string): string | undefined {
@@ -294,15 +275,6 @@ async function promoteExperiment() {
   }
 }
 
-async function onDeleteConfirm() {
-  try {
-    await flowStore.deleteCell(props.cell.slug)
-    toast.add(successToast('Cell deleted successfully'))
-  } catch (error) {
-    toast.add(errorToast(error))
-  }
-}
-
 const menuItems: CellHeaderMenuItem[] = [
   {
     label: 'Expand',
@@ -310,7 +282,12 @@ const menuItems: CellHeaderMenuItem[] = [
     command: () => flowStore.setExpandedCellId(props.cell.slug),
   },
   { label: 'Rename', glyph: Pencil, command: onRename },
-  { label: 'Duplicate', glyph: Copy, command: onDuplicate },
+  {
+    label: 'Duplicate',
+    glyph: Copy,
+    visible: !props.notebook,
+    command: () => duplicateCell(props.cell.slug),
+  },
   {
     label: 'Add cell downstream',
     glyph: Plus,
@@ -319,14 +296,8 @@ const menuItems: CellHeaderMenuItem[] = [
   {
     label: 'Go to Notebook',
     glyph: Notebook,
-    visible: () => flowStore.viewMode === 'canvas',
+    visible: !props.notebook,
     command: onGoToNotebook,
-  },
-  {
-    label: 'Go to Canvas',
-    glyph: Workflow,
-    visible: () => flowStore.viewMode === 'notebook',
-    command: onGoToCanvas,
   },
   { separator: true },
   { label: 'Send to agent', glyph: Send, command: onSendToAgent },
@@ -343,12 +314,13 @@ const menuItems: CellHeaderMenuItem[] = [
     command: onPromoteToLuml,
   },
   { label: 'Download', glyph: Download, command: onDownload },
-  { separator: true },
+  { separator: true, visible: !props.notebook },
   {
     label: 'Delete from this lane',
     glyph: Trash2,
     class: 'notebook-cell-menu-danger',
-    command: onDelete,
+    visible: !props.notebook,
+    command: () => confirmDelete(props.cell.slug),
   },
 ]
 </script>
@@ -360,16 +332,30 @@ const menuItems: CellHeaderMenuItem[] = [
   @apply flex items-center justify-between gap-4 shrink-0;
 }
 .header-left {
-  @apply flex items-center gap-1 min-h-10;
+  @apply flex items-center gap-1.5 min-h-10;
 }
 .rename-block {
   @apply flex items-center gap-2 mb-1;
 }
-.status-circle {
-  @apply w-5 h-5 shrink-0 rounded-full bg-(--p-toast-success-background) border border-(--p-toast-success-border-color) flex items-center justify-center;
+.doc-header .header-left {
+  min-height: 26px;
 }
-.status-circle::before {
-  @apply content-[''] w-3 h-3 rounded-full bg-(--p-badge-success-background) shadow-[0px_2px_8px_0px_#22C55E80];
+.header-text {
+  @apply flex items-center gap-2 min-w-0;
+}
+.doc-header .header-text {
+  @apply items-baseline gap-[8px];
+}
+.doc-header h3 {
+  @apply text-[15px] font-semibold leading-[26px];
+}
+.doc-header .cost {
+  font-size: 11px;
+}
+.doc-header .menu-button {
+  width: 26px;
+  height: 26px;
+  border-color: transparent;
 }
 </style>
 

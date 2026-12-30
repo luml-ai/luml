@@ -1,4 +1,3 @@
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -121,6 +120,7 @@ const mounted: VueWrapper[] = []
 
 function card(slug: string, state: CellSummary['state'] = 'synced'): VueWrapper {
   const wrapper = mount(NotebookCell, {
+    slots: { default: 'Canvas content' },
     props: {
       title: slug,
       icon: Workflow,

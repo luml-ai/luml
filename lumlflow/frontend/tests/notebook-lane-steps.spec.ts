@@ -186,6 +186,24 @@ describe('the steps list', () => {
     expect(mocked.rewindBranch).toHaveBeenCalledWith('main', 91, undefined)
   })
 
+  it('guards drafts when returning directly to the latest step', async () => {
+    store.branches = [{ ...MAIN, head_step: 86 }]
+    store.sources.set('train', {
+      source: 'original',
+      context: { flow: undefined, branch: 'main', base: 'h1' },
+    })
+    store.setDraft('train', 'draft')
+    await settle()
+    backToLatest()?.click()
+    await settle()
+    const options = confirmRequire.mock.calls[0]![0] as ConfirmationOptions
+    expect(options.header).toBe('Discard unsaved changes?')
+    options.reject?.()
+    await settle()
+    expect(mocked.rewindBranch).not.toHaveBeenCalled()
+    expect(store.hasUnsavedChanges).toBe(true)
+  })
+
   it('shows no behind notice when the lane is at its latest step', () => {
     expect(backToLatest()).toBeUndefined()
     expect(wrapper.text()).not.toContain('latest step')

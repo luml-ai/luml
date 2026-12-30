@@ -640,6 +640,16 @@ def test_a_frame_preview_holds_head_rows_and_the_true_total(
     assert block["total_rows"] == rows
 
 
+def test_table_previews_and_pages_render_nested_values_as_json() -> None:
+    rows = [[{"values": [True, None]}, [1, "two"], {"time": b"raw"}]]
+    columns = ["record", "items", "other"]
+    head = preview.table(columns, [], rows, 1)
+    page = preview.page(columns, [], rows, 1, 0)
+    assert head["rows"] == page["rows"]
+    assert head["rows"][0][:2] == ['{"values":[true,null]}', '[1,"two"]']
+    assert isinstance(page["rows"][0][2], str)
+
+
 def test_a_wide_frame_preview_and_page_share_the_column_bound_and_normalizer(
     kinds: registry.Registry,
 ) -> None:

@@ -7,30 +7,20 @@
       @zoom-out="emit('zoomOut')"
       @zoom-change="(value) => emit('zoomChange', value)"
     />
-    <div class="pointers">
+    <span v-tooltip.left="connectionsLabel" class="flex">
       <Button
         class="pointer-button"
+        :class="{ 'pointer-button--on': showAllConnections }"
         variant="text"
-        :severity="cursorMode === 'hand' ? 'primary' : 'secondary'"
+        severity="secondary"
         size="small"
-        @click="cursorMode = 'hand'"
+        :aria-label="connectionsLabel"
+        :aria-pressed="showAllConnections"
+        @click="showAllConnections = !showAllConnections"
       >
-        <template #icon>
-          <Pointer :size="14" />
-        </template>
+        <template #icon><Waypoints :size="14" /></template>
       </Button>
-      <Button
-        class="pointer-button"
-        variant="text"
-        :severity="cursorMode === 'pointer' ? 'primary' : 'secondary'"
-        size="small"
-        @click="cursorMode = 'pointer'"
-      >
-        <template #icon>
-          <MousePointer2 :size="14" />
-        </template>
-      </Button>
-    </div>
+    </span>
     <span v-tooltip.left="'Reset layout'" class="flex">
       <Button
         class="pointer-button"
@@ -46,6 +36,18 @@
         </template>
       </Button>
     </span>
+    <span v-tooltip.left="'Full screen'" class="flex">
+      <Button
+        class="pointer-button"
+        variant="text"
+        severity="secondary"
+        size="small"
+        aria-label="Full screen"
+        @click="emit('fullScreen')"
+      >
+        <template #icon><Maximize2 :size="14" /></template>
+      </Button>
+    </span>
   </div>
 </template>
 
@@ -54,10 +56,9 @@ import type {
   NotebooksCanvasToolbarEmits,
   NotebooksCanvasToolbarProps,
 } from '@/components/notebooks/notebooks.interface'
-import { computed, ref, watch } from 'vue'
-import { useVueFlow } from '@vue-flow/core'
+import { computed } from 'vue'
 import { Button } from 'primevue'
-import { LayoutGrid, Pointer, MousePointer2 } from '@lucide/vue'
+import { LayoutGrid, Maximize2, Waypoints } from '@lucide/vue'
 import UiZoom from '@/components/ui/UiZoom.vue'
 
 defineProps<NotebooksCanvasToolbarProps>()
@@ -66,17 +67,9 @@ const emit = defineEmits<NotebooksCanvasToolbarEmits>()
 
 const zoom = defineModel<string>('zoom', { required: true })
 
-const { panOnDrag } = useVueFlow()
-
-const cursorMode = ref<'pointer' | 'hand'>('pointer')
-const isViewportLocked = computed(() => cursorMode.value === 'pointer')
-
-watch(
-  isViewportLocked,
-  (val) => {
-    panOnDrag.value = !val
-  },
-  { immediate: true },
+const showAllConnections = defineModel<boolean>('showAllConnections', { required: true })
+const connectionsLabel = computed(() =>
+  showAllConnections.value ? 'Hide all connections' : 'Show all connections',
 )
 </script>
 
@@ -84,10 +77,11 @@ watch(
 @reference "@/assets/css/index.css";
 
 .toolbar {
-  @apply bottom-4 right-4 absolute bg-(--p-card-background) shadow-(--p-card-shadow) p-2 rounded-lg flex flex-col items-center gap-2;
+  @apply bottom-4 right-4 absolute z-5 bg-(--p-card-background) shadow-(--p-card-shadow) p-2 rounded-lg flex flex-col items-center gap-2;
 }
-.pointers {
-  @apply flex flex-col items-center gap-1.5;
+.pointer-button--on {
+  color: var(--p-primary-color) !important;
+  background-color: var(--p-highlight-background) !important;
 }
 .pointer-button {
   @apply p-1! w-auto! h-auto!;

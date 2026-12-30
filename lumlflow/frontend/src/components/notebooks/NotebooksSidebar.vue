@@ -1,6 +1,6 @@
 <template>
   <div class="sidebar">
-    <NotebookMainInfo class="mb-2" />
+    <NotebookMainInfo />
     <NotebookSidebarAccordion v-if="flowStore.isSidebarOpened" />
     <div v-else class="card">
       <SidebarTooltipPlug
@@ -38,8 +38,16 @@ const sections = useSidebarSections()
    sections stretch the page and a second scrollbar appears next to the
    notebook's. */
 .sidebar {
-  max-height: calc(100vh - 162px);
+  max-height: 100%;
   overflow-y: auto;
   scrollbar-width: thin;
+}
+.sidebar > * {
+  border-radius: 0;
+  border-left-width: 0;
+  border-top-width: 0;
+}
+.sidebar > :last-child {
+  border-bottom-right-radius: 8px;
 }
 </style>

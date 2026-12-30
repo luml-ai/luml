@@ -1,50 +1,27 @@
 <template>
-  <footer class="footer">
+  <footer class="footer" :class="{ 'notebook-footer': notebook, failed: state === 'failed' }">
     <div class="footer-left">
-      <component
-        :is="stateIcon"
-        :size="14"
-        color="var(--p-button-text-secondary-color)"
-        class="mt-1"
-      />
+      <component :is="stateIcon" :size="14" class="state-icon mt-1" />
       <div>
-        <h3 class="mb-1">{{ stateLabel }}</h3>
+        <h3 class="state-label mb-1">{{ stateLabel }}</h3>
         <div v-if="subtitle" class="text-sm text-muted-color">{{ subtitle }}</div>
         <div v-if="waiting" class="waiting text-sm" role="note">{{ waiting }}</div>
       </div>
     </div>
-    <div class="footer-right">
-      <Button
-        v-if="state !== 'synced'"
-        variant="outlined"
-        severity="secondary"
-        class="p-0 w-10 h-10"
-        :loading="isRunning || isLive"
-        :disabled="isRunning || isLive"
-        @click="onRunCell"
-      >
-        <template #icon>
-          <Play :size="14" />
-        </template>
-      </Button>
-    </div>
+    <CellRunButton v-if="!notebook && state !== 'synced'" :slug="cell.slug" footer />
   </footer>
 </template>
 
 <script setup lang="ts">
 import type { NotebookCellFooterProps } from '@/components/notebooks/cell/cell.interface'
-import { computed, ref } from 'vue'
-import { Play } from '@lucide/vue'
-import { Button } from 'primevue'
-import { useToast } from 'primevue/usetoast'
-import { errorToast, successToast } from '@/toasts'
+import { computed } from 'vue'
+import CellRunButton from './CellRunButton.vue'
 import { useFlowStore } from '@/store/flow'
 import { CELL_STATE_ICONS, CELL_STATE_LABELS } from '@/components/notebooks/cell/cell.const'
 import { autoDeclinedText } from '@/components/notebooks/cell/autoDeclined'
 
 const props = defineProps<NotebookCellFooterProps>()
 
-const toast = useToast()
 const flowStore = useFlowStore()
 
 const stateLabel = computed(() => CELL_STATE_LABELS[props.state])
@@ -59,26 +36,6 @@ const waiting = computed(() =>
     ? ''
     : autoDeclinedText(props.cell.auto_declined, flowStore.autoThresholdSeconds),
 )
-
-const isRunning = ref(false)
-const isLive = computed(() => flowStore.cellLiveStates[props.cell.slug] !== undefined)
-
-async function onRunCell() {
-  if (!flowStore.ensureOnLaneHead()) return
-  isRunning.value = true
-  try {
-    const result = await flowStore.runCell(props.cell.slug)
-    if (result.failed) {
-      toast.add(errorToast(new Error(`\`${result.failed}\` failed to run`), 'Run failed'))
-    } else {
-      toast.add(successToast(`\`${props.cell.slug}\` is up to date`))
-    }
-  } catch (error) {
-    toast.add(errorToast(error, 'Failed to run cell'))
-  } finally {
-    isRunning.value = false
-  }
-}
 </script>
 
 <style scoped>
@@ -89,6 +46,20 @@ async function onRunCell() {
 }
 .footer-left {
   @apply flex items-start gap-1 min-w-0;
+}
+.state-icon {
+  color: var(--p-button-text-secondary-color);
+}
+.failed .state-label,
+.failed .state-icon {
+  color: var(--p-message-error-color);
+}
+.notebook-footer {
+  margin-top: 8px;
+}
+.notebook-footer .state-label {
+  margin: 0;
+  font-size: 12px;
 }
 .waiting {
   @apply mt-1 text-(--p-message-warn-color) wrap-break-word;

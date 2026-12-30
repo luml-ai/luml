@@ -13,9 +13,11 @@ import {
   indentUnit,
   syntaxHighlighting,
 } from '@codemirror/language'
-import { Annotation, Compartment, EditorState, type Extension } from '@codemirror/state'
+import { Annotation, Compartment, EditorState, RangeSet, type Extension } from '@codemirror/state'
 import {
   EditorView,
+  GutterMarker,
+  gutterLineClass,
   highlightActiveLine,
   highlightActiveLineGutter,
   keymap,
@@ -24,6 +26,10 @@ import {
 import { tags } from '@lezer/highlight'
 
 const externalSource = Annotation.define<boolean>()
+
+const changedLine = new (class extends GutterMarker {
+  elementClass = 'cm-changed-gutter'
+})()
 
 const theme = EditorView.theme({
   '&': {
@@ -51,6 +57,9 @@ const theme = EditorView.theme({
     border: 'none',
   },
   '.cm-lineNumbers .cm-gutterElement': { padding: '0 0.5rem 0 0.75rem' },
+  '.cm-lineNumbers .cm-changed-gutter': {
+    boxShadow: 'inset 3px 0 0 var(--p-badge-warn-background)',
+  },
   '.cm-activeLine': { backgroundColor: 'var(--ui-code-active)' },
   '.cm-activeLineGutter': { backgroundColor: 'transparent', color: 'var(--ui-code-fg)' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--ui-code-accent)' },
@@ -111,6 +120,7 @@ export function mountCodeEditor(options: CodeEditorOptions): CodeEditorHandle {
   let source = options.doc
   let endings: string[] = source.match(/\r\n|\r|\n/g) ?? []
   let lineBreak = endings[0] ?? '\n'
+  const marks = new Compartment()
   const mode = new Compartment()
   const syntax = new Compartment()
   const initialLanguage = options.language === undefined ? 'python' : options.language
@@ -121,6 +131,7 @@ export function mountCodeEditor(options: CodeEditorOptions): CodeEditorHandle {
       doc: options.doc,
       extensions: [
         lineNumbers(),
+        marks.of([]),
         history(),
         bracketMatching(),
         indentUnit.of('    '),
@@ -160,6 +171,11 @@ export function mountCodeEditor(options: CodeEditorOptions): CodeEditorHandle {
 
   return {
     view,
+    setChangedLines(lines) {
+      const doc = view.state.doc
+      const ranges = lines.map((number) => changedLine.range(doc.line(number).from))
+      view.dispatch({ effects: marks.reconfigure(gutterLineClass.of(RangeSet.of(ranges))) })
+    },
     setSource(next: string): void {
       if (source === next) return
       // This replacement comes from the model, including its own separators.

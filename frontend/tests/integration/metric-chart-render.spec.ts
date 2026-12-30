@@ -357,10 +357,14 @@ const HARNESS_ID = 'virtual:metric-chart-harness'
 // time a card turns `final`, the observer notes what Plotly had drawn at that very moment.
 const CHART_HARNESS = `
 import { createApp, h, ref } from 'vue'
+import { createPinia } from 'pinia'
 import PrimeVue from 'primevue/config'
+import ToastService from 'primevue/toastservice'
 import Tooltip from 'primevue/tooltip'
 import DynamicMetricsItem from '@/components/dynamic-metrics/DynamicMetricsItem.vue'
+import DistributionPanel from '@/components/dynamic-metrics/DistributionPanel.vue'
 import DistributionPlot from '@/components/dynamic-metrics/DistributionPlot.vue'
+import { PanelProviderKey } from '@/hooks/usePanelProvider'
 import { ThemeKey } from '@/lib/theme/ThemeProvider'
 
 window.finalSeen = []
@@ -404,7 +408,14 @@ const points = Array.from({ length: 10000 }, (_, i) => ({
   step: i * 2, min: -1, max: 1, counts: [2, 3], nan_count: +(i === 5001), inf_count: 0, logged_ms: null,
 }))
 createApp({
-  render: () => location.search === '?distribution'
+  render: () => location.search === '?inline'
+    ? h(DistributionPanel, {
+        inline: true,
+        name: 'Weights',
+        modelIds: ['m1'],
+        modelsInfo: { m1: { name: 'Model A', color: 'var(--p-primary-color)' } },
+      })
+    : location.search === '?distribution'
     ? h(DistributionPlot, {
         ref: plot => { window.distribution = plot },
         runs: [{ name: 'Model A', color: 'var(--p-primary-color)', points }],
@@ -418,6 +429,11 @@ createApp({
     }),
 })
   .use(PrimeVue, { unstyled: true })
+  .use(createPinia())
+  .use(ToastService)
+  .provide(PanelProviderKey, {
+    getDistributionPoints: async () => [{ ok: true, modelId: 'm1', value: [points[5001]] }],
+  })
   .directive('tooltip', Tooltip)
   .provide(ThemeKey, ref('light'))
   .mount('#app')
@@ -517,6 +533,53 @@ test.describe('metric chart state', () => {
     await page.mouse.move(box.x + 12, box.y + 100, { steps: 6 })
     await page.mouse.up()
     await expect(page.getByText('Click a step to see its histogram', { exact: true })).toBeVisible()
+  })
+
+  test('inline heatmap and histogram show the bin and share in one run-coloured bubble', async ({
+    page,
+  }) => {
+    await page.goto(origin + '?inline')
+    const bubble = page.getByRole('tooltip')
+    async function checkBubble(title: string) {
+      await expect(bubble).toContainText(title)
+      await expect(bubble).toContainText('-0.984 · 1.25%')
+      await expect(bubble).toHaveCSS('background-color', 'rgb(38, 115, 253)')
+      await expect(bubble).toHaveCSS('color', 'rgb(255, 255, 255)')
+      await expect(bubble).toHaveCSS('border', '1px solid rgb(255, 255, 255)')
+      await expect(bubble.locator('svg')).toBeVisible()
+      await expect(page.locator('.hoverlayer text')).toHaveCount(0)
+    }
+
+    const area = page.locator('.heatmap .nsewdrag')
+    await expect(area).toBeVisible({ timeout: 30_000 })
+    const heatmap = (await area.boundingBox())!
+    const position = { x: heatmap.width / 2, y: heatmap.height - 1 }
+    await area.hover({ position })
+    await checkBubble('Step 10002')
+    await expect(bubble).toContainText('NaN: 1 · Infinite: 0')
+    await area.click({ position })
+    const first = (await page.locator('.histogram .barlayer path').first().boundingBox())!
+    await page.mouse.move(first.x + first.width / 2, first.y + first.height / 2)
+    await checkBubble('Model A')
+    await page.mouse.move(0, 0)
+    await expect(bubble).toHaveCount(0)
+  })
+
+  test('hovering a metric shows one step heading and a bold run value', async ({ page }) => {
+    await page.goto(origin)
+    await expect(page.getByTestId('metric-chart')).toHaveAttribute('data-state', 'final', {
+      timeout: 30_000,
+    })
+    const plot = page.getByTestId('metric-plot')
+    const area = plot.locator('.nsewdrag')
+    const box = (await area.boundingBox())!
+    await area.hover({ position: { x: (box.width * 21) / 49, y: box.height / 2 } })
+    const card = page.getByRole('tooltip')
+    await expect(card.locator('p')).toHaveText(['step 21', 'Model A: 0'])
+    await expect(card.locator('b')).toHaveText('Model A: 0')
+    await expect(plot.locator('.hoverlayer text')).toHaveCount(0)
+    await page.mouse.move(0, 0)
+    await expect(card).toHaveCount(0)
   })
 
   test('a chart turns final only once Plotly has drawn its trace', async ({ page }) => {

@@ -20,7 +20,7 @@ import { NAME_REQUIRED_MESSAGE } from '@/constants/forms'
 export const CELL_STATE_LABELS: Record<CellStaleState, string> = {
   synced: 'Up to date',
   unsynced: 'Out of date',
-  unmaterialized: 'Not materialized',
+  unmaterialized: 'Not run',
   failed: 'Failed',
 }
 

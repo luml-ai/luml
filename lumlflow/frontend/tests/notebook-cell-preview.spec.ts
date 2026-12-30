@@ -165,6 +165,48 @@ describe('the preview on a card', () => {
     expect(hidden()).toBe('1')
   })
 
+  it.each([
+    { blocks: [series('train'), series('test')], trace: 1, label: 'test: 2' },
+    { blocks: [kv({ precision: 1, recall: 2 })], trace: 0, label: 'recall: 2' },
+  ])(
+    'colours the hover bubble for $label with the point colour',
+    async ({ blocks, trace, label }) => {
+      document.body.style.setProperty('--p-charts-color-2', '#123456')
+      const handlers = new Map()
+      plot.mockImplementationOnce((node) => {
+        node.on = (event: string, handler: () => void) => handlers.set(event, handler)
+      })
+      const wrapper = mount(CellPreviewBlocks, { props: { blocks, truncated: false } })
+      mounted.push(wrapper)
+      await settle()
+      document.body.style.removeProperty('--p-charts-color-2')
+      const data = plot.mock.calls[0]![1][trace]
+      expect(data.hoverinfo).toBe('none')
+      const axis = { _offset: 0, d2p: () => 50 }
+      handlers.get('plotly_hover')({
+        points: [
+          {
+            data,
+            pointNumber: 1,
+            x: data.x[1],
+            y: data.y[1],
+            xaxis: axis,
+            yaxis: axis,
+            bbox: { x0: 40, x1: 60 },
+          },
+        ],
+      })
+      await settle()
+      const bubble = wrapper.get('[role="tooltip"]')
+      expect(bubble.text()).toBe(label)
+      expect(bubble.get('b').text()).toBe(label.split(':')[0])
+      expect(bubble.attributes('style')).toContain('#123456')
+      handlers.get('plotly_unhover')()
+      await settle()
+      expect(wrapper.find('[role="tooltip"]').exists()).toBe(false)
+    },
+  )
+
   it('shares the group axis and smoothing across copied curves and restores them on reopen', async () => {
     const key = 'luml.experiments.view.g1'
     localStorage.setItem(key, JSON.stringify({ folded: ['train'], smoothing: 0.5, xAxis: 'time' }))

@@ -1,15 +1,35 @@
 <template>
   <div class="zoom" :class="`zoom-${align}`">
-    <Button variant="text" severity="secondary" size="small" class="p-0!" @click="emit('zoomOut')">
+    <Button
+      variant="text"
+      severity="secondary"
+      size="small"
+      class="p-0!"
+      aria-label="Zoom out"
+      @click="emit('zoomOut')"
+    >
       <template #icon>
         <ZoomOut :size="14" />
       </template>
     </Button>
     <div class="zoom-value">
-      <input v-model="modelValue" type="number" class="zoom-input" @input="changeZoom" />
+      <input
+        v-model="modelValue"
+        type="number"
+        class="zoom-input"
+        aria-label="Zoom"
+        @input="changeZoom"
+      />
       <span>%</span>
     </div>
-    <Button variant="text" severity="secondary" size="small" class="p-0!" @click="emit('zoomIn')">
+    <Button
+      variant="text"
+      severity="secondary"
+      size="small"
+      class="p-0!"
+      aria-label="Zoom in"
+      @click="emit('zoomIn')"
+    >
       <template #icon>
         <ZoomIn :size="14" />
       </template>

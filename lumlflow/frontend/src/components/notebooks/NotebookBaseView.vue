@@ -4,8 +4,11 @@
       v-for="cell in cells"
       :key="cell.asset.id"
       :ref="(el) => setCellRef(cell.asset.id, el)"
-      class="not-last:mb-2"
-      :class="{ 'border-primary!': cell.asset.id === flowStore.selectedCellId }"
+      class="doc-cell"
+      :class="[
+        `doc-cell--${cell.state}`,
+        { 'doc-cell--selected': cell.slug === flowStore.selectedCellId },
+      ]"
       :title="cell.asset.name"
       :icon="NOTEBOOK_ASSET_ICONS[cell.asset.type]"
       :cost-seconds="cell.cost_seconds"
@@ -25,8 +28,6 @@ import { useFlowStore } from '@/store/flow'
 import NotebookCell from '@/components/notebooks/cell/NotebookCell.vue'
 
 const flowStore = useFlowStore()
-
-const wrapperHeight = 'calc(100vh - 211px)'
 
 const cells = computed(() => {
   const bySlug = new Map(flowStore.cells.map((cell) => [cell.slug, cell]))
@@ -108,13 +109,52 @@ watch(
 </script>
 
 <style scoped>
+@reference "@/assets/css/index.css";
+
 .wrapper {
-  height: v-bind(wrapperHeight);
-  overflow-y: auto;
-  /* Room for the scrollbar, so it never sits on top of a card's border. */
-  padding-right: 10px;
+  @apply flex-1 min-h-0 overflow-y-auto rounded-lg border border-surface bg-(--p-card-background) py-[8px];
   scrollbar-gutter: stable;
-  margin-bottom: -20px;
-  transition: height 0.2s ease;
+}
+.wrapper .doc-cell {
+  background: transparent;
+  border: 0;
+  border-left: 3px solid transparent;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 8px 12px 8px 40px;
+  overflow: clip;
+}
+.wrapper .doc-cell + .doc-cell {
+  border-top: 1px solid var(--p-content-border-color);
+  margin-top: 8px;
+}
+.doc-cell::after {
+  content: '';
+  position: absolute;
+  left: 16px;
+  top: 17px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--p-badge-success-background);
+}
+.wrapper .doc-cell--unsynced {
+  border-left-color: var(--p-badge-warn-background);
+}
+.doc-cell--unsynced::after {
+  background: var(--p-badge-warn-background);
+}
+.wrapper .doc-cell--failed {
+  border-left-color: var(--p-badge-danger-background);
+}
+.doc-cell--failed::after {
+  background: var(--p-badge-danger-background);
+}
+.doc-cell--unmaterialized::after {
+  background: transparent;
+  border: 1px dashed var(--p-text-muted-color);
+}
+.wrapper .doc-cell--selected {
+  border-left-color: var(--p-primary-color);
 }
 </style>

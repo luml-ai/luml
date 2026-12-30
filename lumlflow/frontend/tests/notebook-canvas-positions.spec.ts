@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
+import { flushPromises, mount } from '@vue/test-utils'
+import { VueFlow } from '@vue-flow/core'
+import NotebookCanvasView from '@/components/notebooks/NotebookCanvasView.vue'
+import NotebookCellNode from '@/components/notebooks/cell/NotebookCellNode.vue'
 
 import type { BranchRecord, CellSummary } from '@/api/slices/workspace/workspace.interface'
 
@@ -19,6 +23,7 @@ vi.mock('@/api/slices/workspace/workspace.api', async (importOriginal) => ({
       server.cells = server.cells.filter((held) => (held as { slug: string }).slug !== slug)
       return {}
     }),
+    assetPreview: vi.fn(),
     cellsList: vi.fn(async () => ({ cells: server.cells })),
     forkBranch: vi.fn(async (name: string) => ({ branch: name })),
     tree: vi.fn(async () => ({ branches: [], agent_sessions: [] })),
@@ -42,8 +47,19 @@ const mocked = workspaceApi as unknown as Record<string, ReturnType<typeof vi.fn
 
 const KEY = 'lumlflow:flow-canvas-positions'
 
-const cell = (slug: string, consumes: Record<string, string> = {}) =>
-  ({ slug, consumes }) as unknown as CellSummary
+const cell = (slug: string, consumes: Record<string, string> = {}): CellSummary => ({
+  slug,
+  consumes,
+  kinds: {},
+  primary: null,
+  state: 'synced',
+  causes: [],
+  reused: false,
+  cost_seconds: null,
+  changed_step: 1,
+  order: '1',
+  mat_id: null,
+})
 
 const lane = (branch: string, checkedOut: boolean) =>
   ({ branch, branch_id: `b-${branch}`, checked_out: checkedOut }) as unknown as BranchRecord
@@ -291,5 +307,162 @@ describe('the stored canvas positions', () => {
     )
     const store = await makeStore()
     expect(store.canvasPositions).toEqual({ load: { x: 1, y: 2 } })
+  })
+})
+
+describe('canvas card sizes', () => {
+  it('widens a generic output once its preview reveals a chart', async () => {
+    const store = await makeStore()
+    const cell = store.cells[0]!
+    cell.kinds = { curve: 'pickle' }
+    mocked.assetPreview!.mockResolvedValueOnce({
+      preview: { blocks: [{ block: 'series', name: 'values', points: [[0, 1]] }] },
+    })
+    const wrapper = mount(NotebookCellNode, {
+      props: { cell, asset: store.notebookCells.find((asset) => asset.id === cell.slug)! },
+      global: { stubs: { NotebookCell: true } },
+    })
+    const card = wrapper.get<HTMLElement>('.cell-node').element
+    expect(card.style.width).toBe('640px')
+    await flushPromises()
+    expect(card.style.width).toBe('880px')
+    wrapper.unmount()
+  })
+
+  it('keeps sizes in memory per lane, across a rename, without writing them to storage', async () => {
+    const store = await makeStore()
+    const size = { width: 820, height: 980 }
+    store.canvasSizes.set('train', size)
+    expect(store.hasCanvasLayout).toBe(true)
+    await store.renameCell('train', 'fit')
+    expect(store.canvasSizes.has('train')).toBe(false)
+    expect(store.canvasSizes.get('fit')).toEqual(size)
+    await onLane(store, 'side', [cell('fit')])
+    expect(store.hasCanvasLayout).toBe(false)
+    expect(store.canvasSizes.size).toBe(0)
+    await onLane(store, 'main', [cell('load'), cell('fit')])
+    expect(store.canvasSizes.get('fit')).toEqual(size)
+    expect((await makeStore()).canvasSizes.size).toBe(0)
+  })
+
+  it('resets both moved and resized cards while measurements alone leave reset disabled', async () => {
+    const store = await makeStore()
+    store.measuredCards.set('load', { width: 640, height: 540 })
+    expect(store.hasCanvasLayout).toBe(false)
+    const original = new Map(store.canvasLayout)
+    store.saveCanvasPositions({ train: { x: 200, y: 120 } })
+    store.canvasSizes.set('load', { width: 850, height: 800 })
+    expect(store.canvasLayout.get('train')).toEqual({ x: 200, y: 120 })
+    expect(store.canvasLayout.get('load')).not.toEqual(original.get('load'))
+    store.resetCanvasLayout()
+    expect(store.canvasSizes.size).toBe(0)
+    expect(store.canvasPositions).toEqual({})
+    expect(store.canvasLayout).toEqual(original)
+    expect(store.hasCanvasLayout).toBe(false)
+  })
+})
+
+describe('canvas interactions', () => {
+  it('highlights only the keyboard-selected chain and clears it on Escape', async () => {
+    const store = await makeStore()
+    await onLane(store, 'main', [
+      cell('A'),
+      cell('B', { input: 'A.output' }),
+      cell('C', { left: 'B.output', right: 'D.output' }),
+      cell('D'),
+    ])
+    const wrapper = mount(NotebookCanvasView, {
+      global: { stubs: { NotebookCellNode: true } },
+    })
+    await flushPromises()
+    const flow = wrapper.getComponent(VueFlow)
+    const visible = () => flow.props('edges')!.filter((edge) => !edge.hidden)
+    const highlighted = () =>
+      visible()
+        .filter((edge) => edge.class === 'edge--lit')
+        .map((edge) => `${edge.source} → ${edge.target}`)
+        .sort()
+
+    const b = wrapper.get('.vue-flow__node[data-id="B"]')
+    await b.trigger('keydown', { key: 'Enter' })
+    expect(visible()).toHaveLength(2)
+    expect(highlighted()).toEqual(['A → B', 'B → C'])
+
+    await wrapper.get('[aria-label="Show all connections"]').trigger('click')
+    await wrapper.get('.vue-flow__node[data-id="D"]').trigger('keydown', { key: 'Enter' })
+    expect(highlighted()).toEqual(['D → C'])
+    await b.trigger('keydown', { key: ' ' })
+    expect(visible()).toHaveLength(3)
+    expect(highlighted()).toEqual(['A → B', 'B → C'])
+    await b.trigger('keydown', { key: 'Escape' })
+    expect(highlighted()).toEqual([])
+    expect(visible()).toHaveLength(3)
+    wrapper.unmount()
+  })
+
+  it('resizes from the corner, respects minimum dimensions and restores the default on double click', async () => {
+    const store = await makeStore()
+    const cell = store.cells[0]!
+    const wrapper = mount(NotebookCellNode, {
+      props: { cell, asset: store.notebookCells.find((asset) => asset.id === cell.slug)! },
+      global: { stubs: { NotebookCell: true } },
+    })
+    const card = wrapper.get<HTMLElement>('.cell-node').element
+    expect(card.style.width).toBe('640px')
+    cell.kinds = { model: 'model', scores: 'frame' }
+    cell.state = 'unmaterialized'
+    await nextTick()
+    expect(card.style.width).toBe('880px')
+    const corner = wrapper.get<HTMLElement>('[aria-label="Resize cell"]')
+    Object.defineProperties(wrapper.element, {
+      offsetWidth: { value: 880 },
+      offsetHeight: { value: 500 },
+    })
+    corner.element.setPointerCapture = vi.fn()
+    corner.element.hasPointerCapture = () => true
+    corner.element.dispatchEvent(new PointerEvent('pointerdown', { clientX: 880, clientY: 500 }))
+    corner.element.dispatchEvent(new PointerEvent('pointermove', { clientX: 960, clientY: 980 }))
+    await nextTick()
+    expect(card.style.width).toBe('960px')
+    expect(card.style.height).toBe('980px')
+    expect(store.hasCanvasLayout).toBe(true)
+    corner.element.dispatchEvent(new PointerEvent('pointermove', { clientX: 10, clientY: 20 }))
+    await nextTick()
+    expect(card.style.width).toBe('320px')
+    expect(card.style.height).toBe('200px')
+    await corner.trigger('dblclick')
+    expect(card.style.width).toBe('880px')
+    expect(card.style.height).toBe('')
+    expect(store.hasCanvasLayout).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('only pins dragged nodes and resets their positions and sizes from the toolbar', async () => {
+    const store = await makeStore()
+    const wrapper = mount(NotebookCanvasView, {
+      global: { stubs: { VueFlow: true } },
+    })
+    const flow = wrapper.getComponent({ name: 'VueFlow' })
+    const reset = wrapper.get('[aria-label="Reset layout"]')
+    expect(reset.attributes('disabled')).toBeDefined()
+    await wrapper.get('[aria-label="Show all connections"]').trigger('click')
+    expect(wrapper.get('[aria-label="Hide all connections"]').attributes('aria-pressed')).toBe(
+      'true',
+    )
+    flow.vm.$emit('nodeDragStop', { nodes: [{ id: 'load', position: { x: 15, y: 30 } }] })
+    await nextTick()
+    expect(store.canvasPositions).toEqual({ load: { x: 15, y: 30 } })
+    expect(reset.attributes('disabled')).toBeUndefined()
+    store.canvasSizes.set('train', { width: 720, height: 900 })
+    await reset.trigger('click')
+    expect(store.canvasPositions).toEqual({})
+    expect(store.canvasSizes.size).toBe(0)
+    expect(reset.attributes('disabled')).toBeDefined()
+    await wrapper.get('[aria-label="Full screen"]').trigger('click')
+    expect(wrapper.find('.full-screen').exists()).toBe(true)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await nextTick()
+    expect(wrapper.find('.full-screen').exists()).toBe(false)
+    wrapper.unmount()
   })
 })

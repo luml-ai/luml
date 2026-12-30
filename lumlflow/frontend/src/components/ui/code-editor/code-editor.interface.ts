@@ -3,6 +3,7 @@ import type { PreviewLanguage } from '@luml/attachments'
 
 export interface CodeEditorHandle {
   view: EditorView
+  setChangedLines(lines: number[]): void
   setSource(source: string): void
   setReadonly(readonly: boolean): void
   setLanguage(language: PreviewLanguage | null): void

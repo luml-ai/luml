@@ -18,6 +18,7 @@ export interface NotebookCellProps {
 }
 
 export interface NotebookCellFooterProps {
+  notebook?: boolean
   state: CellStaleState
   causes: string[]
   reused: boolean
@@ -25,6 +26,7 @@ export interface NotebookCellFooterProps {
 }
 
 export interface NotebookCellHeaderProps {
+  notebook?: boolean
   title: string
   icon: LucideIcon
   costSeconds: number | null
@@ -51,7 +53,8 @@ export interface NotebookLogsProps {
 
 export interface NotebookCodeProps {
   slug: string
-  fullHeight?: boolean
+  gutter?: boolean
+  canvas?: boolean
 }
 
 export interface NotebookOutputProps {

@@ -5,7 +5,6 @@ import type {
   CellSummary,
   JournalTransaction,
   KernelState,
-  RanCell,
   RanLane,
 } from '@/api/slices/workspace/workspace.interface'
 import type {
@@ -19,11 +18,8 @@ import type {
 import type { INotebookLane, INotebookLaneNode } from '@/components/notebooks/lanes/interface'
 import { toCellName } from '@/components/notebooks/cell/cell.const'
 import { buildEdges, layoutCells } from '@/components/notebooks/canvas.helpers'
-import {
-  NOTEBOOK_CANVAS_LEVEL_HEIGHT,
-  NOTEBOOK_CANVAS_NODE_WIDTH,
-} from '@/components/notebooks/notebooks.const'
 import type {
+  CanvasLayoutSize,
   CanvasPosition,
   NotebookAssetInterface,
   NotebookAssetType,
@@ -56,9 +52,14 @@ export interface CellEditContext {
   base: string
 }
 
-export interface CodeEditor {
-  isDirty: () => boolean
-  close: () => void
+interface CellSource {
+  source: string
+  context: CellEditContext
+}
+
+interface CodeDraft extends CellSource {
+  original: string
+  conflicted: boolean
 }
 
 export interface LiveRun {
@@ -333,6 +334,18 @@ export const useFlowStore = defineStore('flow', () => {
     storedCanvasPositions.value = layouts
   }
   const heldCanvasPositions = ref<Record<string, CanvasPosition> | null>(null)
+  // Manual sizes follow the lane like positions, but never leave memory.
+  const sizesByLane = new Map<string, Map<string, CanvasLayoutSize>>()
+  const canvasSizes = computed(() => {
+    const key = JSON.stringify([currentFlow.value, cellsLane.value])
+    let sizes = sizesByLane.get(key)
+    if (!sizes) {
+      sizes = shallowReactive(new Map<string, CanvasLayoutSize>())
+      sizesByLane.set(key, sizes)
+    }
+    return sizes
+  })
+  const measuredCards = shallowReactive(new Map<string, CanvasLayoutSize>())
   const canvasEdges = computed(() => buildEdges(cells.value))
   const canvasLayout = computed(() =>
     layoutCells(
@@ -341,11 +354,15 @@ export const useFlowStore = defineStore('flow', () => {
       heldCanvasPositions.value
         ? { ...heldCanvasPositions.value, ...canvasPositions.value }
         : canvasPositions.value,
-      { width: NOTEBOOK_CANVAS_NODE_WIDTH, height: NOTEBOOK_CANVAS_LEVEL_HEIGHT },
+      new Map([...measuredCards, ...canvasSizes.value]),
     ),
   )
   const hasCanvasLayout = computed(() =>
-    cells.value.some((cell) => cell.slug in canvasPositions.value),
+    cells.value.some(
+      ({ slug }) =>
+        Object.prototype.hasOwnProperty.call(canvasPositions.value, slug) ||
+        canvasSizes.value.has(slug),
+    ),
   )
   function updateCanvasPositions(
     change: (positions: Record<string, CanvasPosition>) => Record<string, CanvasPosition>,
@@ -360,6 +377,9 @@ export const useFlowStore = defineStore('flow', () => {
   }
   function pruneCanvasPositions(flow: string | null, lane: string | null, slugs: Set<string>) {
     if (!flow || !lane || slugs.size === 0) return
+    for (const slug of canvasSizes.value.keys()) {
+      if (!slugs.has(slug)) canvasSizes.value.delete(slug)
+    }
     const positions = lanePositions(flow, lane)
     const kept = Object.fromEntries(Object.entries(positions).filter(([slug]) => slugs.has(slug)))
     if (Object.keys(kept).length === Object.keys(positions).length) return
@@ -372,6 +392,7 @@ export const useFlowStore = defineStore('flow', () => {
   }
   function resetCanvasLayout() {
     if (!hasCanvasLayout.value) return
+    canvasSizes.value.clear()
     updateCanvasPositions(() => ({}))
   }
 
@@ -408,10 +429,15 @@ export const useFlowStore = defineStore('flow', () => {
   const selectedCellId = ref<string | null>(null)
   const revealedCell = ref<{ id: string } | null>(null)
   const expandedCellId = ref<string | null>(null)
-  const codeEditors = shallowReactive(new Map<string, CodeEditor>())
-  const hasUnsavedChanges = computed(() =>
-    [...codeEditors.values()].some((editor) => editor.isDirty()),
-  )
+  const sources = shallowReactive(new Map<string, CellSource>())
+  const drafts = ref(new Map<string, CodeDraft>())
+  const hasUnsavedChanges = computed(() => drafts.value.size > 0)
+  const savingCells = shallowReactive(new Set<string>())
+  const runningCells = shallowReactive(new Set<string>())
+  const forkFrom = ref<string>()
+  let resolveFork: ((lane: string | null) => void) | undefined
+  let editSession = 0
+
   const uploadExperimentTarget = ref<ExperimentUploadTarget | null>(null)
   const uploadModelTarget = ref<{ slug: string; output: string } | null>(null)
   const experimentRemovals = ref<Record<string, number>>({})
@@ -621,6 +647,15 @@ export const useFlowStore = defineStore('flow', () => {
 
   function setLaneForkPromptVisible(visible: boolean) {
     isLaneForkPromptVisible.value = visible
+    if (!visible) {
+      resolveFork?.(null)
+      resolveFork = undefined
+      forkFrom.value = undefined
+    }
+  }
+
+  function onLaneCreated(lane: string) {
+    resolveFork?.(lane)
   }
 
   function toggleSidebar() {
@@ -640,16 +675,37 @@ export const useFlowStore = defineStore('flow', () => {
     expandedCellId.value = id
   }
 
-  function registerCodeEditor(id: string, editor: CodeEditor) {
-    codeEditors.set(id, editor)
+  function savedCellSource(slug: string) {
+    const saved = sources.get(slug)
+    if (saved?.context.flow !== (currentFlow.value ?? undefined)) return
+    if (saved?.context.branch !== currentBranch.value?.branch) return
+    return saved
   }
 
-  function unregisterCodeEditor(id: string) {
-    codeEditors.delete(id)
+  function setDraft(slug: string, source: string) {
+    const saved = savedCellSource(slug)
+    const draft = drafts.value.get(slug)
+    // Even undoing to the previous version is a new edit while a save is pending.
+    if (source === (draft?.original ?? saved?.source) && !savingCells.has(slug)) {
+      drafts.value.delete(slug)
+    } else if (draft) {
+      draft.source = source
+    } else if (saved) {
+      drafts.value.set(slug, {
+        source,
+        original: saved.source,
+        context: saved.context,
+        conflicted: false,
+      })
+    }
   }
 
-  function closeCodeEditors() {
-    codeEditors.forEach((editor) => editor.close())
+  function discardDrafts() {
+    editSession++
+    drafts.value.clear()
+    savingCells.clear()
+    runningCells.clear()
+    setLaneForkPromptVisible(false)
   }
 
   let discardConfirmation: Promise<boolean> | null = null
@@ -963,6 +1019,8 @@ export const useFlowStore = defineStore('flow', () => {
 
   function setFlow(flow: string | null) {
     if (currentFlow.value === flow) return
+    discardDrafts()
+    sources.clear()
     currentFlow.value = flow
     kernelState.value = null
     restartingFlow.value = null
@@ -1044,6 +1102,9 @@ export const useFlowStore = defineStore('flow', () => {
       const page = await workspaceApi.cellsList(flow ?? undefined, lane ?? undefined)
       if (request !== cellsRequest) return
       cells.value = page.cells
+      if (selectedCellId.value && !page.cells.some((cell) => cell.slug === selectedCellId.value)) {
+        selectCell(null)
+      }
       cellsLane.value = lane
       pruneCanvasPositions(flow, lane, new Set(page.cells.map((cell) => cell.slug)))
     } catch (error) {
@@ -1092,6 +1153,7 @@ export const useFlowStore = defineStore('flow', () => {
     const shown = Object.fromEntries(canvasLayout.value)
     const position = shown[slug]
     const pinned = canvasPositions.value[slug]
+    const size = canvasSizes.value.get(slug)
     heldCanvasPositions.value = position ? { ...shown, [to]: position } : shown
     try {
       const renamed = await workspaceApi.renameCell(
@@ -1100,6 +1162,17 @@ export const useFlowStore = defineStore('flow', () => {
         currentFlow.value ?? undefined,
         currentBranch.value?.branch,
       )
+      if (selectedCellId.value === slug) selectedCellId.value = renamed.slug
+      if (size) {
+        canvasSizes.value.delete(slug)
+        canvasSizes.value.set(renamed.slug, size)
+      }
+      const draft = drafts.value.get(slug)
+      if (draft) {
+        drafts.value.delete(slug)
+        drafts.value.set(renamed.slug, draft)
+      }
+      sources.delete(slug)
       updateCanvasPositions((current) => {
         delete current[slug]
         delete current[renamed.renamed_from]
@@ -1173,17 +1246,14 @@ export const useFlowStore = defineStore('flow', () => {
     return payload.text
   }
 
-  async function editCellSource(
-    slug: string,
-    source: string,
-    context: CellEditContext,
-    options: { force?: boolean } = {},
-  ) {
-    await workspaceApi.editCell(slug, source, context.flow, context.branch, {
-      base: context.base,
-      force: options.force,
-    })
-    await fetchCells()
+  async function copyCellCode(slug: string) {
+    try {
+      const code = drafts.value.get(slug) ?? savedCellSource(slug) ?? (await fetchCellSource(slug))
+      await navigator.clipboard.writeText(code.source)
+      toast.add(successToast('Code copied to clipboard'))
+    } catch (error) {
+      toast.add(errorToast(error, 'Failed to copy code'))
+    }
   }
 
   async function isLaneBehindHead(branch: string, flow?: string): Promise<boolean> {
@@ -1242,6 +1312,9 @@ export const useFlowStore = defineStore('flow', () => {
 
   async function deleteCell(slug: string) {
     await workspaceApi.deleteCell(slug, currentFlow.value ?? undefined, currentBranch.value?.branch)
+    drafts.value.delete(slug)
+    canvasSizes.value.delete(slug)
+    sources.delete(slug)
     if (selectedCellId.value === slug) selectedCellId.value = null
     if (expandedCellId.value === slug) expandedCellId.value = null
     await fetchCells()
@@ -1257,6 +1330,13 @@ export const useFlowStore = defineStore('flow', () => {
     copyCanvasPositions(from, forked.branch)
     if (options.switchTo) {
       await switchBranch(forked.branch)
+      if (currentBranch.value?.branch !== forked.branch) {
+        throw new Error('Could not switch to the new lane')
+      }
+      for (const draft of drafts.value.values()) {
+        if (draft.context.branch === from)
+          draft.context = { ...draft.context, branch: forked.branch }
+      }
     } else {
       await fetchBranches()
     }
@@ -1278,13 +1358,114 @@ export const useFlowStore = defineStore('flow', () => {
     await fetchJournal()
   }
 
-  async function runLane(): Promise<RanLane> {
-    const result = await workspaceApi.runLane(
-      currentFlow.value ?? undefined,
-      currentBranch.value?.branch,
-    )
-    await fetchBranches()
-    return result
+  // Snapshot before the first await. The editor stays writable until execution starts.
+  async function prepareRun(slugs: string[], force = false) {
+    const session = editSession
+    const edits = slugs.flatMap((slug) => {
+      const draft = drafts.value.get(slug)
+      return draft ? [{ slug, draft, source: draft.source }] : []
+    })
+    const flow = currentFlow.value ?? undefined
+    let branch = edits[0]?.draft.context.branch ?? currentBranch.value?.branch
+    if (
+      edits.some(
+        ({ slug, draft }) =>
+          draft.context.branch !== branch ||
+          draft.context.flow !== flow ||
+          savingCells.has(slug) ||
+          runningCells.has(slug) ||
+          cellLiveStates.value[slug],
+      )
+    ) {
+      toast.add(
+        errorToast(new Error('A draft is busy or belongs to another lane'), 'Could not save code'),
+      )
+      return null
+    }
+    for (const { slug } of edits) savingCells.add(slug)
+    try {
+      const behind =
+        branch && hasUnsavedChanges.value
+          ? await isLaneBehindHead(branch, flow)
+          : isBehindLaneHead.value
+      if (session !== editSession) return null
+      if (behind) {
+        if (isLaneForkPromptVisible.value) return null
+        forkFrom.value = branch
+        isLaneForkPromptVisible.value = true
+        const lane = await new Promise<string | null>((resolve) => {
+          resolveFork = resolve
+        })
+        if (!lane || session !== editSession) return null
+        branch = lane
+      }
+      for (const { slug, draft } of edits) {
+        if (drafts.value.get(slug) !== draft || cellLiveStates.value[slug]) return null
+        if (branch) draft.context = { ...draft.context, branch }
+      }
+      const batch =
+        edits.length > 1
+          ? await workspaceApi.editCells(
+              edits.map(({ slug, source, draft }) => ({ slug, source, base: draft.context.base })),
+              flow,
+              branch,
+            )
+          : null
+      for (const [index, { slug, draft, source }] of edits.entries()) {
+        let saved
+        try {
+          if (batch) {
+            saved = batch.saved[index]
+            if (!saved) {
+              throw new WorkspaceRefusedError(
+                batch.error?.message ?? 'Save failed',
+                batch.error?.kind,
+              )
+            }
+          } else {
+            saved = await workspaceApi.editCell(slug, source, flow, branch, {
+              base: draft.context.base,
+              force: force || undefined,
+            })
+          }
+        } catch (error) {
+          if (error instanceof WorkspaceRefusedError && error.kind === 'EditConflict') {
+            draft.conflicted = true
+            return null
+          }
+          throw error
+        }
+        if (session !== editSession || drafts.value.get(slug) !== draft) return null
+        const context = { ...draft.context, base: saved.definition_hash }
+        if (currentBranch.value?.branch === branch) sources.set(slug, { source, context })
+        if (draft.source === source) drafts.value.delete(slug)
+        else Object.assign(draft, { original: source, context, conflicted: false })
+      }
+      return { flow, branch }
+    } catch (error) {
+      toast.add(errorToast(error, 'Failed to save code'))
+      return null
+    } finally {
+      if (session === editSession) {
+        for (const { slug, draft } of edits) {
+          savingCells.delete(slug)
+          if (drafts.value.get(slug) === draft && draft.source === draft.original) {
+            drafts.value.delete(slug)
+          }
+        }
+      }
+    }
+  }
+
+  async function runLane(saveDrafts = false): Promise<RanLane | null> {
+    const session = editSession
+    const target = await prepareRun(saveDrafts ? [...drafts.value.keys()] : [])
+    if (!target || session !== editSession) return null
+    try {
+      return await workspaceApi.runLane(target.flow, target.branch)
+    } finally {
+      await fetchBranches()
+    }
   }
 
   async function stopSession(): Promise<CancelledRun> {
@@ -1296,17 +1477,32 @@ export const useFlowStore = defineStore('flow', () => {
     return result
   }
 
-  async function runCell(slug: string): Promise<RanCell> {
-    const result = await workspaceApi.runCell(
-      slug,
-      currentFlow.value ?? undefined,
-      currentBranch.value?.branch,
-    )
-    await fetchCells()
-    return result
+  async function runCell(slug: string, force = false) {
+    if (runningCells.has(slug) || savingCells.has(slug) || cellLiveStates.value[slug]) return
+    const session = editSession
+    const target = await prepareRun([slug], force)
+    if (!target || session !== editSession) return
+    runningCells.add(slug)
+    try {
+      const result = await workspaceApi.runCell(slug, target.flow, target.branch)
+      if (result.failed) {
+        toast.add(errorToast(new Error(`\`${result.failed}\` failed to run`), 'Run failed'))
+      } else {
+        toast.add(successToast(`\`${slug}\` is up to date`))
+      }
+    } catch (error) {
+      toast.add(errorToast(error, 'Failed to run cell'))
+    } finally {
+      if (session === editSession) {
+        runningCells.delete(slug)
+        await fetchCells()
+      }
+    }
   }
 
   function reset() {
+    discardDrafts()
+    sources.clear()
     disconnectCascadeStream()
     isSidebarOpened.value = true
     reactivity.value = 'auto'
@@ -1325,6 +1521,8 @@ export const useFlowStore = defineStore('flow', () => {
     isLaneForkPromptVisible.value = false
     cells.value = []
     cellsLane.value = null
+    sizesByLane.clear()
+    measuredCards.clear()
     isCellsLoading.value = false
     kernelState.value = null
     restartingFlow.value = null
@@ -1345,6 +1543,8 @@ export const useFlowStore = defineStore('flow', () => {
     viewMode,
     setViewMode,
     canvasPositions,
+    canvasSizes,
+    measuredCards,
     canvasEdges,
     canvasLayout,
     hasCanvasLayout,
@@ -1396,8 +1596,9 @@ export const useFlowStore = defineStore('flow', () => {
     fetchCellLogs,
     copyCellContext,
     fetchAssetPreview,
-    editCellSource,
-    isLaneBehindHead,
+    copyCellCode,
+    onLaneCreated,
+    forkFrom,
     duplicateCell,
     addCellDownstream,
     createCell,
@@ -1414,9 +1615,13 @@ export const useFlowStore = defineStore('flow', () => {
     expandedCellId,
     setExpandedCellId,
     hasUnsavedChanges,
-    registerCodeEditor,
-    unregisterCodeEditor,
-    closeCodeEditors,
+    sources,
+    savedCellSource,
+    drafts,
+    setDraft,
+    savingCells,
+    runningCells,
+    discardDrafts,
     shareDiscardConfirmation,
     uploadExperimentTarget,
     setUploadExperimentTarget,

@@ -5,14 +5,11 @@ import {
   bucketBudgetForWidth,
   buildBucketTraces,
   catalogMetricEntries,
-  hoverLabel,
   ISOLATED_MARKER_SIZE,
-  LINE_HOVER_TEMPLATE,
   maxShownLevel,
   requestStepRange,
   traceUid,
   visibleValueRange,
-  type ScatterTrace,
 } from '../bucketTraces'
 
 function bucket(overrides: Partial<MetricBucket> & { bucket: number }): MetricBucket {
@@ -33,9 +30,6 @@ function series(buckets: MetricBucket[], level = 1, modelId = 'm1', final = true
 }
 
 const style = () => ({ name: 'Model A', color: '#abcdef' })
-
-const label = (trace: ScatterTrace | undefined, index = 0) =>
-  trace ? hoverLabel(trace, index) : null
 
 function catalogsOf(list: { key: string; first_step: number; last_step: number }[][]) {
   const catalogs: MetricCatalogs = {
@@ -142,15 +136,17 @@ describe('buildBucketTraces', () => {
     expect(band?.x).toEqual([8, 11, 11, 8])
     expect(band?.y).toEqual([3, 3, 1, 1])
     expect(visibleValueRange(shown, { first: 0, last: 11 })).toEqual([1, 3])
-    expect(label(line)).toContain('Contains non-finite or out-of-range values')
+    expect(line?.customdata?.[0]?.details).toContain('Contains non-finite or out-of-range values')
   })
 
-  it('names the step of a single point, so a unified hover never shows a value without it', () => {
+  it('keeps the shared step separate from the run value', () => {
     const shown = series(
       [bucket({ bucket: 0, first_step: 38, last_step: 38, count: 1, finite_count: 1, sum: 3 })],
       0,
     )
-    expect(label(buildBucketTraces([shown], style)[0])).toBe('<b>Model A</b>: 3 · step 38')
+    expect(buildBucketTraces([shown], style)[0]?.customdata).toEqual([
+      { step: 'step 38', value: '3', details: '' },
+    ])
   })
 
   it('leaves infinities out of the band and says so in the tooltip', () => {
@@ -164,8 +160,8 @@ describe('buildBucketTraces', () => {
     )
     const [band, line] = traces
     expect(band?.y).toEqual([])
-    expect(label(line)).toBe(
-      '<b>Model A</b>: 2<br>6 points · steps 0–3<br>Contains non-finite or out-of-range values',
+    expect(line?.customdata?.[0]?.details).toBe(
+      '6 points\nContains non-finite or out-of-range values',
     )
   })
 
@@ -175,7 +171,7 @@ describe('buildBucketTraces', () => {
       style,
     )
     expect(traces.map((trace) => trace.uid)).toEqual(['m1-line'])
-    expect(label(traces[0])).toBe('<b>Model A</b>: 3 · step 0')
+    expect(traces[0]?.customdata?.[0]).toMatchObject({ step: 'step 0', value: '3' })
   })
 
   it('takes the name from the trace and builds hover data once per series', () => {
@@ -183,10 +179,15 @@ describe('buildBucketTraces', () => {
     const [first] = buildBucketTraces([shown], style).slice(-1)
     const [again] = buildBucketTraces([shown], () => ({ name: 'Renamed', color: '#000' })).slice(-1)
 
-    expect(first?.hovertemplate).toBe(LINE_HOVER_TEMPLATE)
+    expect(first?.hoverinfo).toBe('none')
     expect(first?.customdata).toBe(again?.customdata)
-    expect(label(first, 1)).toBe('<b>Model A</b>: 2<br>min 0 · max 4<br>4 points · steps 4–7')
-    expect(label(again, 1)).toBe('<b>Renamed</b>: 2<br>min 0 · max 4<br>4 points · steps 4–7')
+    expect(first?.name).toBe('Model A')
+    expect(again?.name).toBe('Renamed')
+    expect(first?.customdata?.[1]).toEqual({
+      step: 'steps 4–7',
+      value: '2',
+      details: 'min 0 · max 4\n4 points',
+    })
   })
 
   it('marks values that have no drawn neighbour, so they are visible', () => {
@@ -225,7 +226,7 @@ describe('buildBucketTraces', () => {
       [series([bucket({ bucket: 0, sum: value * 4, min: value, max: value })])],
       style,
     )
-    expect(label(aggregated.at(-1))).toContain(': 0.333333<br>')
+    expect(aggregated.at(-1)?.customdata?.[0]?.value).toBe('0.333333')
     const exact = buildBucketTraces(
       [
         series(
@@ -235,7 +236,7 @@ describe('buildBucketTraces', () => {
       ],
       style,
     )
-    expect(label(exact[0])).toBe(`<b>Model A</b>: ${String(value)} · step 0`)
+    expect(exact[0]?.customdata?.[0]?.value).toBe(String(value))
   })
 })
 

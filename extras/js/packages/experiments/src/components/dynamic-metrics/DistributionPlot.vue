@@ -84,6 +84,10 @@
       </header>
       <div ref="histogram" class="histogram"></div>
     </div>
+    <CellChartBubble v-if="bubble" :bubble="bubble">
+      <b>{{ bubble.title }}</b
+      ><br />{{ bubble.detail }}
+    </CellChartBubble>
   </div>
 </template>
 
@@ -108,19 +112,26 @@ import {
   type DistributionRun,
   type Grid,
 } from '@/lib/metric-charts/distributions'
+import CellChartBubble from './CellChartBubble.vue'
 
-const props = defineProps<{ runs: DistributionRun[]; scaled?: boolean; rerun?: Rerun }>()
+const props = defineProps<{
+  runs: DistributionRun[]
+  inline?: boolean
+  scaled?: boolean
+  rerun?: Rerun
+}>()
 const emit = defineEmits<{ stride: [number]; error: [string] }>()
 const theme = useTheme()
 const { getVariablesValues } = useVariableValue()
-const heatmap = ref<
-  HTMLDivElement & {
-    on(event: 'plotly_click', handler: (data: PlotClick) => void): void
-    on(event: 'plotly_relayout', handler: (data: Record<string, unknown>) => void): void
-    on(event: 'plotly_doubleclick', handler: () => void): void
-  }
->()
-const histogram = ref<HTMLDivElement>()
+type PlotElement = HTMLDivElement & {
+  on(event: 'plotly_click', handler: (data: PlotClick) => void): void
+  on(event: 'plotly_relayout', handler: (data: Record<string, unknown>) => void): void
+  on(event: 'plotly_doubleclick', handler: () => void): void
+  on(event: 'plotly_hover', handler: (data: { points: HoverPoint[] }) => void): void
+  on(event: 'plotly_unhover', handler: () => void): void
+}
+const heatmap = ref<PlotElement>()
+const histogram = ref<PlotElement>()
 const { width, height } = useElementSize(heatmap)
 const open = ref<number>()
 const full = ref(false)
@@ -213,6 +224,8 @@ const invalidText = computed(() => {
 })
 
 function figure(exportTitle?: string) {
+  const hover = (hovertemplate: string) =>
+    props.inline ? { hoverinfo: 'none' } : { hovertemplate }
   const color = (key: string, fallback: string) =>
     getVariablesValues(['var(--p-' + key + ')'])[0]?.trim() || fallback
   const background = color('card-background', '#ffffff')
@@ -324,7 +337,7 @@ function figure(exportTitle?: string) {
         z: values.map((_, row) => columns.map((c) => c.shares[row])),
         customdata: values.map(() => steps),
         text: labels.map((label) => steps.map(() => label)),
-        hovertemplate: '%{customdata}<br>%{text} · %{z:.2%}<extra></extra>',
+        ...hover('%{customdata}<br>%{text} · %{z:.2%}<extra></extra>'),
         colorscale: [
           [0, background],
           [1, runColor],
@@ -398,7 +411,7 @@ function figure(exportTitle?: string) {
           y: arrows.map(() => (up ? rows - inset : inset)),
           customdata: arrows.map((a) => a.worst),
           text: arrows.map((a) => a.text),
-          hovertemplate: '%{text}<extra></extra>',
+          ...hover('%{text}<extra></extra>'),
           marker: {
             color: base.font.color,
             symbol: up ? 'triangle-up' : 'triangle-down',
@@ -433,7 +446,7 @@ function figure(exportTitle?: string) {
         y: column(point, grid.value).shares,
         marker: { color: runColor },
         customdata: common.labels,
-        hovertemplate: '%{customdata} · %{y:.2%}<extra>%{fullData.name}</extra>',
+        ...hover('%{customdata} · %{y:.2%}<extra>%{fullData.name}</extra>'),
       })
   }
   const shareAxis = { ...axis, tickformat: '.0%', rangemode: 'tozero' }
@@ -458,6 +471,54 @@ function figure(exportTitle?: string) {
   layout.annotations = annotations
   layout.shapes = shapes
   return { data, layout, bars, barLayout: { ...base, xaxis: common.valueAxis, yaxis: shareAxis } }
+}
+
+type HoverPoint = {
+  data:
+    | { type: 'heatmap'; colorscale: [[number, string], [number, string]] }
+    | { type: 'bar'; name: string; marker: { color: string } }
+    | { type: 'scatter'; marker: { color: string } }
+  x: number
+  y: number
+  z: number
+  text: string
+  customdata: string
+  xaxis: { _offset: number; d2p(x: number): number }
+  yaxis: { _offset: number; d2p(y: number): number }
+  bbox: { x0: number; x1: number }
+}
+const bubble = ref<{
+  left: number
+  right: number
+  top: number
+  color: string
+  title: string
+  detail: string
+}>()
+function attachHover(element: PlotElement) {
+  if (!props.inline) return
+  element.on('plotly_hover', ({ points: [point] }) => {
+    if (!point) return
+    const { data, x, y, z, xaxis, yaxis, bbox, text, customdata } = point
+    const center = xaxis._offset + xaxis.d2p(x)
+    const halfWidth = data.type === 'bar' ? (bbox.x1 - bbox.x0) / 2 : 0
+    const share = (value: number) => (value * 100).toFixed(2) + '%'
+    const [title, detail] =
+      data.type === 'bar'
+        ? [data.name, `${customdata} · ${share(y)}`]
+        : data.type === 'heatmap'
+          ? [customdata.replace('<br>', ' · '), `${text} · ${share(z)}`]
+          : text.split('<br>')
+    bubble.value = {
+      left: center - halfWidth,
+      right: center + halfWidth,
+      top: element.offsetTop + yaxis._offset + yaxis.d2p(y),
+      color: data.type === 'heatmap' ? data.colorscale[1][1] : data.marker.color,
+      title: title!,
+      detail: detail!,
+    }
+  })
+  element.on('plotly_unhover', () => (bubble.value = undefined))
 }
 
 type PlotClick = {
@@ -539,12 +600,14 @@ async function exportImage(format: 'png' | 'svg', filename: string, title: strin
 defineExpose({ exportImage })
 
 let attached = false
+let histogramAttached = false
 let generation = 0
 watch(
   [heatmap, width, height, views, open, theme, () => props.rerun],
   async () => {
     const element = heatmap.value
     if (!element) return
+    bubble.value = undefined
     const current = ++generation
     try {
       const Plotly = await plotlyService.getPlotly()
@@ -554,12 +617,19 @@ watch(
       await Plotly.react(element, data, layout, config)
       if (current !== generation) return
       if (!attached) {
+        attachHover(element)
         element.on('plotly_click', select)
         element.on('plotly_relayout', relayout)
         element.on('plotly_doubleclick', resetZoom)
         attached = true
       }
-      if (bars.length) await Plotly.react(histogram.value, bars, barLayout, config)
+      if (bars.length && histogram.value) {
+        await Plotly.react(histogram.value, bars, barLayout, config)
+        if (!histogramAttached && histogram.value) {
+          attachHover(histogram.value)
+          histogramAttached = true
+        }
+      }
     } catch {
       if (current === generation) emit('error', 'Data could not be loaded.')
     }
@@ -583,6 +653,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .distribution {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 16px;
