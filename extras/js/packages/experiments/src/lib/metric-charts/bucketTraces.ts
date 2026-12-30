@@ -31,9 +31,7 @@ export interface ScatterTrace {
   marker?: { color: string; size: number[] }
   connectgaps: false
   showlegend: false
-  hoverinfo?: 'skip'
-  hovertemplate?: string
-  /** Per point: the value text and the detail lines (with their leading `<br>`). */
+  hoverinfo: 'skip' | 'none'
   customdata?: HoverData[]
   fill?: 'toself'
   fillcolor?: string
@@ -48,11 +46,12 @@ export const DARK_BAND_OPACITY = 0.35
 /** Values beyond this are left out of `sum` and `finite_count`, so they are not drawn. */
 export const DRAWN_VALUE_LIMIT = 1e290
 export const ISOLATED_MARKER_SIZE = 6
-// The name comes from the trace, so it is not repeated in every point's hover data.
-export const LINE_HOVER_TEMPLATE =
-  '<b>%{fullData.name}</b>: %{customdata[0]}%{customdata[1]}<extra></extra>'
 
-export type HoverData = readonly [value: string, details: string]
+export interface HoverData {
+  step: string
+  value: string
+  details: string
+}
 
 /**
  * One bucket per CSS pixel. The planner picks the finest level that fits the budget, which can
@@ -146,15 +145,14 @@ function formatCount(value: number): string {
   return value.toLocaleString('en-US')
 }
 
-const NO_DETAILS = ''
-
 function hoverData(bucket: MetricBucket, exact: boolean): HoverData {
   const average = bucketAverage(bucket)
   const valueText = average === null ? 'no value' : formatMetricValue(average, exact)
-  // A unified hover lists every experiment at its own nearest point, so each names its step.
-  const step = bucket.count === 1 ? ` · step ${bucket.first_step}` : NO_DETAILS
+  const step =
+    bucket.count === 1
+      ? `step ${bucket.first_step}`
+      : `steps ${bucket.first_step}–${bucket.last_step}`
   const undrawn = hasUndrawnValues(bucket)
-  if (bucket.count === 1 && !undrawn) return [valueText, step]
   const lines: string[] = []
   if (bucket.count > 1) {
     const [low, high] = [finiteOr(bucket.min, null), finiteOr(bucket.max, null)]
@@ -162,12 +160,10 @@ function hoverData(bucket: MetricBucket, exact: boolean): HoverData {
     if (low !== null) range.push(`min ${formatMetricValue(low, exact)}`)
     if (high !== null) range.push(`max ${formatMetricValue(high, exact)}`)
     if (range.length) lines.push(range.join(' · '))
-    lines.push(
-      `${formatCount(bucket.count)} points · steps ${bucket.first_step}–${bucket.last_step}`,
-    )
+    lines.push(`${formatCount(bucket.count)} points`)
   }
   if (undrawn) lines.push('Contains non-finite or out-of-range values')
-  return [valueText, `${step}<br>${lines.join('<br>')}`]
+  return { step, value: valueText, details: lines.join('\n') }
 }
 
 // Series objects are never mutated, so their hover data is built once however often the
@@ -182,12 +178,6 @@ function hoverDataOf(series: ChartSeries): HoverData[] {
     hoverDataCache.set(series, data)
   }
   return data
-}
-
-/** The hover label Plotly shows for a point of a line trace. */
-export function hoverLabel(trace: ScatterTrace, index: number): string | null {
-  const data = trace.customdata?.[index]
-  return data ? `<b>${trace.name}</b>: ${data[0]}${data[1]}` : null
 }
 
 /**
@@ -228,25 +218,30 @@ function lineTrace(series: ChartSeries, style: SeriesStyle, options: ChartOption
     connectgaps: false,
     showlegend: false,
     customdata: options.smoothing
-      ? hoverDataOf(series).map(([raw, detail], i) => {
+      ? hoverDataOf(series).map((point, i) => {
           const value = y[i]
           return value == null
-            ? [raw, detail]
-            : [formatMetricValue(value, false), ` · raw ${raw}${detail}`]
+            ? point
+            : {
+                ...point,
+                value: formatMetricValue(value, false),
+                details: `raw ${point.value}\n${point.details}`.trimEnd(),
+              }
         })
       : hoverDataOf(series),
-    hovertemplate: LINE_HOVER_TEMPLATE,
+    hoverinfo: 'none',
   }
   const step = options.rerunStep
   if (step != null && !series.key.startsWith('system/')) {
     const index = series.buckets.findIndex((b) => b.first_step <= step && step <= b.last_step)
     if (index >= 0) {
       const data = [...trace.customdata!]
-      const [value, details] = data[index]!
-      data[index] = [
-        value,
-        details + '<br>Re-run started from the checkpoint at step ' + formatCount(step),
-      ]
+      const point = data[index]!
+      const checkpoint = point.step === `step ${step}` ? '' : ' at step ' + formatCount(step)
+      data[index] = {
+        ...point,
+        details: `${point.details}\nRe-run started from the checkpoint${checkpoint}`.trimStart(),
+      }
       trace.customdata = data
     }
   }
@@ -364,7 +359,6 @@ export function buildBucketTraces(
       y: lineValues(drawn[i]!, { ...options, smoothing: 0 }),
       line: { ...line.line, width: 1 },
       opacity: 0.3,
-      hovertemplate: undefined,
       hoverinfo: 'skip',
       customdata: undefined,
     }),

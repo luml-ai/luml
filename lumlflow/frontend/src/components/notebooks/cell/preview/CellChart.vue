@@ -5,13 +5,17 @@
       No time was logged for this metric. Switch the X axis to Step to see it.
     </p>
     <div v-else ref="containerRef" class="chart"></div>
+    <CellChartBubble v-if="bubble" :bubble="bubble">
+      <b>{{ bubble.name }}</b
+      >: {{ bubble.value }}
+    </CellChartBubble>
   </div>
 </template>
 
 <script setup lang="ts">
 import type { CellChartProps } from './preview.interface'
 import { computed, ref } from 'vue'
-import { smoothValues } from '@luml/experiments'
+import { CellChartBubble, smoothValues } from '@luml/experiments'
 import { useDownload } from '@/hooks/useDownload'
 import { loadPlotly } from '@/plotly/plotly'
 import { usePlotlyChart } from '@/composables/usePlotlyChart'
@@ -49,6 +53,7 @@ const data = computed(() => {
     return lines.value.flatMap(({ name, color, points, raw, values }) => {
       const line = {
         type: 'scatter',
+        hoverinfo: 'none',
         mode: 'lines',
         name,
         line: { color },
@@ -62,17 +67,34 @@ const data = computed(() => {
   return [
     {
       type: 'bar',
+      hoverinfo: 'none',
       x: shown.value.map(({ name }) => name),
       y: shown.value.map(({ index }) => section.entries[index]?.[1] ?? null),
       marker: { color: shown.value.map(({ color }) => color) },
     },
   ]
 })
-usePlotlyChart(
+const hover = usePlotlyChart(
   containerRef,
   () => data.value,
   () => ({ ...baseChartLayout(), barcornerradius: 4 }),
 )
+
+const bubble = computed(() => {
+  if (!hover.value) return null
+  const { data, pointNumber, x, y, xaxis, yaxis, bbox } = hover.value
+  // Axis pixels are local to the plot even inside a zoomed canvas card.
+  const center = xaxis._offset + xaxis.d2p(x)
+  const halfWidth = data.type === 'bar' ? (bbox.x1 - bbox.x0) / 2 : 0
+  return {
+    left: center - halfWidth,
+    right: center + halfWidth,
+    top: yaxis._offset + yaxis.d2p(y),
+    name: data.type === 'bar' ? x : data.name,
+    color: data.type === 'bar' ? data.marker.color[pointNumber] : data.line.color,
+    value: y,
+  }
+})
 
 const { download } = useDownload()
 
@@ -115,6 +137,9 @@ defineExpose({ exportChart })
 <style scoped>
 @reference "@/assets/css/index.css";
 
+.cell-chart {
+  position: relative;
+}
 .chart {
   height: 220px;
 }

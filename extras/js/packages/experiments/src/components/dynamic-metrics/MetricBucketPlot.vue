@@ -1,6 +1,33 @@
 <template>
   <div class="plot-wrapper" :style="{ height }">
     <div ref="plotRef" class="plot" :class="{ invisible: noTime }" data-testid="metric-plot"></div>
+    <div
+      v-if="hover"
+      ref="card"
+      class="hover-card"
+      role="tooltip"
+      :style="{ left: hover.left + 'px' }"
+    >
+      <p>
+        <span
+          v-if="hover.rows.length === 1"
+          class="dot"
+          :style="{ backgroundColor: hover.rows[0]!.color }"
+        ></span>
+        {{ hover.title }}
+      </p>
+      <div v-for="row in hover.rows" :key="row.id">
+        <p>
+          <span
+            v-if="hover.rows.length > 1"
+            class="dot"
+            :style="{ backgroundColor: row.color }"
+          ></span>
+          <b>{{ row.name }}: {{ row.value }}</b>
+        </p>
+        <div v-if="row.details" class="details">{{ row.details }}</div>
+      </div>
+    </div>
     <div v-if="noTime" class="plot-overlay plot-message">
       <span>No time was logged for this metric. </span>
       <span>Switch the X axis to Step to see it.</span>
@@ -54,7 +81,7 @@ import type {
   ChartSubscription,
   MetricBucketStore,
 } from '@/metric-buckets/MetricBucketStore'
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, unref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, unref, watch } from 'vue'
 import { ProgressSpinner } from 'primevue'
 import { X } from '@lucide/vue'
 import { from } from 'arquero'
@@ -83,6 +110,8 @@ import {
   paddedRange,
   requestStepRange,
   visibleValueRange,
+  type HoverData,
+  type ScatterTrace,
   type SeriesStyle,
   type StepRange,
 } from '@/lib/metric-charts/bucketTraces'
@@ -112,8 +141,16 @@ type Emits = {
 
 type RelayoutEvent = Record<string, unknown>
 
+type HoverPoint = {
+  curveNumber: number
+  x: number
+  xaxis: { _offset: number; d2p: (x: number) => number }
+  data: ScatterTrace
+  customdata: HoverData
+}
+
 type PlotElement = HTMLDivElement & {
-  on?: (event: string, handler: (data: RelayoutEvent) => void) => void
+  on?: <T>(event: string, handler: (data: T) => void) => void
 }
 
 const props = withDefaults(defineProps<Props>(), { lazy: false, added: () => [] })
@@ -123,6 +160,12 @@ const { getVariablesValues } = useVariableValue()
 const theme = useTheme()
 
 const plotRef = ref<PlotElement | null>(null)
+const card = ref<HTMLElement | null>(null)
+const hover = ref<{
+  left: number
+  title: string
+  rows: (HoverData & { id: string; name: string; color: string })[]
+} | null>(null)
 const inView = useInView(plotRef, props.lazy)
 const shown = shallowRef<ChartSeries[]>([])
 // The series of the whole range, kept while zoomed: a pan must find the steps of minutes that
@@ -401,6 +444,7 @@ async function exportChart(format: ExportFormat) {
 defineExpose({ exportChart })
 
 async function render() {
+  hover.value = null
   const element = plotRef.value
   // A theme change reaches every chart on the page; one never drawn waits until it is near.
   if (!element || (!inView.value && !plotted)) return
@@ -430,8 +474,41 @@ async function render() {
 function attachHandlers(element: PlotElement) {
   if (handlersAttached || !element.on) return
   handlersAttached = true
+  element.on('plotly_hover', onHover)
+  element.on('plotly_unhover', () => (hover.value = null))
   element.on('plotly_relayout', onRelayout)
   element.on('plotly_doubleclick', resetZoom)
+}
+
+async function onHover({ points }: { points: HoverPoint[] }) {
+  const first = points[0]
+  if (!first) return
+  const { x, xaxis, customdata } = first
+  const anchor = xaxis._offset + xaxis.d2p(x)
+  // Plotly includes each trace's nearest point, even when it belongs to a different step.
+  const rows = points
+    .filter((point) => point.x === x && point.customdata.step === customdata.step)
+    .sort((a, b) => a.curveNumber - b.curveNumber)
+    .map(({ data, customdata }) => ({
+      ...customdata,
+      id: data.uid,
+      name: data.name,
+      color: data.line.color,
+    }))
+  hover.value = {
+    left: anchor + 12,
+    title: byTime.value ? `${customdata.step} · ${Number(x.toPrecision(6))}m` : customdata.step,
+    rows,
+  }
+  await nextTick()
+  if (
+    hover.value &&
+    card.value &&
+    plotRef.value &&
+    hover.value.left + card.value.offsetWidth > plotRef.value.clientWidth
+  ) {
+    hover.value.left = Math.max(0, anchor - card.value.offsetWidth - 12)
+  }
 }
 
 function onRelayout(event: RelayoutEvent) {
@@ -525,6 +602,37 @@ onBeforeUnmount(async () => {
   width: 100%;
 }
 
+.hover-card {
+  position: absolute;
+  top: 8%;
+  pointer-events: none;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--p-content-border-color);
+  background: var(--p-content-background);
+  color: var(--p-text-muted-color);
+  font:
+    12px/1.5 Inter,
+    sans-serif;
+  width: max-content;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  filter: drop-shadow(0 2px 2px rgb(0 0 0 / 8%)) drop-shadow(0 4px 6px rgb(0 0 0 / 8%));
+}
+.hover-card p {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+.hover-card b {
+  color: var(--p-text-color);
+  font-weight: 600;
+}
+.details {
+  white-space: pre-line;
+}
+
 .plot-overlay {
   position: absolute;
   inset: 0;
@@ -554,6 +662,7 @@ onBeforeUnmount(async () => {
   overflow-wrap: anywhere;
 }
 .dot {
+  flex-shrink: 0;
   width: 8px;
   height: 8px;
   border-radius: 50%;

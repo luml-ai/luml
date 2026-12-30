@@ -1,0 +1,41 @@
+@import 'github-markdown-css/github-markdown.css';
+
+/* Use the app's theme even when the OS prefers the other colour scheme. */
+.markdown-body.flow-markdown {
+  --fgColor-default: var(--p-text-color);
+  --fgColor-muted: var(--p-text-muted-color);
+  --fgColor-accent: var(--p-text-link-color);
+  --borderColor-default: var(--p-content-border-color);
+  --borderColor-muted: var(--p-content-border-color);
+  --bgColor-default: var(--p-card-background);
+  --bgColor-muted: var(--p-form-field-filled-background);
+  --bgColor-neutral-muted: var(--p-form-field-filled-background);
+  background-color: transparent;
+}
+
+/* Native disabled checkboxes ignore accent-color. */
+.flow-markdown input[type='checkbox'] {
+  appearance: none;
+  display: inline-grid;
+  place-content: center;
+  vertical-align: middle;
+  width: var(--p-checkbox-sm-width);
+  height: var(--p-checkbox-sm-height);
+  border: 1px solid var(--p-checkbox-border-color);
+  border-radius: var(--p-checkbox-border-radius);
+  background: var(--p-checkbox-background);
+}
+
+.flow-markdown input[type='checkbox']:checked {
+  background: var(--p-checkbox-checked-background);
+  border-color: var(--p-checkbox-checked-border-color);
+}
+
+.flow-markdown input[type='checkbox']:checked::after {
+  content: '';
+  width: 5px;
+  height: 9px;
+  border: solid var(--p-checkbox-icon-checked-color);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
+}

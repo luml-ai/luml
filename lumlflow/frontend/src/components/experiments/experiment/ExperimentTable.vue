@@ -26,7 +26,10 @@
       class="w-[180px]"
     >
       <template #body="slotProps">
-        <div v-tooltip.top="slotProps.data.name.length > 14 ? slotProps.data.name : null">
+        <div
+          v-tooltip.top="slotProps.data.name.length > 14 ? slotProps.data.name : null"
+          class="underline"
+        >
           {{ cutStringOnMiddle(slotProps.data.name, 14) }}
         </div>
       </template></Column
