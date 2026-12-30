@@ -326,6 +326,58 @@ def test_tracing_preserves_caller(explicit: bool, tensorflow_path: str) -> None:
     np.testing.assert_array_equal(result["output_0"], 2 * SAMPLE + 1)
 
 
+def test_tracing_lazy_child(tensorflow_path: str) -> None:
+    class Layer(tf.Module):
+        weight = None
+
+        def __call__(self, x: tf.Tensor) -> tf.Tensor:
+            if self.weight is None:
+                self.weight = tf.Variable(2.0)
+            return self.weight * x
+
+    class Parent(tf.Module):
+        def __init__(self) -> None:
+            self.layer = Layer()
+
+        @tf.function
+        def __call__(self, x: tf.Tensor) -> tf.Tensor:
+            return self.layer(x)
+
+    model = Parent()
+    ref = save_tensorflow(model, SAMPLE, path=tensorflow_path)
+    assert model.layer.weight is None
+    result = Runtime(ref.path).compute({"x": SAMPLE}, {})
+    np.testing.assert_array_equal(result["output_0"], 2 * SAMPLE)
+
+
+@pytest.mark.parametrize("pretraced", [False, True])
+@pytest.mark.parametrize("attached", [False, True])
+def test_instance_function(
+    attached: bool, pretraced: bool, tensorflow_path: str
+) -> None:
+    class Predictor(tf.Module):
+        weight = None
+
+        def _predict(self, x: tf.Tensor) -> tf.Tensor:
+            if self.weight is None:
+                self.weight = tf.Variable(2.0)
+            return self.weight * x
+
+    model = Predictor()
+    predict = tf.function(model._predict)
+    if attached:
+        model.predict = predict
+    if pretraced:
+        predict(SAMPLE)
+    weight = model.weight
+    traces = predict.experimental_get_tracing_count()
+    ref = save_tensorflow(model, SAMPLE, function=predict, path=tensorflow_path)
+    assert model.weight is weight
+    assert predict.experimental_get_tracing_count() == traces
+    result = Runtime(ref.path).compute({"x": SAMPLE[:1]}, {})
+    np.testing.assert_array_equal(result["output_0"], 2 * SAMPLE[:1])
+
+
 def test_bad_sample_for_existing_signature(
     tmp_path: Path, tensorflow_path: str
 ) -> None:

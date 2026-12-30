@@ -82,12 +82,24 @@ def save_tensorflow(  # noqa: C901
             id(value): value
             for module in modules
             for value in tf.nest.flatten(vars(module))
+            if not isinstance(value, tf.__internal__.tracking.TrackableReference)
         }
+        if function is not None:
+            memo[id(function)] = function
         for module in modules:
             memo[id(module)] = object.__new__(type(module))
+        # rebind instance functions with their original tracing options
+        for key, value in memo.items():
+            if not isinstance(value, tf.types.experimental.PolymorphicFunction):
+                continue
+            method = value.python_function
+            owner = getattr(method, "__self__", None)
+            if isinstance(owner, tf.Module) and id(owner) in memo:
+                memo[key] = value._clone(method.__get__(memo[id(owner)]))
         for module in modules:
             vars(memo[id(module)]).update(deepcopy(vars(module), memo))
         export = memo[id(model)]
+        function = memo.get(id(function), function)
         name = getattr(function, "__name__", None)
         if name and getattr(model, name, None) is function:
             function = getattr(export, name)
