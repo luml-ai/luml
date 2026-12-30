@@ -283,5 +283,5 @@ opens the experiment.
   that fills a resized card.
 - [x] Show the expanded cell as a half-screen panel with tabs
 - [x] Restyle markdown for dark theme, chart hovers and experiment names
-- [ ] Remove the spec design assets
+- [x] Remove the spec design assets
   Delete the `SPEC-assets/` folder once every other task is done.
