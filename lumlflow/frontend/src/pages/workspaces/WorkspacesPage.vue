@@ -153,8 +153,14 @@ onBeforeRouteUpdate(async (to, from) => {
     try {
       const path = typeof to.query.directory === 'string' ? to.query.directory : undefined
       const hidden = store.showHidden
-      const page = await workspaceApi.listFlows(path, hidden, 0)
-      prepared.set(to, { page, hidden })
+      // The order can change while a slow destination loads.
+      for (;;) {
+        const sort = store.sort
+        const page = await workspaceApi.listFlows(path, hidden, 0, sort)
+        if (sort !== store.sort) continue
+        prepared.set(to, { page, hidden })
+        break
+      }
     } catch (error) {
       toast.add(errorToast(error))
       return false

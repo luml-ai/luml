@@ -1,10 +1,11 @@
 import type { IWorkspaceFolderItem } from '@/components/workspace/folder/interface'
-import { FLOW_FILE_EXTENSION } from '@/components/workspace/workspace.const'
+import { FLOW_FILE_EXTENSION, WORKSPACE_SORT_OPTIONS } from '@/components/workspace/workspace.const'
 import { workspaceApi } from '@/api/slices/workspace/workspace.api'
 import type {
   OpenFlow,
   OpenFlowsTotals,
   WorkspaceListing,
+  WorkspaceSort,
 } from '@/api/slices/workspace/workspace.interface'
 import { parentDirectory } from '@/helpers/path'
 import { useLocalStorage } from '@vueuse/core'
@@ -32,6 +33,18 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const showHidden = useLocalStorage('lumlflow.workspace.showHidden', false, {
     listenToStorageChanges: false,
   })
+  const savedSort = useLocalStorage<WorkspaceSort>('lumlflow.workspace.sort', 'default', {
+    listenToStorageChanges: false,
+  })
+  const pendingSort = ref<WorkspaceSort>()
+  const sort = computed(() => pendingSort.value ?? savedSort.value)
+  const sortKey = computed(
+    () =>
+      WORKSPACE_SORT_OPTIONS.find(
+        ({ value }) => sort.value === value || (value !== 'default' && sort.value === `-${value}`),
+      )?.value,
+  )
+  if (!sortKey.value) savedSort.value = 'default'
   const isLoadingMore = ref(false)
   let listingRequest = 0
   let listingPending = false
@@ -85,6 +98,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     base: WorkspaceListing[] = [],
     hidden = showHidden.value,
   ) {
+    const order = sort.value
     const request = ++listingRequest
     requestedHidden = hidden
     requestedDirectory = directory
@@ -101,6 +115,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
           last?.directory ?? directory,
           hidden,
           last?.next_offset ?? 0,
+          order,
         )
         if (request !== listingRequest) return
         refreshed.push(page)
@@ -109,12 +124,14 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       if (first.directory !== currentDirectory.value) forgetOpenFlows()
       currentDirectory.value = first.directory
       showHidden.value = hidden
+      savedSort.value = order
       pages.value = refreshed
       void fetchOpenFlows()
     } catch (error) {
       if (request === listingRequest) throw error
     } finally {
       if (request === listingRequest) {
+        pendingSort.value = undefined
         listingPending = false
         isDirectoryLoading.value = false
         isLoadingMore.value = false
@@ -137,7 +154,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   function changingListing() {
     return (
       listingPending &&
-      (requestedDirectory !== currentDirectory.value || requestedHidden !== showHidden.value)
+      (requestedDirectory !== currentDirectory.value ||
+        requestedHidden !== showHidden.value ||
+        pendingSort.value !== undefined)
     )
   }
 
@@ -149,6 +168,12 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   function setShowHidden(value: boolean) {
     if (showHidden.value === value) return Promise.resolve()
     return readPages(currentDirectory.value ?? requestedDirectory, 1, [], value)
+  }
+
+  function setSort(value: WorkspaceSort) {
+    if (sort.value === value) return Promise.resolve()
+    pendingSort.value = value
+    return readPages(currentDirectory.value ?? requestedDirectory, 1)
   }
 
   function loadMore() {
@@ -178,7 +203,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     return fetchDirectory(parent ?? undefined)
   }
 
-  // The daemon sorts each group case-insensitively before applying the page offset.
+  // The daemon orders each group across the whole directory before paging.
   const sortedItems = computed<IWorkspaceFolderItem[]>(() => [
     ...flows.value.map((flow) => ({
       id: flow.path,
@@ -256,6 +281,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     nextOffset,
     showHidden,
     setShowHidden,
+    sort,
+    sortKey,
+    setSort,
+    isSorting: computed(() => pendingSort.value !== undefined),
     loadMore,
     refreshDirectory,
     isLoadingMore,

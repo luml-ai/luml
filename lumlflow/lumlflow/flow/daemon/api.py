@@ -401,8 +401,16 @@ class Api:
             raise FlowError("`limit` must be a positive integer")
         if not isinstance(show_hidden, bool):
             raise FlowError("`show_hidden` must be a boolean")
+        sort = params.get("sort", "default")
+        if not isinstance(sort, str) or (
+            sort != "default"
+            and sort.removeprefix("-") not in ("name", "size", "modified", "type")
+        ):
+            raise FlowError("invalid workspace sort")
         end = offset + min(limit, 2000)
         listing = self.hub.listing(directory, show_hidden=show_hidden)
+        if sort != "default":
+            await asyncio.to_thread(listing.sort, sort)
         folder_start = len(listing.flows)
         file_start = folder_start + len(listing.folders)
         total = file_start + len(listing.files)

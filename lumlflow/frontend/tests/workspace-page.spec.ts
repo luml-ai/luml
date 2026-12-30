@@ -1,5 +1,5 @@
 import { largeParquet } from '../../../extras/js/tests/attachmentSelection'
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent } from 'vue'
 import { createPinia } from 'pinia'
 import { Message } from 'primevue'
@@ -143,6 +143,58 @@ describe('Workspace file selection', () => {
     await root.trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.query.directory).toBe('/')
+  })
+
+  it('selects a sort field, toggles its direction and keeps both when navigating', async () => {
+    await render({ directory: '/project' }, true)
+    const control = folder().get('[role="combobox"][aria-label="Sort by"]')
+    expect(control.text()).toBe('Default order')
+    expect(folder().text()).toContain('Notebooks (.flow) always come first.')
+    expect(folder().get('button[aria-label="Sort direction"]').attributes('disabled')).toBeDefined()
+
+    await control.trigger('click')
+    const options = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'))
+    expect(options.map((option) => option.textContent)).toEqual([
+      'Default order',
+      'Name',
+      'Size',
+      'Last modified',
+      'Type',
+    ])
+    await new DOMWrapper(options[2]!).trigger('mousedown')
+    await flushPromises()
+    expect(control.text()).toBe('Size')
+    expect(workspaceApi.listFlows).toHaveBeenLastCalledWith('/project', false, 0, 'size')
+    await folder().get('button[aria-label="Sort descending"]').trigger('click')
+    await flushPromises()
+    expect(workspaceApi.listFlows).toHaveBeenLastCalledWith('/project', false, 0, '-size')
+    folder().vm.$emit('navigate', '/other')
+    await flushPromises()
+    expect(workspaceApi.listFlows).toHaveBeenLastCalledWith('/other', false, 0, '-size')
+    expect(control.text()).toBe('Size')
+    await folder().get('button[aria-label="Sort ascending"]').trigger('click')
+    await flushPromises()
+    expect(workspaceApi.listFlows).toHaveBeenLastCalledWith('/other', false, 0, 'size')
+  })
+
+  it('restores a descending sort, keeps its direction across fields and resets to default', async () => {
+    localStorage.setItem('lumlflow.workspace.sort', '-modified')
+    await render({ directory: '/project' }, true)
+    const control = folder().get('[role="combobox"][aria-label="Sort by"]')
+    expect(control.text()).toBe('Last modified')
+    expect(folder().get('button[aria-label="Sort ascending"]').attributes('title')).toContain(
+      'Descending',
+    )
+    async function choose(label: string) {
+      await control.trigger('click')
+      const option = document.querySelector<HTMLElement>(`[role="option"][aria-label="${label}"]`)
+      await new DOMWrapper(option!).trigger('mousedown')
+      await flushPromises()
+    }
+    await choose('Type')
+    expect(workspaceApi.listFlows).toHaveBeenLastCalledWith('/project', false, 0, '-type')
+    await choose('Default order')
+    expect(workspaceApi.listFlows).toHaveBeenLastCalledWith('/project', false, 0, 'default')
   })
 
   it('puts the create menu beside the breadcrumb and opens the file it creates', async () => {

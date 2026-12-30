@@ -98,6 +98,51 @@ async def test_rpc_pages_across_groups_in_display_order(tmp_path: Path):
     assert past["files"] == past["flows"] == past["folders"] == []
 
 
+@pytest.mark.parametrize(
+    ("sort", "expected"),
+    [
+        ("default", ["a.txt", "B", "Run10.csv", "run2.CSV"]),
+        ("name", ["a.txt", "B", "run2.CSV", "Run10.csv"]),
+        ("-name", ["Run10.csv", "run2.CSV", "B", "a.txt"]),
+        ("size", ["Run10.csv", "B", "a.txt", "run2.CSV"]),
+        ("-size", ["run2.CSV", "a.txt", "B", "Run10.csv"]),
+        ("modified", ["run2.CSV", "B", "Run10.csv", "a.txt"]),
+        ("-modified", ["a.txt", "Run10.csv", "B", "run2.CSV"]),
+        ("type", ["B", "run2.CSV", "Run10.csv", "a.txt"]),
+        ("-type", ["a.txt", "run2.CSV", "Run10.csv", "B"]),
+    ],
+)
+async def test_workspace_sort_before_paging(tmp_path: Path, sort: str, expected: list):
+    root = make_workspace(tmp_path / "work", flows=("Zebra",))
+    (root / "data").mkdir()
+    for name, size, modified in (
+        ("Run10.csv", 0, 300),
+        ("run2.CSV", 100, 100),
+        ("a.txt", 20, 400),
+        ("B", 2, 200),
+    ):
+        path = root / name
+        path.write_bytes(b"x" * size)
+        os.utime(path, (modified, modified))
+
+    async with daemon_api(root) as api:
+        first = await api.workspace_list({"sort": sort, "limit": 3})
+        rest = await api.workspace_list({"sort": sort, "offset": first["next_offset"]})
+    assert [row["name"] for row in first["flows"]] == ["Zebra"]
+    assert [row["name"] for row in first["folders"]] == ["data"]
+    assert [row["name"] for row in first["files"] + rest["files"]] == expected
+
+
+async def test_workspace_sort_within_flow_and_folder_groups(tmp_path: Path):
+    root = make_workspace(tmp_path / "work", flows=("Run10", "run2"))
+    for name in ("Data10", "data2"):
+        (root / name).mkdir()
+    async with daemon_api(root) as api:
+        page = await api.workspace_list({"sort": "name"})
+    assert [row["name"] for row in page["flows"]] == ["run2", "Run10"]
+    assert [row["name"] for row in page["folders"]] == ["data2", "Data10"]
+
+
 async def test_default_and_maximum_page_size(tmp_path: Path):
     root = make_workspace(tmp_path / "work", flows=())
     for i in range(4500):
@@ -123,6 +168,8 @@ async def test_default_and_maximum_page_size(tmp_path: Path):
         {"offset": 0.5},
         {"limit": True},
         {"show_hidden": "false"},
+        {"sort": "invalid"},
+        {"sort": []},
     ],
 )
 async def test_rpc_rejects_invalid_listing_parameters(tmp_path: Path, params: dict):
@@ -145,6 +192,9 @@ async def test_listed_links_keep_their_paths_and_follow_targets(tmp_path: Path):
     async with daemon_api(root) as api:
         page = await api.workspace_list({})
         linked = await api.workspace_list({"directory": str(root / "data")})
+        for sort in ("size", "-size"):
+            ordered = await api.workspace_list({"sort": sort})
+            assert [row["name"] for row in ordered["files"]] == ["file", "latest.csv"]
     (folder,) = page["folders"]
     assert folder["is_symlink"] and folder["path"] == str(root / "data")
     assert linked["files"][0]["name"] == "report.md"

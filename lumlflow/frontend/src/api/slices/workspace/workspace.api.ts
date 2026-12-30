@@ -43,6 +43,7 @@ import type {
   SwitchedBranch,
   WorkspaceFile,
   WorkspaceListing,
+  WorkspaceSort,
 } from './workspace.interface'
 
 const RPC_PATH = 'flow/rpc'
@@ -166,11 +167,17 @@ async function call<P, R>(
 }
 
 export const workspaceApi = {
-  listFlows: (directory?: string, showHidden = false, offset = 0) =>
+  listFlows: (
+    directory?: string,
+    showHidden = false,
+    offset = 0,
+    sort: WorkspaceSort = 'default',
+  ) =>
     call<Record<string, unknown>, WorkspaceListing>('workspace.list', {
       directory,
       show_hidden: showHidden,
       offset,
+      sort,
     }),
 
   /**
