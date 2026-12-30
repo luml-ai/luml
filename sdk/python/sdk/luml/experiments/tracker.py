@@ -68,6 +68,7 @@ if TYPE_CHECKING:
 _FLAVOR_REGISTRY: dict[str, tuple[str, str]] = {
     "function": ("luml.integrations.function.packaging", "save_function"),
     "keras": ("luml.integrations.keras.packaging", "save_keras"),
+    "tensorflow": ("luml.integrations.tensorflow.packaging", "save_tensorflow"),
     "torch": ("luml.integrations.torch.packaging", "save_torch"),
     "transformers": ("luml.integrations.transformers.packaging", "save_transformers"),
     "onnx": ("luml.integrations.onnx.packaging", "save_onnx"),
@@ -82,6 +83,7 @@ _FLAVOR_REGISTRY: dict[str, tuple[str, str]] = {
 
 _MODULE_PREFIX_TO_FLAVOR: dict[str, str] = {
     "keras": "keras",
+    "tensorflow": "tensorflow",
     "torch": "torch",
     "transformers": "transformers",
     "onnx": "onnx",

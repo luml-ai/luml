@@ -2146,6 +2146,10 @@ onnx = [
 pydantic-ai = [
     { name = "pydantic-ai-slim", extra = ["openai"] },
 ]
+tensorflow = [
+    { name = "tensorflow" },
+    { name = "tf-keras" },
+]
 torch = [
     { name = "torch" },
 ]
@@ -2232,6 +2236,10 @@ onnx = [
     { name = "onnxruntime", specifier = ">=1.30.0,<1.31.0" },
 ]
 pydantic-ai = [{ name = "pydantic-ai-slim", extras = ["openai"], specifier = ">=1.107.12,<2.0.0" }]
+tensorflow = [
+    { name = "tensorflow", specifier = ">=2.20.0,<3" },
+    { name = "tf-keras", specifier = ">=2.20.0,<3" },
+]
 torch = [{ name = "torch", specifier = ">=2.5.1" }]
 transformers = [
     { name = "sacremoses", specifier = ">=0.1.1" },
@@ -4693,6 +4701,18 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/ec/5c/8e81131dd555c64be29dd764533d6ad6ea716416f0c8818bf11d2ab87516/termcolor-3.4.0.tar.gz", hash = "sha256:06089fbd67abe6b4b3547771a2119880ddec0da03b2649c4462d2b9a94b05af5", size = 21903, upload-time = "2026-12-06T09:26:45.834Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/af/8c/27924909b4745a90d931978b76d182b9fb3372e5b88dea6f0221e647ab7b/termcolor-3.4.0-py3-none-any.whl", hash = "sha256:eacb73868bc126e423bce347b91a8bbe437851dd2ac6adaf917bfcb087b44d76", size = 11620, upload-time = "2026-12-06T09:26:44.775Z" },
+]
+
+[[package]]
+name = "tf-keras"
+version = "2.22.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "tensorflow" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/9a/90/df620dec5652c633632bb6f540d61b810a5c16b41be81e89984163b7c958/tf_keras-2.22.0.tar.gz", hash = "sha256:6f7fddb64358ddd7cdd0f68cdfdf7f0882c43fc89857169b2e4220c9ae2f8be2", size = 1257545, upload-time = "2026-12-01T22:48:19.426Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/bb/c6/03c871061ab79cc97541991e3a39a3565560e4cc8326d1b457bd81ccddce/tf_keras-2.22.0-py3-none-any.whl", hash = "sha256:e091d0459e0f1a3bbbd5d596dd245a4fa81e3ab01c15a7d6c0467b76ea52dc22", size = 1697970, upload-time = "2026-12-01T22:48:17.988Z" },
 ]
 
 [[package]]
