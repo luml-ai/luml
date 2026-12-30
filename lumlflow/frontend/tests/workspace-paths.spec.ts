@@ -62,7 +62,7 @@ describe('workspace navigation', () => {
     await vi.runAllTimersAsync()
     await up
 
-    expect(workspaceApi.listFlows).toHaveBeenLastCalledWith('C:\\Users\\me', false, 0)
+    expect(workspaceApi.listFlows).toHaveBeenLastCalledWith('C:\\Users\\me', false, 0, 'default')
     expect(store.currentDirectory).toBe('C:\\Users\\me')
   })
 })

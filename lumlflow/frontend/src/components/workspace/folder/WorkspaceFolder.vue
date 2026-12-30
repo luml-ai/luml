@@ -2,15 +2,27 @@
   <div>
     <Card>
       <template #content>
-        <label class="flex justify-end items-center gap-2 text-sm text-muted-color mb-2">
-          Show hidden
-          <ToggleSwitch
-            :model-value="pendingHidden ?? store.showHidden"
-            :disabled="pendingHidden !== null"
-            aria-label="Show hidden"
-            @update:model-value="setHidden"
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <Select
+            aria-label="Sort by"
+            scroll-height="50vh"
+            :model-value="store.sort"
+            :options="WORKSPACE_SORT_OPTIONS"
+            option-label="label"
+            option-value="value"
+            :disabled="store.isDirectoryLoading || store.isSorting || pendingHidden !== null"
+            @update:model-value="report(store.setSort($event))"
           />
-        </label>
+          <label class="flex items-center gap-2 text-sm text-muted-color">
+            Show hidden
+            <ToggleSwitch
+              :model-value="pendingHidden ?? store.showHidden"
+              :disabled="pendingHidden !== null || store.isSorting"
+              aria-label="Show hidden"
+              @update:model-value="setHidden"
+            />
+          </label>
+        </div>
         <div v-if="store.isDirectoryLoading">
           <Skeleton v-for="i in 4" :key="i" height="40px" class="not-last:mb-1" />
         </div>
@@ -63,11 +75,11 @@
 
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch } from 'vue'
-import { Button, Card, Menu, Skeleton, ToggleSwitch, useConfirm, useToast } from 'primevue'
+import { Button, Card, Menu, Select, Skeleton, ToggleSwitch, useConfirm, useToast } from 'primevue'
 import type { ConfirmationOptions } from 'primevue/confirmationoptions'
 import type { MenuItem } from 'primevue/menuitem'
 import { WorkspaceRefusedError, workspaceApi } from '@/api/slices/workspace/workspace.api'
-import { FLOW_FILE_EXTENSION } from '@/components/workspace/workspace.const'
+import { FLOW_FILE_EXTENSION, WORKSPACE_SORT_OPTIONS } from '@/components/workspace/workspace.const'
 import { useWorkspaceStore } from '@/store/workspace'
 import { errorToast, successToast } from '@/toasts'
 import MoveEntryDialog from './MoveEntryDialog.vue'

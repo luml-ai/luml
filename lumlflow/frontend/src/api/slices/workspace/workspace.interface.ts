@@ -59,6 +59,8 @@ export interface FileRevision {
   revision: string
 }
 
+export type WorkspaceSort = 'default' | `${'' | '-'}${'name' | 'size' | 'modified' | 'type'}`
+
 export interface WorkspaceListing {
   directory: string
   flows: WorkspaceFlow[]

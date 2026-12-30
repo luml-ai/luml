@@ -187,6 +187,8 @@ The server exposes a REST API that the UI consumes, so you can also integrate pr
 
 The **Notebooks** tab shows the folder passed to `lumlflow ui`, or the current folder by default, with its notebooks (`.flow` folders), folders and files. A notebook is a set of Python cells that you and an AI agent edit and run together. One daemon per user serves every notebook. Each notebook runs from the folder that contains it and resolves its interpreter from the nearest `.venv` or `pyproject.toml` above that folder.
 
+Use the sort menu above the listing to order the whole folder by name, size, last modified time or file extension. Notebooks always come first, followed by folders, then files. Names ignore case and sort numbers naturally (`run2` before `run10`). Size and extension apply only to files. Ties use ascending name order, and unknown sizes come last. The browser remembers the choice across folders and reloads. Choose **Default order** to restore the original listing.
+
 The [notebook guide](https://docs.luml.ai/apps/lumlflow/notebooks/overview) covers cells, lanes, the workbench, agent setup, the Python environment, and the files to commit.
 
 ## CLI Reference

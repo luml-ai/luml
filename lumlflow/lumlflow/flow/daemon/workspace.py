@@ -78,7 +78,7 @@ class DaemonRecord:
         return json.dumps(self.__dict__, sort_keys=True).encode("utf-8")
 
 
-def entry_row(path: Path, *, file: bool) -> dict[str, Any] | None:
+def _entry_stat(path: Path) -> tuple[os.stat_result, bool, int | None] | None:
     try:
         info = path.lstat()
         link = stat.S_ISLNK(info.st_mode)
@@ -89,14 +89,22 @@ def entry_row(path: Path, *, file: bool) -> dict[str, Any] | None:
                 size = info.st_size
             except OSError:
                 size = None
-        if file and (
-            stat.S_ISDIR(info.st_mode) or not (link or stat.S_ISREG(info.st_mode))
-        ):
-            return None
+        return info, link, size
     except (FileNotFoundError, NotADirectoryError):
         return None  # Removed between the scan and reading this page.
     except OSError as failure:
         raise OsError(failure.strerror or str(failure)) from failure
+
+
+def entry_row(path: Path, *, file: bool) -> dict[str, Any] | None:
+    result = _entry_stat(path)
+    if result is None:
+        return None
+    info, link, size = result
+    if file and (
+        stat.S_ISDIR(info.st_mode) or not (link or stat.S_ISREG(info.st_mode))
+    ):
+        return None
     row: dict[str, Any] = {
         "name": path.name,
         "path": str(path),
@@ -113,6 +121,42 @@ class DirectoryListing:
     flows: list[FlowRef]
     folders: list[Path]
     files: list[Path]
+
+    def sort(self, sort: str) -> None:
+        descending = sort.startswith("-")
+        key = sort.removeprefix("-")
+
+        def natural_name(entry: FlowRef | Path) -> list:
+            return [
+                int(part) if part.isdecimal() else part
+                for part in re.split(r"(\d+)", entry.name.casefold())
+            ]
+
+        # Stable sorts keep natural names ascending for ties and inapplicable keys.
+        reverse = key == "name" and descending
+        self.flows.sort(key=natural_name, reverse=reverse)
+        self.folders.sort(key=natural_name, reverse=reverse)
+        self.files.sort(key=natural_name, reverse=reverse)
+        if key == "type":
+            self.files.sort(key=lambda path: path.suffix.casefold(), reverse=descending)
+        elif key in ("size", "modified"):
+
+            def metadata(entry: FlowRef | Path) -> tuple[bool, int]:
+                result = _entry_stat(
+                    entry.path if isinstance(entry, FlowRef) else entry
+                )
+                if result is None:
+                    return True, 0
+                info, _, size = result
+                value = size if key == "size" else info.st_mtime_ns
+                if value is None:
+                    return True, 0  # Unknown sizes stay last in both directions.
+                return False, -value if descending else value
+
+            if key == "modified":
+                self.flows.sort(key=metadata)
+                self.folders.sort(key=metadata)
+            self.files.sort(key=metadata)
 
 
 def list_directory(root: Path, *, show_hidden: bool = False) -> DirectoryListing:

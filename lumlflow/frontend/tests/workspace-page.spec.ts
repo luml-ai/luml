@@ -1,5 +1,5 @@
 import { largeParquet } from '../../../extras/js/tests/attachmentSelection'
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent } from 'vue'
 import { createPinia } from 'pinia'
 import { Message } from 'primevue'
@@ -143,6 +143,25 @@ describe('Workspace file selection', () => {
     await root.trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.query.directory).toBe('/')
+  })
+
+  it('shows the active sort and uses it when opening another folder', async () => {
+    await render({ directory: '/project' }, true)
+    const control = folder().get('[role="combobox"][aria-label="Sort by"]')
+    expect(control.text()).toBe('Default order')
+    await control.trigger('click')
+    const option = document.querySelector<HTMLElement>(
+      '[role="option"][aria-label="Size, descending"]',
+    )
+    expect(option).toBeTruthy()
+    await new DOMWrapper(option!).trigger('mousedown')
+    await flushPromises()
+    expect(control.text()).toBe('Size, descending')
+    expect(workspaceApi.listFlows).toHaveBeenLastCalledWith('/project', false, 0, '-size')
+    folder().vm.$emit('navigate', '/other')
+    await flushPromises()
+    expect(workspaceApi.listFlows).toHaveBeenLastCalledWith('/other', false, 0, '-size')
+    expect(control.text()).toBe('Size, descending')
   })
 
   it('puts the create menu beside the breadcrumb and opens the file it creates', async () => {

@@ -111,14 +111,69 @@ describe('workspace listing', () => {
     await store.fetchDirectory(directory)
     await store.loadMore()
     await store.setShowHidden(true)
-    expect(list).toHaveBeenLastCalledWith(directory, true, 0)
+    expect(list).toHaveBeenLastCalledWith(directory, true, 0, 'default')
     expect(store.files.map(({ size }) => size)).toEqual([0])
 
     setActivePinia(createPinia())
     const reloaded = useWorkspaceStore()
     expect(reloaded.showHidden).toBe(true)
     await reloaded.fetchDirectory(directory)
-    expect(list).toHaveBeenLastCalledWith(directory, true, 0)
+    expect(list).toHaveBeenLastCalledWith(directory, true, 0, 'default')
+  })
+
+  it('keeps the selected sort across pages, refresh and reload, and restores default order', async () => {
+    list
+      .mockResolvedValueOnce(page([1], 1, 2))
+      .mockResolvedValueOnce(page([2], 1, 2))
+      .mockResolvedValueOnce(page([1], null, 2))
+      .mockResolvedValue(page([3, 1], null, 2))
+    const store = useWorkspaceStore()
+    await store.fetchDirectory(directory)
+    await store.setSort('-size')
+    await store.loadMore()
+    expect(list).toHaveBeenLastCalledWith(directory, false, 1, '-size')
+    await store.refreshDirectory()
+    expect(list).toHaveBeenLastCalledWith(directory, false, 0, '-size')
+    expect(store.sortedItems.map(({ name }) => name)).toEqual(['3.txt', '1.txt'])
+
+    setActivePinia(createPinia())
+    const reloaded = useWorkspaceStore()
+    await reloaded.fetchDirectory(directory)
+    expect(reloaded.sort).toBe('-size')
+    expect(list).toHaveBeenLastCalledWith(directory, false, 0, '-size')
+    await reloaded.setSort('default')
+    expect(list).toHaveBeenLastCalledWith(directory, false, 0, 'default')
+  })
+
+  it('ignores invalid stored sorts and keeps the previous order if a sort fails', async () => {
+    localStorage.setItem('lumlflow.workspace.sort', 'invalid')
+    list
+      .mockResolvedValueOnce(page([10, 2], null, 2))
+      .mockRejectedValueOnce(new Error('read failed'))
+    const store = useWorkspaceStore()
+    await store.fetchDirectory(directory)
+    expect(list).toHaveBeenCalledWith(directory, false, 0, 'default')
+    await expect(store.setSort('name')).rejects.toThrow('read failed')
+    expect(store.sort).toBe('default')
+    expect(store.sortedItems.map(({ name }) => name)).toEqual(['10.txt', '2.txt'])
+  })
+
+  it('keeps the sort when navigation finishes before the sort request', async () => {
+    const stale = pendingPage()
+    list
+      .mockResolvedValueOnce(page([10, 2], null, 2))
+      .mockReturnValueOnce(stale.promise)
+      .mockResolvedValueOnce({ ...page([3], null, 1), directory: '/other' })
+    const store = useWorkspaceStore()
+    await store.fetchDirectory(directory)
+    const sorting = store.setSort('name')
+    await store.navigateToFolder('/other')
+    expect(list).toHaveBeenLastCalledWith('/other', false, 0, 'name')
+    expect(store.isSorting).toBe(false)
+    stale.resolve(page([2, 10], null, 2))
+    await sorting
+    expect(store.sort).toBe('name')
+    expect(store.currentDirectory).toBe('/other')
   })
 
   it('ignores stale pages from an old directory and from a superseded refresh', async () => {
