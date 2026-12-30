@@ -111,6 +111,7 @@ export async function processFileContent(blob: Blob, fileType: FileType): Proces
       return processMediaContent(blob)
     case 'pdf':
       return processPdfContent(blob)
+    case 'notebook':
     case 'text':
     case 'code':
       return { text: await blob.text() }

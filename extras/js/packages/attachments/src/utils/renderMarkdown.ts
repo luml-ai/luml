@@ -84,6 +84,10 @@ function renderFrontMatter(source: string): { frontMatterHtml: string; body: str
 export function renderMarkdown(source: string): string {
   const { frontMatterHtml, body } = renderFrontMatter(source)
   const html = frontMatterHtml + marked.parse(body, { async: false })
+  return sanitizeMarkup(html)
+}
+
+export function sanitizeMarkup(html: string): string {
   return purifier.sanitize(html, {
     // These Markdown elements may have explicit links, but cannot load remote resources.
     ALLOWED_TAGS: [

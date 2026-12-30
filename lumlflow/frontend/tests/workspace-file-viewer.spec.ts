@@ -1,3 +1,4 @@
+import { Blob as NodeBlob } from 'node:buffer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { FilePreview } from '@luml/attachments'
@@ -77,6 +78,26 @@ describe('workspace file previews', () => {
     await viewer.setProps({ file: file('big.unknown', 50 * 1024 * 1024) })
     expect(viewer.text()).toContain('File is too large for preview')
     expect(fetch).not.toHaveBeenCalled()
+    expect(workspaceApi.readText).not.toHaveBeenCalled()
+  })
+
+  it('previews notebooks read-only, refreshes them and skips oversized files', async () => {
+    vi.stubGlobal('Blob', NodeBlob)
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    await open(file('run.ipynb', 10 * 1024 ** 2 + 1), true)
+    expect(viewer.text()).toContain('File is too large for preview')
+    expect(workspaceApi.fileUrl).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
+
+    for (const refreshKey of [1, 2]) {
+      const cells = [{ cell_type: 'markdown', source: '# Run ' + refreshKey }]
+      fetch.mockResolvedValueOnce(new Response(JSON.stringify({ nbformat: 4, cells })))
+      await viewer.setProps({ file: file('run.ipynb'), refreshKey })
+      await flushPromises()
+      expect(viewer.get('h1').text()).toBe('Run ' + refreshKey)
+      expect(button('Edit')).toBeUndefined()
+    }
     expect(workspaceApi.readText).not.toHaveBeenCalled()
   })
 
