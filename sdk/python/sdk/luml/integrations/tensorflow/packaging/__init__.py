@@ -3,6 +3,7 @@ from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from itertools import chain
 from pathlib import Path
+from types import CellType, FunctionType, MethodType
 from typing import Any, Literal
 
 import tensorflow as tf
@@ -47,6 +48,12 @@ def _check_tensors(specs: dict, tensors: dict) -> None:
             )
 
 
+def _rebind(value: object, memo: dict) -> object:
+    if isinstance(value, MethodType):
+        return MethodType(value.__func__, memo.get(id(value.__self__), value.__self__))
+    return memo.get(id(value), value)
+
+
 def save_tensorflow(  # noqa: C901
     model: Any,  # noqa: ANN401
     inputs: Any = None,  # noqa: ANN401
@@ -75,34 +82,51 @@ def save_tensorflow(  # noqa: C901
         raise ValueError("signature must be a nonempty string")
     if isinstance(model, str | Path):
         model = tf.saved_model.load(str(model))
-    elif isinstance(model, tf.Module):
+    elif isinstance(model, tf.__internal__.tracking.AutoTrackable):
         # isolate lazy attributes and trace caches, sharing existing weights
-        modules = (model, *model.submodules)
-        memo = {
-            id(value): value
-            for module in modules
-            for value in tf.nest.flatten(vars(module))
-            if not isinstance(value, tf.__internal__.tracking.TrackableReference)
-        }
+        trackables = [model]
+        memo: dict[int, Any] = {id(model): object.__new__(type(model))}
+        for trackable in trackables:
+            # a Keras layer's tracker owns its mutable weight lists
+            tracker = vars(trackable).get("_tracker")
+            for value in tf.nest.flatten(vars(trackable)):
+                if id(value) in memo or value is tracker:
+                    continue
+                if isinstance(value, tf.__internal__.tracking.AutoTrackable):
+                    trackables.append(value)
+                    memo[id(value)] = object.__new__(type(value))
+                elif not isinstance(value, tf.__internal__.tracking.TrackableReference):
+                    memo[id(value)] = value
         if function is not None:
             memo[id(function)] = function
-        for module in modules:
-            memo[id(module)] = object.__new__(type(module))
-        # rebind instance functions with their original tracing options
+        # rebind instance functions and their captures to the export objects
         for key, value in memo.items():
-            if not isinstance(value, tf.types.experimental.PolymorphicFunction):
-                continue
-            method = value.python_function
-            owner = getattr(method, "__self__", None)
-            if isinstance(owner, tf.Module) and id(owner) in memo:
-                memo[key] = value._clone(method.__get__(memo[id(owner)]))
-        for module in modules:
-            vars(memo[id(module)]).update(deepcopy(vars(module), memo))
+            traced = isinstance(value, tf.types.experimental.PolymorphicFunction)
+            original = value.python_function if traced else value
+            method = _rebind(original, memo)
+            if isinstance(original, FunctionType) and original.__closure__:
+                cells = tuple(
+                    CellType(_rebind(cell.cell_contents, memo))
+                    for cell in original.__closure__
+                )
+                method = FunctionType(
+                    original.__code__,
+                    original.__globals__,
+                    original.__name__,
+                    original.__defaults__,
+                    cells,
+                )
+                method.__kwdefaults__ = original.__kwdefaults__
+                method.__dict__.update(vars(original))
+            memo[key] = value._clone(method) if traced else method
+        for trackable in trackables:
+            vars(memo[id(trackable)]).update(deepcopy(vars(trackable), memo))
         export = memo[id(model)]
-        function = memo.get(id(function), function)
         name = getattr(function, "__name__", None)
         if name and getattr(model, name, None) is function:
             function = getattr(export, name)
+        else:
+            function = memo.get(id(function), function)
         model = export
     missing = f"No signature {signature!r} found. Pass inputs to trace a function."
     available = getattr(model, "signatures", None)

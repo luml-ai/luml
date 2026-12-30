@@ -378,6 +378,75 @@ def test_instance_function(
     np.testing.assert_array_equal(result["output_0"], 2 * SAMPLE[:1])
 
 
+@pytest.mark.parametrize("lazy", [False, True])
+def test_closure_preserves_caller(lazy: bool, tensorflow_path: str) -> None:
+    class Predictor(tf.Module):
+        weight = None
+        bias = 1
+
+        def __init__(self) -> None:
+            def predict(x: tf.Tensor) -> tf.Tensor:
+                if self.weight is None:
+                    self.weight = tf.Variable(2.0)
+                return self.weight * x + self.bias
+
+            self.predict = tf.function(predict if lazy else lambda x: x + self.bias)
+
+    model = Predictor()
+    ref = save_tensorflow(model, SAMPLE, function=model.predict, path=tensorflow_path)
+    assert model.weight is None
+    assert model.predict.experimental_get_tracing_count() == 0
+    model.bias = 3
+    expected = 2 * SAMPLE if lazy else SAMPLE
+    np.testing.assert_array_equal(model.predict(SAMPLE), expected + 3)
+    result = Runtime(ref.path).compute({"x": SAMPLE}, {})
+    np.testing.assert_array_equal(result["output_0"], expected + 1)
+
+
+@pytest.mark.parametrize("built", [False, True])
+def test_dense_child(built: bool, tensorflow_path: str) -> None:
+    class Parent(tf.Module):
+        def __init__(self) -> None:
+            self.layer = tf.keras.layers.Dense(1, kernel_initializer="ones")
+
+        @tf.function
+        def __call__(self, x: tf.Tensor) -> tf.Tensor:
+            return self.layer(x)
+
+    model = Parent()
+    expected = SAMPLE.sum(axis=1, keepdims=True)
+    if built:
+        model.layer(SAMPLE)
+        model.layer.bias.assign([1.0])
+        expected += 1
+    weights = model.layer.weights
+    ref = save_tensorflow(model, SAMPLE, path=tensorflow_path)
+    assert model.layer.built is built
+    assert model.layer.weights == weights
+    result = Runtime(ref.path).compute({"x": SAMPLE}, {})
+    np.testing.assert_array_equal(result["output_0"], expected)
+
+
+@pytest.mark.parametrize("base", [tf.Module, tf.train.Checkpoint])
+def test_lazy_checkpoint_child(base: type, tensorflow_path: str) -> None:
+    class Parent(base):
+        def __init__(self) -> None:
+            super().__init__()
+            self.state = tf.train.Checkpoint()
+
+        @tf.function
+        def __call__(self, x: tf.Tensor) -> tf.Tensor:
+            if not hasattr(self.state, "weight"):
+                self.state.weight = tf.Variable(2.0)
+            return self.state.weight * x
+
+    model = Parent()
+    ref = save_tensorflow(model, SAMPLE, path=tensorflow_path)
+    assert not hasattr(model.state, "weight")
+    result = Runtime(ref.path).compute({"x": SAMPLE}, {})
+    np.testing.assert_array_equal(result["output_0"], 2 * SAMPLE)
+
+
 def test_bad_sample_for_existing_signature(
     tmp_path: Path, tensorflow_path: str
 ) -> None:
