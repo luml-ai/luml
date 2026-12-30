@@ -8,6 +8,7 @@ export const FILE_TYPES = {
   table: ['csv', 'xml', 'parquet', 'arrow'],
   pdf: ['pdf'],
   html: ['html'],
+  notebook: ['ipynb'],
 } as const
 
 export type FileType = keyof typeof FILE_TYPES

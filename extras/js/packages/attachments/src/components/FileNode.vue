@@ -52,6 +52,7 @@ const FILE_TYPE_ICONS: Record<FileType, Component> = {
   table: FileText,
   code: FileCode,
   html: FileCode,
+  notebook: FileCode,
 }
 
 const props = defineProps<FileNodeProps>()

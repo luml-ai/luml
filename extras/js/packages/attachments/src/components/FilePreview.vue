@@ -35,6 +35,8 @@
 
       <HtmlPreview v-else-if="fileType === 'html'" :content-url="contentUrl" />
 
+      <NotebookPreview v-else-if="fileType === 'notebook'" :text-content="textContent" />
+
       <TablePreview
         v-else-if="fileType === 'table'"
         :content-blob="contentBlob"
@@ -62,6 +64,7 @@ import ImagePreview from './preview/ImagePreview.vue'
 import MediaPreview from './preview/MediaPreview.vue'
 import PdfPreview from './preview/PdfPreview.vue'
 import HtmlPreview from './preview/HtmlPreview.vue'
+import NotebookPreview from './preview/NotebookPreview.vue'
 import TablePreview from './preview/TablePreview.vue'
 import CodePreview from './preview/CodePreview.vue'
 import SvgPreview from './preview/SvgPreview.vue'

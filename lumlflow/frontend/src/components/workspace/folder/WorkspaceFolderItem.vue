@@ -141,6 +141,7 @@ const icons = {
   video: FileVideo,
   code: FileCode,
   html: FileCode,
+  notebook: FileCode,
   table: Sheet,
   pdf: FileText,
   text: FileText,
