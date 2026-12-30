@@ -159,7 +159,7 @@ beforeEach(async () => {
       setup: () => ({ store }),
       template: `
       <NotebookCode slug="train" />
-      <NotebookToolbar />
+      <NotebookToolbar notebook />
       <CreateLaneDialog :visible="store.isLaneForkPromptVisible" fork-required
         :from="store.forkFrom" @created="store.onLaneCreated"
         @update:visible="store.setLaneForkPromptVisible" />
@@ -506,6 +506,51 @@ describe('running code', () => {
     expect(shownSource()).toBe('work in progress')
   })
 
+  it('saves and runs the selected draft from the toolbar', async () => {
+    store.selectCell('train')
+    await edit('revised')
+    const run = wrapper.getComponent(NotebookToolbar).get('[aria-label="Run cell"]')
+    expect(run.attributes('title')).toBe('Save and run')
+    await run.trigger('click')
+    await settle()
+    expect(mocked.editCell.mock.calls[0]?.slice(0, 2)).toEqual(['train', 'revised'])
+    expect(mocked.runCell).toHaveBeenCalledWith('train', undefined, 'main')
+    expect(store.hasUnsavedChanges).toBe(false)
+  })
+
+  it('copies a draft from the toolbar but duplicates the saved source', async () => {
+    const writeText = vi.fn()
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+    try {
+      const original = shownSource()
+      store.selectCell('train')
+      await edit('in progress')
+      const toolbar = wrapper.getComponent(NotebookToolbar)
+      await toolbar.get('[aria-label="Copy code"]').trigger('click')
+      expect(writeText).toHaveBeenCalledWith('in progress')
+      await toolbar.get('[aria-label="Duplicate cell"]').trigger('click')
+      await settle()
+      expect(mocked.newCell).toHaveBeenCalledWith(
+        expect.objectContaining({ source: original, after: 'train' }),
+      )
+      expect(store.selectedCellId).toBe('train_copy')
+      expect(store.drafts.get('train')?.source).toBe('in progress')
+      expect(store.drafts.has('train_copy')).toBe(false)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('keeps toolbar actions on the renamed cell until it leaves the lane', async () => {
+    store.selectCell('train')
+    mocked.cellsList.mockResolvedValueOnce({ cells: [{ slug: 'fit', kinds: {}, consumes: {} }] })
+    await store.renameCell('train', 'fit')
+    expect(store.selectedCellId).toBe('fit')
+    mocked.cellsList.mockResolvedValueOnce({ cells: [] })
+    await store.fetchCells()
+    expect(store.selectedCellId).toBeNull()
+  })
+
   it('copies the draft, duplicates the saved source and follows a rename', async () => {
     const writeText = vi.fn()
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
@@ -592,7 +637,7 @@ describe('rerunning a lane with drafts', () => {
     second.getComponent(UiCodeEditor).vm.$emit('update:modelValue', 'second')
     await settle()
     second.unmount()
-    await click('Rerun lane')
+    await click('Run all')
     expect(document.body.textContent).toContain('2 cells have unsaved changes')
   })
 

@@ -1,18 +1,20 @@
 <template>
   <Button
     v-tooltip.top="label"
-    :aria-label="`${running ? 'Running' : dirty ? 'Save and run' : 'Run'} ${slug}`"
+    :aria-label="
+      toolbar ? 'Run cell' : `${running ? 'Running' : dirty ? 'Save and run' : 'Run'} ${slug}`
+    "
     :title="label"
     :variant="footer ? 'outlined' : 'text'"
     severity="secondary"
     class="nodrag shrink-0"
-    :class="footer ? 'p-0! w-10 h-10' : ['code-run', { dirty }]"
+    :class="footer ? 'p-0! w-10 h-10' : { 'code-run': !toolbar, dirty }"
     :disabled="running || store.savingCells.has(slug) || !!store.cellLiveStates[slug]"
     @click="store.runCell(slug)"
   >
     <template #icon>
       <LoaderCircle v-if="running" :size="14" class="animate-spin" />
-      <Play v-else :size="14" />
+      <Play v-else :size="toolbar ? 16 : 14" />
     </template>
   </Button>
 </template>
@@ -23,7 +25,7 @@ import { Button } from 'primevue'
 import { LoaderCircle, Play } from '@lucide/vue'
 import { useFlowStore } from '@/store/flow'
 
-const props = defineProps<{ slug: string; footer?: boolean }>()
+const props = defineProps<{ slug: string; footer?: boolean; toolbar?: boolean }>()
 const store = useFlowStore()
 const dirty = computed(() => store.drafts.has(props.slug))
 const running = computed(
@@ -44,7 +46,7 @@ const label = computed(() =>
   border: 1px solid transparent;
 }
 .code-run:hover,
-.code-run.dirty {
+.p-button.dirty {
   color: var(--p-primary-color);
   border-color: var(--p-content-border-color);
 }

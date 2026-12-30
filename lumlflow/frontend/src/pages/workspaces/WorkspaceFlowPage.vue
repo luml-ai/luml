@@ -1,16 +1,16 @@
 <template>
-  <div class="workspace-flow-page">
-    <NotebookHeader class="mb-2" />
+  <div class="workspace-flow-page flex flex-col flex-1 min-h-0">
+    <NotebookHeader />
     <div
-      class="grid gap-2"
+      class="grid flex-1 min-h-0 grid-rows-[minmax(0,1fr)]"
       :class="{
         'grid-cols-[292px_1fr]': flowStore.isSidebarOpened,
         'grid-cols-[54px_1fr]': !flowStore.isSidebarOpened,
       }"
     >
       <NotebooksSidebar />
-      <div>
-        <NotebookToolbar class="mb-2" />
+      <div class="flex flex-col min-w-0 pt-[8px] pl-[8px] pr-[16px]">
+        <NotebookToolbar :notebook="flowStore.viewMode === 'notebook'" class="mb-[8px]" />
         <NotebookOpenFailure
           v-if="flowStore.openFailure"
           :failure="flowStore.openFailure"

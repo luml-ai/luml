@@ -199,7 +199,20 @@ def _shrink_image(block: Block) -> Block | None:
 def _normalize_rows(
     rows: Iterable[Sequence[Any]], width: int, *, clip: bool
 ) -> list[list[str | int | float | bool | None]]:
-    return [[_cell(value, clip=clip) for value in row[:width]] for row in rows]
+    body = []
+    for row in rows:
+        cells = []
+        for value in row[:width]:
+            if isinstance(value, (dict, list, tuple)):
+                # Keep the scalar wire format, including for nested frame columns.
+                try:
+                    value = canonical_json(value).decode("utf-8")
+                except (TypeError, ValueError, RecursionError):
+                    # Non-JSON Python values still have their display representation.
+                    pass
+            cells.append(_cell(value, clip=clip))
+        body.append(cells)
+    return body
 
 
 def _cell(value: Any, *, clip: bool = True) -> str | int | float | bool | None:

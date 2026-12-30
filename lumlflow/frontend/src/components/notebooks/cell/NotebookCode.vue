@@ -28,7 +28,7 @@
         @update:model-value="store.setDraft(slug, $event)"
       />
     </div>
-    <UnsavedStateRow v-if="draft && !canvas" :slug="slug" />
+    <UnsavedStateRow v-if="draft && !canvas" :slug="slug" :class="{ 'doc-unsaved': gutter }" />
   </div>
 </template>
 
@@ -110,5 +110,9 @@ const changedLines = computed(() => {
 .runnable--gutter .run-rail {
   position: absolute;
   inset: 0 auto 0 -2.125rem;
+}
+.doc-unsaved :deep([role='status']),
+.doc-unsaved :deep([role='status'] button) {
+  font-size: 12px;
 }
 </style>

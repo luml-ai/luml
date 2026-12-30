@@ -10,7 +10,13 @@
     :data-live="live?.kind ?? null"
     :style="live?.kind === 'agent' ? { '--agent-color': live.color } : undefined"
   >
-    <NotebookCellHeader :title="title" :icon="icon" :cost-seconds="costSeconds" :cell="cell" />
+    <NotebookCellHeader
+      :notebook="!$slots.default"
+      :title="title"
+      :icon="icon"
+      :cost-seconds="costSeconds"
+      :cell="cell"
+    />
     <div
       v-if="live?.kind === 'agent' && !live.active"
       class="held-note"
@@ -36,57 +42,57 @@
       <Clock v-else :size="14" class="shrink-0" />
       <span class="truncate">{{ liveLabel }}</span>
     </div>
-    <div class="py-4 live-body nowheel" :class="{ 'notebook-body': !$slots.default }">
+    <div class="live-body nowheel" :class="$slots.default ? 'py-4' : 'notebook-body'">
       <slot>
-        <Accordion v-model:value="activePanels" multiple>
-          <AccordionPanel v-if="cell.note" value="note" :pt="ACCORDION_PANEL_PT">
-            <AccordionHeader :pt="ACCORDION_HEADER_PT">Note</AccordionHeader>
-            <AccordionContent :pt="ACCORDION_CONTENT_PT">
-              <NotebookNote v-if="activePanels.includes('note')" :slug="cell.slug" />
-            </AccordionContent>
-          </AccordionPanel>
-          <AccordionPanel value="code" :pt="ACCORDION_PANEL_PT">
-            <AccordionHeader :pt="ACCORDION_HEADER_PT">Code</AccordionHeader>
-            <AccordionContent :pt="ACCORDION_CONTENT_PT">
-              <NotebookCode
-                v-if="activePanels.includes('code')"
-                :slug="cell.slug"
-                gutter
-                class="ml-5"
-              />
-            </AccordionContent>
-          </AccordionPanel>
-          <AccordionPanel value="logs" :pt="ACCORDION_PANEL_PT">
-            <AccordionHeader :pt="ACCORDION_HEADER_PT">Logs</AccordionHeader>
-            <AccordionContent :pt="ACCORDION_CONTENT_PT">
-              <NotebookLogs v-if="activePanels.includes('logs')" :slug="cell.slug" />
-            </AccordionContent>
-          </AccordionPanel>
-          <AccordionPanel
-            v-for="output in outputs"
-            :key="output.name"
-            :value="output.name"
-            :pt="ACCORDION_PANEL_PT"
+        <template v-if="cell.note">
+          <NotebookNote :slug="cell.slug" />
+          <Button
+            text
+            severity="secondary"
+            class="doc-link"
+            :aria-expanded="sourceOpen"
+            @click="sourceOpen = !sourceOpen"
+            >{{ sourceOpen ? 'Hide source' : 'Edit source' }}</Button
           >
-            <AccordionHeader :pt="ACCORDION_HEADER_PT">{{ output.label }}</AccordionHeader>
-            <AccordionContent :pt="ACCORDION_CONTENT_PT">
-              <NotebookOutput
-                v-if="activePanels.includes(output.name)"
-                :slug="cell.slug"
-                :name="output.name"
-              />
-            </AccordionContent>
-          </AccordionPanel>
-        </Accordion>
+        </template>
+        <NotebookCode v-if="!cell.note || sourceOpen" :slug="cell.slug" gutter />
+        <template v-if="!cell.note">
+          <div v-if="activeOutput" class="doc-out" :class="{ 'opacity-55': state === 'unsynced' }">
+            <Tabs
+              v-if="outputs.length > 1"
+              :value="activeOutput"
+              @update:value="selectedOutput = String($event)"
+            >
+              <TabList class="mb-2">
+                <Tab v-for="name in outputs" :key="name" :value="name">{{ capitalize(name) }}</Tab>
+              </TabList>
+            </Tabs>
+            <div v-else class="text-xs text-muted-color mb-1">{{ capitalize(activeOutput) }}</div>
+            <p v-if="state === 'unmaterialized'" class="text-sm text-muted-color">
+              No result yet: run the cell to see it here
+            </p>
+            <NotebookOutput v-else :key="activeOutput" :slug="cell.slug" :name="activeOutput" />
+          </div>
+          <Button
+            text
+            severity="secondary"
+            class="doc-link"
+            :aria-expanded="logsOpen"
+            @click="logsOpen = !logsOpen"
+            >{{ logsOpen ? 'Hide logs' : 'Logs' }}</Button
+          >
+          <NotebookLogs v-if="logsOpen" :slug="cell.slug" />
+        </template>
       </slot>
     </div>
     <UnsavedStateRow
-      v-if="flowStore.drafts.has(cell.slug) && ($slots.default || !activePanels.includes('code'))"
+      v-if="hasDraft && ($slots.default || (cell.note && !sourceOpen))"
       :slug="cell.slug"
       :run="!!$slots.default"
     />
     <NotebookCellFooter
-      v-else-if="!flowStore.drafts.has(cell.slug)"
+      v-else-if="!hasDraft && ($slots.default || state !== 'synced')"
+      :notebook="!$slots.default"
       :state="state"
       :causes="causes"
       :reused="reused"
@@ -98,15 +104,10 @@
 <script setup lang="ts">
 import type { NotebookCellProps } from '@/components/notebooks/cell/cell.interface'
 import { computed, ref } from 'vue'
-import { Accordion, AccordionContent, AccordionHeader, AccordionPanel } from 'primevue'
+import { Button, Tabs, TabList, Tab } from 'primevue'
 import { Clock, LoaderCircle, Lock } from '@lucide/vue'
 import { useFlowStore } from '@/store/flow'
 import { agentToolVerb } from '@/components/notebooks/cell/cell.const'
-import {
-  ACCORDION_CONTENT_PT,
-  ACCORDION_HEADER_PT,
-  ACCORDION_PANEL_PT,
-} from '@/prime-vue/pass-through/accordion.pt'
 import { capitalize } from '@/helpers/string'
 import NotebookCellHeader from '@/components/notebooks/cell/NotebookCellHeader.vue'
 import UnsavedStateRow from './UnsavedStateRow.vue'
@@ -120,8 +121,10 @@ const props = defineProps<NotebookCellProps>()
 
 const flowStore = useFlowStore()
 
-// A note reads as prose; its source stays one click away for editing.
-const activePanels = ref<string[]>([props.cell.note ? 'note' : 'code'])
+const sourceOpen = ref(false)
+const logsOpen = ref(false)
+const selectedOutput = ref<string>()
+const hasDraft = computed(() => flowStore.drafts.has(props.cell.slug))
 
 const live = computed(() => flowStore.cellLiveStates[props.cell.slug] ?? null)
 
@@ -142,8 +145,17 @@ const lockHint = computed(() => {
   return `Other agents can't change or run this cell until ${state.label} moves to another cell, disconnects, or leaves it alone for ${Math.round(flowStore.claimIdleMinutes)} minutes.`
 })
 
-const outputs = computed(() =>
-  Object.keys(props.cell.kinds).map((name) => ({ name, label: capitalize(name) })),
+const outputs = computed(() => {
+  const names = Object.keys(props.cell.kinds)
+  const primary = props.cell.primary
+  return primary && names.includes(primary)
+    ? [primary, ...names.filter((name) => name !== primary)]
+    : names
+})
+const activeOutput = computed(() =>
+  selectedOutput.value && outputs.value.includes(selectedOutput.value)
+    ? selectedOutput.value
+    : outputs.value[0],
 )
 </script>
 
@@ -156,10 +168,29 @@ const outputs = computed(() =>
 .live-body {
   @apply min-h-0 flex-1 overflow-y-auto;
 }
-.card:has(.notebook-body),
-.notebook-body,
-.notebook-body :deep(.p-accordioncontent-wrapper) {
-  overflow: clip;
+.notebook-body {
+  @apply flex flex-col gap-2 min-w-0 overflow-visible pt-[8px];
+}
+.doc-link {
+  @apply self-start text-xs text-muted-color hover:text-primary border-none p-0 bg-transparent!;
+}
+.doc-out {
+  @apply pt-1 max-w-full overflow-x-auto;
+}
+.doc-out :deep(.p-tablist-tab-list) {
+  @apply gap-4 bg-transparent border-0 border-b border-surface;
+}
+.doc-out :deep(.p-tablist) {
+  background: transparent;
+}
+.doc-out :deep(.p-tab) {
+  @apply p-0 pb-1.5 text-sm font-normal bg-transparent border-0 border-b-2 border-transparent;
+}
+.doc-out :deep(.p-tab-active) {
+  border-color: var(--p-primary-color);
+}
+.doc-out :deep(.p-tablist-active-bar) {
+  display: none;
 }
 .card--running {
   @apply border-primary;

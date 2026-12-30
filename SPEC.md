@@ -274,7 +274,7 @@ opens the experiment.
   The code block with Run, Copy code, drafts, marked lines and the "Unsaved changes" row
   works in the existing notebook view, canvas card and expanded cell. Save and run follows
   its rules, Rerun lane asks when cells have drafts, and the editor retries a failed load.
-- [ ] Turn the notebook view into one document with a cell toolbar
+- [x] Turn the notebook view into one document with a cell toolbar
   The sheet with the state margin, inline output and logs, the toolbar with cell actions,
   the changed ⋮ menu, the flush page layout and the six-row table.
 - [ ] Make the canvas readable and its cards resizable

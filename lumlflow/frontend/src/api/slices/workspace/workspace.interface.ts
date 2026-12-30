@@ -242,7 +242,7 @@ export interface TableBlock {
   block: 'table'
   columns: string[]
   dtypes: string[]
-  rows: (string | number | boolean | null)[][]
+  rows: (string | number | boolean | null | object)[][]
   total_rows: number
   total_columns: number
 }
@@ -321,7 +321,7 @@ export interface AssetPage {
   page: {
     columns: string[]
     dtypes: string[]
-    rows: (string | number | boolean | null)[][]
+    rows: TableBlock['rows']
     offset: number
     total_rows: number
     total_columns: number

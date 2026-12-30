@@ -1085,6 +1085,9 @@ export const useFlowStore = defineStore('flow', () => {
       const page = await workspaceApi.cellsList(flow ?? undefined, lane ?? undefined)
       if (request !== cellsRequest) return
       cells.value = page.cells
+      if (selectedCellId.value && !page.cells.some((cell) => cell.slug === selectedCellId.value)) {
+        selectCell(null)
+      }
       cellsLane.value = lane
       pruneCanvasPositions(flow, lane, new Set(page.cells.map((cell) => cell.slug)))
     } catch (error) {
@@ -1141,6 +1144,7 @@ export const useFlowStore = defineStore('flow', () => {
         currentFlow.value ?? undefined,
         currentBranch.value?.branch,
       )
+      if (selectedCellId.value === slug) selectedCellId.value = renamed.slug
       const draft = drafts.value.get(slug)
       if (draft) {
         drafts.value.delete(slug)

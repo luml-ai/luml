@@ -1,19 +1,14 @@
 <template>
-  <footer class="footer">
+  <footer class="footer" :class="{ 'notebook-footer': notebook, failed: state === 'failed' }">
     <div class="footer-left">
-      <component
-        :is="stateIcon"
-        :size="14"
-        color="var(--p-button-text-secondary-color)"
-        class="mt-1"
-      />
+      <component :is="stateIcon" :size="14" class="state-icon mt-1" />
       <div>
-        <h3 class="mb-1">{{ stateLabel }}</h3>
+        <h3 class="state-label mb-1">{{ stateLabel }}</h3>
         <div v-if="subtitle" class="text-sm text-muted-color">{{ subtitle }}</div>
         <div v-if="waiting" class="waiting text-sm" role="note">{{ waiting }}</div>
       </div>
     </div>
-    <CellRunButton v-if="state !== 'synced'" :slug="cell.slug" footer />
+    <CellRunButton v-if="!notebook && state !== 'synced'" :slug="cell.slug" footer />
   </footer>
 </template>
 
@@ -51,6 +46,20 @@ const waiting = computed(() =>
 }
 .footer-left {
   @apply flex items-start gap-1 min-w-0;
+}
+.state-icon {
+  color: var(--p-button-text-secondary-color);
+}
+.failed .state-label,
+.failed .state-icon {
+  color: var(--p-message-error-color);
+}
+.notebook-footer {
+  margin-top: 8px;
+}
+.notebook-footer .state-label {
+  margin: 0;
+  font-size: 12px;
 }
 .waiting {
   @apply mt-1 text-(--p-message-warn-color) wrap-break-word;

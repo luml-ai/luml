@@ -2,6 +2,54 @@
   <div class="toolbar">
     <div class="toolbar-left">
       <NotebookCellCreator />
+      <template v-if="notebook">
+        <span class="toolbar-divider" />
+        <CellRunButton v-if="selected" :slug="selected" toolbar class="toolbar-icon" />
+        <span v-else v-tooltip.bottom="selectionHint('Run cell')" class="flex">
+          <Button text severity="secondary" class="toolbar-icon" aria-label="Run cell" disabled>
+            <template #icon><Play :size="16" /></template>
+          </Button>
+        </span>
+        <Button
+          text
+          severity="secondary"
+          :loading="isRerunning"
+          :disabled="isRerunning"
+          @click="onRerunLane()"
+        >
+          <FastForward :size="16" />
+          Run all
+        </Button>
+        <span class="toolbar-divider" />
+        <span
+          v-for="action in cellActions"
+          :key="action.label"
+          v-tooltip.bottom="selectionHint(action.label)"
+          class="flex"
+        >
+          <Button
+            text
+            severity="secondary"
+            class="toolbar-icon"
+            :aria-label="action.label"
+            :disabled="!selected"
+            @click="selected && action.command(selected)"
+          >
+            <template #icon><component :is="action.icon" :size="16" /></template>
+          </Button>
+        </span>
+        <span class="toolbar-divider" />
+        <Button
+          v-tooltip.bottom="selected ? 'Go to Canvas' : 'Open the canvas'"
+          text
+          severity="secondary"
+          class="toolbar-icon"
+          aria-label="Go to Canvas"
+          @click="flowStore.setViewMode('canvas')"
+        >
+          <template #icon><Workflow :size="16" /></template>
+        </Button>
+      </template>
     </div>
     <div class="toolbar-right">
       <Button
@@ -15,7 +63,13 @@
         <Pause :size="14" />
         Stop session
       </Button>
-      <Button variant="text" :loading="isRerunning" :disabled="isRerunning" @click="onRerunLane()">
+      <Button
+        v-if="!notebook"
+        variant="text"
+        :loading="isRerunning"
+        :disabled="isRerunning"
+        @click="onRerunLane()"
+      >
         <Play :size="14" />
         Rerun lane
       </Button>
@@ -40,17 +94,32 @@
 </template>
 
 <script setup lang="ts">
-import { Pause, Play } from '@lucide/vue'
+import { Copy, CopyPlus, FastForward, Pause, Play, Trash2, Workflow } from '@lucide/vue'
 import { Button, Dialog } from 'primevue'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useToast } from 'primevue/usetoast'
 import { errorToast, successToast } from '@/toasts'
 import { useFlowStore } from '@/store/flow'
+import CellRunButton from './cell/CellRunButton.vue'
+import { useCellActions } from '@/composables/useCellActions'
 import NotebookCellCreator from '@/components/notebooks/cell/NotebookCellCreator.vue'
+
+defineProps<{ notebook?: boolean }>()
 
 const toast = useToast()
 
 const flowStore = useFlowStore()
+const selected = computed(() => flowStore.selectedCellId)
+const { duplicateCell, confirmDelete } = useCellActions()
+const cellActions = [
+  { label: 'Duplicate cell', icon: CopyPlus, command: duplicateCell },
+  { label: 'Copy code', icon: Copy, command: flowStore.copyCellCode },
+  { label: 'Delete from this lane', icon: Trash2, command: confirmDelete },
+]
+
+function selectionHint(label: string) {
+  return selected.value ? label : `${label}: select a cell first`
+}
 
 const isRerunning = ref(false)
 const isStopping = ref(false)
@@ -121,10 +190,16 @@ async function onStopSession() {
 }
 
 .toolbar-left {
-  @apply flex items-center gap-2;
+  @apply flex items-center gap-1 flex-wrap;
 }
 
 .toolbar-right {
   @apply flex items-center gap-4;
+}
+.toolbar-divider {
+  @apply w-px h-5 mx-2 bg-(--p-content-border-color);
+}
+.toolbar-icon {
+  @apply w-9! h-9! p-0!;
 }
 </style>

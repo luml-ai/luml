@@ -44,6 +44,46 @@ beforeEach(() => {
 })
 
 describe('a table output longer than its preview', () => {
+  it('shows JSON and the full text of clipped values without losing false or zero', () => {
+    const value = 'a very long value '.repeat(30)
+    const wrapper = mountTable({
+      block: {
+        ...preview,
+        rows: [
+          [{ text: value }, null],
+          [false, 0],
+          [[1, 2], value],
+        ],
+      },
+    })
+    const cells = wrapper.findAll('tbody td')
+    expect(cells.map((cell) => cell.text())).toEqual([
+      JSON.stringify({ text: value }),
+      '',
+      'false',
+      '0',
+      '[1,2]',
+      value.trim(),
+    ])
+    expect(cells[5]!.get('[title]').attributes('title')).toBe(value)
+  })
+
+  it('gets unclipped tooltip text on hover without appending the preview twice', async () => {
+    const full = 'description '.repeat(30)
+    const wrapper = mountTable({
+      slug: 'articles',
+      output: 'articles',
+      block: { ...preview, rows: [['a', full.slice(0, 119) + '…']] },
+    })
+    expect(assetPage).not.toHaveBeenCalled()
+    assetPage.mockResolvedValueOnce({ page: { columns: ['words', 'id'], rows: [[full, 'a']] } })
+    await wrapper.findAll('td [title]')[1]!.trigger('mouseenter')
+    await settle()
+    expect(assetPage).toHaveBeenCalledWith('articles.articles', 0, 1, undefined, undefined)
+    expect(wrapper.findAll('td [title]')[1]!.attributes('title')).toBe(full)
+    expect(wrapper.text()).toContain('1 of 5 rows')
+  })
+
   it('offers the rest and appends it, matching columns by name', async () => {
     assetPage.mockResolvedValueOnce({
       page: {

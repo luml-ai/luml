@@ -1,9 +1,5 @@
 <template>
-  <div
-    class="wrapper"
-    :class="{ 'full-screen': isFullScreen }"
-    :style="isFullScreen ? undefined : { height: wrapperHeight }"
-  >
+  <div class="wrapper" :class="{ 'full-screen': isFullScreen }">
     <VueFlow
       :nodes="nodes"
       :edges="edges"
@@ -49,7 +45,7 @@
 import '@vue-flow/core/dist/style.css'
 import '@vue-flow/core/dist/theme-default.css'
 import '@vue-flow/controls/dist/style.css'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { onKeyStroke } from '@vueuse/core'
 import { Background } from '@vue-flow/background'
 import {
@@ -162,8 +158,6 @@ const zoomValue = ref((viewport.value.zoom * 100).toFixed())
 
 const isFullScreen = ref(false)
 
-const wrapperHeight = 'calc(100vh - 211px)'
-
 function toggleFullScreen() {
   isFullScreen.value = !isFullScreen.value
 }
@@ -190,11 +184,12 @@ watch(
 )
 
 watch(
-  () => flowStore.selectedCellId,
-  async (id) => {
-    if (!id) return
-    await nextTick()
-    const node = findNode(id)
+  () => {
+    // When arriving from the notebook the selection predates the canvas nodes.
+    const node = flowStore.selectedCellId && findNode(flowStore.selectedCellId)
+    return node && node.dimensions.width && node.dimensions.height ? node : null
+  },
+  (node) => {
     if (!node) return
     const xPosition = node.computedPosition.x + node.dimensions.width / 2
     const yPosition = node.computedPosition.y + node.dimensions.height / 2
@@ -208,7 +203,7 @@ watch(
 @reference "@/assets/css/index.css";
 
 .wrapper {
-  @apply p-4 border border-surface rounded-lg relative bg-(--p-content-background) transition-all duration-300;
+  @apply flex-1 min-h-0 p-4 border border-surface rounded-lg relative bg-(--p-content-background) transition-all duration-300;
 }
 
 .overlay {

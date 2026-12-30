@@ -106,7 +106,7 @@ const health = computed(() => (flowStore.laneHealth ? NOTEBOOK_HEALTH[flowStore.
 @reference "@/assets/css/index.css";
 
 .toolbar {
-  @apply flex items-center justify-between gap-5 py-2.5 px-5 bg-(--p-card-background) border border-surface rounded-lg;
+  @apply flex items-center justify-between gap-5 py-2.5 px-5 bg-(--p-card-background) border-b border-surface;
 }
 .toolbar-left {
   @apply flex items-center gap-4;
