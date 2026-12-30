@@ -27,6 +27,7 @@ vi.mock('primevue', async (importOriginal) => ({
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
 
 import { workspaceApi, WorkspaceRefusedError } from '@/api/slices/workspace/workspace.api'
+import ExpandedCell from '@/components/notebooks/cell/ExpandedCell.vue'
 import NotebookCode from '@/components/notebooks/cell/NotebookCode.vue'
 import NotebookLogs from '@/components/notebooks/cell/NotebookLogs.vue'
 import NotebookOutput from '@/components/notebooks/cell/NotebookOutput.vue'
@@ -133,6 +134,68 @@ beforeEach(() => {
 afterEach(() => {
   wrapper.unmount()
   document.body.innerHTML = ''
+})
+
+describe('the expanded cell', () => {
+  async function expand(overrides: Partial<CellSummary>) {
+    cellListReports(overrides)
+    wrapper = mount(ExpandedCell, {
+      props: { cell: store.cells[0]!, visible: true },
+      global: { stubs: { teleport: true } },
+    })
+    await settle()
+  }
+
+  it('opens the first output and shows one panel at a time, including failed previews', async () => {
+    mocked.assetPreview.mockResolvedValueOnce({
+      preview: { blocks: [{ block: 'markdown', text: 'Model details' }], truncated: false },
+    })
+    await expand({ kinds: { model: 'model', scores: 'metric' } })
+    const tabs = wrapper.findAll('[role="tab"]')
+    expect(tabs.map((tab) => tab.text())).toEqual(['Model', 'Scores', 'Code', 'Logs'])
+    expect(wrapper.text()).toContain('Model details')
+    expect(mocked.assetPreview).toHaveBeenCalledOnce()
+    expect(mocked.cellSource).not.toHaveBeenCalled()
+    expect(mocked.cellLogs).not.toHaveBeenCalled()
+
+    mocked.assetPreview.mockRejectedValueOnce(new Error('Scores unavailable'))
+    await tabs[1]!.trigger('click')
+    await settle()
+    expect(mocked.assetPreview).toHaveBeenLastCalledWith('train.scores', undefined, 'main')
+    expect(wrapper.text()).toContain('Scores unavailable')
+    expect(wrapper.text()).not.toContain('Model details')
+
+    await tabs[3]!.trigger('click')
+    await settle()
+    expect(wrapper.text()).toContain('logs of result m-1')
+    expect(wrapper.text()).not.toContain('Scores unavailable')
+  })
+
+  it('opens Code without outputs and keeps the shared draft when switching tabs', async () => {
+    await expand({ kinds: {}, primary: null })
+    expect(shownSource()).toContain('source of train')
+    wrapper.getComponent(UiCodeEditor).vm.$emit('update:modelValue', 'draft')
+    await settle()
+    const tabs = wrapper.findAll('[role="tab"]')
+    await tabs[1]!.trigger('click')
+    expect(wrapper.findComponent(UiCodeEditor).exists()).toBe(false)
+    await tabs[0]!.trigger('click')
+    await settle()
+    expect(shownSource()).toBe('draft')
+    expect(wrapper.find('[aria-label="Save and run train"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Discard')
+  })
+
+  it('opens the rendered note before Code and Logs for a note cell', async () => {
+    mocked.cellSource.mockResolvedValueOnce({ doc: 'Training notes' })
+    await expand({ note: true, kinds: {}, primary: null })
+    expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text())).toEqual([
+      'Note',
+      'Code',
+      'Logs',
+    ])
+    expect(wrapper.text()).toContain('Training notes')
+  })
 })
 
 describe('the output panel', () => {

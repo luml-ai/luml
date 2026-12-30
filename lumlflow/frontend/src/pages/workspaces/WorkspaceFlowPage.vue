@@ -27,6 +27,7 @@
     </div>
     <ExpandedCell
       v-if="expandedCell"
+      :key="expandedCell.slug"
       :cell="expandedCell"
       v-model:visible="isExpandedCellVisible"
     />

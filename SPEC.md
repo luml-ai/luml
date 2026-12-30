@@ -281,7 +281,7 @@ opens the experiment.
   Chain connections with the show-all switch, curves, the left-to-right layout that leaves
   dragged cards alone, the new view controls, the canvas under floating panels, card sizes, the resize corner and the table
   that fills a resized card.
-- [ ] Show the expanded cell as a half-screen panel with tabs
+- [x] Show the expanded cell as a half-screen panel with tabs
 - [ ] Restyle markdown for dark theme, chart hovers and experiment names
 - [ ] Remove the spec design assets
   Delete the `SPEC-assets/` folder once every other task is done.
