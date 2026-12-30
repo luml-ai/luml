@@ -2,17 +2,59 @@
   <div>
     <Card>
       <template #content>
-        <label class="flex justify-end items-center gap-2 text-sm text-muted-color mb-2">
-          Show hidden
-          <ToggleSwitch
-            :model-value="pendingHidden ?? store.showHidden"
-            :disabled="pendingHidden !== null"
-            aria-label="Show hidden"
-            @update:model-value="setHidden"
+        <div class="flex flex-wrap items-center gap-2 mb-2">
+          <InputText
+            type="search"
+            aria-label="Search by name"
+            placeholder="Search by name"
+            class="min-w-0 flex-1 basis-40 max-w-64"
+            :disabled="pendingHidden !== null || store.isDirectoryLoading"
+            :model-value="store.filters.search"
+            @update:model-value="setFilters($event ?? '', store.filters.types)"
           />
-        </label>
+          <MultiSelect
+            aria-label="File types"
+            placeholder="All types"
+            :options="typeOptions"
+            option-label="label"
+            option-value="value"
+            scroll-height="20rem"
+            :max-selected-labels="1"
+            selected-items-label="{0} types"
+            show-clear
+            :show-toggle-all="false"
+            :disabled="pendingHidden !== null || store.isDirectoryLoading"
+            :model-value="store.filters.types"
+            @update:model-value="setFilters(store.filters.search, $event ?? [])"
+          />
+          <Button
+            v-if="filtered && items.length"
+            label="Clear filters"
+            variant="text"
+            :disabled="pendingHidden !== null"
+            @click="setFilters('', [])"
+          />
+          <label class="ml-auto flex items-center gap-2 text-sm text-muted-color">
+            Show hidden
+            <ToggleSwitch
+              :model-value="pendingHidden ?? store.showHidden"
+              :disabled="pendingHidden !== null || store.isFiltering"
+              aria-label="Show hidden"
+              @update:model-value="setHidden"
+            />
+          </label>
+        </div>
         <div v-if="store.isDirectoryLoading">
           <Skeleton v-for="i in 4" :key="i" height="40px" class="not-last:mb-1" />
+        </div>
+        <div v-else-if="filtered && !items.length" class="py-4 text-center" role="status">
+          <p>No matches</p>
+          <Button
+            label="Clear filters"
+            variant="text"
+            :disabled="pendingHidden !== null"
+            @click="setFilters('', [])"
+          />
         </div>
         <p v-else-if="items.length === 0" class="text-sm">This directory is empty</p>
         <template v-else>
@@ -63,7 +105,17 @@
 
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch } from 'vue'
-import { Button, Card, Menu, Skeleton, ToggleSwitch, useConfirm, useToast } from 'primevue'
+import {
+  Button,
+  Card,
+  InputText,
+  Menu,
+  MultiSelect,
+  Skeleton,
+  ToggleSwitch,
+  useConfirm,
+  useToast,
+} from 'primevue'
 import type { ConfirmationOptions } from 'primevue/confirmationoptions'
 import type { MenuItem } from 'primevue/menuitem'
 import { WorkspaceRefusedError, workspaceApi } from '@/api/slices/workspace/workspace.api'
@@ -93,6 +145,20 @@ const renameTarget = ref<IWorkspaceFolderItem | null>(null)
 const moveTarget = ref<IWorkspaceFolderItem | null>(null)
 const busy = ref(false)
 const pendingHidden = ref<boolean | null>(null)
+const typeOptions = [
+  { label: 'Flows (.flow)', value: 'flows' },
+  { label: 'Folders', value: 'folders' },
+  { label: 'Notebooks (.ipynb)', value: 'notebooks' },
+  { label: 'Tables', value: 'tables' },
+  { label: 'Images', value: 'images' },
+  { label: 'Text and code', value: 'text' },
+  { label: 'Other', value: 'other' },
+]
+const filtered = computed(() => store.filters.search !== '' || store.filters.types.length > 0)
+
+function setFilters(search: string, types: string[]) {
+  void report(store.setFilters({ search, types }))
+}
 
 watch(
   () => store.currentDirectory,

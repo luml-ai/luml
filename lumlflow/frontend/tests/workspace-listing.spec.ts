@@ -70,6 +70,45 @@ describe('workspace listing', () => {
     expect(list.mock.calls.map((call) => call[2])).toEqual([0, 2, 4])
   })
 
+  it('uses the newest search and keeps the previous results if a filter fails', async () => {
+    const slow = pendingPage()
+    list
+      .mockResolvedValueOnce(page([1, 2], null, 2))
+      .mockReturnValueOnce(slow.promise)
+      .mockResolvedValueOnce(page([12], null, 1))
+      .mockRejectedValueOnce(new Error('read failed'))
+    const store = useWorkspaceStore()
+    await store.fetchDirectory(directory)
+    const earlier = store.setFilters({ search: '1', types: [] })
+    const latest = { search: '12', types: ['text'] }
+    await store.setFilters(latest)
+    slow.resolve(page([1], null, 1))
+    await earlier
+    await expect(store.setFilters({ search: '', types: [] })).rejects.toThrow('read failed')
+    expect(store.filters).toEqual(latest)
+    expect(store.files.map((file) => file.name)).toEqual(['12.txt'])
+  })
+
+  it('starts filters at page one and uses them on subsequent pages and refreshes', async () => {
+    list
+      .mockResolvedValueOnce(page([1], 1, 2))
+      .mockResolvedValueOnce(page([2], null, 2))
+      .mockResolvedValueOnce(page([3], 1, 2))
+      .mockResolvedValueOnce(page([13], null, 2))
+      .mockResolvedValueOnce(page([23], null, 1))
+    const store = useWorkspaceStore()
+    await store.fetchDirectory(directory)
+    await store.loadMore()
+    const filters = { search: '3', types: ['text'] }
+    await store.setFilters(filters)
+    expect(store.files.map((file) => file.name)).toEqual(['3.txt'])
+    await store.loadMore()
+    expect(list).toHaveBeenLastCalledWith(directory, false, 1, filters)
+    await store.refreshDirectory()
+    expect(list).toHaveBeenLastCalledWith(directory, false, 0, filters)
+    expect(store.files.map((file) => file.name)).toEqual(['23.txt'])
+  })
+
   it('refreshes the loaded pages together and keeps the previous listing on failure', async () => {
     list.mockResolvedValueOnce(page([1, 2], 2, 5)).mockResolvedValueOnce(page([3, 4], 4, 5))
     const store = useWorkspaceStore()
@@ -111,14 +150,14 @@ describe('workspace listing', () => {
     await store.fetchDirectory(directory)
     await store.loadMore()
     await store.setShowHidden(true)
-    expect(list).toHaveBeenLastCalledWith(directory, true, 0)
+    expect(list).toHaveBeenLastCalledWith(directory, true, 0, { search: '', types: [] })
     expect(store.files.map(({ size }) => size)).toEqual([0])
 
     setActivePinia(createPinia())
     const reloaded = useWorkspaceStore()
     expect(reloaded.showHidden).toBe(true)
     await reloaded.fetchDirectory(directory)
-    expect(list).toHaveBeenLastCalledWith(directory, true, 0)
+    expect(list).toHaveBeenLastCalledWith(directory, true, 0, { search: '', types: [] })
   })
 
   it('ignores stale pages from an old directory and from a superseded refresh', async () => {

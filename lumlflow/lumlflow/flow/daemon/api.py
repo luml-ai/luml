@@ -401,8 +401,35 @@ class Api:
             raise FlowError("`limit` must be a positive integer")
         if not isinstance(show_hidden, bool):
             raise FlowError("`show_hidden` must be a boolean")
+        search = params.get("search", "")
+        types = params.get("types", [])
+        if not isinstance(search, str):
+            raise FlowError("`search` must be a string")
+        if not isinstance(types, list) or not all(
+            isinstance(t, str) and t in workspace.WORKSPACE_TYPES for t in types
+        ):
+            raise FlowError("`types` must be a list of workspace types")
         end = offset + min(limit, 2000)
         listing = self.hub.listing(directory, show_hidden=show_hidden)
+        notebook = bool(listing.flows and listing.flows[0].relpath == ".")
+        if search or types:
+            query = search.casefold()
+            groups = set(types)
+
+            def matches(name: str, group: str) -> bool:
+                return (not groups or group in groups) and query in name.casefold()
+
+            listing = workspace.DirectoryListing(
+                flows=[f for f in listing.flows if matches(f.name, "flows")],
+                folders=[p for p in listing.folders if matches(p.name, "folders")],
+                files=[
+                    p
+                    for p in listing.files
+                    if matches(
+                        p.name, workspace.FILE_GROUPS.get(p.suffix.casefold(), "other")
+                    )
+                ],
+            )
         folder_start = len(listing.flows)
         file_start = folder_start + len(listing.folders)
         total = file_start + len(listing.files)
@@ -445,6 +472,8 @@ class Api:
             "total": total,
             "next_offset": end if end < total else None,
         }
+        if notebook:
+            page["is_notebook"] = True
         if directory.resolve().is_relative_to(store):
             page["read_only"] = True  # Nothing can be created in the store either.
         return page

@@ -184,7 +184,7 @@ describe('Workspace listing and operations', () => {
       'Cells that read this file by path are not updated.',
     )
     for (const label of ['↑ Parent folder', 'data']) {
-      document.querySelector<HTMLElement>('[role=combobox]')!.click()
+      document.querySelector<HTMLElement>('#move-folder')!.click()
       await nextTick()
       const option = document.querySelector<HTMLElement>(`[role="option"][aria-label="${label}"]`)
       expect(option).toBeTruthy()

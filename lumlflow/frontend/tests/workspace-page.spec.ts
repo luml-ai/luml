@@ -119,6 +119,75 @@ afterEach(() => {
 })
 
 describe('Workspace file selection', () => {
+  it('combines search and types, preserves them on file changes and clears only search on navigation', async () => {
+    const router = await render({ directory: '/project' }, true)
+    const search = wrapper.get('input[type="search"]')
+    await search.setValue('NoTe')
+    await flushPromises()
+    const types = wrapper.get('[aria-label="File types"]')
+    expect(types.attributes('aria-haspopup')).toBe('listbox')
+    await types.trigger('keydown', { code: 'ArrowDown' })
+    expect(types.attributes('aria-expanded')).toBe('true')
+    const listbox = document.getElementById(types.attributes('aria-controls')!)!
+    for (const label of ['Text and code', 'Images']) {
+      listbox.querySelector<HTMLElement>(`[role="option"][aria-label="${label}"]`)!.click()
+      await flushPromises()
+    }
+    await types.trigger('keydown', { code: 'Escape' })
+    const list = vi.mocked(workspaceApi.listFlows)
+    const filters = { search: 'NoTe', types: ['text', 'images'] }
+    expect(list).toHaveBeenLastCalledWith('/project', false, 0, filters)
+    expect(wrapper.text()).toContain('Clear filters')
+    list.mockClear()
+    Socket.latest.receive({
+      channel: 'files',
+      type: 'changed',
+      directory: '/project',
+      path: file.path,
+    })
+    await vi.waitFor(() => expect(list).toHaveBeenCalledWith('/project', false, 0, filters))
+    await router.push({ query: { directory: '/other' } })
+    await flushPromises()
+    expect(list).toHaveBeenLastCalledWith('/other', false, 0, { ...filters, search: '' })
+    expect((search.element as HTMLInputElement).value).toBe('')
+  })
+
+  it('clears either filter independently and both from the no-match state', async () => {
+    files = []
+    await render({ directory: '/project' }, true)
+    expect(wrapper.text()).toContain('This directory is empty')
+    const search = wrapper.get('input[type="search"]')
+    await search.setValue('none')
+    const types = wrapper.getComponent({ name: 'MultiSelect' })
+    types.vm.$emit('update:modelValue', ['images'])
+    await flushPromises()
+    expect(wrapper.text()).toContain('No matches')
+    expect(wrapper.text()).not.toContain('This directory is empty')
+    await search.setValue('')
+    expect(workspaceApi.listFlows).toHaveBeenLastCalledWith('/project', false, 0, {
+      search: '',
+      types: ['images'],
+    })
+    await search.setValue('none')
+    await types.get('[data-pc-section="clearicon"]').trigger('click')
+    expect(workspaceApi.listFlows).toHaveBeenLastCalledWith('/project', false, 0, {
+      search: 'none',
+      types: [],
+    })
+    types.vm.$emit('update:modelValue', ['images'])
+    await flushPromises()
+    files = [file]
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Clear filters')!
+      .trigger('click')
+    await flushPromises()
+    expect((search.element as HTMLInputElement).value).toBe('')
+    expect(types.props('modelValue')).toEqual([])
+    expect(wrapper.get('.row-link').text()).toBe(file.name)
+    expect(wrapper.text()).not.toContain('Clear filters')
+  })
+
   it('opens files from the listing, restores the selection on Back and follows folder navigation', async () => {
     const router = await render()
     expect(router.currentRoute.value.query.directory).toBe('/project')
