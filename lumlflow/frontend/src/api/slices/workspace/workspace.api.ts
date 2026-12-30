@@ -444,6 +444,16 @@ export const workspaceApi = {
       ...(lock.force ? { force: true } : {}),
     }),
 
+  editCells: (
+    edits: { slug: string; source: string; base: string }[],
+    flow?: string,
+    branch?: string,
+  ) =>
+    call<
+      { edits: typeof edits; flow?: string; branch?: string },
+      { saved: EditedCell[]; error?: RpcError }
+    >('cells.edit_many', { edits, flow, branch }),
+
   newCell: (params: {
     slug?: string
     source?: string

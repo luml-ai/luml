@@ -1399,15 +1399,35 @@ export const useFlowStore = defineStore('flow', () => {
         if (!lane || session !== editSession) return null
         branch = lane
       }
-      for (const { slug, draft, source } of edits) {
+      for (const { slug, draft } of edits) {
         if (drafts.value.get(slug) !== draft || cellLiveStates.value[slug]) return null
         if (branch) draft.context = { ...draft.context, branch }
+      }
+      const batch =
+        edits.length > 1
+          ? await workspaceApi.editCells(
+              edits.map(({ slug, source, draft }) => ({ slug, source, base: draft.context.base })),
+              flow,
+              branch,
+            )
+          : null
+      for (const [index, { slug, draft, source }] of edits.entries()) {
         let saved
         try {
-          saved = await workspaceApi.editCell(slug, source, flow, branch, {
-            base: draft.context.base,
-            force: force || undefined,
-          })
+          if (batch) {
+            saved = batch.saved[index]
+            if (!saved) {
+              throw new WorkspaceRefusedError(
+                batch.error?.message ?? 'Save failed',
+                batch.error?.kind,
+              )
+            }
+          } else {
+            saved = await workspaceApi.editCell(slug, source, flow, branch, {
+              base: draft.context.base,
+              force: force || undefined,
+            })
+          }
         } catch (error) {
           if (error instanceof WorkspaceRefusedError && error.kind === 'EditConflict') {
             draft.conflicted = true

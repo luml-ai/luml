@@ -59,6 +59,7 @@ _FENCED = frozenset(
     {
         "cells.new",
         "cells.edit",
+        "cells.edit_many",
         "cells.reorder",
         "cells.delete",
         "cells.eager",
@@ -217,6 +218,7 @@ class Api:
             "cells.new": self.cells_new,
             "cells.reorder": self.cells_reorder,
             "cells.edit": self.cells_edit,
+            "cells.edit_many": self.cells_edit_many,
             "cells.delete": self.cells_delete,
             "cells.eager": self.cells_eager,
             "asset.preview": self.asset_preview,
@@ -829,11 +831,47 @@ class Api:
         }
 
     async def cells_edit(self, params: dict[str, Any]) -> dict[str, Any]:
+        session, branch = await self._read(params)
+        return self._edit_cell(session, branch, params, react=True)
+
+    async def cells_edit_many(self, params: dict[str, Any]) -> dict[str, Any]:
+        edits = params.get("edits")
+        if (
+            not edits
+            or not isinstance(edits, list)
+            or not all(isinstance(edit, dict) for edit in edits)
+        ):
+            raise FlowError("expected a nonempty list of cell edits")
+        session = await self._session(params, actor=_actor(params))
+        branch = _branch(session, params)
+        # A pending sweep can wake up while the workspace scan is in progress.
+        session.reactor.defer(branch)
+        await self._quiesce(session, params | {"branch": branch})
+        saved = []
+        # No await between commits: a sweep cannot see a partially saved lane.
+        # The caller requests the run separately once it confirms every save.
+        try:
+            for edit in edits:
+                change = edit | {"actor": _actor(params)}
+                saved.append(self._edit_cell(session, branch, change, react=False))
+        except Exception as error:
+            if not isinstance(error, FlowError):
+                logger.exception("could not save cell edits")
+            return {
+                "saved": saved,
+                "error": {"kind": type(error).__name__, "message": str(error)},
+            }
+        finally:
+            session.reactor.defer(branch)
+        return {"saved": saved}
+
+    def _edit_cell(
+        self, session: FlowSession, branch: str, params: dict[str, Any], *, react: bool
+    ) -> dict[str, Any]:
         slug = str(params.get("slug") or "")
         source = str(params.get("source") or "")
         if not source.strip():
             raise FlowError(f"`{slug}` cannot be edited with empty source")
-        session, branch = await self._read(params)
         head = queries.head(session, branch, slug)
         base = params.get("base")
         if base and base != head.definition_hash and not params.get("force"):
@@ -859,6 +897,7 @@ class Api:
             session,
             accepted,
             branch=branch,
+            react=react,
         )
 
     async def asset_preview(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -1465,6 +1504,7 @@ class Api:
             )
             result = _outcome(outcome)
         session.touch()
+        session.reactor.resume(branch)
         session.reactor.arm()
         return {"path": session.ref.address} | result
 
@@ -2078,9 +2118,11 @@ class Api:
         accepted: AcceptedCell,
         *,
         branch: str,
+        react: bool = True,
     ) -> dict[str, Any]:
         written = session.worktree.project_cell(branch=branch)
-        session.reactor.arm()
+        if react:
+            session.reactor.arm()
         return {
             "slug": accepted.slug,
             "branch": branch,

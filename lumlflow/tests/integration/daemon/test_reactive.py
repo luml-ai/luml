@@ -21,6 +21,7 @@ from tests.helpers.daemon import (
     slugs,
     source_of,
     transactions,
+    values_in,
     write_cell,
     write_file,
     write_lock,
@@ -146,6 +147,82 @@ async def test_an_edit_refreshes_the_cheap_closure_without_being_asked(
         assert slugs(listed, "synced") == ["report", "score"]
         assert len(auto_runs(api)) == 2
         assert cell_named(listed, "report")["auto_declined"] is None
+
+
+async def test_a_conflicted_batch_stays_saved_without_running_in_a_pending_sweep(
+    tmp_path: Path,
+) -> None:
+    root = make_workspace(tmp_path / "project")
+    flow_dir = root / "churn.flow"
+    write_cell(flow_dir, "score", SCORE_CELL)
+    write_cell(flow_dir, "report", REPORT_CELL)
+    params = {"flow": "churn", "branch": "main"}
+    async with daemon_api(root) as api:
+        await timed(api)
+        await api.fork({"flow": "churn", "name": "other"})
+        await api.settings_set({"flow": "churn", "reactivity": "lazy"})
+        report = await api.cells_show(params | {"slug": "report"})
+        await api.cells_edit(
+            params | {"slug": "report", "source": REPORT_CELL.replace("100", "50")}
+        )
+        await api.cells_edit(
+            params | {"branch": "other", "slug": "score", "source": EDITED_SCORE_AGAIN}
+        )
+        await api.settings_set(
+            {"flow": "churn", "reactivity": "auto", "eager_cost_threshold_s": 60}
+        )
+        result = await api.cells_edit_many(
+            params
+            | {
+                "edits": [
+                    {"slug": "score", "source": EDITED_SCORE},
+                    {
+                        "slug": "report",
+                        "source": REPORT_CELL.replace("100", "10"),
+                        "base": report["definition_hash"],
+                    },
+                ]
+            }
+        )
+        await settle(api)
+
+        assert result["error"]["kind"] == "EditConflict"
+        assert [cell["slug"] for cell in result["saved"]] == ["score"]
+        score = await api.cells_show(params | {"slug": "score"})
+        report = await api.cells_show(params | {"slug": "report"})
+        assert "0.93" in score["source"]
+        assert "* 50" in report["source"]
+        assert "score" in slugs(await api.cells_list(params), "unsynced")
+        other = await api.cells_list(params | {"branch": "other"})
+        assert slugs(other, "synced") == ["report", "score"]
+        assert len(auto_runs(api)) == 2
+
+
+async def test_a_lane_run_uses_both_saved_edits_after_the_batch(tmp_path: Path) -> None:
+    root = make_workspace(tmp_path / "project")
+    flow_dir = root / "churn.flow"
+    write_cell(flow_dir, "score", SCORE_CELL)
+    write_cell(flow_dir, "report", REPORT_CELL)
+    params = {"flow": "churn"}
+    async with daemon_api(root) as api:
+        await timed(api)
+        await api.settings_set(
+            {"flow": "churn", "reactivity": "auto", "eager_cost_threshold_s": 60}
+        )
+        await api.cells_edit_many(
+            params
+            | {
+                "edits": [
+                    {"slug": "score", "source": EDITED_SCORE},
+                    {"slug": "report", "source": REPORT_CELL.replace("100", "10")},
+                ]
+            }
+        )
+        await settle(api)
+        assert auto_runs(api) == []
+        outcome = await api.run(params)
+        assert outcome["executed"] == ["score", "report"]
+        assert {"auc_pct": 9.3} in values_in(flow_dir)
 
 
 async def test_an_edit_on_disk_refreshes_it_too(tmp_path: Path):

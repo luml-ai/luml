@@ -12,6 +12,7 @@ vi.mock('@/api/slices/workspace/workspace.api', async (importOriginal) => ({
   workspaceApi: {
     cellSource: vi.fn(),
     editCell: vi.fn(),
+    editCells: vi.fn(),
     runCell: vi.fn(async () => ({ failed: null })),
     runLane: vi.fn(async () => ({ targets: [] })),
     renameCell: vi.fn(async (slug, to) => ({ renamed_from: slug, slug: to })),
@@ -642,20 +643,20 @@ describe('rerunning a lane with drafts', () => {
   })
 
   it('stops at a conflict without rolling back earlier saves', async () => {
-    mocked.editCell
-      .mockResolvedValueOnce({ definition_hash: 'saved' })
-      .mockRejectedValueOnce(conflict())
+    mocked.editCells.mockResolvedValueOnce({
+      saved: [{ definition_hash: 'saved' }],
+      error: { kind: 'EditConflict', message: 'Score has a newer version' },
+    })
     await choose('Save and run all')
-    expect(mocked.editCell.mock.calls.map((call) => call[0])).toEqual(['train', 'score'])
     expect(mocked.runLane).not.toHaveBeenCalled()
     expect(store.drafts.has('train')).toBe(false)
     expect(store.drafts.get('score')?.source).toBe('second')
+    expect(store.drafts.get('score')?.conflicted).toBe(true)
   })
 
   it('keeps unsaved drafts and skips the lane run on a save failure', async () => {
-    mocked.editCell.mockRejectedValueOnce(new Error('Cannot save'))
+    mocked.editCells.mockResolvedValueOnce({ saved: [], error: { message: 'Cannot save' } })
     await choose('Save and run all')
-    expect(mocked.editCell).toHaveBeenCalledOnce()
     expect(mocked.runLane).not.toHaveBeenCalled()
     expect(store.drafts.size).toBe(2)
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ detail: 'Cannot save' }))
@@ -673,6 +674,7 @@ describe('rerunning a lane with drafts', () => {
 
   it('runs saved code and leaves both drafts in place', async () => {
     await choose('Run saved code')
+    expect(mocked.editCells).not.toHaveBeenCalled()
     expect(mocked.editCell).not.toHaveBeenCalled()
     expect(mocked.runLane).toHaveBeenCalledOnce()
     expect(store.drafts.size).toBe(2)
@@ -680,6 +682,7 @@ describe('rerunning a lane with drafts', () => {
 
   it('cancels without saving or running', async () => {
     await choose('Cancel')
+    expect(mocked.editCells).not.toHaveBeenCalled()
     expect(mocked.editCell).not.toHaveBeenCalled()
     expect(mocked.runLane).not.toHaveBeenCalled()
     expect(store.drafts.size).toBe(2)
@@ -687,10 +690,20 @@ describe('rerunning a lane with drafts', () => {
 
   it('asks for a fork after the choice and saves and runs on the new lane', async () => {
     rewind('main')
+    mocked.editCells.mockResolvedValueOnce({
+      saved: [{ definition_hash: 'train-saved' }, { definition_hash: 'score-saved' }],
+    })
     await choose('Save and run all')
-    expect(mocked.editCell).not.toHaveBeenCalled()
+    expect(mocked.editCells).not.toHaveBeenCalled()
     await answerForkPrompt('tune')
-    expect(mocked.editCell.mock.calls.map((call) => call[3])).toEqual(['tune', 'tune'])
+    expect(mocked.editCells).toHaveBeenCalledWith(
+      [
+        { slug: 'train', source: 'first', base: 'h-main-1' },
+        { slug: 'score', source: 'second', base: 'h-main-1' },
+      ],
+      undefined,
+      'tune',
+    )
     expect(mocked.runLane).toHaveBeenCalledWith(undefined, 'tune')
     expect(store.hasUnsavedChanges).toBe(false)
   })
