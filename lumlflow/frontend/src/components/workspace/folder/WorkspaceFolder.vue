@@ -2,18 +2,34 @@
   <div>
     <Card>
       <template #content>
-        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-          <Select
-            aria-label="Sort by"
-            scroll-height="50vh"
-            :model-value="store.sort"
-            :options="WORKSPACE_SORT_OPTIONS"
-            option-label="label"
-            option-value="value"
-            :disabled="store.isDirectoryLoading || store.isSorting || pendingHidden !== null"
-            @update:model-value="report(store.setSort($event))"
-          />
-          <label class="flex items-center gap-2 text-sm text-muted-color">
+        <div class="flex flex-wrap items-center gap-2 mb-2">
+          <div class="flex items-center gap-1">
+            <Select
+              aria-label="Sort by"
+              size="small"
+              :model-value="store.sortKey"
+              :options="WORKSPACE_SORT_OPTIONS"
+              option-label="label"
+              option-value="value"
+              :disabled="sortDisabled"
+              @update:model-value="setSort($event, descending)"
+            />
+            <Button
+              size="small"
+              severity="secondary"
+              variant="text"
+              :disabled="sortDisabled || store.sort === 'default'"
+              :aria-label="direction.label"
+              :title="direction.title"
+              @click="setSort(store.sortKey, !descending)"
+            >
+              <template #icon><component :is="direction.icon" /></template>
+            </Button>
+          </div>
+          <span class="text-xs text-muted-color" :class="{ 'order-last w-full': selectedPath }">
+            Notebooks (.flow) always come first.
+          </span>
+          <label class="ml-auto flex items-center gap-2 text-sm text-muted-color">
             Show hidden
             <ToggleSwitch
               :model-value="pendingHidden ?? store.showHidden"
@@ -76,9 +92,13 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import { Button, Card, Menu, Select, Skeleton, ToggleSwitch, useConfirm, useToast } from 'primevue'
+import SortAltIcon from '@primevue/icons/sortalt'
+import SortAmountDownIcon from '@primevue/icons/sortamountdown'
+import SortAmountUpAltIcon from '@primevue/icons/sortamountupalt'
 import type { ConfirmationOptions } from 'primevue/confirmationoptions'
 import type { MenuItem } from 'primevue/menuitem'
 import { WorkspaceRefusedError, workspaceApi } from '@/api/slices/workspace/workspace.api'
+import type { WorkspaceSortKey } from '@/api/slices/workspace/workspace.interface'
 import { FLOW_FILE_EXTENSION, WORKSPACE_SORT_OPTIONS } from '@/components/workspace/workspace.const'
 import { useWorkspaceStore } from '@/store/workspace'
 import { errorToast, successToast } from '@/toasts'
@@ -105,6 +125,22 @@ const renameTarget = ref<IWorkspaceFolderItem | null>(null)
 const moveTarget = ref<IWorkspaceFolderItem | null>(null)
 const busy = ref(false)
 const pendingHidden = ref<boolean | null>(null)
+const sortDisabled = computed(
+  () => store.isDirectoryLoading || store.isSorting || pendingHidden.value !== null,
+)
+const descending = computed(() => store.sort.startsWith('-'))
+const direction = computed(() => {
+  if (store.sort === 'default') {
+    return { icon: SortAltIcon, label: 'Sort direction', title: 'Choose a sort field' }
+  }
+  return descending.value
+    ? { icon: SortAmountDownIcon, label: 'Sort ascending', title: 'Descending' }
+    : { icon: SortAmountUpAltIcon, label: 'Sort descending', title: 'Ascending' }
+})
+
+function setSort(key: WorkspaceSortKey | 'default' = 'default', reverse: boolean) {
+  void report(store.setSort(key !== 'default' && reverse ? `-${key}` : key))
+}
 
 watch(
   () => store.currentDirectory,

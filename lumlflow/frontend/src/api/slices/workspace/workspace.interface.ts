@@ -59,7 +59,8 @@ export interface FileRevision {
   revision: string
 }
 
-export type WorkspaceSort = 'default' | `${'' | '-'}${'name' | 'size' | 'modified' | 'type'}`
+export type WorkspaceSortKey = 'name' | 'size' | 'modified' | 'type'
+export type WorkspaceSort = 'default' | WorkspaceSortKey | `-${WorkspaceSortKey}`
 
 export interface WorkspaceListing {
   directory: string

@@ -145,18 +145,21 @@ describe('workspace listing', () => {
     expect(list).toHaveBeenLastCalledWith(directory, false, 0, 'default')
   })
 
-  it('ignores invalid stored sorts and keeps the previous order if a sort fails', async () => {
-    localStorage.setItem('lumlflow.workspace.sort', 'invalid')
-    list
-      .mockResolvedValueOnce(page([10, 2], null, 2))
-      .mockRejectedValueOnce(new Error('read failed'))
-    const store = useWorkspaceStore()
-    await store.fetchDirectory(directory)
-    expect(list).toHaveBeenCalledWith(directory, false, 0, 'default')
-    await expect(store.setSort('name')).rejects.toThrow('read failed')
-    expect(store.sort).toBe('default')
-    expect(store.sortedItems.map(({ name }) => name)).toEqual(['10.txt', '2.txt'])
-  })
+  it.each(['invalid', '-default'])(
+    'ignores stored sort %s and keeps the previous order if a sort fails',
+    async (value) => {
+      localStorage.setItem('lumlflow.workspace.sort', value)
+      list
+        .mockResolvedValueOnce(page([10, 2], null, 2))
+        .mockRejectedValueOnce(new Error('read failed'))
+      const store = useWorkspaceStore()
+      await store.fetchDirectory(directory)
+      expect(list).toHaveBeenCalledWith(directory, false, 0, 'default')
+      await expect(store.setSort('name')).rejects.toThrow('read failed')
+      expect(store.sort).toBe('default')
+      expect(store.sortedItems.map(({ name }) => name)).toEqual(['10.txt', '2.txt'])
+    },
+  )
 
   it('keeps the sort when navigation finishes before the sort request', async () => {
     const stale = pendingPage()

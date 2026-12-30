@@ -36,11 +36,15 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const savedSort = useLocalStorage<WorkspaceSort>('lumlflow.workspace.sort', 'default', {
     listenToStorageChanges: false,
   })
-  if (!WORKSPACE_SORT_OPTIONS.some(({ value }) => value === savedSort.value)) {
-    savedSort.value = 'default'
-  }
   const pendingSort = ref<WorkspaceSort>()
   const sort = computed(() => pendingSort.value ?? savedSort.value)
+  const sortKey = computed(
+    () =>
+      WORKSPACE_SORT_OPTIONS.find(
+        ({ value }) => sort.value === value || (value !== 'default' && sort.value === `-${value}`),
+      )?.value,
+  )
+  if (!sortKey.value) savedSort.value = 'default'
   const isLoadingMore = ref(false)
   let listingRequest = 0
   let listingPending = false
@@ -278,6 +282,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     showHidden,
     setShowHidden,
     sort,
+    sortKey,
     setSort,
     isSorting: computed(() => pendingSort.value !== undefined),
     loadMore,
