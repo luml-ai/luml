@@ -6,12 +6,18 @@
       :default-viewport="{ zoom: 1 }"
       :min-zoom="0.2"
       :max-zoom="4"
+      :pan-on-drag="true"
+      :selection-key-code="null"
+      :delete-key-code="null"
       class="w-full h-full"
-      @node-click="onNodeClick"
+      @nodes-change="onNodesChange"
+      @node-click="flowStore.selectCell($event.node.id)"
       @node-drag-stop="onNodeDragStop"
       @pane-click="flowStore.selectCell(null)"
     >
       <template #node-cell="{ data }">
+        <Handle type="target" :position="Position.Left" :connectable="false" class="cell-handle" />
+        <Handle type="source" :position="Position.Right" :connectable="false" class="cell-handle" />
         <NotebookCellNode
           :asset="data.asset"
           :cell="data.cell"
@@ -20,161 +26,96 @@
       </template>
       <Background pattern-color="var(--p-content-border-color)" />
     </VueFlow>
-    <Button class="zoom-button" severity="secondary" variant="text" @click="toggleFullScreen()">
-      <template #icon>
-        <Maximize2 :size="14" />
-      </template>
-    </Button>
     <NotebooksCanvasToolbar
       v-model:zoom="zoomValue"
+      v-model:show-all-connections="showAllConnections"
       :can-reset-layout="flowStore.hasCanvasLayout"
       @zoom-in="zoomIn()"
       @zoom-out="zoomOut()"
-      @zoom-change="onZoomChange"
-      @reset-layout="resetLayout()"
+      @zoom-change="zoomTo($event)"
+      @reset-layout="flowStore.resetCanvasLayout()"
+      @full-screen="isFullScreen = !isFullScreen"
     />
   </div>
-  <div
-    class="overlay"
-    :class="{ 'opacity-100': isFullScreen, 'opacity-0 pointer-events-none': !isFullScreen }"
-    @click="closeFullScreen()"
-  ></div>
+  <div v-if="isFullScreen" class="overlay" @click="isFullScreen = false"></div>
 </template>
 
 <script setup lang="ts">
 import '@vue-flow/core/dist/style.css'
 import '@vue-flow/core/dist/theme-default.css'
-import '@vue-flow/controls/dist/style.css'
-import { computed, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { onKeyStroke } from '@vueuse/core'
 import { Background } from '@vue-flow/background'
 import {
-  MarkerType,
+  Handle,
   Position,
   useVueFlow,
   VueFlow,
-  type Edge,
   type Node,
-  type NodeMouseEvent,
+  type NodeChange,
+  type NodeDragEvent,
 } from '@vue-flow/core'
-import { Button } from 'primevue'
-import { Maximize2 } from '@lucide/vue'
-import type { CellSummary } from '@/api/slices/workspace/workspace.interface'
-import type {
-  CanvasPosition,
-  CellEdge,
-  CellNodeData,
-  NotebookAssetInterface,
-} from '@/components/notebooks/notebooks.interface'
+import type { CellNodeData } from '@/components/notebooks/notebooks.interface'
 import { useFlowStore } from '@/store/flow'
-import { edgeId, edgesLeadingTo } from '@/components/notebooks/canvas.helpers'
+import { buildCanvasEdges } from '@/components/notebooks/canvas.helpers'
 import NotebookCellNode from '@/components/notebooks/cell/NotebookCellNode.vue'
 import NotebooksCanvasToolbar from '@/components/notebooks/NotebooksCanvasToolbar.vue'
 
-function buildNodes(
-  cells: CellSummary[],
-  cellEdges: CellEdge[],
-  assets: NotebookAssetInterface[],
-  positions: Map<string, CanvasPosition>,
-): Node<CellNodeData>[] {
-  const hasIncoming = new Set(cellEdges.map((edge) => edge.to))
-  const hasOutgoing = new Set(cellEdges.map((edge) => edge.from))
-  const assetBySlug = new Map(assets.map((asset) => [asset.id, asset]))
-
-  const nodes: Node<CellNodeData>[] = []
-  for (const cell of cells) {
-    const asset = assetBySlug.get(cell.slug)
-    const position = positions.get(cell.slug)
+const flowStore = useFlowStore()
+const showAllConnections = ref(false)
+const nodes = computed(() => {
+  const assets = new Map(flowStore.notebookCells.map((asset) => [asset.id, asset]))
+  const result: Node<CellNodeData>[] = []
+  for (const cell of flowStore.cells) {
+    const asset = assets.get(cell.slug)
+    const position = flowStore.canvasLayout.get(cell.slug)
     if (!asset || !position) continue
-    nodes.push({
+    result.push({
       id: cell.slug,
       type: 'cell',
       position,
-      sourcePosition: hasOutgoing.has(cell.slug) ? Position.Bottom : undefined,
-      targetPosition: hasIncoming.has(cell.slug) ? Position.Top : undefined,
+      sourcePosition: Position.Right,
+      targetPosition: Position.Left,
       data: { asset, cell },
     })
   }
-  return nodes
-}
-
-function buildCanvasEdges(cellEdges: CellEdge[], selected: string | null): Edge[] {
-  // The path the selected cell's result was computed along lights up with
-  // it: every edge into it, and into what those came from. Lit edges go
-  // last so they paint over the unlit ones they cross — SVG paints in order
-  // — while every edge stays in the layer beneath the cards. A z-index
-  // would lift them above the cards instead.
-  const lit = edgesLeadingTo(cellEdges, selected)
-  const edges: Edge[] = cellEdges.map((edge) => {
-    const id = edgeId(edge)
-    const isLit = lit.has(id)
-    return {
-      id,
-      source: edge.from,
-      target: edge.to,
-      type: 'smoothstep',
-      pathOptions: { borderRadius: 20 },
-      class: isLit ? 'edge--lit' : undefined,
-      markerEnd: isLit
-        ? { type: MarkerType.ArrowClosed, color: 'var(--p-primary-color)' }
-        : MarkerType.ArrowClosed,
-    }
-  })
-  edges.sort((left, right) => Number(lit.has(left.id)) - Number(lit.has(right.id)))
-  return edges
-}
-
-const flowStore = useFlowStore()
-
-const nodes = computed(() =>
-  buildNodes(
-    flowStore.cells,
-    flowStore.canvasEdges,
-    flowStore.notebookCells,
-    flowStore.canvasLayout,
-  ),
+  return result
+})
+const edges = computed(() =>
+  buildCanvasEdges(flowStore.canvasEdges, flowStore.selectedCellId, showAllConnections.value),
 )
-const edges = computed(() => buildCanvasEdges(flowStore.canvasEdges, flowStore.selectedCellId))
 
-const { zoomIn, zoomOut, zoomTo, viewport, setCenter, findNode, getNodes } = useVueFlow()
+const { zoomIn, zoomOut, zoomTo, viewport, setCenter, findNode } = useVueFlow()
 
-function onNodeDragStop() {
-  const positions: Record<string, CanvasPosition> = {}
-  for (const node of getNodes.value) {
-    positions[node.id] = { x: node.position.x, y: node.position.y }
+function onNodesChange(changes: NodeChange[]) {
+  for (const change of changes) {
+    if (change.type === 'select') {
+      if (change.selected) flowStore.selectCell(change.id)
+      else if (flowStore.selectedCellId === change.id) flowStore.selectCell(null)
+    }
+    if (change.type === 'dimensions' && change.dimensions) {
+      const previous = flowStore.measuredCards.get(change.id)
+      const { width, height } = change.dimensions
+      if (previous?.width !== width || previous.height !== height) {
+        flowStore.measuredCards.set(change.id, { width, height })
+      }
+    }
   }
-  flowStore.saveCanvasPositions(positions)
 }
 
-function resetLayout() {
-  flowStore.resetCanvasLayout()
-}
+onUnmounted(() => flowStore.measuredCards.clear())
 
-function onNodeClick({ node }: NodeMouseEvent) {
-  flowStore.selectCell(node.id)
+function onNodeDragStop({ nodes }: NodeDragEvent) {
+  flowStore.saveCanvasPositions(
+    Object.fromEntries(nodes.map((node) => [node.id, { ...node.position }])),
+  )
 }
 
 const zoomValue = ref((viewport.value.zoom * 100).toFixed())
-
 const isFullScreen = ref(false)
-
-function toggleFullScreen() {
-  isFullScreen.value = !isFullScreen.value
-}
-
-function closeFullScreen() {
-  isFullScreen.value = false
-}
-
 onKeyStroke('Escape', () => {
-  if (isFullScreen.value) {
-    closeFullScreen()
-  }
+  isFullScreen.value = false
 })
-
-function onZoomChange(value: number) {
-  zoomTo(value)
-}
 
 watch(
   () => viewport.value.zoom,
@@ -183,19 +124,29 @@ watch(
   },
 )
 
+// Wait for measurements when arriving from the notebook. Reflow and resizing
+// must not keep pulling the viewport back to the selection.
+let initial = true
 watch(
   () => {
-    // When arriving from the notebook the selection predates the canvas nodes.
-    const node = flowStore.selectedCellId && findNode(flowStore.selectedCellId)
+    const id = flowStore.selectedCellId ?? (initial ? nodes.value[0]?.id : undefined)
+    const node = id && findNode(id)
     return node && node.dimensions.width && node.dimensions.height ? node : null
   },
   (node) => {
     if (!node) return
-    const xPosition = node.computedPosition.x + node.dimensions.width / 2
-    const yPosition = node.computedPosition.y + node.dimensions.height / 2
-    setCenter(xPosition, yPosition, { zoom: 1, duration: 300 })
+    initial = false
+    const position = flowStore.canvasLayout.get(node.id)
+    if (!position) return
+    const zoom = viewport.value.zoom
+    const inset = isFullScreen.value ? 0 : flowStore.isSidebarOpened ? 300 : 62
+    setCenter(
+      position.x + node.dimensions.width / 2 - inset / (2 * zoom),
+      position.y + node.dimensions.height / 2,
+      { zoom, duration: 300 },
+    )
   },
-  { immediate: true },
+  { immediate: true, flush: 'post' },
 )
 </script>
 
@@ -203,19 +154,20 @@ watch(
 @reference "@/assets/css/index.css";
 
 .wrapper {
-  @apply flex-1 min-h-0 p-4 border border-surface rounded-lg relative bg-(--p-content-background) transition-all duration-300;
+  @apply absolute inset-0 isolate bg-(--p-content-background);
 }
 
 .overlay {
-  @apply fixed top-0 left-0 w-full h-full bg-black/30 pointer-events-none transition-opacity duration-300;
+  @apply fixed inset-0 z-[999] bg-black/30;
 }
 
-.zoom-button {
-  @apply absolute top-5 right-5 z-1000 p-0 w-10 h-10 bg-(--p-card-background)! shadow-(--p-card-shadow);
+.wrapper.full-screen {
+  @apply fixed inset-4 z-1000 rounded-lg overflow-hidden;
 }
 
-.full-screen {
-  @apply fixed top-4 right-4 bottom-4 left-4 z-1000 h-auto;
+.cell-handle {
+  opacity: 0;
+  pointer-events: none;
 }
 </style>
 

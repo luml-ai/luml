@@ -13,6 +13,7 @@
     :unavailable="unavailable"
     :truncated="shown.truncated"
     :compact="compact"
+    :fill="fill"
     :slug="slug"
     :output="output"
   />

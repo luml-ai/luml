@@ -1,5 +1,5 @@
 <template>
-  <div class="toolbar">
+  <div class="toolbar" :class="{ 'toolbar--floating': !notebook }">
     <div class="toolbar-left">
       <NotebookCellCreator />
       <template v-if="notebook">
@@ -195,6 +195,10 @@ async function onStopSession() {
 
 .toolbar-right {
   @apply flex items-center gap-4;
+}
+.toolbar--floating .toolbar-left,
+.toolbar--floating .toolbar-right {
+  @apply pointer-events-auto bg-(--p-card-background) border border-surface rounded-lg shadow-(--p-card-shadow);
 }
 .toolbar-divider {
   @apply w-px h-5 mx-2 bg-(--p-content-border-color);

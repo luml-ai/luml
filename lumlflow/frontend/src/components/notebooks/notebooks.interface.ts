@@ -43,6 +43,7 @@ export interface NotebooksCanvasToolbarEmits {
   zoomOut: []
   zoomChange: [value: number]
   resetLayout: []
+  fullScreen: []
 }
 
 export interface NotebooksCanvasToolbarProps {

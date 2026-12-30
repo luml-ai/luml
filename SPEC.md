@@ -277,7 +277,7 @@ opens the experiment.
 - [x] Turn the notebook view into one document with a cell toolbar
   The sheet with the state margin, inline output and logs, the toolbar with cell actions,
   the changed ⋮ menu, the flush page layout and the six-row table.
-- [ ] Make the canvas readable and its cards resizable
+- [x] Make the canvas readable and its cards resizable
   Chain connections with the show-all switch, curves, the left-to-right layout that leaves
   dragged cards alone, the new view controls, the canvas under floating panels, card sizes, the resize corner and the table
   that fills a resized card.

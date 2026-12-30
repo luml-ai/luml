@@ -6,7 +6,7 @@
         :is="icon"
         :size="14"
         color="var(--p-button-text-secondary-color)"
-        class="mt-1 shrink-0"
+        class="shrink-0"
       />
       <div class="header-text overflow-hidden">
         <div v-if="isRenaming" class="rename-block">
@@ -332,7 +332,7 @@ const menuItems: CellHeaderMenuItem[] = [
   @apply flex items-center justify-between gap-4 shrink-0;
 }
 .header-left {
-  @apply flex items-center gap-1 min-h-10;
+  @apply flex items-center gap-1.5 min-h-10;
 }
 .rename-block {
   @apply flex items-center gap-2 mb-1;
@@ -340,8 +340,11 @@ const menuItems: CellHeaderMenuItem[] = [
 .doc-header .header-left {
   min-height: 26px;
 }
+.header-text {
+  @apply flex items-center gap-2 min-w-0;
+}
 .doc-header .header-text {
-  @apply flex items-baseline gap-[8px];
+  @apply items-baseline gap-[8px];
 }
 .doc-header h3 {
   @apply text-[15px] font-semibold leading-[26px];

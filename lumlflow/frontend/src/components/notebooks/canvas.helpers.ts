@@ -1,3 +1,4 @@
+import { MarkerType, type Edge } from '@vue-flow/core'
 import type { CellSummary } from '@/api/slices/workspace/workspace.interface'
 import type {
   CanvasLayoutSize,
@@ -22,27 +23,53 @@ export function buildEdges(cells: CellSummary[]): CellEdge[] {
   return edges
 }
 
-export function edgesLeadingTo(edges: CellEdge[], slug: string | null): Set<string> {
+export function buildCanvasEdges(
+  edges: CellEdge[],
+  selected: string | null,
+  showAll: boolean,
+): Edge[] {
   const lit = new Set<string>()
-  if (!slug) return lit
-  const incoming = new Map<string, CellEdge[]>()
-  for (const edge of edges) {
-    const held = incoming.get(edge.to) ?? []
-    held.push(edge)
-    incoming.set(edge.to, held)
-  }
-  const visited = new Set<string>()
-  const pending = [slug]
-  while (pending.length) {
-    const current = pending.pop() as string
-    if (visited.has(current)) continue
-    visited.add(current)
-    for (const edge of incoming.get(current) ?? []) {
-      lit.add(edgeId(edge))
-      pending.push(edge.from)
+  // Trace the two directions separately. Turning around at a descendant would
+  // include its other inputs, which are outside the selected cell's chain.
+  if (selected) {
+    for (const direction of ['from', 'to'] as const) {
+      const adjacent = new Map<string, CellEdge[]>()
+      for (const edge of edges) {
+        const bucket = adjacent.get(edge[direction]) ?? []
+        bucket.push(edge)
+        adjacent.set(edge[direction], bucket)
+      }
+      const visited = new Set<string>()
+      const pending = [selected]
+      while (pending.length) {
+        const current = pending.pop()!
+        if (visited.has(current)) continue
+        visited.add(current)
+        for (const edge of adjacent.get(current) ?? []) {
+          lit.add(edgeId(edge))
+          pending.push(direction === 'from' ? edge.to : edge.from)
+        }
+      }
     }
   }
-  return lit
+
+  const connections: Edge[] = edges.map((edge) => {
+    const id = edgeId(edge)
+    const active = lit.has(id)
+    return {
+      id,
+      source: edge.from,
+      target: edge.to,
+      type: 'default',
+      hidden: !active && !showAll,
+      class: active ? 'edge--lit' : undefined,
+      markerEnd: active
+        ? { type: MarkerType.ArrowClosed, color: 'var(--p-primary-color)' }
+        : MarkerType.ArrowClosed,
+    }
+  })
+  // SVG paints in order. Keep highlighted connections above the grey ones.
+  return connections.sort((a, b) => Number(lit.has(a.id)) - Number(lit.has(b.id)))
 }
 
 export function edgeId(edge: CellEdge): string {
@@ -70,61 +97,46 @@ function buildLevels(cells: CellSummary[], edges: CellEdge[]): Map<string, numbe
   return levels
 }
 
-export function autoLayout(
-  cells: CellSummary[],
-  edges: CellEdge[],
-  size: CanvasLayoutSize,
-): Map<string, CanvasPosition> {
-  const levels = buildLevels(cells, edges)
-  const layers = new Map<number, string[]>()
-  for (const cell of cells) {
-    const level = levels.get(cell.slug) ?? 0
-    const bucket = layers.get(level) ?? []
-    bucket.push(cell.slug)
-    layers.set(level, bucket)
-  }
+const wideKinds = new Set(['frame', 'dataset', 'eval', 'plot', 'metric', 'experiment'])
 
-  const positions = new Map<string, CanvasPosition>()
-  for (const [level, slugs] of layers) {
-    const width = slugs.length * size.width
-    slugs.forEach((slug, index) => {
-      positions.set(slug, {
-        x: index * size.width - width / 2 + size.width / 2,
-        y: level * size.height,
-      })
-    })
-  }
-  return positions
-}
-
-function overlaps(left: CanvasPosition, right: CanvasPosition, size: CanvasLayoutSize): boolean {
-  return Math.abs(left.x - right.x) < size.width && Math.abs(left.y - right.y) < size.height
+export function cardWidth(cell: CellSummary, widePreview = false): number {
+  return widePreview || Object.values(cell.kinds ?? {}).some((kind) => wideKinds.has(kind))
+    ? 880
+    : 640
 }
 
 export function layoutCells(
   cells: CellSummary[],
   edges: CellEdge[],
   stored: Record<string, CanvasPosition>,
-  size: CanvasLayoutSize,
+  sizes: Map<string, CanvasLayoutSize>,
 ): Map<string, CanvasPosition> {
-  const auto = autoLayout(cells, edges, size)
-  const positions = new Map<string, CanvasPosition>()
+  const levels = buildLevels(cells, edges)
+  const columns = new Map<number, CellSummary[]>()
   for (const cell of cells) {
-    const kept = stored[cell.slug]
-    if (kept) positions.set(cell.slug, { x: kept.x, y: kept.y })
+    const level = levels.get(cell.slug) ?? 0
+    const column = columns.get(level) ?? []
+    column.push(cell)
+    columns.set(level, column)
   }
-  if (positions.size === 0) return auto
 
-  for (const cell of cells) {
-    if (positions.has(cell.slug)) continue
-    const start = auto.get(cell.slug) ?? { x: 0, y: 0 }
-    const placed = [...positions.values()]
-    let candidate = start
-    for (let step = 1; placed.some((other) => overlaps(candidate, other, size)); step++) {
-      const offset = Math.ceil(step / 2) * (step % 2 === 1 ? 1 : -1)
-      candidate = { x: start.x + offset * size.width, y: start.y }
-    }
-    positions.set(cell.slug, candidate)
+  const positions = new Map<string, CanvasPosition>()
+  let x = 0
+  for (const [, column] of [...columns].sort(([a], [b]) => a - b)) {
+    const cards = column.map(
+      (cell) => sizes.get(cell.slug) ?? { width: cardWidth(cell), height: 428 },
+    )
+    const height = cards.reduce((sum, card) => sum + card.height, 0) + 48 * (column.length - 1)
+    let y = -height / 2
+    column.forEach(({ slug }, index) => {
+      // Keep the slot so dragging one card doesn't move its neighbours under it.
+      positions.set(
+        slug,
+        Object.prototype.hasOwnProperty.call(stored, slug) ? { ...stored[slug]! } : { x, y },
+      )
+      y += cards[index]!.height + 48
+    })
+    x += Math.max(...cards.map((card) => card.width)) + 120
   }
   return positions
 }

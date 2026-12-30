@@ -1,10 +1,11 @@
 <template>
-  <div class="flex flex-col gap-3 nowheel nodrag">
+  <div class="flex flex-col gap-3 nowheel nodrag" :class="{ 'flex-1 min-h-0': fill }">
     <LineChartSettings v-if="view && hasLines" :view="view" @change="saveSettings" />
     <section
       v-for="(section, index) in sections"
       :key="section.kind === 'panel' ? section.block.block + ':' + section.block.key : index"
       class="section"
+      :class="{ 'flex-1': fill && section.kind === 'table' }"
     >
       <header v-if="section.title || actionsOf(section, index).length" class="section-header">
         <span class="section-title">{{ section.title }}</span>
@@ -92,6 +93,7 @@
       <CellTableBlock
         v-else-if="section.kind === 'table'"
         :block="section.block"
+        :fill="fill"
         :slug="slug"
         :output="output"
       />

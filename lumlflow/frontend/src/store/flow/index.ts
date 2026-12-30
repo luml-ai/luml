@@ -18,11 +18,8 @@ import type {
 import type { INotebookLane, INotebookLaneNode } from '@/components/notebooks/lanes/interface'
 import { toCellName } from '@/components/notebooks/cell/cell.const'
 import { buildEdges, layoutCells } from '@/components/notebooks/canvas.helpers'
-import {
-  NOTEBOOK_CANVAS_LEVEL_HEIGHT,
-  NOTEBOOK_CANVAS_NODE_WIDTH,
-} from '@/components/notebooks/notebooks.const'
 import type {
+  CanvasLayoutSize,
   CanvasPosition,
   NotebookAssetInterface,
   NotebookAssetType,
@@ -337,6 +334,18 @@ export const useFlowStore = defineStore('flow', () => {
     storedCanvasPositions.value = layouts
   }
   const heldCanvasPositions = ref<Record<string, CanvasPosition> | null>(null)
+  // Manual sizes follow the lane like positions, but never leave memory.
+  const sizesByLane = new Map<string, Map<string, CanvasLayoutSize>>()
+  const canvasSizes = computed(() => {
+    const key = JSON.stringify([currentFlow.value, cellsLane.value])
+    let sizes = sizesByLane.get(key)
+    if (!sizes) {
+      sizes = shallowReactive(new Map<string, CanvasLayoutSize>())
+      sizesByLane.set(key, sizes)
+    }
+    return sizes
+  })
+  const measuredCards = shallowReactive(new Map<string, CanvasLayoutSize>())
   const canvasEdges = computed(() => buildEdges(cells.value))
   const canvasLayout = computed(() =>
     layoutCells(
@@ -345,11 +354,15 @@ export const useFlowStore = defineStore('flow', () => {
       heldCanvasPositions.value
         ? { ...heldCanvasPositions.value, ...canvasPositions.value }
         : canvasPositions.value,
-      { width: NOTEBOOK_CANVAS_NODE_WIDTH, height: NOTEBOOK_CANVAS_LEVEL_HEIGHT },
+      new Map([...measuredCards, ...canvasSizes.value]),
     ),
   )
   const hasCanvasLayout = computed(() =>
-    cells.value.some((cell) => cell.slug in canvasPositions.value),
+    cells.value.some(
+      ({ slug }) =>
+        Object.prototype.hasOwnProperty.call(canvasPositions.value, slug) ||
+        canvasSizes.value.has(slug),
+    ),
   )
   function updateCanvasPositions(
     change: (positions: Record<string, CanvasPosition>) => Record<string, CanvasPosition>,
@@ -364,6 +377,9 @@ export const useFlowStore = defineStore('flow', () => {
   }
   function pruneCanvasPositions(flow: string | null, lane: string | null, slugs: Set<string>) {
     if (!flow || !lane || slugs.size === 0) return
+    for (const slug of canvasSizes.value.keys()) {
+      if (!slugs.has(slug)) canvasSizes.value.delete(slug)
+    }
     const positions = lanePositions(flow, lane)
     const kept = Object.fromEntries(Object.entries(positions).filter(([slug]) => slugs.has(slug)))
     if (Object.keys(kept).length === Object.keys(positions).length) return
@@ -376,6 +392,7 @@ export const useFlowStore = defineStore('flow', () => {
   }
   function resetCanvasLayout() {
     if (!hasCanvasLayout.value) return
+    canvasSizes.value.clear()
     updateCanvasPositions(() => ({}))
   }
 
@@ -1136,6 +1153,7 @@ export const useFlowStore = defineStore('flow', () => {
     const shown = Object.fromEntries(canvasLayout.value)
     const position = shown[slug]
     const pinned = canvasPositions.value[slug]
+    const size = canvasSizes.value.get(slug)
     heldCanvasPositions.value = position ? { ...shown, [to]: position } : shown
     try {
       const renamed = await workspaceApi.renameCell(
@@ -1145,6 +1163,10 @@ export const useFlowStore = defineStore('flow', () => {
         currentBranch.value?.branch,
       )
       if (selectedCellId.value === slug) selectedCellId.value = renamed.slug
+      if (size) {
+        canvasSizes.value.delete(slug)
+        canvasSizes.value.set(renamed.slug, size)
+      }
       const draft = drafts.value.get(slug)
       if (draft) {
         drafts.value.delete(slug)
@@ -1291,6 +1313,7 @@ export const useFlowStore = defineStore('flow', () => {
   async function deleteCell(slug: string) {
     await workspaceApi.deleteCell(slug, currentFlow.value ?? undefined, currentBranch.value?.branch)
     drafts.value.delete(slug)
+    canvasSizes.value.delete(slug)
     sources.delete(slug)
     if (selectedCellId.value === slug) selectedCellId.value = null
     if (expandedCellId.value === slug) expandedCellId.value = null
@@ -1478,6 +1501,8 @@ export const useFlowStore = defineStore('flow', () => {
     isLaneForkPromptVisible.value = false
     cells.value = []
     cellsLane.value = null
+    sizesByLane.clear()
+    measuredCards.clear()
     isCellsLoading.value = false
     kernelState.value = null
     restartingFlow.value = null
@@ -1498,6 +1523,8 @@ export const useFlowStore = defineStore('flow', () => {
     viewMode,
     setViewMode,
     canvasPositions,
+    canvasSizes,
+    measuredCards,
     canvasEdges,
     canvasLayout,
     hasCanvasLayout,

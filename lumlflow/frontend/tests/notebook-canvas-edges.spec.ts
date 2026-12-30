@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { CellSummary } from '@/api/slices/workspace/workspace.interface'
-import { buildEdges, edgeId, edgesLeadingTo } from '@/components/notebooks/canvas.helpers'
+import { buildEdges, edgeId, buildCanvasEdges } from '@/components/notebooks/canvas.helpers'
 import type { CellEdge } from '@/components/notebooks/notebooks.interface'
 
 const EDGES: CellEdge[] = [
@@ -14,27 +14,32 @@ const EDGES: CellEdge[] = [
 
 const ids = (edges: CellEdge[]) => edges.map(edgeId)
 
-describe('the edges leading to a selected cell', () => {
-  it('is nothing when nothing is selected, or the cell has no inputs', () => {
-    expect(edgesLeadingTo(EDGES, null).size).toBe(0)
-    expect(edgesLeadingTo(EDGES, 'load').size).toBe(0)
+describe('connections on the canvas', () => {
+  it('starts empty and can show all connections in grey', () => {
+    expect(buildCanvasEdges(EDGES, null, false).filter((edge) => !edge.hidden)).toEqual([])
+    const all = buildCanvasEdges(EDGES, null, true)
+    expect(all).toHaveLength(EDGES.length)
+    expect(all.every((edge) => !edge.hidden && !edge.class && edge.type === 'default')).toBe(true)
   })
 
-  it('is the direct inputs and everything above them', () => {
-    expect([...edgesLeadingTo(EDGES, 'train')].sort()).toEqual(ids([EDGES[0], EDGES[1]]).sort())
-    expect([...edgesLeadingTo(EDGES, 'report')].sort()).toEqual(ids(EDGES).sort())
+  it('traces both directions without following siblings or other inputs of descendants', () => {
+    const chain = ids([EDGES[0]!, EDGES[1]!, EDGES[3]!])
+    for (const showAll of [false, true]) {
+      const edges = buildCanvasEdges(EDGES, 'train', showAll)
+      const lit = edges.filter((edge) => edge.class === 'edge--lit')
+      expect(lit.map((edge) => edge.id)).toEqual(chain)
+      expect(lit.every((edge) => !edge.hidden && edge.markerEnd)).toBe(true)
+      expect(edges.filter((edge) => !edge.hidden)).toHaveLength(showAll ? 5 : 3)
+      expect(edges.slice(-3)).toEqual(lit)
+    }
   })
 
-  it('leaves what is beside or below the cell dark', () => {
-    const lit = edgesLeadingTo(EDGES, 'evaluate')
-    expect(lit.has(edgeId(EDGES[1]))).toBe(false)
-    expect(lit.has(edgeId(EDGES[3]))).toBe(false)
-    expect(lit.size).toBe(2)
-  })
-
-  it('survives a cycle the graph should not have', () => {
-    const looped: CellEdge[] = [...EDGES, { from: 'report', to: 'load', input: 'again' }]
-    expect(edgesLeadingTo(looped, 'train').size).toBe(looped.length)
+  it('goes beyond the immediate children and stops on cycles', () => {
+    const looped = [...EDGES, { from: 'report', to: 'load', input: 'again' }]
+    for (const edges of [EDGES, looped]) {
+      const visible = buildCanvasEdges(edges, 'load', false).filter((edge) => !edge.hidden)
+      expect(visible.map((edge) => edge.id)).toEqual(ids(edges))
+    }
   })
 })
 

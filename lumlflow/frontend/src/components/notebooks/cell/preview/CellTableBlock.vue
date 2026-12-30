@@ -1,9 +1,11 @@
 <template>
-  <div ref="root" class="flex flex-col gap-2">
+  <div ref="root" class="flex flex-col gap-2" :class="{ 'flex-1': fill }">
     <DataTable
       :value="rows"
       scrollable
-      :scroll-height="`${315 + scrollbarHeight}px`"
+      :scroll-height="fill ? 'flex' : `${315 + scrollbarHeight}px`"
+      :class="{ 'flex-1 min-h-32 [contain:size]': fill }"
+      :pt="fill ? { tableContainer: { style: { maxHeight: 'none' } } } : undefined"
       class="cell-table"
       size="small"
     >
@@ -56,27 +58,18 @@ const container = computed(() =>
 )
 const scrollbarHeight = ref(0)
 
-useResizeObserver(
-  () => [container.value, container.value?.querySelector('table')],
-  () => {
-    // Changing the height also resizes the observed container. Update outside the observer cycle.
-    requestAnimationFrame(() => {
-      const el = container.value
-      if (el) scrollbarHeight.value = el.offsetHeight - el.clientHeight
-    })
-  },
-)
-
 const previewRows = shallowRef(props.block.rows)
 const loadingPreview = ref(false)
 const extraRows = ref<CellTableBlockProps['block']['rows']>([])
 const isLoadingMore = ref(false)
+let pauseAutoLoad = false
 
 watch(
   () => props.block,
   (block) => {
     previewRows.value = block.rows
     extraRows.value = []
+    pauseAutoLoad = false
   },
 )
 
@@ -84,6 +77,23 @@ const allRows = computed(() => [...previewRows.value, ...extraRows.value])
 const shownRows = computed(() => allRows.value.length)
 const canLoadMore = computed(
   () => !!props.slug && !!props.output && shownRows.value < props.block.total_rows,
+)
+
+function measureTable() {
+  const el = container.value
+  if (!el || !el.clientHeight) return
+  if (!props.fill) {
+    scrollbarHeight.value = el.offsetHeight - el.clientHeight
+  } else if (!pauseAutoLoad && canLoadMore.value && el.scrollHeight <= el.clientHeight) {
+    void loadRows(false)
+  }
+}
+
+// Check again after each page renders, even if the viewport itself didn't grow.
+watch([shownRows, () => props.fill], measureTable, { flush: 'post' })
+useResizeObserver(
+  () => [container.value, container.value?.querySelector('table')],
+  () => requestAnimationFrame(measureTable),
 )
 
 function formatValue(value: unknown): string {
@@ -130,9 +140,13 @@ async function loadRows(preview: boolean) {
     if (preview) {
       if (loaded.length === block.rows.length) previewRows.value = loaded
     } else {
+      // Stop on an empty page or failure. Show more rows can retry explicitly.
+      pauseAutoLoad = loaded.length === 0
       extraRows.value.push(...loaded)
     }
   } catch (error) {
+    if (block !== props.block || slug !== props.slug || output !== props.output) return
+    if (!preview) pauseAutoLoad = true
     toast.add(
       errorToast(error, preview ? 'Failed to load full values' : 'Failed to load more rows'),
     )

@@ -35,6 +35,7 @@ export interface CellMarkdownBlockProps {
 }
 
 export interface CellOutputTabContentProps {
+  fill?: boolean
   content: CellTabContent
   compact?: boolean
   slug?: string
@@ -47,6 +48,7 @@ export interface CellPlotImageProps {
 }
 
 export interface CellPreviewBlocksProps {
+  fill?: boolean
   blocks: PreviewBlock[]
   experimentId?: string
   catalog?: MetricCatalogWire
@@ -59,6 +61,7 @@ export interface CellPreviewBlocksProps {
 }
 
 export interface CellTableBlockProps {
+  fill?: boolean
   block: TableBlock
   slug?: string
   output?: string

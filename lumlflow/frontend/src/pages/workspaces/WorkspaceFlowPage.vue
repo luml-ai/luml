@@ -2,14 +2,18 @@
   <div class="workspace-flow-page flex flex-col flex-1 min-h-0">
     <NotebookHeader />
     <div
-      class="grid flex-1 min-h-0 grid-rows-[minmax(0,1fr)]"
+      class="relative grid flex-1 min-h-0 grid-rows-[minmax(0,1fr)]"
       :class="{
         'grid-cols-[292px_1fr]': flowStore.isSidebarOpened,
         'grid-cols-[54px_1fr]': !flowStore.isSidebarOpened,
       }"
     >
-      <NotebooksSidebar />
-      <div class="flex flex-col min-w-0 pt-[8px] pl-[8px] pr-[16px]">
+      <NotebookCanvasView v-if="canvas" />
+      <NotebooksSidebar :class="{ 'relative self-start': canvas }" />
+      <div
+        class="flex flex-col min-w-0 pt-[8px] pl-[8px] pr-[16px]"
+        :class="{ 'relative pointer-events-none': canvas }"
+      >
         <NotebookToolbar :notebook="flowStore.viewMode === 'notebook'" class="mb-[8px]" />
         <NotebookOpenFailure
           v-if="flowStore.openFailure"
@@ -19,7 +23,6 @@
           @retry="flowStore.retryOpen"
         />
         <NotebookBaseView v-else-if="flowStore.viewMode === 'notebook'" />
-        <NotebookCanvasView v-else-if="flowStore.viewMode === 'canvas'" />
       </div>
     </div>
     <ExpandedCell
@@ -68,6 +71,7 @@ import CreateLaneDialog from '@/components/notebooks/lanes/CreateLaneDialog.vue'
 
 const route = useRoute()
 const flowStore = useFlowStore()
+const canvas = computed(() => flowStore.viewMode === 'canvas' && !flowStore.openFailure)
 useDisableBrowserZoom()
 useUnsavedChangesGuard()
 
