@@ -1,201 +1,114 @@
 <template>
-  <p v-if="isLoading" class="text-sm text-muted-color">Loading code…</p>
-  <div v-else class="flex flex-col gap-2 nowheel nodrag">
-    <div class="flex justify-end gap-2">
-      <template v-if="isEditing">
-        <Button
-          text
-          severity="secondary"
-          label="Cancel"
-          size="small"
-          :disabled="isSaving"
-          @click="onCancel"
-        />
-        <Button
-          label="Save"
-          size="small"
-          :loading="isSaving"
-          :disabled="isSaving"
-          @click="onSave"
-        />
-      </template>
-      <Button v-else text severity="secondary" label="Edit" size="small" @click="onEdit">
-        <template #icon>
-          <Pencil :size="14" />
-        </template>
-      </Button>
-    </div>
-
-    <Message v-if="isConflicted" severity="warn" size="small" data-testid="edit-conflict">
-      This cell changed after you started to edit it.
-      <div class="flex gap-2 mt-2">
-        <Button label="Overwrite" size="small" :disabled="isSaving" @click="onOverwrite" />
-        <Button
-          text
-          severity="secondary"
-          label="Keep theirs"
-          size="small"
-          :disabled="isSaving"
-          @click="onKeepTheirs"
-        />
+  <p v-if="isLoading && !draft" class="text-sm text-muted-color">Loading code…</p>
+  <div v-else-if="draft || saved" class="flex flex-col gap-2 nowheel nodrag min-w-0">
+    <div class="runnable" :class="{ 'runnable--gutter': gutter }">
+      <div class="run-rail">
+        <div class="sticky top-2 flex flex-col gap-1">
+          <CellRunButton :slug="slug" />
+          <Button
+            v-tooltip.top="'Copy code'"
+            text
+            rounded
+            severity="secondary"
+            class="p-0! w-7! h-7!"
+            aria-label="Copy code"
+            @click="store.copyCellCode(slug)"
+          >
+            <template #icon><Copy :size="14" /></template>
+          </Button>
+        </div>
       </div>
-    </Message>
-
-    <UiCodeEditor
-      v-if="isEditing"
-      v-model="draftSource"
-      :aria-label="`source of ${props.slug}`"
-      :max-height="props.fullHeight ? 'none' : '18rem'"
-    />
-    <UiCodeEditor
-      v-else
-      :model-value="source"
-      readonly
-      :aria-label="`source of ${props.slug}, read only`"
-      :max-height="props.fullHeight ? 'none' : '18rem'"
-    />
-
-    <CreateLaneDialog
-      v-if="editContext"
-      v-model:visible="isForkPromptVisible"
-      fork-required
-      :from="editContext.branch"
-      @created="onForked"
-    />
+      <UiCodeEditor
+        class="flex-1"
+        :model-value="draft?.source ?? saved!.source"
+        :changed-lines="changedLines"
+        :aria-label="`source of ${slug}`"
+        :readonly="locked"
+        max-height="none"
+        @update:model-value="store.setDraft(slug, $event)"
+      />
+    </div>
+    <UnsavedStateRow v-if="draft && !canvas" :slug="slug" />
   </div>
 </template>
 
 <script setup lang="ts">
-import type { NotebookCodeProps } from '@/components/notebooks/cell/cell.interface'
-import { computed, onUnmounted, ref, useId, watch } from 'vue'
-import { Button, Message } from 'primevue'
-import { useToast } from 'primevue/usetoast'
-import { Pencil } from '@lucide/vue'
-import { errorToast, successToast } from '@/toasts'
-import { useFlowStore, type CellEditContext } from '@/store/flow'
+import type { NotebookCodeProps } from './cell.interface'
+import { computed } from 'vue'
+import { Button, useToast } from 'primevue'
+import { Copy } from '@lucide/vue'
+import { diffArrays } from 'diff'
+import { errorToast } from '@/toasts'
+import { useFlowStore } from '@/store/flow'
 import { useCellPanelPayload } from '@/composables/useCellPanelPayload'
-import { WorkspaceRefusedError } from '@/api/slices/workspace/workspace.api'
 import UiCodeEditor from '@/components/ui/code-editor/UiCodeEditor.vue'
-import CreateLaneDialog from '@/components/notebooks/lanes/CreateLaneDialog.vue'
-import { useDiscardConfirm } from '@/composables/useDiscardConfirm'
+import CellRunButton from './CellRunButton.vue'
+import UnsavedStateRow from './UnsavedStateRow.vue'
 
 const props = defineProps<NotebookCodeProps>()
-
-const flowStore = useFlowStore()
+const store = useFlowStore()
 const toast = useToast()
-const { confirmDiscard } = useDiscardConfirm()
-const editorId = useId()
+const draft = computed(() => store.drafts.get(props.slug))
+const saved = computed(() => store.savedCellSource(props.slug))
+const locked = computed(
+  () =>
+    !!store.cellLiveStates[props.slug] ||
+    store.runningCells.has(props.slug) ||
+    store.isSwitchingBranch,
+)
 
-const source = ref('')
-const loadedContext = ref<CellEditContext | null>(null)
-const draftSource = ref('')
-const originalSource = ref('')
-const editContext = ref<CellEditContext | null>(null)
-const isEditing = ref(false)
-const isSaving = ref(false)
-const isConflicted = ref(false)
-const isForkPromptVisible = ref(false)
-const isDirty = computed(() => isEditing.value && draftSource.value !== originalSource.value)
-
-const { isLoading, reload: load } = useCellPanelPayload({
+const { isLoading } = useCellPanelPayload({
   slug: () => props.slug,
   follows: (cell) => cell.changed_step,
-  fetch: () => flowStore.fetchCellSource(props.slug),
-  onLoaded: (loaded) => {
-    source.value = loaded.source
-    loadedContext.value = loaded.context
+  fetch: async () => ({
+    previous: store.sources.get(props.slug),
+    loaded: await store.fetchCellSource(props.slug),
+  }),
+  onLoaded: ({ previous, loaded }) => {
+    // A save or another open editor may have updated this cell during the read.
+    if (store.sources.get(props.slug) === previous) store.sources.set(props.slug, loaded)
   },
   onFailed: (error) => toast.add(errorToast(error, 'Failed to load code')),
 })
 
-flowStore.registerCodeEditor(editorId, { isDirty: () => isDirty.value, close: closeEditing })
-onUnmounted(() => flowStore.unregisterCodeEditor(editorId))
-
-watch(
-  () => props.slug,
-  () => {
-    closeEditing()
-    isForkPromptVisible.value = false
-  },
-)
-
-function onEdit() {
-  if (!flowStore.ensureOnLaneHead()) return
-  if (!loadedContext.value) return
-  draftSource.value = source.value
-  originalSource.value = source.value
-  editContext.value = loadedContext.value
-  isEditing.value = true
-}
-
-function closeEditing() {
-  isEditing.value = false
-  isConflicted.value = false
-  editContext.value = null
-}
-
-async function onCancel() {
-  if (isDirty.value && !(await confirmDiscard())) return
-  closeEditing()
-}
-
-async function onSave() {
-  const context = editContext.value
-  if (!context) return
-  isSaving.value = true
-  try {
-    if (await flowStore.isLaneBehindHead(context.branch, context.flow)) {
-      isForkPromptVisible.value = true
-      return
+const changedLines = computed(() => {
+  if (!draft.value) return []
+  const before = draft.value.original.split(/\r\n?|\n/)
+  const after = draft.value.source.split(/\r\n?|\n/)
+  const changes = diffArrays(before, after)
+  const lines = new Set<number>()
+  let line = 1
+  for (const change of changes) {
+    if (change.removed) {
+      lines.add(Math.min(line, after.length))
+      continue
     }
-    await land(context)
-  } catch (error) {
-    toast.add(errorToast(error, 'Failed to save code'))
-  } finally {
-    isSaving.value = false
-  }
-}
-
-async function onForked(lane: string) {
-  if (!editContext.value) return
-  editContext.value = { ...editContext.value, branch: lane }
-  isSaving.value = true
-  try {
-    await land(editContext.value)
-  } finally {
-    isSaving.value = false
-  }
-}
-
-async function onOverwrite() {
-  if (!editContext.value) return
-  isSaving.value = true
-  try {
-    await land(editContext.value, { force: true })
-  } finally {
-    isSaving.value = false
-  }
-}
-
-async function onKeepTheirs() {
-  closeEditing()
-  await load()
-}
-
-async function land(context: CellEditContext, options: { force?: boolean } = {}) {
-  try {
-    await flowStore.editCellSource(props.slug, draftSource.value, context, options)
-  } catch (error) {
-    if (error instanceof WorkspaceRefusedError && error.kind === 'EditConflict') {
-      isConflicted.value = true
-      return
+    if (change.added) {
+      for (let i = 0; i < change.count; i++) lines.add(line + i)
     }
-    isConflicted.value = false
-    toast.add(errorToast(error, 'Failed to save code'))
-    return
+    line += change.count
   }
-  toast.add(successToast('Code saved successfully'))
-  closeEditing()
-  await load()
-}
+  return [...lines]
+})
 </script>
+
+<style scoped>
+.runnable {
+  position: relative;
+  display: flex;
+  gap: 0.375rem;
+  min-width: 0;
+}
+.run-rail {
+  flex-shrink: 0;
+  width: 1.75rem;
+  padding-top: 0.25rem;
+}
+.runnable--gutter {
+  min-height: 4.25rem;
+}
+.runnable--gutter .run-rail {
+  position: absolute;
+  inset: 0 auto 0 -2.125rem;
+}
+</style>

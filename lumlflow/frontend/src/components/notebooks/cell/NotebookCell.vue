@@ -36,7 +36,7 @@
       <Clock v-else :size="14" class="shrink-0" />
       <span class="truncate">{{ liveLabel }}</span>
     </div>
-    <div class="py-4 live-body nowheel">
+    <div class="py-4 live-body nowheel" :class="{ 'notebook-body': !$slots.default }">
       <slot>
         <Accordion v-model:value="activePanels" multiple>
           <AccordionPanel v-if="cell.note" value="note" :pt="ACCORDION_PANEL_PT">
@@ -51,7 +51,8 @@
               <NotebookCode
                 v-if="activePanels.includes('code')"
                 :slug="cell.slug"
-                :full-height="true"
+                gutter
+                class="ml-5"
               />
             </AccordionContent>
           </AccordionPanel>
@@ -79,7 +80,18 @@
         </Accordion>
       </slot>
     </div>
-    <NotebookCellFooter :state="state" :causes="causes" :reused="reused" :cell="cell" />
+    <UnsavedStateRow
+      v-if="flowStore.drafts.has(cell.slug) && ($slots.default || !activePanels.includes('code'))"
+      :slug="cell.slug"
+      :run="!!$slots.default"
+    />
+    <NotebookCellFooter
+      v-else-if="!flowStore.drafts.has(cell.slug)"
+      :state="state"
+      :causes="causes"
+      :reused="reused"
+      :cell="cell"
+    />
   </div>
 </template>
 
@@ -97,6 +109,7 @@ import {
 } from '@/prime-vue/pass-through/accordion.pt'
 import { capitalize } from '@/helpers/string'
 import NotebookCellHeader from '@/components/notebooks/cell/NotebookCellHeader.vue'
+import UnsavedStateRow from './UnsavedStateRow.vue'
 import NotebookCellFooter from '@/components/notebooks/cell/NotebookCellFooter.vue'
 import NotebookOutput from '@/components/notebooks/cell/NotebookOutput.vue'
 import NotebookCode from '@/components/notebooks/cell/NotebookCode.vue'
@@ -142,6 +155,11 @@ const outputs = computed(() =>
 }
 .live-body {
   @apply min-h-0 flex-1 overflow-y-auto;
+}
+.card:has(.notebook-body),
+.notebook-body,
+.notebook-body :deep(.p-accordioncontent-wrapper) {
+  overflow: clip;
 }
 .card--running {
   @apply border-primary;

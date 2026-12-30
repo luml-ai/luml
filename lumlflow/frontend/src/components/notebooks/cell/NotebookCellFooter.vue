@@ -13,38 +13,20 @@
         <div v-if="waiting" class="waiting text-sm" role="note">{{ waiting }}</div>
       </div>
     </div>
-    <div class="footer-right">
-      <Button
-        v-if="state !== 'synced'"
-        variant="outlined"
-        severity="secondary"
-        class="p-0 w-10 h-10"
-        :loading="isRunning || isLive"
-        :disabled="isRunning || isLive"
-        @click="onRunCell"
-      >
-        <template #icon>
-          <Play :size="14" />
-        </template>
-      </Button>
-    </div>
+    <CellRunButton v-if="state !== 'synced'" :slug="cell.slug" footer />
   </footer>
 </template>
 
 <script setup lang="ts">
 import type { NotebookCellFooterProps } from '@/components/notebooks/cell/cell.interface'
-import { computed, ref } from 'vue'
-import { Play } from '@lucide/vue'
-import { Button } from 'primevue'
-import { useToast } from 'primevue/usetoast'
-import { errorToast, successToast } from '@/toasts'
+import { computed } from 'vue'
+import CellRunButton from './CellRunButton.vue'
 import { useFlowStore } from '@/store/flow'
 import { CELL_STATE_ICONS, CELL_STATE_LABELS } from '@/components/notebooks/cell/cell.const'
 import { autoDeclinedText } from '@/components/notebooks/cell/autoDeclined'
 
 const props = defineProps<NotebookCellFooterProps>()
 
-const toast = useToast()
 const flowStore = useFlowStore()
 
 const stateLabel = computed(() => CELL_STATE_LABELS[props.state])
@@ -59,26 +41,6 @@ const waiting = computed(() =>
     ? ''
     : autoDeclinedText(props.cell.auto_declined, flowStore.autoThresholdSeconds),
 )
-
-const isRunning = ref(false)
-const isLive = computed(() => flowStore.cellLiveStates[props.cell.slug] !== undefined)
-
-async function onRunCell() {
-  if (!flowStore.ensureOnLaneHead()) return
-  isRunning.value = true
-  try {
-    const result = await flowStore.runCell(props.cell.slug)
-    if (result.failed) {
-      toast.add(errorToast(new Error(`\`${result.failed}\` failed to run`), 'Run failed'))
-    } else {
-      toast.add(successToast(`\`${props.cell.slug}\` is up to date`))
-    }
-  } catch (error) {
-    toast.add(errorToast(error, 'Failed to run cell'))
-  } finally {
-    isRunning.value = false
-  }
-}
 </script>
 
 <style scoped>

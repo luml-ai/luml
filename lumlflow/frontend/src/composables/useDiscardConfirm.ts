@@ -17,7 +17,7 @@ export function useDiscardConfirm() {
   async function confirmLeave(): Promise<boolean> {
     if (!flowStore.hasUnsavedChanges) return true
     if (!(await confirmDiscard())) return false
-    flowStore.closeCodeEditors()
+    flowStore.discardDrafts()
     return true
   }
 
@@ -29,7 +29,7 @@ export function useUnsavedChangesGuard() {
   const { confirmLeave } = useDiscardConfirm()
 
   onBeforeRouteLeave(confirmLeave)
-  onBeforeRouteUpdate(confirmLeave)
+  onBeforeRouteUpdate((to, from) => to.query.directory === from.query.directory || confirmLeave())
 
   useEventListener(window, 'beforeunload', (event: BeforeUnloadEvent) => {
     if (flowStore.hasUnsavedChanges) event.preventDefault()

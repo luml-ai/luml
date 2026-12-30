@@ -15,17 +15,33 @@
         <Pause :size="14" />
         Stop session
       </Button>
-      <Button variant="text" :loading="isRerunning" :disabled="isRerunning" @click="onRerunLane">
+      <Button variant="text" :loading="isRerunning" :disabled="isRerunning" @click="onRerunLane()">
         <Play :size="14" />
         Rerun lane
       </Button>
     </div>
+    <Dialog
+      v-model:visible="askAboutDrafts"
+      modal
+      :draggable="false"
+      :header="
+        flowStore.drafts.size === 1
+          ? '1 cell has unsaved changes'
+          : `${flowStore.drafts.size} cells have unsaved changes`
+      "
+    >
+      <template #footer>
+        <Button label="Cancel" text severity="secondary" @click="askAboutDrafts = false" />
+        <Button label="Run saved code" outlined @click="onRerunLane(false)" />
+        <Button label="Save and run all" @click="onRerunLane(true)" />
+      </template>
+    </Dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { Pause, Play } from '@lucide/vue'
-import { Button } from 'primevue'
+import { Button, Dialog } from 'primevue'
 import { ref } from 'vue'
 import { useToast } from 'primevue/usetoast'
 import { errorToast, successToast } from '@/toasts'
@@ -39,11 +55,18 @@ const flowStore = useFlowStore()
 const isRerunning = ref(false)
 const isStopping = ref(false)
 
-async function onRerunLane() {
-  if (!flowStore.ensureOnLaneHead()) return
+const askAboutDrafts = ref(false)
+
+async function onRerunLane(saveDrafts?: boolean) {
+  if (saveDrafts === undefined && flowStore.hasUnsavedChanges) {
+    askAboutDrafts.value = true
+    return
+  }
+  askAboutDrafts.value = false
   isRerunning.value = true
   try {
-    const result = await flowStore.runLane()
+    const result = await flowStore.runLane(saveDrafts)
+    if (!result) return
     if (result.targets.length === 0) {
       toast.add(successToast('Nothing to rerun in this lane'))
     } else if (result.failed) {

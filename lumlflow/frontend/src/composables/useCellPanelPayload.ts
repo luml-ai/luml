@@ -1,5 +1,5 @@
 import type { CellSummary } from '@/api/slices/workspace/workspace.interface'
-import { onBeforeMount, ref, watch, type Ref } from 'vue'
+import { onBeforeMount, onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import { useFlowStore } from '@/store/flow'
 
 interface CellPanelPayloadOptions<T> {
@@ -31,9 +31,13 @@ export function useCellPanelPayload<T>(options: CellPanelPayloadOptions<T>): {
   }
 
   onBeforeMount(reload)
+  onBeforeUnmount(() => {
+    latest++
+  })
   watch(
     [
       options.slug,
+      () => flowStore.currentFlow,
       () => flowStore.currentBranch?.branch,
       () => {
         const cell = flowStore.cells.find((entry) => entry.slug === options.slug())

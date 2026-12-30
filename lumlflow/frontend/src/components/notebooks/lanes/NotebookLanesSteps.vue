@@ -65,7 +65,7 @@
 import type { JournalTransaction } from '@/api/slices/workspace/workspace.interface'
 import { Accordion, AccordionContent, AccordionHeader, AccordionPanel, useConfirm } from 'primevue'
 import { Flag, History } from '@lucide/vue'
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { useToast } from 'primevue/usetoast'
 import { errorToast, successToast } from '@/toasts'
 import { useFlowStore } from '@/store/flow'
@@ -88,10 +88,9 @@ function stepTitle(step: JournalTransaction): string {
   return flowStore.currentBranchPoints.get(step.step) ?? step.intent
 }
 
-async function confirmRewind(step: number) {
+function confirmRewind(step: number) {
   const lane = flowStore.currentBranch?.branch
   if (!lane || step === flowStore.currentHeadStep || rewindingStep.value !== null) return
-  if (!(await confirmLeave())) return
   const isLatest = step === flowStore.currentBranch?.newest_step
   confirm.require(
     moveLaneConfirmOptions(
@@ -102,7 +101,8 @@ async function confirmRewind(step: number) {
           )
           return
         }
-        rewind(step)
+        // Let the move confirmation close before asking about drafts.
+        nextTick(() => rewind(step))
       },
       { lane, step, isLatest },
     ),
@@ -111,6 +111,7 @@ async function confirmRewind(step: number) {
 
 async function rewind(step: number) {
   if (step === flowStore.currentHeadStep || rewindingStep.value !== null) return
+  if (!(await confirmLeave())) return
   rewindingStep.value = step
   try {
     await flowStore.rewindBranch(step)

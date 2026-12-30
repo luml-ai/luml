@@ -51,7 +51,8 @@ export interface NotebookLogsProps {
 
 export interface NotebookCodeProps {
   slug: string
-  fullHeight?: boolean
+  gutter?: boolean
+  canvas?: boolean
 }
 
 export interface NotebookOutputProps {

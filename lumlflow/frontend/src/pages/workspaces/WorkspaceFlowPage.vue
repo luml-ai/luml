@@ -29,6 +29,8 @@
     />
     <CreateLaneDialog
       :visible="flowStore.isLaneForkPromptVisible"
+      :from="flowStore.forkFrom"
+      @created="flowStore.onLaneCreated"
       fork-required
       @update:visible="flowStore.setLaneForkPromptVisible"
     />

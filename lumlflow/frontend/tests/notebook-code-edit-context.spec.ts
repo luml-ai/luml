@@ -1,4 +1,3 @@
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -13,6 +12,10 @@ vi.mock('@/api/slices/workspace/workspace.api', async (importOriginal) => ({
   workspaceApi: {
     cellSource: vi.fn(),
     editCell: vi.fn(),
+    runCell: vi.fn(async () => ({ failed: null })),
+    runLane: vi.fn(async () => ({ targets: [] })),
+    renameCell: vi.fn(async (slug, to) => ({ renamed_from: slug, slug: to })),
+    newCell: vi.fn(async () => ({ slug: 'train_copy' })),
     tree: vi.fn(),
     forkBranch: vi.fn(),
     switchBranch: vi.fn(),
@@ -29,6 +32,12 @@ vi.mock('primevue', async (importOriginal) => ({
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
 
 import { workspaceApi, WorkspaceRefusedError } from '@/api/slices/workspace/workspace.api'
+import { defineComponent } from 'vue'
+import { createRouter, createMemoryHistory, RouterView } from 'vue-router'
+import { useUnsavedChangesGuard } from '@/composables/useDiscardConfirm'
+import NotebooksLanesListItem from '@/components/notebooks/lanes/NotebooksLanesListItem.vue'
+import NotebookToolbar from '@/components/notebooks/NotebookToolbar.vue'
+import NotebookCellNode from '@/components/notebooks/cell/NotebookCellNode.vue'
 import NotebookCode from '@/components/notebooks/cell/NotebookCode.vue'
 import CreateLaneDialog from '@/components/notebooks/lanes/CreateLaneDialog.vue'
 import UiCodeEditor from '@/components/ui/code-editor/UiCodeEditor.vue'
@@ -70,8 +79,7 @@ function conflict(): WorkspaceRefusedError {
 }
 
 function shownSource(): string {
-  const editor = wrapper.findAllComponents(UiCodeEditor).find((found) => found.props('readonly'))
-  return editor?.props('modelValue' as never) as unknown as string
+  return wrapper.getComponent(UiCodeEditor).props('modelValue')
 }
 
 function isEditing(): boolean {
@@ -83,16 +91,19 @@ function buttonNamed(label: string) {
 }
 
 async function click(label: string): Promise<void> {
-  const button = buttonNamed(label)
+  const button =
+    label === 'Run'
+      ? wrapper.find('button[title="Save and run"],button[title="Run cell"]')
+      : buttonNamed(label)
   if (!button) throw new Error(`no ${label} button`)
   await button.trigger('click')
   await settle()
 }
 
 async function edit(draft: string): Promise<void> {
-  await click('Edit')
-  const editor = wrapper.findAllComponents(UiCodeEditor).find((found) => !found.props('readonly'))
-  editor?.vm.$emit('update:modelValue', draft)
+  const editor = wrapper.getComponent(UiCodeEditor)
+  expect(editor.props('readonly')).toBe(false)
+  editor.vm.$emit('update:modelValue', draft)
   await settle()
 }
 
@@ -142,10 +153,23 @@ beforeEach(async () => {
     return {}
   })
 
-  wrapper = mount(NotebookCode, {
-    props: { slug: 'train' },
-    attachTo: document.body,
-  })
+  wrapper = mount(
+    defineComponent({
+      components: { NotebookCode, NotebookToolbar, CreateLaneDialog },
+      setup: () => ({ store }),
+      template: `
+      <NotebookCode slug="train" />
+      <NotebookToolbar />
+      <CreateLaneDialog :visible="store.isLaneForkPromptVisible" fork-required
+        :from="store.forkFrom" @created="store.onLaneCreated"
+        @update:visible="store.setLaneForkPromptVisible" />
+    `,
+    }),
+    {
+      global: { stubs: { NotebookCellCreator: true } },
+      attachTo: document.body,
+    },
+  )
   await settle()
 })
 
@@ -157,7 +181,7 @@ afterEach(() => {
 describe('the edit context a save carries', () => {
   it('sends the hash the source was read at as the base, on the lane it was read on', async () => {
     await edit('new source')
-    await click('Save')
+    await click('Run')
 
     expect(mocked.editCell).toHaveBeenCalledWith('train', 'new source', undefined, 'main', {
       base: 'h-main-1',
@@ -167,20 +191,20 @@ describe('the edit context a save carries', () => {
 
   it('bases a second save on the version the first one wrote', async () => {
     await edit('first')
-    await click('Save')
+    await click('Run')
     await edit('second')
-    await click('Save')
+    await click('Run')
 
     expect(mocked.editCell).toHaveBeenCalledTimes(2)
     expect(mocked.editCell.mock.calls[1]?.[4]).toEqual({ base: 'h-main-1+', force: undefined })
     expect(wrapper.find('[data-testid="edit-conflict"]').exists()).toBe(false)
-    expect(isEditing()).toBe(false)
+    expect(store.hasUnsavedChanges).toBe(false)
   })
 
   it('saves on the lane the edit began on and then shows the lane on screen', async () => {
     await edit('new source')
     onScreen('sweep')
-    await click('Save')
+    await click('Run')
 
     expect(mocked.editCell.mock.calls[0]?.[3]).toBe('main')
     expect(shownSource()).toBe('source of train on sweep at h-sweep-1')
@@ -188,66 +212,68 @@ describe('the edit context a save carries', () => {
 })
 
 describe('cancelling an edit', () => {
-  it('closes the editor without asking when the draft matches the saved source', async () => {
-    await click('Edit')
-    await click('Cancel')
+  it('allows immediate edits and removes the draft on reverting to the saved source', async () => {
+    expect(isEditing()).toBe(true)
+    for (const label of ['Edit', 'Save', 'Cancel']) expect(buttonNamed(label)).toBeUndefined()
+    const original = shownSource()
+    await edit('my draft')
+    await edit(original)
+    expect(buttonNamed('Discard')).toBeUndefined()
 
     expect(confirmRequire).not.toHaveBeenCalled()
-    expect(isEditing()).toBe(false)
+    expect(store.hasUnsavedChanges).toBe(false)
   })
 
   it('asks before dropping a changed draft and keeps it when the user stays', async () => {
     await edit('my draft')
-    await click('Cancel')
+    await click('Discard')
 
     expect(confirmRequire).toHaveBeenCalledOnce()
     const options = confirmRequire.mock.calls[0]![0] as ConfirmationOptions
     options.reject?.()
     await settle()
 
-    expect(isEditing()).toBe(true)
+    expect(shownSource()).toBe('my draft')
   })
 
   it('drops a changed draft once the user confirms', async () => {
     await edit('my draft')
-    await click('Cancel')
+    await click('Discard')
     const options = confirmRequire.mock.calls[0]![0] as ConfirmationOptions
     options.accept?.()
     await settle()
 
-    expect(isEditing()).toBe(false)
+    expect(store.hasUnsavedChanges).toBe(false)
     expect(mocked.editCell).not.toHaveBeenCalled()
   })
 })
 
 describe('unsaved changes in the store', () => {
-  it('reports a changed draft and not an untouched one', async () => {
-    await click('Edit')
-    expect(store.hasUnsavedChanges).toBe(false)
-
-    const editor = wrapper.findAllComponents(UiCodeEditor).find((found) => !found.props('readonly'))
-    editor?.vm.$emit('update:modelValue', 'my draft')
+  it('shares edits between open views without losing the saved baseline', async () => {
+    const other = mount(NotebookCode, { props: { slug: 'train' } })
     await settle()
-
-    expect(store.hasUnsavedChanges).toBe(true)
+    await edit('unsaved')
+    const editor = other.getComponent(UiCodeEditor)
+    expect(editor.props('modelValue')).toBe('unsaved')
+    editor.vm.$emit('update:modelValue', 'updated in expanded cell')
+    await settle()
+    expect(shownSource()).toBe('updated in expanded cell')
+    await click('Discard')
+    confirmRequire.mock.calls[0]![0].accept()
+    await settle()
+    expect(editor.props('modelValue')).toBe('source of train on main at h-main-1')
+    expect(store.hasUnsavedChanges).toBe(false)
+    other.unmount()
   })
 
-  it('closes the editor when the store closes code editors', async () => {
-    await edit('my draft')
-    store.closeCodeEditors()
-    await settle()
-
-    expect(isEditing()).toBe(false)
-    expect(store.hasUnsavedChanges).toBe(false)
-  })
-
-  it('forgets the editor once it is unmounted', async () => {
+  it('shares a draft across remounts', async () => {
     await edit('my draft')
     wrapper.unmount()
     wrapper = mount(NotebookCode, { props: { slug: 'train' }, attachTo: document.body })
     await settle()
 
-    expect(store.hasUnsavedChanges).toBe(false)
+    expect(shownSource()).toBe('my draft')
+    expect(store.hasUnsavedChanges).toBe(true)
   })
 
   it('shares one open confirmation between concurrent callers', async () => {
@@ -268,7 +294,7 @@ describe('a conflict with a newer version', () => {
   beforeEach(async () => {
     mocked.editCell.mockRejectedValueOnce(conflict())
     await edit('my draft')
-    await click('Save')
+    await click('Run')
   })
 
   it('keeps the draft and offers Overwrite and Keep theirs', () => {
@@ -289,8 +315,9 @@ describe('a conflict with a newer version', () => {
       'main',
       { base: 'h-main-1', force: true },
     ])
-    expect(isEditing()).toBe(false)
-    expect(shownSource()).toBe('source of train on main at h-main-1+')
+    expect(store.hasUnsavedChanges).toBe(false)
+    expect(mocked.runCell).toHaveBeenCalledOnce()
+    expect(shownSource()).toBe('my draft')
   })
 
   it('drops the draft on Keep theirs and reloads for the lane on screen', async () => {
@@ -299,7 +326,8 @@ describe('a conflict with a newer version', () => {
     await click('Keep theirs')
 
     expect(mocked.editCell).toHaveBeenCalledTimes(1)
-    expect(isEditing()).toBe(false)
+    expect(mocked.runCell).not.toHaveBeenCalled()
+    expect(store.hasUnsavedChanges).toBe(false)
     expect(wrapper.find('[data-testid="edit-conflict"]').exists()).toBe(false)
     expect(mocked.cellSource).toHaveBeenLastCalledWith('train', undefined, 'sweep')
     expect(shownSource()).toBe('source of train on sweep at h-sweep-1')
@@ -312,7 +340,7 @@ describe('a refusal that is not a conflict', () => {
       new WorkspaceRefusedError('`train` cannot be edited with empty source', 'FlowError'),
     )
     await edit('my draft')
-    await click('Save')
+    await click('Run')
 
     expect(toastAdd).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -322,6 +350,8 @@ describe('a refusal that is not a conflict', () => {
     )
     expect(isEditing()).toBe(true)
     expect(buttonNamed('Overwrite')).toBeUndefined()
+    expect(mocked.runCell).not.toHaveBeenCalled()
+    expect(shownSource()).toBe('my draft')
     expect(buttonNamed('Keep theirs')).toBeUndefined()
   })
 })
@@ -330,7 +360,7 @@ describe('a save after the edit lane was rewound', () => {
   it('forks the lane first, then saves the draft there with the base it began from', async () => {
     await edit('my draft')
     rewind('main')
-    await click('Save')
+    await click('Run')
 
     expect(forkPromptOpen()).toBe(true)
     expect(mocked.editCell).not.toHaveBeenCalled()
@@ -340,6 +370,7 @@ describe('a save after the edit lane was rewound', () => {
     expect(mocked.forkBranch).toHaveBeenCalledWith('sweep2', 'main', undefined)
     expect(mocked.switchBranch).toHaveBeenCalledWith('sweep2', expect.any(String), undefined)
     expect(store.currentBranch?.branch).toBe('sweep2')
+    expect(mocked.runCell).toHaveBeenCalledWith('train', undefined, 'sweep2')
     expect(mocked.editCell).toHaveBeenCalledWith('train', 'my draft', undefined, 'sweep2', {
       base: 'h-main-1',
       force: undefined,
@@ -350,7 +381,7 @@ describe('a save after the edit lane was rewound', () => {
     await edit('my draft')
     onScreen('sweep')
     rewind('main')
-    await click('Save')
+    await click('Run')
     await answerForkPrompt('tune')
 
     expect(mocked.forkBranch).toHaveBeenCalledWith('tune', 'main', undefined)
@@ -362,13 +393,327 @@ describe('a save after the edit lane was rewound', () => {
   it('keeps the draft on the original lane when the prompt is dismissed', async () => {
     await edit('my draft')
     rewind('main')
-    await click('Save')
+    await click('Run')
     wrapper.findComponent(CreateLaneDialog).vm.$emit('update:visible', false)
     await settle()
 
     expect(mocked.editCell).not.toHaveBeenCalled()
     expect(mocked.forkBranch).not.toHaveBeenCalled()
     expect(isEditing()).toBe(true)
-    expect(wrapper.findComponent(CreateLaneDialog).props('from')).toBe('main')
+    expect(shownSource()).toBe('my draft')
+    expect(mocked.runCell).not.toHaveBeenCalled()
+  })
+})
+
+describe('running code', () => {
+  it('runs unchanged code without saving and locks the editor until the run ends', async () => {
+    let finish!: () => void
+    mocked.runCell.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ failed: null })
+        }),
+    )
+    await click('Run')
+    expect(mocked.editCell).not.toHaveBeenCalled()
+    expect(mocked.runCell).toHaveBeenCalledOnce()
+    expect(isEditing()).toBe(false)
+    expect(wrapper.get('[aria-label="Running train"]').attributes('disabled')).toBeDefined()
+    finish()
+    await settle()
+    expect(isEditing()).toBe(true)
+  })
+
+  it('retains the draft until acknowledgement and rebases new typing on that save', async () => {
+    let finish!: () => void
+    mocked.editCell.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ definition_hash: 'confirmed' })
+        }),
+    )
+    await edit('first')
+    await click('Run')
+    expect(wrapper.text()).toContain('Unsaved changes')
+    expect(mocked.runCell).not.toHaveBeenCalled()
+    await edit('first\nsecond')
+    finish()
+    await settle()
+    expect(mocked.editCell.mock.calls[0]?.[1]).toBe('first')
+    expect(mocked.runCell).toHaveBeenCalledOnce()
+    expect(shownSource()).toBe('first\nsecond')
+    expect(wrapper.getComponent(UiCodeEditor).props('changedLines')).toEqual([2])
+    await click('Run')
+    expect(mocked.editCell.mock.calls[1]?.[4]).toMatchObject({ base: 'confirmed' })
+    expect(store.hasUnsavedChanges).toBe(false)
+  })
+
+  it('marks deletion boundaries and individual replacements without marking shifted lines', async () => {
+    mocked.cellSource.mockResolvedValueOnce({
+      branch: 'main',
+      source: 'a\nb\nc\nd\ne\nf',
+      definition_hash: 'base',
+    })
+    wrapper.unmount()
+    wrapper = mount(NotebookCode, { props: { slug: 'train' } })
+    await settle()
+    await edit('a\nc\nd\nnew\nf')
+    expect(wrapper.getComponent(UiCodeEditor).props('changedLines')).toEqual([2, 4])
+    await edit('a\nb\nc\nd\ne')
+    expect(wrapper.getComponent(UiCodeEditor).props('changedLines')).toEqual([5])
+  })
+
+  it('does not resume a pending run after the draft was discarded on navigation', async () => {
+    let finish!: () => void
+    mocked.editCell.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ definition_hash: 'saved' })
+        }),
+    )
+    await edit('new version')
+    await click('Run')
+    store.discardDrafts()
+    finish()
+    await settle()
+    expect(mocked.runCell).not.toHaveBeenCalled()
+    expect(store.hasUnsavedChanges).toBe(false)
+  })
+
+  it('locks for a live run or agent and keeps the text', async () => {
+    await edit('work in progress')
+    store.liveRuns = [{ run_id: 'r', slug: 'train', phase: 'running' }]
+    await settle()
+    expect(isEditing()).toBe(false)
+    store.liveRuns = []
+    const now = Date.now()
+    store.agentClaims = [
+      {
+        branch_id: 'b-main',
+        branch: 'main',
+        slug: 'train',
+        actor: 'a',
+        label: 'Agent',
+        since: now,
+        last: now,
+      },
+    ]
+    await settle()
+    expect(isEditing()).toBe(false)
+    store.agentClaims = []
+    await settle()
+    expect(isEditing()).toBe(true)
+    expect(shownSource()).toBe('work in progress')
+  })
+
+  it('copies the draft, duplicates the saved source and follows a rename', async () => {
+    const writeText = vi.fn()
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+    try {
+      const original = shownSource()
+      await edit('unsaved')
+      await wrapper.get('[aria-label="Copy code"]').trigger('click')
+      expect(writeText).toHaveBeenCalledWith('unsaved')
+      await store.duplicateCell('train')
+      expect(mocked.newCell).toHaveBeenCalledWith(expect.objectContaining({ source: original }))
+      expect(shownSource()).toBe('unsaved')
+      await store.renameCell('train', 'fit')
+      await store.runCell('fit')
+      expect(mocked.editCell).toHaveBeenCalledWith(
+        'fit',
+        'unsaved',
+        undefined,
+        'main',
+        expect.anything(),
+      )
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('shows the same changed lines in canvas Code and saves from the output tab', async () => {
+    await edit('inserted\n' + shownSource())
+    expect(wrapper.getComponent(UiCodeEditor).props('changedLines')).toEqual([1])
+    wrapper.unmount()
+    wrapper = mount(NotebookCellNode, {
+      props: {
+        asset: {
+          id: 'train',
+          name: 'train',
+          type: 'model',
+          produces: ['model'],
+          unmaterialized: true,
+          failed: false,
+        },
+        cell: {
+          slug: 'train',
+          state: 'unmaterialized',
+          primary: 'model',
+          kinds: { model: 'model' },
+          consumes: {},
+          causes: [],
+          reused: false,
+          cost_seconds: null,
+          order: '1',
+          changed_step: 1,
+          mat_id: null,
+        },
+      },
+      global: { stubs: { NotebookCellHeader: true, CellOutputTabContent: true } },
+    })
+    await settle()
+    expect(wrapper.text()).toContain('Unsaved changes')
+    await click('Code')
+    expect(shownSource()).toMatch(/^inserted\n/)
+    expect(wrapper.getComponent(UiCodeEditor).props('changedLines')).toEqual([1])
+    await click('Model')
+    expect(wrapper.findComponent(UiCodeEditor).exists()).toBe(false)
+    await click('Run')
+    expect(mocked.editCell.mock.calls[0]?.[1]).toMatch(/^inserted\n/)
+    expect(mocked.runCell).toHaveBeenCalledOnce()
+    expect(wrapper.text()).not.toContain('Unsaved changes')
+  })
+})
+
+async function choose(label: string) {
+  const button = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+    (node) => node.textContent?.trim() === label,
+  )
+  expect(button).toBeDefined()
+  button!.click()
+  await settle()
+}
+
+describe('rerunning a lane with drafts', () => {
+  beforeEach(async () => {
+    await edit('first')
+    const second = mount(NotebookCode, { props: { slug: 'score' } })
+    await settle()
+    second.getComponent(UiCodeEditor).vm.$emit('update:modelValue', 'second')
+    await settle()
+    second.unmount()
+    await click('Rerun lane')
+    expect(document.body.textContent).toContain('2 cells have unsaved changes')
+  })
+
+  it('stops at a conflict without rolling back earlier saves', async () => {
+    mocked.editCell
+      .mockResolvedValueOnce({ definition_hash: 'saved' })
+      .mockRejectedValueOnce(conflict())
+    await choose('Save and run all')
+    expect(mocked.editCell.mock.calls.map((call) => call[0])).toEqual(['train', 'score'])
+    expect(mocked.runLane).not.toHaveBeenCalled()
+    expect(store.drafts.has('train')).toBe(false)
+    expect(store.drafts.get('score')?.source).toBe('second')
+  })
+
+  it('keeps unsaved drafts and skips the lane run on a save failure', async () => {
+    mocked.editCell.mockRejectedValueOnce(new Error('Cannot save'))
+    await choose('Save and run all')
+    expect(mocked.editCell).toHaveBeenCalledOnce()
+    expect(mocked.runLane).not.toHaveBeenCalled()
+    expect(store.drafts.size).toBe(2)
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ detail: 'Cannot save' }))
+  })
+
+  it('cancels the lane run if the fork dialog is dismissed', async () => {
+    rewind('main')
+    await choose('Run saved code')
+    expect(forkPromptOpen()).toBe(true)
+    wrapper.getComponent(CreateLaneDialog).vm.$emit('update:visible', false)
+    await settle()
+    expect(mocked.runLane).not.toHaveBeenCalled()
+    expect(store.drafts.size).toBe(2)
+  })
+
+  it('runs saved code and leaves both drafts in place', async () => {
+    await choose('Run saved code')
+    expect(mocked.editCell).not.toHaveBeenCalled()
+    expect(mocked.runLane).toHaveBeenCalledOnce()
+    expect(store.drafts.size).toBe(2)
+  })
+
+  it('cancels without saving or running', async () => {
+    await choose('Cancel')
+    expect(mocked.editCell).not.toHaveBeenCalled()
+    expect(mocked.runLane).not.toHaveBeenCalled()
+    expect(store.drafts.size).toBe(2)
+  })
+
+  it('asks for a fork after the choice and saves and runs on the new lane', async () => {
+    rewind('main')
+    await choose('Save and run all')
+    expect(mocked.editCell).not.toHaveBeenCalled()
+    await answerForkPrompt('tune')
+    expect(mocked.editCell.mock.calls.map((call) => call[3])).toEqual(['tune', 'tune'])
+    expect(mocked.runLane).toHaveBeenCalledWith(undefined, 'tune')
+    expect(store.hasUnsavedChanges).toBe(false)
+  })
+})
+
+describe('leaving a draft', () => {
+  it('lets the user keep editing or discard before switching lanes', async () => {
+    await edit('my draft')
+    const laneItem = mount(NotebooksLanesListItem, {
+      props: {
+        lane: {
+          id: 'sweep',
+          name: 'sweep',
+          stepsLabel: null,
+          updatedAgo: '',
+          parentId: null,
+          state: 'active',
+          children: [],
+        },
+      },
+      global: { directives: { 'overflow-tooltip': () => {} } },
+    })
+    await laneItem.get('button').trigger('click')
+    const first = confirmRequire.mock.calls[0]![0] as ConfirmationOptions
+    expect(first.header).toBe('Discard unsaved changes?')
+    first.reject?.()
+    await settle()
+    expect(mocked.switchBranch).not.toHaveBeenCalled()
+    expect(shownSource()).toBe('my draft')
+    await laneItem.get('button').trigger('click')
+    confirmRequire.mock.calls[1]![0].accept()
+    await settle()
+    expect(store.currentBranch?.branch).toBe('sweep')
+    expect(store.hasUnsavedChanges).toBe(false)
+    expect(shownSource()).toContain('on sweep')
+    laneItem.unmount()
+  })
+
+  it('guards the flow, page and browser while allowing view changes', async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        {
+          path: '/flow',
+          component: defineComponent({ setup: useUnsavedChangesGuard, template: '<div />' }),
+        },
+        { path: '/other', component: { template: '<div />' } },
+      ],
+    })
+    await router.push('/flow?directory=one&view=notebook')
+    const page = mount(RouterView, { global: { plugins: [router] } })
+    await edit('my draft')
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false)
+    await router.push('/flow?directory=one&view=canvas')
+    expect(confirmRequire).not.toHaveBeenCalled()
+    expect(store.hasUnsavedChanges).toBe(true)
+    const changing = router.push('/flow?directory=two')
+    await settle()
+    confirmRequire.mock.calls[0]![0].reject()
+    await changing
+    expect(router.currentRoute.value.query.directory).toBe('one')
+    expect(store.hasUnsavedChanges).toBe(true)
+    const leaving = router.push('/other')
+    await settle()
+    confirmRequire.mock.calls[1]![0].accept()
+    await leaving
+    expect(store.hasUnsavedChanges).toBe(false)
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true)
+    page.unmount()
   })
 })

@@ -19,7 +19,7 @@
       </div>
       <div class="item">
         <div class="item-header">
-          <div class="item-title -mb-9">Code</div>
+          <div class="item-title mb-4">Code</div>
         </div>
         <div class="item-content">
           <NotebookCode :slug="cell.slug" />

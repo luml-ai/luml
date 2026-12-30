@@ -270,7 +270,7 @@ opens the experiment.
 
 # Tasks
 
-- [ ] Make cell code always editable with Run beside it
+- [x] Make cell code always editable with Run beside it
   The code block with Run, Copy code, drafts, marked lines and the "Unsaved changes" row
   works in the existing notebook view, canvas card and expanded cell. Save and run follows
   its rules, Rerun lane asks when cells have drafts, and the editor retries a failed load.

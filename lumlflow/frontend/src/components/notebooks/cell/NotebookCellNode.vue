@@ -12,7 +12,7 @@
   >
     <NotebookCellTabs v-model="activeTab" :tabs="tabs" class="mb-4" />
     <NotebookNote v-if="activeTab === NOTE_TAB_ID" :slug="cell.slug" />
-    <NotebookCode v-else-if="activeTab === CODE_TAB_ID" :slug="cell.slug" />
+    <NotebookCode v-else-if="activeTab === CODE_TAB_ID" canvas :slug="cell.slug" />
     <NotebookLogs v-else-if="activeTab === LOGS_TAB_ID" :slug="cell.slug" />
     <CellOutputTabContent
       v-else

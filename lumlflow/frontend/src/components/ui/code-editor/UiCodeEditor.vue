@@ -1,7 +1,17 @@
 <template>
   <div class="ui-code-editor min-w-0" :style="{ '--ui-code-max-height': maxHeight }">
     <div ref="host" />
-    <pre v-if="!ready" :class="CODE_SURFACE_CLASS" :style="{ maxHeight }">{{ model }}</pre>
+    <textarea
+      v-if="failed && !readonly"
+      v-model="model"
+      :class="CODE_SURFACE_CLASS"
+      class="w-full"
+      :aria-label="ariaLabel"
+      :style="{ maxHeight }"
+      :rows="model.split('\n').length"
+      spellcheck="false"
+    />
+    <pre v-else-if="!editor" :class="CODE_SURFACE_CLASS" :style="{ maxHeight }">{{ model }}</pre>
   </div>
 </template>
 
@@ -15,6 +25,7 @@ const CODE_SURFACE_CLASS =
 
 const props = withDefaults(
   defineProps<{
+    changedLines?: number[]
     readonly?: boolean
     maxHeight?: string
     ariaLabel?: string
@@ -27,23 +38,34 @@ const model = defineModel<string>({ required: true })
 
 const host = ref<HTMLElement | null>(null)
 const editor = shallowRef<CodeEditorHandle | null>(null)
-const ready = ref(false)
+const failed = ref(false)
 let live = true
 
 onMounted(async () => {
-  const { mountCodeEditor } = await import('./code-editor.const')
-  if (!live || !host.value) return
-  editor.value = mountCodeEditor({
-    parent: host.value,
-    doc: model.value,
-    readonly: props.readonly,
-    ariaLabel: props.ariaLabel,
-    language: props.language,
-    onChange: (source) => {
-      model.value = source
-    },
-  })
-  ready.value = true
+  for (let attempt = 0; live && attempt < 3; attempt++) {
+    try {
+      const { mountCodeEditor } = await import('./code-editor.const')
+      if (!live || !host.value) return
+      editor.value = mountCodeEditor({
+        parent: host.value,
+        doc: model.value,
+        readonly: props.readonly,
+        ariaLabel: props.ariaLabel,
+        language: props.language,
+        onChange: (source) => {
+          model.value = source
+        },
+      })
+      if (props.changedLines?.length) editor.value.setChangedLines(props.changedLines)
+      return
+    } catch {
+      editor.value?.destroy()
+      editor.value = null
+      host.value?.replaceChildren()
+      if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)))
+    }
+  }
+  failed.value = true
 })
 
 onBeforeUnmount(() => {
@@ -52,6 +74,10 @@ onBeforeUnmount(() => {
 })
 
 watch(model, (source) => editor.value?.setSource(source))
+watch(
+  () => props.changedLines,
+  (lines) => editor.value?.setChangedLines(lines ?? []),
+)
 watch(
   () => props.language,
   (language) => editor.value?.setLanguage(language),

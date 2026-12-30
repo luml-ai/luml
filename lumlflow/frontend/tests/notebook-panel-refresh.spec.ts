@@ -1,4 +1,3 @@
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -88,21 +87,8 @@ function shownPreview(): unknown {
   return wrapper.findComponent(CellOutputTabContent).props('content')
 }
 
-function readOnlySource(): string {
-  const editor = wrapper.findAllComponents(UiCodeEditor).find((found) => found.props('readonly'))
-  return editor?.props('modelValue' as never) as unknown as string
-}
-
-function draft(): string | undefined {
-  const editor = wrapper.findAllComponents(UiCodeEditor).find((found) => !found.props('readonly'))
-  return editor?.props('modelValue' as never) as unknown as string | undefined
-}
-
-async function click(label: string): Promise<void> {
-  const button = wrapper.findAll('button').find((found) => found.text() === label)
-  if (!button) throw new Error(`no ${label} button`)
-  await button.trigger('click')
-  await settle()
+function shownSource() {
+  return wrapper.getComponent(UiCodeEditor).props('modelValue')
 }
 
 function preview(result: string) {
@@ -254,13 +240,13 @@ describe('the code panel', () => {
   })
 
   it("shows the other lane's source after a lane switch", async () => {
-    expect(readOnlySource()).toBe('source of train on main at h-main-1')
+    expect(shownSource()).toBe('source of train on main at h-main-1')
 
     onScreen('sweep')
     cellListReports({ changed_step: 3, mat_id: 'm-sweep' })
     await settle()
 
-    expect(readOnlySource()).toBe('source of train on sweep at h-sweep-1')
+    expect(shownSource()).toBe('source of train on sweep at h-sweep-1')
   })
 
   it('reloads on a new version and not on a new result', async () => {
@@ -273,11 +259,10 @@ describe('the code panel', () => {
     await settle()
 
     expect(mocked.cellSource).toHaveBeenCalledTimes(2)
-    expect(readOnlySource()).toBe('source of train on main at h-main-2')
+    expect(shownSource()).toBe('source of train on main at h-main-2')
   })
 
   it('keeps a draft and its edit context when a newer version arrives', async () => {
-    await click('Edit')
     wrapper
       .findAllComponents(UiCodeEditor)
       .find((found) => !found.props('readonly'))
@@ -289,26 +274,26 @@ describe('the code panel', () => {
     await settle()
 
     expect(mocked.cellSource).toHaveBeenCalledTimes(2)
-    expect(draft()).toBe('my draft')
+    expect(shownSource()).toBe('my draft')
 
-    await click('Save')
+    await wrapper.get('button[title="Save and run"]').trigger('click')
+    await settle()
 
     expect(mocked.editCell).toHaveBeenCalledWith('train', 'my draft', undefined, 'main', {
       base: 'h-main-1',
       force: undefined,
     })
     expect(wrapper.find('[data-testid="edit-conflict"]').exists()).toBe(true)
-    expect(draft()).toBe('my draft')
+    expect(shownSource()).toBe('my draft')
   })
 
   it('shows the newly selected cell when cells share a version', async () => {
     store.cells = [summary({}), summary({ slug: 'score', order: '2' })]
-    await click('Edit')
     await wrapper.setProps({ slug: 'score' })
     await settle()
 
     expect(mocked.cellSource).toHaveBeenLastCalledWith('score', undefined, 'main')
-    expect(readOnlySource()).toBe('source of score on main at h-main-1')
-    expect(draft()).toBeUndefined()
+    expect(shownSource()).toBe('source of score on main at h-main-1')
+    expect(wrapper.text()).not.toContain('Unsaved changes')
   })
 })
