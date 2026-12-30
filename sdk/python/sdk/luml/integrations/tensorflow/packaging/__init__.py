@@ -1,5 +1,6 @@
 import tempfile
 from collections.abc import Mapping, Sequence
+from copy import deepcopy
 from itertools import chain
 from pathlib import Path
 from typing import Any, Literal
@@ -74,6 +75,23 @@ def save_tensorflow(  # noqa: C901
         raise ValueError("signature must be a nonempty string")
     if isinstance(model, str | Path):
         model = tf.saved_model.load(str(model))
+    elif isinstance(model, tf.Module):
+        # isolate lazy attributes and trace caches, sharing existing weights
+        modules = (model, *model.submodules)
+        memo = {
+            id(value): value
+            for module in modules
+            for value in tf.nest.flatten(vars(module))
+        }
+        for module in modules:
+            memo[id(module)] = object.__new__(type(module))
+        for module in modules:
+            vars(memo[id(module)]).update(deepcopy(vars(module), memo))
+        export = memo[id(model)]
+        name = getattr(function, "__name__", None)
+        if name and getattr(model, name, None) is function:
+            function = getattr(export, name)
+        model = export
     missing = f"No signature {signature!r} found. Pass inputs to trace a function."
     available = getattr(model, "signatures", None)
     selected = available.get(signature) if available is not None else None
@@ -86,6 +104,22 @@ def save_tensorflow(  # noqa: C901
         else:
             args = inputs if isinstance(inputs, list | tuple) else (inputs,)
             sample = [tf.convert_to_tensor(x) for x in args]
+        if available is None and signature == "serving_default":
+            # SavedModel implicitly serves a single typed function
+            children = tf.train.TrackableView.children(model, save_type="savedmodel")
+            candidates = [
+                child
+                for child in children.values()
+                if isinstance(child, tf.types.experimental.ConcreteFunction)
+                or (
+                    isinstance(child, tf.types.experimental.PolymorphicFunction)
+                    and child.input_signature is not None
+                )
+            ]
+            if len(candidates) == 1:
+                selected = candidates[0]
+                if isinstance(selected, tf.types.experimental.PolymorphicFunction):
+                    selected = selected.get_concrete_function()
         if selected is None:
             if function is None and callable(model):
                 function = model.__call__
@@ -98,11 +132,12 @@ def save_tensorflow(  # noqa: C901
                 selected = trace(**{key: _batched(x) for key, x in sample.items()})
             else:
                 selected = trace(*[_batched(x) for x in sample])
-                positional, _ = selected.structured_input_signature
-                sample = dict(
-                    zip([spec.name for spec in positional], sample, strict=True)
-                )
             signature = "serving_default"
+        if isinstance(sample, list):
+            positional, _ = selected.structured_input_signature
+            if positional:
+                names = [s.name for s in positional if isinstance(s, tf.TensorSpec)]
+                sample = dict(zip(names, sample, strict=True))
 
     with tempfile.TemporaryDirectory() as directory:
         signatures = {signature: selected} if selected is not None else None

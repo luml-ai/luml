@@ -263,14 +263,67 @@ def test_device_roundtrip(
         _fresh(ref, expected, target)
 
 
-def test_implicit_signature_without_sample(tensorflow_path: str) -> None:
+@pytest.mark.parametrize("sample", [None, SAMPLE])
+def test_implicit_signature(sample: np.ndarray | None, tensorflow_path: str) -> None:
     class Fixed(tf.Module):
+        traces = 0
+
         @tf.function(input_signature=[tf.TensorSpec([2, None], tf.float32)])
         def __call__(self, x: tf.Tensor) -> tf.Tensor:
+            self.traces += 1
             return x + 1
 
-    ref = save_tensorflow(Fixed(), path=tensorflow_path)
+    model = Fixed()
+    ref = save_tensorflow(model, sample, path=tensorflow_path)
+    assert model.traces == 0
     assert ref.get_manifest()["inputs"][0]["shape"] == [2, "?"]
+
+
+def test_implicit_method_with_sample(tensorflow_path: str) -> None:
+    class Predictor(tf.Module):
+        @tf.function(input_signature=[tf.TensorSpec([None, 2], tf.float32)])
+        def predict(self, x: tf.Tensor) -> tf.Tensor:
+            return x + 1
+
+    ref = save_tensorflow(Predictor(), SAMPLE, path=tensorflow_path)
+    result = Runtime(ref.path).compute({"x": SAMPLE}, {})
+    np.testing.assert_array_equal(result["output_0"], SAMPLE + 1)
+
+
+def test_trace_with_python_default(tensorflow_path: str) -> None:
+    class Predictor(tf.Module):
+        @tf.function
+        def __call__(self, x: tf.Tensor, training: bool = False) -> tf.Tensor:
+            return -x if training else x
+
+    ref = save_tensorflow(Predictor(), SAMPLE, path=tensorflow_path)
+    result = Runtime(ref.path).compute({"x": SAMPLE}, {})
+    np.testing.assert_array_equal(result["output_0"], SAMPLE)
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_tracing_preserves_caller(explicit: bool, tensorflow_path: str) -> None:
+    class Lazy(tf.Module):
+        weight = None
+        bias = 1
+
+        def __deepcopy__(self, memo: dict) -> None:
+            raise AssertionError("the model must not be copied")
+
+        @tf.function
+        def __call__(self, x: tf.Tensor) -> tf.Tensor:
+            if self.weight is None:
+                self.weight = tf.Variable(2.0)
+            return self.weight * x + self.bias
+
+    model = Lazy()
+    function = model.__call__ if explicit else None
+    ref = save_tensorflow(model, SAMPLE, function=function, path=tensorflow_path)
+    assert model.variables == ()
+    model.bias = 3
+    np.testing.assert_array_equal(model(SAMPLE), 2 * SAMPLE + 3)
+    result = Runtime(ref.path).compute({"x": SAMPLE}, {})
+    np.testing.assert_array_equal(result["output_0"], 2 * SAMPLE + 1)
 
 
 def test_bad_sample_for_existing_signature(
